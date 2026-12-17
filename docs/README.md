@@ -10,6 +10,7 @@ documents below. The others are what a person or an agent working on Manina read
 | [data.md](data.md) | What Manina keeps and sends: a run's record, the account's History, the usage stats, and how the local server is reached. |
 | [phones.md](phones.md) | Anything about which phones are driven from which computers: how the code is laid out for it, what works today, and the plan for what does not. |
 | [native-programs.md](native-programs.md) | Writing or changing a native program (`native/`): exactly what each one reads and writes. This is what a helper for another operating system has to speak. |
+| [skydive.md](skydive.md) | `manina skydive`: a task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself. The sign-in it runs on, what goes to OpenAI, how its commands become actions on each kind of phone, and what was tried. |
 | [agents.md](agents.md) | The commands a coding agent drives the phone with, or the skill in `skills/` that tells it how. |
 | [mcp.md](mcp.md) | The same commands as an MCP server (`manina mcp`): adding it to Claude Code, Codex or Cursor, its tools, and the registry files. |
 | [references.md](references.md) | Looking for prior work: the open-source projects and vendor documents the plan rests on, with what each one is good for and its licence. |

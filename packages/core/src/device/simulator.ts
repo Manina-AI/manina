@@ -6,7 +6,8 @@ import type { Direction } from "../act.ts"
 import { moveSteps, pressSteps, swipeSteps, tapSteps, type Step } from "./android/touch.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { IOS_WAYS } from "./iphone/ways.ts"
-import { UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
+import { coded } from "../stats.ts"
+import type { Device, DeviceInfo } from "./types.ts"
 
 /**
  * An iOS Simulator on this Mac, booted by the person (Xcode, or `xcrun simctl boot`). The screen is `simctl io
@@ -220,7 +221,7 @@ class Simulator implements Device {
     const wanted = app.trim().toLowerCase()
     const names = Object.entries(apps).map(([id, info]) => [id, (info.CFBundleDisplayName ?? info.CFBundleName ?? "").toLowerCase()] as const)
     const found = names.find(([, name]) => name === wanted) ?? names.find(([, name]) => name.startsWith(wanted))
-    if (!found) throw new UnsupportedError()
+    if (!found) throw coded(new Error(`${app.trim()} is not on the phone`), "app_not_found", "run.phone")
     await xcrun(["launch", this.udid, found[0]])
   }
 

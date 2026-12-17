@@ -14,6 +14,7 @@ import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
+import { skydive } from "./skydive.ts"
 import { serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage } from "./web.ts"
@@ -73,6 +74,12 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
+  skydive "TASK" [--phone P] [--most N]   the task given to Skydive, ChatGPT's model that watches the screen as video and
+                                   acts on it itself: no plan and no model of Manina's. On a ChatGPT account: \`manina login
+                                   openai-codex\`, or the Codex CLI's sign-in on this computer. Experimental (docs: skydive.md)
+  skydive send "TEXT" | stop       say more to the session going on, or stop it (Ctrl-C where it runs); with several,
+                                   --phone says which
+  skydive check                    whose ChatGPT sign-in a session would use, or how to sign in; starts nothing
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
                                    (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
@@ -146,6 +153,7 @@ export { ran } from "./ran.ts"
 const WAY_IN = new Map<string, Way>([
   ["run", "run"],
   ["intents run", "run"],
+  ["skydive", "run"],
   ["find", "phone"],
   ["iphone shot", "phone"],
   ["iphone input", "phone"],
@@ -166,7 +174,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -182,7 +190,7 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -337,6 +345,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "run":
         return await runCommand(api, out, args)
+      case "skydive":
+        return await skydive(api, out, args)
       case "send":
         await sendCommand(api, out, args)
         return 0

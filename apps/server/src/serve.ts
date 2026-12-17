@@ -115,7 +115,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
-  const { app, runs, phones } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update })
+  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {
@@ -165,6 +165,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   clearInterval(rotating)
   scheduler?.stop()
   await runs.stopAll()
+  await skydives.close()
   await phones.stop(keep)
   if (readServerInfo()?.pid === process.pid) {
     rmSync(serverFile(), { force: true })

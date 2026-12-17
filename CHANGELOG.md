@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
+  goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
+  server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
+  browser cancels the echo as in any call. A voice session nobody speaks to ends by itself: 10 s after its page's
+  sound stopped, or after a minute when no page ever connected. `GET /skydive/ID/frame` is the frame Skydive last
+  saw, for the page to show ([skydive.md](docs/skydive.md#voice)). Tried against a stand-in for the service and for
+  the page only.
+- `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
+  and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
+  Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It
+  runs on a ChatGPT account: `manina login openai-codex`, else the Codex CLI's own sign-in on this computer.
+  `skydive send "TEXT"` says more to the session, `skydive stop` (or Ctrl-C) stops it. Experimental: Skydive's
+  interface is not a published one and is open only to some accounts. It is a command of its own: `run`, `find`
+  and the MCP tools use Manina's models as before. Nothing has to be installed for it: the video is encoded and
+  sent by the server itself. `skydive check` says whose sign-in a session would use, and starts nothing. On our
+  test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
+  found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
+  yet ([skydive.md](docs/skydive.md)).
+- Android and the iOS Simulator: opening an app the phone does not have ends the run at once with "<app> is not on
+  the phone", where the phone can tell (Android: none of the app's packages or names is there; the Simulator: no
+  installed app by that name). On our test Android phone, "Open Play Store" with no Play Store said the raw adb
+  command and went round six steps first. An iPhone already ends such a run when its search shows no app by the name.
 - Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
   the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
   phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
