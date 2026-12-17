@@ -7,6 +7,10 @@
   `manina iphone pair` will ask on the iPhone (Settings > Bluetooth, then Screen Mirroring, about a minute); not
   mirroring says where on the iPhone to choose the receiver, on the same Wi-Fi, and that `manina doctor` says why
   when it is not listed.
+- Usage stats: a direct command that finds no phone because of adb or the Android phone is counted by why (adb not
+  installed, its server not started, another adb version in the way, the computer not allowed, the phone offline)
+  instead of as no phone; and an iPhone tap that clicked without seeing its pointer says whether the phone's pointer
+  travel failed to measure or was never measured. Still only words and numbers from the fixed lists.
 - `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
   part of the 800 ms wait after a tap.
 - MCP: with several phones connected, a tool call that names no `phone` no longer goes to the Android phone. It goes
