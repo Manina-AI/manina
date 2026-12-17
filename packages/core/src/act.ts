@@ -61,6 +61,11 @@ export interface ActResult {
   scale?: number
   /** HOTKEY, or a KEY that names one: the keys pressed together, as "cmd+space" or "enter". */
   combo?: string
+  /**
+   * The plan the model wrote itself, asked for with want_plan (its `planned`): absent when it took the goal for too
+   * hard to plan, and then its `plan` is only the goal as one line, which is no plan.
+   */
+  planned?: string
   /** TYPE: the text to type; OPEN: the app to open, when the model gives them (else the planner is asked). */
   text?: string
   app?: string
@@ -135,6 +140,7 @@ function v2Fields(r: any): Partial<ActResult> {
   // Only a HOTKEY's keys are read: a KEY goes as it always went, by the step's words.
   const combo = r.op === "HOTKEY" ? keyCombo(typeof r.combo === "string" && r.combo.trim() ? r.combo : typeof r.key === "string" ? r.key : "") : ""
   if (combo) out.combo = combo
+  if (typeof r.planned === "string" && r.planned.trim()) out.planned = r.planned
   if (r.op === "TYPE" && typeof r.text === "string" && r.text) out.text = r.text
   if (r.op === "OPEN" && typeof r.app === "string" && r.app.trim()) out.app = r.app.trim()
   if (typeof r.confirm_kind === "string" && CONFIRM_KINDS.has(r.confirm_kind.toLowerCase())) out.confirmKind = r.confirm_kind.toLowerCase() as ConfirmKind

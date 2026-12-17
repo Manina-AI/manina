@@ -127,7 +127,7 @@ test("a stop before sending is tapped through only when the goal asks to send", 
 test("Manina's model writes the first plan with its first action: no planner call, one ask of the model", async () => {
   const { device, did } = phone()
   const acts: boolean[] = []
-  const script = [answer({ op: "TAP", step_text: "Tap Wi-Fi", point: { x: 100, y: 200 }, present_prob: 0.9, plan: "1. Tap Wi-Fi" }), done()]
+  const script = [answer({ op: "TAP", step_text: "Tap Wi-Fi", point: { x: 100, y: 200 }, present_prob: 0.9, planned: "1. Tap Wi-Fi", plan: "1. Tap Wi-Fi" }), done()]
   const actor: Actor = { id: "manina", plans: true, act: async ({ wantPlan }) => (acts.push(Boolean(wantPlan)), script.shift() ?? done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const asked: string[] = []
   const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), "DONE") }
@@ -139,11 +139,15 @@ test("Manina's model writes the first plan with its first action: no planner cal
   expect(acts.slice(0, 2)).toEqual([true, false])
 })
 
-// Last in this file: it leaves this process taking the model for one that writes no plans.
-test("a model that writes no plan when asked is asked once: the planner writes the plans after it", async () => {
+test("a goal the model takes for too hard to plan (no `planned`, its plan only the goal) is planned by the planner, and the next run asks the model again", async () => {
   const wanted: boolean[] = []
-  const actor: Actor = { id: "manina", plans: true, act: async ({ wantPlan }) => (wanted.push(Boolean(wantPlan)), done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => "DONE" }
-  for (let i = 0; i < 2; i++) await run({ actor, planner }, phone().device, { goal: "Turn on Wi-Fi", maxSteps: 2 })
-  expect(wanted.filter(Boolean)).toHaveLength(1)
+  const asked: string[] = []
+  const actor: Actor = { id: "manina", plans: true, act: async ({ wantPlan }) => (wanted.push(Boolean(wantPlan)), wantPlan ? answer({ op: "TAP", point: { x: 1, y: 2 }, present_prob: 0.9, plan: "1. Turn on Wi-Fi" }) : done()), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "plan" ? "1. Tap Wi-Fi" : "DONE") }
+  const { device, did } = phone()
+  for (let i = 0; i < 2; i++) await run({ actor, planner }, device, { goal: "Turn on Wi-Fi", maxSteps: 2 })
+  expect(asked.filter((kind) => kind === "plan")).toHaveLength(2)
+  expect(wanted.filter(Boolean)).toHaveLength(2)
+  // Nothing was done for the answer given with the goal as its plan.
+  expect(did).not.toContain("tap 1 2")
 })

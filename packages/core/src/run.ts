@@ -728,9 +728,6 @@ const ENDS: Record<RunStatus, Failure> = {
 /** The kind of each reason for handing a step back. */
 const WHY_KIND: Record<string, FailureCode> = { unsure: "unsure", offscreen: "offscreen", lost: "lost" }
 
-/** The account's model gave no plan when asked for one (want_plan): every plan goes to the planner from then on. */
-let wantPlanIgnored = false
-
 /** Run the task to its end. */
 export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
   const loop = new Loop(brain, device, options)
@@ -1265,15 +1262,15 @@ class Loop {
    * short (simpleGoal); undefined when it gives none, and the planner is asked as before.
    */
   private async planByModel(shot: Shot): Promise<Tagged | undefined> {
-    if (wantPlanIgnored || !this.auto || !this.brain.actor.plans || this.brain.planner?.id !== "manina" || !simpleGoal(this.o.goal)) return undefined
+    if (!this.auto || !this.brain.actor.plans || this.brain.planner?.id !== "manina" || !simpleGoal(this.o.goal)) return undefined
     this.tally.count("act")
     try {
       const answer = await this.brain.actor.act({ goal: this.goal, shot, plan: "", history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal, wantPlan: true })
       this.tally.answered(answer)
-      // A server that does not write plans (no plan at all in its answer) is not asked again by this process.
-      if (answer.plan == null) wantPlanIgnored = true
-      const lines = planLines(answer.plan ?? "")
-      if (lines.length === 0 || isDonePlan(answer.plan!) || needsReason(answer.plan!)) return undefined
+      // Only a plan the model wrote (`planned`): for a goal it takes for too hard it writes none, and its `plan` is the
+      // goal as one line. The planner writes that one, and the next run asks the model again.
+      const lines = planLines(answer.planned ?? "")
+      if (lines.length === 0 || isDonePlan(answer.planned!) || needsReason(answer.planned!)) return undefined
       const plan = keysApart(untagged(formatPlan(lines)))
       this.modelAnswer = { plan: plan.plan, answer }
       this.plannedAt = this.acted
