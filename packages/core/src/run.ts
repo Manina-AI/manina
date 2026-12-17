@@ -1740,7 +1740,8 @@ class Loop {
     const pressing = this.pressed > PRESSED
     this.kind = decision.kind === "key" ? "type" : decision.kind // counted with typing
     this.confidence = answer.confidence ?? undefined
-    this.streak = answer.step && answer.step === this.planStep ? this.streak + 1 : 1
+    // A new plan can replace a swipe with a tap at the same step number.
+    this.streak = answer.step && answer.step === this.planStep && line === this.forLine ? this.streak + 1 : 1
     this.attempts = this.streak
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
