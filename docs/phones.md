@@ -275,7 +275,8 @@ runs on two phones go at once and two on one phone do not.
   (`{identity, owner, phoneIp, denied}`), with `name` beside them only when it is not `main`, so that an older
   Manina reads it (it ignores `name` and takes that phone for `main`); the other phones are beside them in
   `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
-  under the name it had. With one phone the file is the old one. **Going back** to an older Manina after a second
+  under the name it had. Only the newest pairing counts: a device in `former`, or an old one that only listens, is
+  not taken for another name, but a pairing made now on the iPhone is (and leaves `former`). With one phone the file is the old one. **Going back** to an older Manina after a second
   phone was added: it reads and drives the first phone alone, as `main`, keeps the rest of the file as it found it
   (this version reads back whatever it changed in the first phone), and the other phones are not driven until this
   version runs again. If the first phone was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
@@ -357,7 +358,9 @@ runs on two phones go at once and two on one phone do not.
   by hand (`calibration_failed`; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
   (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
-  fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`). `manina iphone pointer
+  fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
+  once measuring failed, with the default travel still, a `tap` clicks only where a look shows the pointer on the
+  place, on a Mac and a PC alike, and else taps nothing (`pointer_unseen`, with the command to measure it). `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model

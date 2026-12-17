@@ -74,7 +74,7 @@ const unanswered = (error: unknown) => error instanceof TypeError
  * how it is, and only a good answer to that, in five seconds, keeps the page. At the end, and on `close`, what
  * the page was waiting for is let go, so the server does not count this page among those following a task.
  */
-export function browserApi(origin: string, token: string, lost: () => void): Api & { frame(): Promise<string | undefined>; close(): void } {
+export function browserApi(origin: string, token: string, lost: () => void): Api & { frame(path?: string): Promise<string | undefined>; stopOnLeave(path: string): void; close(): void } {
   // The page is a way in of its own, for the usage stats.
   const server = new Connection({ url: origin, token }, { [STATS_HEADERS.way]: "web" })
   const ended = new AbortController()
@@ -116,15 +116,19 @@ export function browserApi(origin: string, token: string, lost: () => void): Api
       }
     },
     /** The iPhone's screen as it is now, as a picture a page can show (a data: URL); nothing when there is none. */
-    async frame() {
+    async frame(path = "/iphone/screen") {
       try {
-        const bytes = await watch(server.bytes("/iphone/screen", ended.signal))
+        const bytes = await watch(server.bytes(path, ended.signal))
         let text = ""
         for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
         return "data:image/jpeg;base64," + btoa(text)
       } catch {
         return undefined
       }
+    },
+    /** A normal fetch may be cancelled while closing the tab. */
+    stopOnLeave(path) {
+      void fetch(origin + path + "/stop", { method: "POST", keepalive: true, headers: { Authorization: "Bearer " + token } }).catch(() => {})
     },
     /** Leave: nothing more is asked, and nothing is said about it. */
     close: () => ended.abort(),

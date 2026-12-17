@@ -1221,6 +1221,13 @@ test("a key of a keypad at the bottom edge that changes nothing is not followed 
   expect(did).not.toContain("swipe up")
 })
 
+test("the Search button at the foot of the screen stays in place for a second tap", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: 'Tap "Search"', point: { x: 470, y: 1050 }, present_prob: 0.99 }), locate: nowhere }
+  const { device, did } = phone()
+  await run({ actor }, device, { goal: "Search for a book", steps: 'Tap "Search"', maxSteps: 2 })
+  expect(did).toEqual(["tap 470 1050", "tap 470 1050"])
+})
+
 // On our test iPhone a plan of the one line "Tap Next" tapped Next in a video editor, then Next on the caption page
 // that opened, which brought up the sheet to publish. The last step, tapped once with the screen changed, is checked.
 test("the plan's last step is not tapped again on the page it opened", async () => {
@@ -1357,6 +1364,30 @@ test("when the first plan only opens an app, plan the next action from its scree
   expect(shown).toEqual(["1. Open Calculator", "1. Tap 3", "1. Tap 3"])
 })
 
+// Keys of a calculator (each press changes the screen a little): the keys after the first are found on its screen at
+// once and tapped there without asking the actor for each; a tap that changes the screen more (a sheet comes up) ends
+// that, and the actor is asked again.
+test("iPhone: keys in a row are found ahead and tapped without the actor, until a tap changes more than a key does", async () => {
+  const { device, did } = phone(true, "iphone")
+  let taps = 0
+  device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
+  device.frame = async () => png(540, 1170, (x, y) => ((taps >= 4 && y > 600) || (y > 100 && y < 100 + 8 * taps) ? 255 : 0))
+  const shown: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })),
+    locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
+  const result = await run({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(6)
+  // The actor: the first key, and the first key after the tap that brought the sheet up ("=" is found ahead from there).
+  expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
+  // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
+  expect(result.calls?.locate).toBe(6)
+})
+
 test("after the search field opens, the run moves on to typing the query", async () => {
   const { device, did } = phone(true)
   const actor: Actor = {
@@ -1375,4 +1406,37 @@ test("after the search field opens, the run moves on to typing the query", async
   const result = await run({ actor, planner }, device, { goal: "Search for brightness", maxSteps: 4 })
   expect(did).toEqual(["tap 200 120", "type brightness"])
   expect(result.status).toBe("done")
+})
+
+test("starting a timer checks the countdown before another play button can start a second timer", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step: "step 1", step_text: "Tap the green start button", point: { x: 850, y: did.length ? 440 : 550 }, present_prob: 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap the green start button",
+  }
+  const result = await run({ actor, planner }, device, { goal: "Start a two minute timer", mode: "auto", maxSteps: 4 })
+  expect(did.filter(action => action.startsWith("tap"))).toHaveLength(1)
+  expect(result.status).toBe("done")
+})
+
+test("a new first step after scrolling can tap the row without another check", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => plan.includes("Tap Appearance")
+      ? answer({ step_text: "Tap Appearance", point: { x: 200, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+      : answer({ op: "SWIPE_DOWN", step_text: "Swipe down", confidence: did.length === 7 ? 0.001 : 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "1. Tap Appearance" : "1. Swipe down",
+  }
+  await run({ actor, planner }, device, { goal: "Find the theme", maxSteps: 9 })
+  expect(did.at(-1)).toBe("tap 200 300")
 })

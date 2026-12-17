@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
+  text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
+  mode. [Setup](README.md#skydive).
+
+- `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
+  and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
+  clicked late made the iPhone give up ("pairing took too long").
+
+- `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
+  is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
+  that only the person can make work, which an agent would then run again.
+
+- iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
+  where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
+  measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
+  not get there: it does not start unmeasured.
+
+- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
+  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
+  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
+  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
+
+## 0.2.21 · 2026-12-17
+
+- A new step after a change of plan no longer inherits the previous step's repeat count just because
+  both steps have the same number.
+
+- After starting a timer, a run checks the countdown before repeating the last step on another play button.
+
+- When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
+  to uncover it. A keyboard key or a Search tab stays in place when the page scrolls.
+
 - First steps say what comes next: with no phone yet and adb not installed, a task says to run `manina android
   setup` for an Android phone, instead of only to plug one in with USB debugging on; no iPhone paired says what
   `manina iphone pair` will ask on the iPhone (Settings > Bluetooth, then Screen Mirroring, about a minute); not
@@ -18,7 +50,6 @@
 - When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
 - Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
 - In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
-
 - Skydive by voice, for a page to use: a session started with `voice` on the server's API listens and speaks, and
   goes on from one thing said to the next until it is stopped. The page connects its microphone and speaker to the
   server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
@@ -48,6 +79,11 @@
   Store ("Open Play Store" failed every time on our test phone), Calendar, Photos, Mail, Maps, the Xiaomi app store,
   Feishu, DingTalk, Tencent Meeting, WeCom, WhatsApp, Telegram, Discord and TikTok by name, and an English name is
   also looked for under the Chinese names it stands for on a phone in Chinese.
+- Runs: the plan's next taps on one screen (the keys of a calculation) are found at once while the tap before them is
+  made, and tapped without asking the model for each: one locate for each instead of one act. Only lines that tap one
+  thing by its name, each another, none that sends, pays, deletes or posts, while each tap changes the screen only as
+  a key's press does. On our test Android phone, 37 × 48 took 21.8 s instead of 24.6 s (median of 5), each key after
+  the first 0 s of waiting for the model instead of 0.65 s.
 - iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
   place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
   8 taps of a calculation 8.6 s instead of 16.7 s.
@@ -77,6 +113,21 @@
   its plan written again after the third, as with two places in turn; on our test phone such a round went on for 7
   steps. Each step in `runs.jsonl` and `--json` also says where its time went: `aim_ms`, `do_ms`, `settle_ms`,
   `check_ms`, `replan_ms` ([data.md](docs/data.md)).
+- Agents can read the screen text after `run`, `find --tap` and `type`. Over MCP, a run ending in `needs` or
+  `max_steps` also returns the picture. When signed in, `tap --text` uses the model to find the label. Text
+  recognition is used when signed out. The phone skill, Hermes copy and command help describe the changes.
+- A plan can long press an icon or drag it onto another icon. The model locates the targets, Manina makes the
+  gesture once and the actor sees the steps that follow.
+- On iPhone a drag follows the item being moved and waits three seconds over its destination. If nothing moved,
+  Manina releases where it pressed.
+- A run follows the swipe direction in the plan and presses Home when the step calls for Home.
+- When the planner says it cannot continue, the run ends with `needs` and gives the reason. When a tap at the
+  bottom edge changes nothing, Manina scrolls to uncover the target once per plan step.
+- For navigation alone, a confident model answer can finish the run. Changes and questions still get a planner
+  check. Tapping empty space to close a menu no longer counts as a final action. After opening an app, Manina
+  waits for the page to settle before reading it.
+- Android reports refused input in `tap` and `manina doctor`, including on Android 6 and with a screen stream.
+  When adb finds no phone the error code is `no_phone`.
 - Runs: a plan line that says to go to the Home Screen ("Press Home") is made Home when the actor answers it with a
   tap, a press, a swipe or Back. On our test phone it was answered with taps at three places in a row, and the run
   went round for 40 seconds before Home was pressed; on our test 13 Pro it was answered with Back.

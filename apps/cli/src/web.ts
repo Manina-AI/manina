@@ -25,7 +25,7 @@ export async function hasPage(info: Pick<ServerInfo, "port">): Promise<boolean> 
 
 /** A page that does one thing: send the browser that opens it on to `url`. No script, and nothing else is asked for. */
 export function doorway(url: string): string {
-  if (!/^http:\/\/127\.0\.0\.1:\d+\/web\/#token=[0-9a-f]+$/.test(url)) throw new Error("not the address of the page")
+  if (!/^http:\/\/127\.0\.0\.1:\d+\/web\/(?:\?skydive)?#token=[0-9a-f]+$/.test(url)) throw new Error("not the address of the page")
   return `<!doctype html>\n<meta charset="utf-8">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="refresh" content="0; url=${url}">\n<title>Manina</title>\n<p><a href="${url}">Open Manina</a></p>\n`
 }
 
@@ -46,6 +46,17 @@ export async function openPage(info: Pick<ServerInfo, "port" | "token">, file?: 
   } catch {
     return "no"
   }
+  return launchPage(file, launch, patience)
+}
+
+/** Give the private file as the fallback, so even --no-open never prints the server credential. */
+export async function openSkydivePage(info: Pick<ServerInfo, "port" | "token">, skipLaunch: boolean, file = webDoor()) {
+  writePrivate(file, doorway(webAddress(info).replace("#", "?skydive#")))
+  const opened = skipLaunch ? "no" : await launchPage(file, launcher, 3000)
+  return { file, opened }
+}
+
+async function launchPage(file: string, launch: (file: string) => string[], patience: number): Promise<"yes" | "no" | "unknown"> {
   try {
     const started = Bun.spawn(launch(file), { stdio: ["ignore", "ignore", "ignore"] })
     const code = await Promise.race([started.exited, Bun.sleep(patience).then(() => undefined)])

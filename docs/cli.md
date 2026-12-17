@@ -65,7 +65,9 @@ for other steps. `manina iphone pair` names exactly what to choose: the name the
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
 computer there announced "Manina" first), with the names beside it not to choose (this Mac's own AirPlay, another
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
-config directory) runs on this computer, and says what to stop; `manina doctor` says the same. When no iPhone has
+config directory) runs on this computer, and says what to stop; `manina doctor` says the same. Run by an agent (no
+terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth off or not allowed for Manina, and
+says what the person has to do, instead of waiting for the window to close. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
 waiting, the window stays open up to ten minutes, and closes within 15 seconds once the command stops), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
@@ -77,7 +79,9 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt. Only the standalone
+   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt: `manina iphone pair`
+   says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
+   when it is not clicked soon ("pairing took too long"). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
@@ -468,6 +472,12 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal
   goes on from it ("multiply that by 2"), and cleared first only when it would spoil the result (an unfinished sum
   under a new calculation).
+- Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
+  that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
+  it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the
+  tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
+  screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
+  as it is.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
@@ -622,6 +632,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
+| `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
 | `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
