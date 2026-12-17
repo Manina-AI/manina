@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
+  to uncover it. A keyboard key or a Search tab stays in place when the page scrolls.
+
 - First steps say what comes next: with no phone yet and adb not installed, a task says to run `manina android
   setup` for an Android phone, instead of only to plug one in with USB debugging on; no iPhone paired says what
   `manina iphone pair` will ask on the iPhone (Settings > Bluetooth, then Screen Mirroring, about a minute); not
