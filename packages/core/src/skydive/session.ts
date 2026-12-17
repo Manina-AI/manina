@@ -133,7 +133,7 @@ export interface SessionOptions {
   signIn: CodexSignIn
   /** How the session goes, a line at a time, for server.log: states, kinds of message, counts. Never what was said or shown. */
   log?: (line: string) => void
-  /** Skydive listens and speaks: `hear` connects a microphone and a speaker. */
+  /** Skydive listens (and its voice is played, should it speak): `hear` connects a microphone and a speaker. */
   voice?: boolean
   /** How long a voice session goes on with no sound from a page, in ms: once one was there and went, and when none ever came (tests give their own). */
   patience?: { gone: number; none: number }
@@ -169,6 +169,11 @@ export class Session implements Media {
   hear?: (offer: string) => Promise<string>
   /** When the page's microphone was last heard (ms of this program's clock): a page that is there sends sound all the time, silence too. */
   private heardAt?: number
+  /** The page whose sound went up last: a page loaded again goes on from where the one before left off. */
+  private speaking?: VoiceLink
+  /** Packets of sound passed on: the page's up to Skydive, Skydive's down to the page. */
+  private voiceUp = 0
+  private voiceDown = 0
 
   constructor(private options: SessionOptions) {
     this.log = options.log ?? (() => {})
@@ -192,14 +197,24 @@ export class Session implements Media {
       this.mic = new MediaStreamTrack({ kind: "audio" })
       this.pc.addTransceiver(this.mic, { direction: "sendrecv" })
       this.pc.onTrack.subscribe((track) => {
-        if (track.kind === "audio") track.onReceiveRtp.subscribe((rtp) => this.link?.play(rtp))
+        if (track.kind !== "audio") return
+        track.onReceiveRtp.subscribe((rtp) => {
+          if (!this.voiceDown++) this.log("Skydive's voice is coming")
+          this.link?.play(rtp)
+        })
       })
       this.hear = async (offer) => {
         const link: VoiceLink = new VoiceLink(
           (rtp) => {
             if (this.link !== link) return
             this.heardAt = performance.now()
-            if (this.isReady && !this.over) this.mic!.writeRtp(rtp)
+            if (!this.isReady || this.over) return
+            // Skydive hears one voice: the sound of a new page continues the old one's numbering and clock.
+            if (this.speaking && this.speaking !== link) this.mic!.notifySourceChanged(rtp.header, { timestampStep: 960 })
+            if (this.speaking !== link) this.log("the page's sound goes to Skydive")
+            this.speaking = link
+            this.voiceUp++
+            this.mic!.writeRtp(rtp)
           },
           (up) => this.link === link && this.log(up ? "the page's microphone and speaker are connected" : "the page's connection ended"),
         )
@@ -365,7 +380,7 @@ export class Session implements Media {
           this.log(`video ${encoder.width} x ${encoder.height} of a ${width} x ${height} screen, first frame ${payloads.reduce((n, payload) => n + payload.length, 0)} bytes`)
           this.woke()
         }
-        if (count > 0 && count % (FPS * 30) === 0) this.log(`${count} frames sent`)
+        if (count > 0 && count % (FPS * 30) === 0) this.log(`${count} frames sent${this.mic ? `; sound: ${this.voiceUp} packets up, ${this.voiceDown} down` : ""}`)
       } catch (error) {
         // The phone's own words when it said why (mirroring ended, the stream stopped): they say what to do.
         return this.fail(codeOf(error) && error instanceof Error ? error.message : "The phone's screen was lost, or it turned.")

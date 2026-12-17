@@ -78,7 +78,8 @@ export async function skydive(api: Connection, out: Output, args: string[]): Pro
     for (let after = 0; !end; ) {
       const progress = await api.get<SkydiveProgress>(`/skydive/${started.id}?after=${after}&wait=20`)
       for (const event of progress.events) {
-        if (event.type !== "move") events.push(event)
+        // Where the pointer went, a drag's way and Skydive's marks are for a page to draw, not for the answer.
+        if (event.type !== "move" && event.type !== "path" && event.type !== "drawing") events.push(event)
         const words = line(event)
         if (words) out.say(words)
       }

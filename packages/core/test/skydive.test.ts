@@ -268,3 +268,47 @@ test("an iPhone's pointer goes where Skydive put it before the click comes, and 
   stop.abort()
   expect((await running).reason).toBe("stopped")
 })
+
+test("with confirm, an action waits for the person to confirm its step, and Skydive's marks are passed on to show", async () => {
+  const { device, did } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  let confirmed: string | undefined
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", confirm: true, confirmed: () => confirmed, notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  media.command("circle", { center: { x: 240, y: 520 }, radius: 40, text: "Settings" })
+  media.command("click", { button: "left", x: 100, y: 200 })
+  await Bun.sleep(200)
+  expect(did).toEqual([])
+  expect(events.find((e) => e.type === "drawing")).toMatchObject({ drawing: { shape: "circle", x: 240, y: 520, radius: 40, text: "Settings" } })
+  const asked = events.find((e) => e.type === "confirm")
+  expect(asked).toMatchObject({ type: "confirm", step: 1, label: "Tap (100, 200)" })
+  confirmed = asked?.type === "confirm" ? asked.code : undefined
+  await Bun.sleep(200)
+  expect(did).toEqual(["tap 100 200"])
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
+
+test("a click Skydive makes once it saw the iPhone's pointer get there is made, however long before the move was", async () => {
+  const { device, did } = phone()
+  device.hover = async (x, y) => void did.push(`hover ${x} ${y}`)
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Move to Settings, wait, then open it", notify: (event) => events.push(event), signal: stop.signal })
+  await Bun.sleep(20)
+  // The move was decided on a frame 3.5 s ago; the click on one now, with the pointer seen there.
+  const now = Date.now() / 1000
+  media.frames.unshift({ at: now - 3.5, picture: media.frames[0]!.picture })
+  media.command("move", { x: { absolute: 100 }, y: { absolute: 200 } }, now - 3.5)
+  await Bun.sleep(150)
+  await media.look()
+  media.command("click", { button: "left" })
+  await Bun.sleep(60)
+  expect(did).toEqual(["hover 100 200", "tap 100 200"])
+  expect(events.some((e) => e.type === "end")).toBe(false)
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+})
