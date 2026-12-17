@@ -6,6 +6,8 @@
   the pointer gets there. It was looked at only after the pointer's second or two of travel, taken as outdated, and
   left out: on our test iPhone 13 Pro, a task changed half-way to "open Calculator" stopped in Spotlight with the
   pointer on the icon.
+- Skydive: a safety check Skydive makes on an action is waited for, and the session goes on once it is allowed. It
+  ended the session at once: on our test Android phone, a search in a map app stopped before anything was typed.
 
 - Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
   once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;

@@ -81,6 +81,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
    * so it is not outdated by the time it is looked at, and the next action waits for the pointer to arrive.
    */
   let hovering: Promise<void> | undefined
+  /** When Skydive began checking an action for safety, while it does: the session waits for it, a minute at most. */
+  let checking: number | undefined
 
   const safe = () => {
     if (signal.aborted) throw new Stopped()
@@ -210,7 +212,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       safe()
       if (options.most !== undefined && actions >= options.most) return end("idle")
       // Skydive says when it is done, but not always: it is also done when it has stopped acting.
-      if (!live && performance.now() - since > (refreshes ? 8000 : actions ? 5000 : 18_000)) return end(actions ? "idle" : "nothing")
+      if (checking !== undefined && performance.now() - checking > 60_000) throw new Halt("Skydive's safety check did not end within a minute: stopped.")
+      if (!live && checking === undefined && performance.now() - since > (refreshes ? 8000 : actions ? 5000 : 18_000)) return end(actions ? "idle" : "nothing")
       const more = options.messages?.()
       if (more) {
         // A new text starts over: what was under way belonged to the old one.
@@ -240,6 +243,14 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       if (event.type === "lost") {
         // Whatever was under way is gone with what was dropped: every frame up to now is outdated.
         refreshTarget(SECONDS())
+        continue
+      }
+      if (event.type === "safety") {
+        // Skydive checks an action before it sends it, and goes on once it is allowed; it says what it does if not.
+        checking = event.checking ? performance.now() : undefined
+        since = performance.now()
+        if (event.checking) notify({ type: "notice", text: "Skydive is checking this action for safety." })
+        else if (event.outcome && event.outcome !== "allowed") notify({ type: "notice", text: `Skydive's safety check: ${event.outcome.replace(/_/g, " ")}.` })
         continue
       }
       const c: Command = event.command

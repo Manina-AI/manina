@@ -102,6 +102,10 @@ What a command comes to on the phone:
 | a swipe up from the bottom bar | Home | as swiped |
 | a drawing, a window of the computer's | left out | left out |
 
+Skydive checks some actions for safety before it sends them. The session waits for the check (a notice says so)
+and goes on once the action is allowed; when it is not, a notice says how the check came out, and Skydive goes on
+or ends as it decides. A check that lasts more than a minute stops the session.
+
 An iPhone's pointer takes a second or two to reach a place, where Skydive expects a computer's to be there at once.
 It is told so with the task, and a command it sent meanwhile on the old screen is dropped as above. When Skydive
 moves the pointer and nothing follows within 60 ms, the iPhone's pointer is taken there meanwhile, so the click

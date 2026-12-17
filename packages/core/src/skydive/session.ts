@@ -40,6 +40,8 @@ export type SessionEvent =
   | { type: "accepted" }
   /** More came down than was taken (the phone was busy with an action): what waited was dropped, all of it. */
   | { type: "lost" }
+  /** Skydive checks the next action for safety (`checking`), or is done with it, with how it came out ("allowed", "blocked"). */
+  | { type: "safety"; checking: boolean; outcome?: string }
 
 /** A frame that was sent: when it was taken (Unix seconds), and the picture. */
 export interface Sent {
@@ -274,7 +276,16 @@ export class Session implements Media {
             if (update?.op === "ready" && update.command && typeof update.command === "object") this.put({ type: "cmd", command: update.command, ntp: Number.isInteger(update.input_video_capture_ntp_ms) ? update.input_video_capture_ntp_ms : undefined })
           }
         } else if (tag === "input.accepted") this.put({ type: "accepted" })
-        else if (typeof tag === "string" && (tag.includes("safety") || tag.includes("guardian"))) this.fail("Skydive stopped for a safety check: look at the phone.")
+        // The service checks some actions before it lets them be made: the session waits for it, as Codex's does.
+        else if (tag === "computer.safety.started") {
+          this.log("safety check started")
+          this.put({ type: "safety", checking: true })
+        } else if (tag === "computer.safety.finished") {
+          // How it came out is said: a word from the service's short list, and the names of the fields, nothing else.
+          const outcome = [o.outcome, o.result, o.status, o.decision, o.safety?.outcome].find((word) => typeof word === "string" && /^[a-z_]{1,40}$/.test(word))
+          this.log(`safety check done${outcome ? `: ${outcome}` : ""} (fields: ${Object.keys(o).slice(0, 12).map((key) => key.slice(0, 30)).join(", ")})`)
+          this.put({ type: "safety", checking: false, ...(outcome ? { outcome } : {}) })
+        } else if (typeof tag === "string" && (tag.includes("safety") || tag.includes("guardian"))) this.fail("Skydive stopped for a safety check: look at the phone.")
       } catch {
         this.fail("Skydive sent something that could not be read: stopped.")
       }
