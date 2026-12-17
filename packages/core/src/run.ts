@@ -1450,7 +1450,9 @@ class Loop {
       // Once for a step of the plan: a scroll that moves the page also lets the next tap count as new, so a button at the
       // bottom that does nothing visible (Safari's reload on an error page) was scrolled for at every other step, and the
       // run went round reload and scroll until it was handed back (on our test phone, 43 steps).
-      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !keypadKey(this.forLine) && !this.coveredFor.has(this.forLine))
+      // Search can be a tab or the keyboard button. Neither moves when the page scrolls.
+      const fixed = keypadKey(this.forLine) || keyLine(this.forLine) || /^(?:tap |click |点击?\s*)["“「']?(?:search|搜索)["”」']?[.。]?$/i.test(this.forLine)
+      this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !fixed && !this.coveredFor.has(this.forLine))
       this.previous = this.action.action
       this.action = undefined
     }
