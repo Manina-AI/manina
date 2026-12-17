@@ -728,6 +728,9 @@ const ENDS: Record<RunStatus, Failure> = {
 /** The kind of each reason for handing a step back. */
 const WHY_KIND: Record<string, FailureCode> = { unsure: "unsure", offscreen: "offscreen", lost: "lost" }
 
+/** The account's model gave no plan when asked for one (want_plan): every plan goes to the planner from then on. */
+let wantPlanIgnored = false
+
 /** Run the task to its end. */
 export async function run(brain: Brain, device: Device, options: RunOptions): Promise<RunResult> {
   const loop = new Loop(brain, device, options)
@@ -1262,11 +1265,13 @@ class Loop {
    * short (simpleGoal); undefined when it gives none, and the planner is asked as before.
    */
   private async planByModel(shot: Shot): Promise<Tagged | undefined> {
-    if (!this.auto || !this.brain.actor.plans || this.brain.planner?.id !== "manina" || !simpleGoal(this.o.goal)) return undefined
+    if (wantPlanIgnored || !this.auto || !this.brain.actor.plans || this.brain.planner?.id !== "manina" || !simpleGoal(this.o.goal)) return undefined
     this.tally.count("act")
     try {
       const answer = await this.brain.actor.act({ goal: this.goal, shot, plan: "", history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal, wantPlan: true })
       this.tally.answered(answer)
+      // A server that does not write plans (no plan at all in its answer) is not asked again by this process.
+      if (answer.plan == null) wantPlanIgnored = true
       const lines = planLines(answer.plan ?? "")
       if (lines.length === 0 || isDonePlan(answer.plan!) || needsReason(answer.plan!)) return undefined
       const plan = keysApart(untagged(formatPlan(lines)))
