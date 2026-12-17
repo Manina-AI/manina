@@ -80,7 +80,7 @@ Skydive is told the phone is a computer: it moves a pointer, clicks, drags, pres
 frame of the video it was decided on (every frame carries its time). A command is carried out only when the screen
 is still as it was on that frame where it matters: nothing changed to speak of; or, for keys, the page is the same;
 or, for a place, what is around the place looks the same. Otherwise it is dropped, and once a newer frame has gone
-up Skydive is told to look again. So nothing lands on a page that has moved on, and nothing is done twice.
+up Skydive is normally told to look again. So nothing lands on a page that has moved on, and nothing is done twice.
 
 After an action, the screen is looked at until it shows a change: up to 0.78 s after Home, Back and the like, and up
 to 0.35 s after the input is over for the rest, since the phone's picture shows it a moment later (an Android phone's
@@ -107,6 +107,10 @@ What a command comes to on the phone:
 Skydive checks some actions for safety before it sends them. The session waits for the check (a notice says so)
 and goes on once the action is allowed; when it is not, a notice says how the check came out, and Skydive goes on
 or ends as it decides. A check that lasts more than a minute stops the session.
+
+If the screen changes and the allowed action is dropped, a text session includes the latest request when asking
+Skydive to look again. Voice carries audio without a transcript. To avoid replacing a spoken correction with
+an older instruction, the page asks you to repeat the request if needed and keeps listening.
 
 An iPhone's pointer takes a second or two to reach a place, where Skydive expects a computer's to be there at once.
 It is told so with the task, and a command it sent meanwhile on the old screen is dropped as above. When Skydive

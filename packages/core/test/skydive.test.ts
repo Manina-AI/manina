@@ -109,7 +109,7 @@ class FakeMedia implements Media {
   over = false
   error?: string
   texts: string[] = []
-  private queue: SessionEvent[] = []
+  readonly queue: SessionEvent[] = []
   constructor(private source: () => Promise<Uint8Array>) {}
   async open() {
     await this.look()
@@ -193,6 +193,28 @@ test("a click decided on a screen that has moved on since is not made: Skydive i
   expect(media.texts.at(-1)).toStartWith("The phone's screen changed")
   stop.abort()
   expect((await running).reason).toBe("stopped")
+})
+
+test.each([false, true])("a refresh after a safety check preserves the current request (voice: %s)", async (live) => {
+  const { device, did } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const messages = ["Open Clock instead"]
+  const running = control({ device, media, live, text: "Open Settings", messages: () => messages.shift(), notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  media.queue.push({ type: "safety", checking: true }, { type: "safety", checking: false, outcome: "allowed" }, { type: "lost" })
+  await Bun.sleep(650)
+  await media.look()
+  await Bun.sleep(150)
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+  expect(did).toEqual([])
+  if (live) expect(media.texts).toHaveLength(2)
+  else {
+    expect(media.texts).toHaveLength(3)
+    expect(media.texts[2]).toContain("Open Clock instead")
+    expect(media.texts[2]).not.toContain("Open Settings")
+  }
 })
 
 test("a voice session goes on after Skydive says it is done, and leaves out what a phone cannot do", async () => {
