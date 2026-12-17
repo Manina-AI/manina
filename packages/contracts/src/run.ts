@@ -20,6 +20,8 @@ export interface Step {
   /** Writing a plan before the model chose the action (the first plan, or one for a message), when it took any time. */
   plan_ms?: number
   act_ms: number
+  /** Of `act_ms`, what the model's server says it spent itself, when it says so: the rest is the network and the sign-in. */
+  act_server_ms?: number
   /**
    * The phone's part, where it was measured: finding and steering to the place (an iPhone's pointer moved and looked
    * for on the picture), and the action itself (the click, the press, the drag, the swipe, the typing). A phone that

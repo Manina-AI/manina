@@ -8,13 +8,13 @@
     "url": "https://github.com/Manina-AI/manina",
     "source": "github"
   },
-  "version": "0.2.20",
+  "version": "0.2.21",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "manina",
-      "version": "0.2.20",
+      "version": "0.2.21",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

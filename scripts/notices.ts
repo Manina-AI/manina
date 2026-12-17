@@ -46,6 +46,8 @@ export async function notices(metafiles: string[]): Promise<string> {
     .sort()
   // scrcpy's server is carried as a file and run on Android phones (native/android/README.md).
   parts.push(`scrcpy-server 3.3.3 (Apache-2.0), run on an Android phone for its screen and input\n\n${readFileSync(join(root, "native/android/LICENSE.scrcpy"), "utf8").trim()}`)
+  // The H.264 encoder of the video Skydive watches is carried as WebAssembly (packages/core/src/skydive/codec/).
+  parts.push(`minih264 (CC0-1.0), the H.264 encoder of the screen's video for Skydive\n\n${readFileSync(join(root, "packages/core/src/skydive/codec/LICENSE.minih264"), "utf8").trim()}`)
   // Bun's licence file lists what its runtime links, and is not installed with it.
   const bun = await fetch(`https://raw.githubusercontent.com/oven-sh/bun/bun-v${Bun.version}/LICENSE.md`)
   if (!bun.ok) throw new Error(`Bun ${Bun.version}'s licence: HTTP ${bun.status}`)

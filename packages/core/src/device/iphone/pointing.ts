@@ -168,9 +168,10 @@ export function movedShare(before: Gray, after: Gray): number {
  * Where the pointer shows anywhere below the top of the screen, in thousandths: the one pointer-sized disc that
  * differs between a picture taken with the pointer at `home` and one taken after it moved. `moving`: more than
  * the pointer and the AssistiveTouch button changed (a video, an animation), so nothing found there is trusted.
- * Undefined `at` when no such disc, or more than one, is there.
+ * Undefined `at` when no such disc, or more than one, is there. A disc at `away` (where the last aim left the pointer,
+ * the move starting from there) is the pointer that went from there, and is left out.
  */
-export function pointerAnywhere(before: Gray, after: Gray): { at?: [number, number]; moving: boolean } {
+export function pointerAnywhere(before: Gray, after: Gray, away?: [number, number]): { at?: [number, number]; moving: boolean } {
   if (before.width !== after.width || before.height !== after.height) return { moving: true }
   const { width: w, height: h } = before
   const top = Math.ceil(h * TOP)
@@ -220,7 +221,10 @@ export function pointerAnywhere(before: Gray, after: Gray): { at?: [number, numb
     const across = maxX + 1 - minX
     const down = maxY + 1 - minY
     if (across < w * 0.033 || across > w * 0.058 || Math.abs(across - down) > w * 0.009) continue
-    discs.push([((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)])
+    const disc: [number, number] = [((minX + maxX + 1) / 2) * (1000 / w), ((minY + maxY + 1) / 2) * (1000 / h)]
+    // Where the pointer was before (`away`, the place the last aim left it): the disc that went from there.
+    if (away && Math.max(Math.abs(disc[0] - away[0]) * w, Math.abs(disc[1] - away[1]) * h) / 1000 < w * AWAY_REACH) continue
+    discs.push(disc)
   }
   return discs.length === 1 ? { at: discs[0], moving: false } : { moving: false }
 }
