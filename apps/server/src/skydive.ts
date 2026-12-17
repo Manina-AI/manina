@@ -14,9 +14,14 @@ export interface LiveSkydive {
   id: string
   phone: string
   text: string
+  voice: boolean
   started: number
   events: SkydiveEvent[]
   end?: SkydiveEnd
+  /** A voice session's way to connect a microphone and a speaker (`SkydiveMedia.hear`). */
+  hear?: (offer: string) => Promise<string>
+  /** The frame last sent to Skydive, while the session goes on. */
+  frame: () => Uint8Array | undefined
   /** Texts sent after the task that the session has not taken yet. */
   messages: string[]
   stop: AbortController
@@ -28,7 +33,7 @@ export interface LiveSkydive {
 
 export interface SkydiveDeps {
   /** The session's connection to Skydive (tests give their own); `log`: where it says how it goes. */
-  media?: (device: DirectDevice, log: (line: string) => void) => Promise<SkydiveMedia>
+  media?: (device: DirectDevice, voice: boolean, log: (line: string) => void) => Promise<SkydiveMedia>
 }
 
 export class Skydives {
@@ -40,22 +45,23 @@ export class Skydives {
    * Starts a session on a phone that is held for it: `held` is let go when it ends. Refused before anything is
    * opened when no ChatGPT account is signed in.
    */
-  async start(given: { phone: string; device: DirectDevice; text: string; most?: number; held: Disposable }): Promise<LiveSkydive> {
+  async start(given: { phone: string; device: DirectDevice; text: string; voice?: boolean; most?: number; held: Disposable }): Promise<LiveSkydive> {
     const { device } = given
+    const voice = given.voice === true
     // Loaded now, not with the server: WebRTC is some megabytes that every other command would start with.
     const { skydive, SkydiveSession } = await import("@manina/core/skydive")
     const id = crypto.randomUUID()
-    const media = await (this.deps.media ?? (async (device, log) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn(), log })))(device, (line) => logLine(`skydive ${id.slice(0, 8)}: ${line}`))
+    const media = await (this.deps.media ?? (async (device, voice, log) => new SkydiveSession({ source: () => device.frame(), signIn: await codexSignIn(), voice, log })))(device, voice, (line) => logLine(`skydive ${id.slice(0, 8)}: ${line}`))
     for (const [id, old] of this.live) if (old.end && Date.now() - old.started > KEPT_MS) this.live.delete(id)
-    const live: LiveSkydive = { id, phone: given.phone, text: given.text, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve() }
+    const live: LiveSkydive = { id, phone: given.phone, text: given.text, voice, started: Date.now(), events: [], messages: [], stop: new AbortController(), waiting: [], over: Promise.resolve(), hear: media.hear && ((offer) => media.hear!(offer)), frame: () => media.frames.at(-1)?.picture }
     const notify = (event: SkydiveEvent) => {
       live.events.push(event)
       if (event.type === "end") live.end = event
       if (event.type !== "move") logLine(`skydive ${live.id.slice(0, 8)}: ${event.type === "acting" ? `${event.step} ${event.label}` : event.type === "done" ? `${event.step} done in ${event.ms} ms${event.effect ? "" : ", no change seen"}` : event.type === "end" ? `ended ${event.reason} after ${event.actions}${event.error ? `: ${event.error}` : ""}` : event.type === "notice" ? event.text : event.type}`)
       for (const done of live.waiting.splice(0)) done()
     }
-    logLine(`skydive ${live.id.slice(0, 8)}: on ${given.phone}: ${JSON.stringify(given.text)}`)
-    live.over = skydive({ device, media, text: given.text, notify, signal: live.stop.signal, messages: () => live.messages.shift(), most: given.most })
+    logLine(`skydive ${live.id.slice(0, 8)}: on ${given.phone}${voice ? ", by voice" : ""}: ${JSON.stringify(given.text)}`)
+    live.over = skydive({ device, media, text: given.text, notify, signal: live.stop.signal, messages: () => live.messages.shift(), most: given.most, live: voice })
       .catch((error) => notify({ type: "end", reason: "failed", actions: 0, error: error instanceof Error ? error.message : String(error) }))
       .then(() => media.close().catch(() => {}))
       .finally(() => given.held[Symbol.dispose]())
@@ -72,7 +78,7 @@ export class Skydives {
   }
 
   going(): SkydiveList {
-    return { sessions: [...this.live.values()].filter((live) => !live.end).map(({ id, phone, text, started }) => ({ id, phone, text, started })) }
+    return { sessions: [...this.live.values()].filter((live) => !live.end).map(({ id, phone, text, started, voice }) => ({ id, phone, text, started, ...(voice ? { voice } : {}) })) }
   }
 
   /** The events from the `after`th on: when there are none yet and it has not ended, waited for, `wait` ms at most. */
@@ -86,7 +92,7 @@ export class Skydives {
         signal?.addEventListener("abort", wake, { once: true })
       })
     }
-    return { id: live.id, phone: live.phone, text: live.text, started: live.started, events: live.events.slice(from), next: live.events.length, ...(live.end ? { end: live.end } : {}) }
+    return { id: live.id, phone: live.phone, text: live.text, ...(live.voice ? { voice: true } : {}), started: live.started, events: live.events.slice(from), next: live.events.length, ...(live.end ? { end: live.end } : {}) }
   }
 
   /** A text for the session to take next; false when it has ended. */

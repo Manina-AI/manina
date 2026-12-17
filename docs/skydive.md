@@ -52,7 +52,8 @@ command says so then.
 ## What goes where
 
 - The phone's screen goes to OpenAI (chatgpt.com) as video, 12 pictures a second, for as long as the session
-  lasts, with the task and what `skydive send` says. Whatever is on the screen in that time is in it.
+  lasts, with the task and what `skydive send` says. Whatever is on the screen in that time is in it. A
+  [voice](#voice) session sends what its microphone hears as well.
 - Nothing of a session goes to Manina's service, and none is kept in the history of runs. `server.log` gets one
   line per action (what it was and where, a typed text included), and how the connection went: its states, the
   kinds of message that came, the video's size. Never a sign-in, a picture or what Skydive said.
@@ -95,8 +96,40 @@ TypeScript. Nothing has to be installed for either, on any system Manina runs on
 
 For a client other than the CLI: `POST /skydive` (`text`, `phone`, `most`) starts a session and answers its `id`;
 `GET /skydive/ID?after=N&wait=SECONDS` gives the events from the Nth on (waiting when there are none yet) and `end`
-once it has ended; `POST /skydive/ID/message` (`text`) and `POST /skydive/ID/stop`; `GET /skydive` lists the
-sessions going on. The shapes are in `packages/contracts/src/skydive.ts`.
+once it has ended; `GET /skydive/ID/frame` is the frame last sent, as a picture; `POST /skydive/ID/message` (`text`)
+and `POST /skydive/ID/stop`; `GET /skydive` lists the sessions going on. The shapes are in
+`packages/contracts/src/skydive.ts`.
+
+## Voice
+
+A session started with `voice: true` listens and speaks. It needs no task: Skydive waits for what is said, does it,
+says `listening` when it is done, and goes on to the next thing said until the session is stopped. What it cannot
+do on a phone it leaves out with a notice, where a task's session stops. A text can still be sent to it.
+
+The microphone and the speaker are a browser's, since a terminal has neither. The page makes a WebRTC connection of
+its own to the server for them, and the server passes the sound on between the page and Skydive packet by packet
+(Opus, as both speak it), decoding nothing. So the browser does for it what it does for any call: the echo of
+Skydive's voice is cancelled from the microphone, and its sound is paced. In the page:
+
+```js
+const pc = new RTCPeerConnection()
+const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+for (const track of mic.getTracks()) pc.addTrack(track, mic)
+pc.ontrack = (event) => (audioElement.srcObject = event.streams[0])
+await pc.setLocalDescription(await pc.createOffer())
+await new Promise((done) => (pc.iceGatheringState === "complete" ? done() : (pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && done())))
+const { sdp } = await post(`/skydive/${id}/audio`, { sdp: pc.localDescription.sdp })   // 409: not a voice session
+await pc.setRemoteDescription({ type: "answer", sdp })
+```
+
+The offer is sent once the browser's addresses are in it, and answered with the server's: nothing is added later.
+A second offer for the same session replaces the first (the page was loaded again). The voice goes to OpenAI with
+the screen, for as long as the session lasts.
+
+A voice session nobody speaks to ends by itself, so the screen is not sent on and the phone is not kept: 10 s
+after the last sound from its page (a page that is there sends sound all the time, silence too; one loaded again
+is back well within that), and after a minute when no page ever connected. So the page keeps its microphone's
+track going while the session lasts: to mute, it turns the track off (`track.enabled = false`), and does not stop it.
 
 ## Tried, and not
 
@@ -112,5 +145,7 @@ sessions going on. The shapes are in `packages/contracts/src/skydive.ts`.
 - Tried on a Mac against a stand-in for the service (an answering WebRTC peer on the same computer), which the
   tests still do: the session opens, the video arrives there as H.264 that decodes, each frame with its time, a
   click sent down is tapped at the right place of the phone's frame, and the session ends when told.
+- Voice, tried against stand-ins only: sound sent by a stand-in for the page reaches the stand-in for the service,
+  and back; and the session ends once the page's sound has stopped. Not yet tried with a browser or the service.
 - Not yet tried: Android, an iPhone from a Windows PC, and Manina's own `openai-codex` sign-in in place of the
   Codex CLI's.

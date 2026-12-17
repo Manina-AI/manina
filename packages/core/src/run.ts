@@ -658,7 +658,7 @@ type Failure = { code: FailureCode; stage: Stage; errorClass?: ErrorClass; statu
  * type. The run ends there (on the real phone, with 抖音 not installed, the next plan opened TikTok, liked a video
  * there and the run ended done; with an emoji in the text, the same step was written again).
  */
-const NO_WAY = /shows no app named|keyboard cannot type/
+const NO_WAY = /shows no app named|is not on the phone|keyboard cannot type/
 const couldNot = (error: unknown): Failure => describeFailure(error, { code: "phone_couldnt", stage: "run.decide" })
 
 /** What ended a run that ends with nothing more to say. */

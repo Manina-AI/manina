@@ -82,6 +82,23 @@ test("without a stream, an app the table does not know is opened by its name in 
   expect(phone.open!("测试视频")).rejects.toThrow(UnsupportedError)
 })
 
+// On our test Android phone, "Open Play Store" with no Play Store said the raw adb command and went round six steps.
+test("an app whose packages are not on the phone is said to be not on the phone", async () => {
+  const { run } = fake(one, { "monkey -p com.android.vending": "** No activities found to run, monkey aborted.\n" })
+  const phone = await openAndroid("", run)
+  const error = await phone.open!("Play Store").catch((e: Error) => e)
+  expect([(error as Error).message, codeOf(error)?.code]).toEqual(["Play Store is not on the phone", "app_not_found"])
+  // Android 7 and later: monkey fails, its words not in adb's error; the package manager has no path for it.
+  const failing: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("monkey")) throw new Error("adb shell monkey: exit 252")
+    if (args.includes("pm")) throw new Error("adb shell pm path: exit 1")
+    return Buffer.from("")
+  }
+  const newer = await openAndroid("", failing)
+  expect(newer.open!("Play Store")).rejects.toThrow("Play Store is not on the phone")
+})
+
 test("a swipe goes over half the screen and lifts still moving, so a full-screen video feed turns to the next one", () => {
   const steps = swipeSteps("up", 1080, 1920, () => 0.5)
   const moves = steps.filter((step) => step.down)
