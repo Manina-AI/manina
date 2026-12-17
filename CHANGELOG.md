@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina run`: the planner writes every plan again, as in 0.2.21. A plan written by Manina's own model with its
+  first action (0.2.22's #477) is off by default until the model plans better; `MANINA_ACT_PLAN=1` turns it on. The
+  model's own gestures and keys are still taken. On our test iPhone, with the model's plans, 6 of 10 goals ended done
+  against 7 of 10 and several took longer ("Turn on dark mode" went round for 82 steps).
+
 - `manina run`: an app opened from a plan Manina's model wrote ("Open the Calculator app") is not opened a second time
   when the model's plan from the app's screen only opens it again ("Open Calculator"): the planner writes the plan
   from that screen then, as before the model wrote plans. On our test iPhone each such second open took 7 to 9 s.
