@@ -2,15 +2,15 @@
 
 ## Unreleased
 
-- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
-  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
-  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
-  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
-
 - iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
   where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
   measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
   not get there: it does not start unmeasured.
+
+- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
+  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
+  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
+  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
 
 ## 0.2.21 · 2026-12-17
 
