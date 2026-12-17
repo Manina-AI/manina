@@ -9,6 +9,9 @@
 - Skydive: a safety check Skydive makes on an action is waited for, and the session goes on once it is allowed. It
   ended the session at once: on our test Android phone, a search in a map app stopped before anything was typed.
 
+- `manina iphone pair --json` that ends without the phone mirroring answers `"status":"error"` with a code
+  (`bluetooth_permission`, `bluetooth_off`, `not_paired`, ...) and the words that say what to do, as the text does.
+  It answered `"status":"ok"` with nothing to read, so an agent took it as paired.
 - Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
   once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
   and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.

@@ -67,7 +67,7 @@ computer there announced "Manina" first), with the names beside it not to choose
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
 config directory) runs on this computer, and says what to stop; `manina doctor` says the same. Run by an agent (no
 terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth off or not allowed for Manina, and
-says what the person has to do, instead of waiting for the window to close. When no iPhone has
+says what the person has to do (with `--json`, as an error with its code), instead of waiting for the window to close. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
 waiting, the window stays open up to ten minutes, and closes within 15 seconds once the command stops), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be

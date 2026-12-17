@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { blockedScreen, doneLine, hintFor, mirrorHint, noteOf, notThese, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { blockedScreen, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
+import { Output } from "../src/output.ts"
 import { CONFIRM_PAIRING_SCRIPT } from "../../../packages/core/src/device/iphone/macos.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
@@ -235,4 +236,20 @@ test("state: the window closed while Manina may not use this Mac's Bluetooth: th
   const text = screen(view(phone({ ...waiting, bluetooth: "permission denied", pairingSeconds: 0 })))
   expect(text).toContain("Manina may not use this Mac's Bluetooth, so no iPhone could pair. System Settings → Privacy & Security → Bluetooth → turn on Terminal")
   expect(text).not.toContain("to open it again")
+})
+
+test("pair --json that ends without a phone is an error with its code and the words that say what to turn on", () => {
+  const lines: string[] = []
+  const log = console.log
+  console.log = (line: string) => void lines.push(line)
+  try {
+    expect(pairFailed(new Output(true), phone({ paired: false, keyboard: false, bluetooth: "permission denied" }), "bluetooth_permission", "Manina may not use this Mac's Bluetooth, so no iPhone could pair. System Settings → Privacy & Security → Bluetooth → turn on Terminal, then run `manina serve --stop` and `manina iphone pair demo` again.")).toBe(1)
+  } finally {
+    console.log = log
+  }
+  const answer = JSON.parse(lines[0]!)
+  expect(answer.status).toBe("error")
+  expect(answer.code).toBe("bluetooth_permission")
+  expect(answer.error).toContain("turn on Terminal")
+  expect(answer.data.bluetooth).toBe("permission denied")
 })
