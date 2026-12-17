@@ -456,6 +456,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   else the planner). If a different goal
   gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
   start where the phone is.
+- With automatic planning, if the next action would open the same app again or press Home for a third
+  time in a row, Manina checks the current screen against the goal first. It follows the remaining plan
+  or hands back when no check is left. This leaves your own steps (`--steps`) alone.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
   `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as

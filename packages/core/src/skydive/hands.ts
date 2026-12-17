@@ -18,6 +18,7 @@ export function deviceContext(device: Pick<DirectDevice, "source">): string {
   return (
     "You are controlling an Android phone through its touch screen. A click is a tap. Use Home to return to the Home Screen and Back to go back. " +
     "To open an app that is not visible, go Home and swipe up for the list of apps. There is no Spotlight and no keyboard shortcut: Esc is Back. " +
+    "A drag down from the top edge opens the notifications: to scroll, drag in the middle of the screen. " +
     "Do not repeat an action while the screen is changing. "
   )
 }
