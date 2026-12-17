@@ -21,10 +21,10 @@
   test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
   found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
   yet ([skydive.md](docs/skydive.md)).
-- Android and the iOS Simulator: opening an app the phone does not have ends the run at once with "<app> is not on
-  the phone", where the phone can tell (Android: none of the app's packages or names is there; the Simulator: no
-  installed app by that name). On our test Android phone, "Open Play Store" with no Play Store said the raw adb
-  command and went round six steps first. An iPhone already ends such a run when its search shows no app by the name.
+- Android ends a run at once with "<app> is not on the phone" when the stream finds neither a package nor a
+  matching app name. Without a stream, Manina can try another plan because the phone maker may use a different
+  package for the same app. The iOS Simulator now ends the run when no installed app matches the name, as an
+  iPhone already does.
 - Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
   the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
   phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
