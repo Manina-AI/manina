@@ -506,13 +506,11 @@ class Android implements Device {
    * An app the table in apps.ts knows is started by its package; with a stream, any other is looked for by the
    * start of its name as the phone shows it (also by the Chinese names an English one stands for: "Photos" is 相册
    * on a phone in Chinese), and without one by its name in the package names the phone has ("Test Feed" is
-   * ai.test.feed, "Instagram" com.instagram.android). Where the phone says it has none of them, it is not on the
-   * phone (app_not_found), said plainly; where nothing can be looked up by the name, it is not supported here.
+   * ai.test.feed, "Instagram" com.instagram.android). Only the stream can rule out an app by its displayed name.
    */
   async open(app: string, signal?: AbortSignal) {
     const packages = appPackages(app)
     const link = await this.stream()
-    const notOnPhone = () => coded(new Error(`${app.trim()} is not on the phone`), "app_not_found", "android.adb")
     if (link) {
       // Every package and every name answered "No app found": none of them is on the phone.
       let none = true
@@ -529,26 +527,24 @@ class Android implements Device {
         await link.changed(sent, 2500, signal)
         return
       }
-      throw none ? notOnPhone() : new UnsupportedError()
+      if (none) throw coded(new Error(`${app.trim()} is not on the phone`), "app_not_found", "android.adb")
+      throw new UnsupportedError()
     }
     if (packages.length === 0) packages.push(...(await this.packagesNamed(app, signal)))
-    if (packages.length === 0) throw new UnsupportedError()
     let last: unknown
-    let missing = 0
     for (const pkg of packages) {
       try {
         const out = await this.shell(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], signal)
         if (!NOT_THERE.test(out)) return
-        missing++
       } catch (error) {
         // Android 7 and later pass monkey's exit code on, and its words go with it only to stdout, which adb's error
         // leaves out (reproduced on our Android 13 test phone): the phone is asked whether the package is there.
         const there = NOT_THERE.test(String((error as Error)?.message)) ? false : await this.shell(["pm", "path", pkg], signal).then((out) => out.includes("package:"), () => false)
         if (there) last = error
-        else missing++
       }
     }
-    throw missing === packages.length ? notOnPhone() : last
+    // Another maker's Messages may have a different package. Let the planner look for it on screen.
+    throw last ?? new UnsupportedError()
   }
 
   /**
