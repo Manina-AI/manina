@@ -1221,6 +1221,13 @@ test("a key of a keypad at the bottom edge that changes nothing is not followed 
   expect(did).not.toContain("swipe up")
 })
 
+test("the Search button at the foot of the screen stays in place for a second tap", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: 'Tap "Search"', point: { x: 470, y: 1050 }, present_prob: 0.99 }), locate: nowhere }
+  const { device, did } = phone()
+  await run({ actor }, device, { goal: "Search for a book", steps: 'Tap "Search"', maxSteps: 2 })
+  expect(did).toEqual(["tap 470 1050", "tap 470 1050"])
+})
+
 // On our test iPhone a plan of the one line "Tap Next" tapped Next in a video editor, then Next on the caption page
 // that opened, which brought up the sheet to publish. The last step, tapped once with the screen changed, is checked.
 test("the plan's last step is not tapped again on the page it opened", async () => {
