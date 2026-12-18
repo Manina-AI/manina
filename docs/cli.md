@@ -162,7 +162,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
 - **Opening an app**, in a `manina run`, goes home (not again when the run has just gone there and nothing was
-  sent since), brings up Spotlight with Cmd+Space (or the Home Screen's
+  sent since: the Home Screen is used as it is, and Spotlight, which iOS 26 brings back on the way home after an
+  app opened from it, is typed into), brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin; for an
   app not Apple's with an English name that is not its pinyin, that name in either language: WeChat for 微信, Alipay,

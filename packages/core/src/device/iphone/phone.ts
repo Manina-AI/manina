@@ -2421,15 +2421,23 @@ export class IPhone implements Device {
     let cleared = 0
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
-      // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen), and the
-      // Home Screen read there: not Home again, which cost 1.5 s on our test 13 Pro before every app a run opened.
+      // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen): not Home
+      // again, which cost 1.5-2 s on our test 13 Pro before every app a run opened. Where it is read, the Home Screen
+      // is used as it is. Or it is Spotlight, which iOS 26 brings back on the way Home after an app opened from it:
+      // its own results under their headings, and its keyboard, are no app's text field, and the name is typed there
+      // (what is in the field is cleared first, as always).
       let shown: Uint8Array | undefined
       let read: Token[] = []
       if (attempt === 0 && this.homeSent === this.sent) {
-        await this.stillPicture()
         shown = await this.frame()
         read = await this.textOn(shown, signal)
-        if (!homeScreen(read)) shown = undefined
+        const found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
+        logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
+        if (found === "Spotlight") {
+          app = await this.named(app, shown, signal)
+          break
+        }
+        if (!found) shown = undefined
       }
       if (!shown) {
         // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
@@ -2510,6 +2518,7 @@ export class IPhone implements Device {
     for (let was: [number, number] | undefined; ; was = listed) {
       results = await this.textOn(await this.frame(), signal)
       const tile = hit(results)
+      if (tile) logLine(`open ${app}: Top Hit read after ${Date.now() - typed} ms, ${english ? "Return" : "tapped"}`)
       if (tile && english) return void (await this.input("key enter"))
       if (tile) return this.tapAt(Math.round(1000 * tile[0]), Math.round(1000 * tile[1]))
       listed = place(results)
@@ -3611,6 +3620,15 @@ export function topHit(tokens: Token[], app: string): [x: number, y: number] | u
   if (!tile) return undefined
   const kind = tokens.some((t) => /^(?:Apps?|应用|应用程序|Settings|设置)$/.test(t.text.trim()) && t.top > tile.top && t.top - tile.bottom < 0.03 && Math.abs(t.left - tile.left) < 0.06)
   return kind ? undefined : [(tile.left + tile.right) / 2, tile.top - 0.03]
+}
+
+/**
+ * Whether text read off a screen is Spotlight's, up with its keyboard: the headings of its results (Top Hit,
+ * Suggestions) at the left, over the keys.
+ */
+export function spotlightUp(tokens: Token[]): boolean {
+  const head = tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri 建议)$/.test(t.text.trim()))
+  return head && keyboardLanguage(tokens) !== undefined
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */
