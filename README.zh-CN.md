@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · [English](README.md) · 简体中文
+[manina.ai](https://manina.ai) · [English](README.md) · 简体中文 · [Tiếng Việt](README.vi.md)
 
 </div>
 
