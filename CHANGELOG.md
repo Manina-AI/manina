@@ -1,12 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.2.26 · 2026-12-18
 
+- Opening an app is faster. On the iPhone, a run that just went Home goes straight to Spotlight instead of going Home
+  again, and the app's own Top Hit is opened with Return (tapped with pinyin). With a live stream (the iPhone's
+  mirroring on a Mac, Android), the page after an open is looked at every 250 ms instead of 500 ms until it stands
+  still; a page that keeps moving is still waited for up to 3 s. On our test 13 Pro, opening an app went from 6.6 s to
+  2.9 s (median of 12), and on our Mi Note from 1.9 s to 1.4 s (#517).
+- iPhone: the pointer check runs as soon as the phone mirrors, not at the first command, so that command no longer
+  waits several seconds for it. A command that comes during the check still waits for it to pass (#518).
 - The server keeps its sign-in token renewed ahead of time, and its connection to the model open, for as long as it
   runs. Before, the token was renewed only when a call needed it, on that call's way, and the connection closed after
   30 minutes without a call. On our test iPhone, with the token made due every 90 s to try it, the first `find` after
   a pause took 0.74-0.87 s in the server before and 0.44-0.49 s now. In normal use the token falls due once an hour,
-  and a renewal over a new connection took 0.9-1.4 s on our test Mac.
+  and a renewal over a new connection took 0.9-1.4 s on our test Mac (#520).
+- Android: the video stream is kept through 30 idle minutes instead of 2, so the first command after a pause no longer
+  restarts it (about 1.5 s on our test phone, now about 0.35 s) (#521).
+- Agents: a `run` from `manina mcp` that ends because the computer is signed out or out of credit now says to stop and
+  tell the person, as `find_tap` does since 0.2.25, instead of "run again ... or find_tap" (#516).
 
 ## 0.2.25 · 2026-12-18
 
