@@ -8,11 +8,11 @@
 
 Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
-**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina)**
+**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro)**
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
-  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina"><img src="https://img.shields.io/badge/Try%20in%20Browser-manina.ai%2Fllm-111111?style=flat-square" alt="Try Manina-4B in Browser"></a>
+  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-en-badge"><img src="https://img.shields.io/badge/Try%20in%20Browser-manina.ai%2Fllm-111111?style=flat-square" alt="Try Manina-4B in Browser"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
   <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
@@ -32,7 +32,7 @@ Control one real phone or many with Manina's own phone-use model — sign in and
 
 ## Quickstart: locate an element in 5 lines
 
-Get an API key at [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina), then send a screenshot and a plain-language target to `POST /v1/locate`:
+Get an API key at [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-quickstart), then send a screenshot and a plain-language target to `POST /v1/locate`:
 
 ```python
 import base64, requests
@@ -43,6 +43,8 @@ print(r["point"] if r["on_screen"] else "not on screen")  # {'x': 1203, 'y': 330
 ```
 
 `point` is the tap point in the pixels of the screenshot you sent; don't tap when `on_screen` is `false`. $0.0003 per answered call, errors free, $0.10 signup credit. Full reference: [Locate API](https://manina.ai/docs/api-locate).
+
+Official testing plugins · [Appium](https://github.com/Manina-AI/appium-manina-plugin) · [uiautomator2](https://github.com/Manina-AI/uiautomator2-manina) · [WebdriverIO](https://github.com/Manina-AI/wdio-manina-service) · [Robot Framework](https://github.com/Manina-AI/robotframework-maninalibrary)
 
 ## Why Manina
 
@@ -63,7 +65,7 @@ Manina looks at a live video of the phone's screen, not at screenshots, and acts
 
 | Model | What it is | Links |
 |---|---|---|
-| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | The model your tasks run on: Locate & Act for live phone steps, served by your Manina account. | [Prices](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina) |
+| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | The model your tasks run on: Locate & Act for live phone steps, served by your Manina account. | [Prices](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-en-models) |
 | **Manina&#8209;4B&#8209;HD&#8209;1.0** | Open-weight 4B grounding model, single pass at a 1,280-token visual budget: **96.81%** on ScreenSpot-v2 mobile. | [🤗&nbsp;Weights](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## Install
@@ -282,7 +284,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 ## Manina family
 
 - **[ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent)**: the same agent on the iPhone itself, with a $7 ESP32-S3 board as its eyes (AirPlay) and hands (USB or Bluetooth HID), and an iPhone and Android app.
-- **[Playground](https://manina.ai/llm?ref=github-manina)**: run a task on an Android phone from the browser, over USB.
+- **[Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-en-playground)**: run a task on an Android phone from the browser, over USB.
 - **[Manina API](https://manina.ai/docs?ref=github-manina)**: the model behind Manina, for your own agent.
 
 ## Licence

@@ -8,11 +8,11 @@
 
 用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
-**[浏览器在线试玩 Manina-4B → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina)**
+**[浏览器在线试玩 Manina-4B → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)**
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
-  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-manina.ai%2Fllm-111111?style=flat-square" alt="浏览器在线试玩 Manina-4B"></a>
+  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-zh-badge"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-manina.ai%2Fllm-111111?style=flat-square" alt="浏览器在线试玩 Manina-4B"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
   <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
@@ -32,7 +32,7 @@
 
 ## 快速上手：5 行代码定位一个元素
 
-先在 [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina) 拿一个 API key，再把截图和一句话描述的目标发给 `POST /v1/locate`：
+先在 [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-quickstart) 拿一个 API key，再把截图和一句话描述的目标发给 `POST /v1/locate`：
 
 ```python
 import base64, requests
@@ -43,6 +43,8 @@ print(r["point"] if r["on_screen"] else "不在屏幕上")  # {'x': 1203, 'y': 3
 ```
 
 `point` 是点击位置，单位是你发送的截图的像素；`on_screen` 为 `false` 时不要点。每次成功应答 $0.0003，出错不收费，注册送 $0.10 额度。完整说明：[Locate API](https://manina.ai/zh/docs/api-locate)。
+
+官方测试插件 · [Appium](https://github.com/Manina-AI/appium-manina-plugin) · [uiautomator2](https://github.com/Manina-AI/uiautomator2-manina) · [WebdriverIO](https://github.com/Manina-AI/wdio-manina-service) · [Robot Framework](https://github.com/Manina-AI/robotframework-maninalibrary)
 
 ## 为什么用 Manina
 
@@ -63,7 +65,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 
 | 模型 | 是什么 | 链接 |
 |---|---|---|
-| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina) |
+| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-models) |
 | **Manina&#8209;4B&#8209;HD&#8209;1.0** | 开源权重的 4B grounding 模型，1,280 视觉 token 单次推理：ScreenSpot-v2 mobile **96.81%**。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## 安装
@@ -253,7 +255,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 ## Manina 全家
 
 - **[ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent)**：同一个 agent 跑在 iPhone 自己身上，一块 $7 的 ESP32-S3 板子当它的眼睛（AirPlay）和手（USB 或蓝牙 HID），配 iPhone 和 Android App。
-- **[Playground](https://manina.ai/llm?ref=github-manina)**：在浏览器里通过 USB 让 Android 手机跑任务。
+- **[Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-playground)**：在浏览器里通过 USB 让 Android 手机跑任务。
 - **[Manina API](https://manina.ai/docs?ref=github-manina)**：Manina 背后的模型，接进你自己的 agent。
 
 ## 许可证

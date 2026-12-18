@@ -420,6 +420,8 @@ jobs:
           bundle="manina-receiver-source-$version.tar.gz"
           test -s "release-assets/$bundle"
           {
+            echo '[Try the Manina Locate and Act APIs](https://manina.ai/llm?utm_source=github&utm_medium=release&utm_content=manina-en-notes)'
+            echo
             echo "## The AirPlay receiver's source"
             echo
             echo "The Mac and Windows archives carry the AirPlay receiver, \`native/receiver\` (\`native/receiver.exe\` on Windows), under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: [\`native/airplay/\`](https://github.com/$GITHUB_REPOSITORY/tree/v$version/native/airplay) of this repository at the tag \`v$version\`, with the UxPlay archive it builds. Each of these archives also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`README.md\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
