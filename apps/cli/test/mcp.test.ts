@@ -214,3 +214,24 @@ test("find_tap out of credit tells the agent to stop and tell the person, not to
   expect(result.isError).toBe(true)
   expect((result.content[0] as { text: string }).text).toContain("they add credit at manina.ai/account")
 })
+
+test("a run that ended out of credit or signed out stops with the same words as find_tap, not run again or find_tap", async () => {
+  // As `report` answers --json: the run's failure in data, the error a plain one with its code.
+  const runEnding = (status: string, failure: string) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
+    return out.fail(Object.assign(new Error(`${status} · 2 steps: ${failure}`), { code: failure }), { status, failure, steps: [] })
+  }
+  for (const steps of [undefined, "Open Settings"]) {
+    const credit = await callTool("run", { goal: "Open Settings", ...(steps ? { steps } : {}) }, runEnding("error", "out_of_credit"))
+    const text = (credit.content[0] as { text: string }).text
+    expect(credit.isError).toBe(true)
+    expect(text).toContain("they add credit at manina.ai/account")
+    expect(text).not.toContain("run again")
+  }
+  const out = await callTool("run", { goal: "Open Settings" }, runEnding("needs", "signed_out"))
+  expect((out.content[0] as { text: string }).text).toContain("Stop and ask the person to run `manina login`")
+  expect((out.content[0] as { text: string }).text).not.toContain("run again")
+  // Any other end goes on through the model, as before.
+  const other = await callTool("run", { goal: "Open Settings" }, runEnding("error", "model_unavailable"))
+  expect((other.content[0] as { text: string }).text).toContain("run again")
+})

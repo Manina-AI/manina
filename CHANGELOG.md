@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Agents: a `run` from `manina mcp` (with steps too) that ended because the computer is signed out or the account has
+  no credit left now ends with the same stop line as `find_tap` (sign in, or add credit at manina.ai/account, and tap at
+  x, y only if the person chooses to go on without the model). Before, it said to run again or use `find_tap`.
+
 ## 0.2.25 · 2026-12-18
 
 - Agents: when Manina's model cannot be used because the computer is signed out or the account has no credit left,
