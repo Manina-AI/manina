@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run: in an app just opened, the first plan is written while the first action there is made, not before it (on our
+  test 13 Pro and Mi Note it took 1.1-1.6 s with nothing done). `MANINA_PLAN_ALONG=0` waits for it as before.
 - Agents: a `run` from `manina mcp` (with steps too) that ended because the computer is signed out or the account has
   no credit left now ends with the same stop line as `find_tap` (sign in, or add credit at manina.ai/account, and tap at
   x, y only if the person chooses to go on without the model). Before, it said to run again or use `find_tap`.

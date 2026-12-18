@@ -459,8 +459,13 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Manina's
   model opens the app first, and the first plan is written once, from the app's own screen (by the actor, as above, or
   else the planner). If a different goal
-  gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
-  start where the phone is.
+  gets a plan that only opens an app, the planner writes the rest as soon as the app opens. The planner's plan there
+  is asked at the same time as the first action in the app, which the model chooses for the goal alone; a tap or a
+  swipe is made while the plan is written, and the run goes on from the plan's second line when that action was its
+  first (the target found where it was tapped), else from its first. A keypad's keys, or the same swipe again and
+  again, are done in order: an action that was not the plan's first has the planner look at the screen and write the
+  plan again. A goal that pays, sends, posts, deletes or confirms waits for its plan first, as does any first answer
+  that is not a tap or a swipe; `MANINA_PLAN_ALONG=0` always waits. Your own steps (`--steps`) start where the phone is.
 - With automatic planning, if the next action would open the same app again or press Home for a third
   time in a row, Manina checks the current screen against the goal first. It follows the remaining plan
   or hands back when no check is left. This leaves your own steps (`--steps`) alone.
