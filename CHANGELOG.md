@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- iPhone: after pointer measurement fails, repeating a coordinate tap checks the pointer again. A pointer moved
+  by another input could otherwise click the wrong control.
+
 ## 0.2.26 · 2026-12-18
 
 - Opening an app is faster. On the iPhone, a run that just went Home goes straight to Spotlight instead of going Home
