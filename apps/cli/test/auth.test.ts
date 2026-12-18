@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Connection } from "@manina/client"
 import type { AuthState } from "@manina/contracts"
-import { auth } from "../src/auth.ts"
+import { auth, Cancelled } from "../src/auth.ts"
 import { Output } from "../src/output.ts"
 
 const state: AuthState = {
@@ -42,4 +42,24 @@ test("a flag only other providers take, with no provider named, does not start t
     process.stdin.isTTY = tty
   }
   expect(posts).toEqual([])
+})
+
+test("Ctrl-C while the browser sign-in is awaited stops the server's wait and ends as Cancelled", async () => {
+  const deleted: string[] = []
+  const api = {
+    get: async (path: string) => (path === "/auth" ? state : { state: "waiting" }),
+    post: async () => ({ state: "waiting", attempt: 7, url: "https://manina.ai/cli/login" }),
+    delete: async (path: string) => void deleted.push(path),
+  } as unknown as Connection
+  const [log, error] = [console.log, console.error]
+  console.log = console.error = () => {}
+  try {
+    const waiting = auth(api, new Output(true), ["login", "--no-browser"])
+    await Bun.sleep(50)
+    process.emit("SIGINT")
+    await expect(waiting).rejects.toThrow(Cancelled)
+  } finally {
+    ;[console.log, console.error] = [log, error]
+  }
+  expect(deleted).toEqual(["/auth/manina/login?attempt=7"])
 })

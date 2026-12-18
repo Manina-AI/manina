@@ -3,7 +3,7 @@ import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
-import { auth } from "./auth.ts"
+import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
 import { feedback } from "./feedback.ts"
@@ -403,6 +403,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     }
     throw unknown(command)
   } catch (error) {
+    // The prompt said it was cancelled.
+    if (error instanceof Cancelled) return 130
     ran.failed = error
     return out.fail(error)
   }
