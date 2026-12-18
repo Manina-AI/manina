@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-- Agents: a `run` from `manina mcp` (with steps too) that ended because the computer is signed out or the account has
-  no credit left now ends with the same stop line as `find_tap` (sign in, or add credit at manina.ai/account, and tap at
-  x, y only if the person chooses to go on without the model). Before, it said to run again or use `find_tap`.
+- The server keeps its sign-in token renewed ahead of time, and its connection to the model open, for as long as it
+  runs. Before, the token was renewed only when a call needed it, on that call's way, and the connection closed after
+  30 minutes without a call. On our test iPhone, with the token made due every 90 s to try it, the first `find` after
+  a pause took 0.74-0.87 s in the server before and 0.44-0.49 s now. In normal use the token falls due once an hour,
+  and a renewal over a new connection took 0.9-1.4 s on our test Mac.
 
 ## 0.2.25 · 2026-12-18
 

@@ -4,7 +4,8 @@ import { VERSION } from "../version.ts"
  * The model's calls (locate, act, plan, diagnose) over one WebSocket kept open to the API (`/api/playground/ws`):
  * the same JSON bodies and answers as over HTTP, each frame with its own id, so no call waits for a connection or a
  * TLS handshake. On our test Mac a new connection to the API took 0.7-3.4 s, and up to 15 s, before the model's
- * 0.25 s. Only a long-lived process (the server) keeps one: an open socket keeps a process from ending.
+ * 0.25 s. Only a long-lived process (the server) keeps one: an open socket keeps a process from ending. The server
+ * keeps it for as long as it runs (`keepModelWarm`), however long nothing is asked.
  *
  * Whatever goes wrong with it, the call goes over HTTP: a socket that is not open yet, an API without the entry
  * (an older one answers 404), an upgrade refused, a socket that closed. A socket that failed to open is tried again
@@ -45,8 +46,6 @@ const TYPES: Record<string, string> = {
 
 /** How often an open socket is pinged: Cloudflare closes one that carried nothing for 100 s. */
 const PING_MS = 30_000
-/** A socket that carried no call for this long is closed (and opened again by the next call), in ms. */
-const IDLE_MS = 30 * 60_000
 /** A socket that failed to open is not tried again for this long, in ms: the calls go over HTTP meanwhile. */
 const RETRY_MS = 5 * 60_000
 
@@ -75,7 +74,8 @@ export class ModelSocket {
   private ws?: WebSocket
   private opening = false
   private failedAt = 0
-  private usedAt = Date.now()
+  /** The token the socket was opened with, or last handed over on it. */
+  private token = ""
   private ping?: ReturnType<typeof setInterval>
   private next = 0
   private waiting = new Map<string, { resolve: (a: SocketAnswer) => void; reject: (e: Error) => void }>()
@@ -92,10 +92,20 @@ export class ModelSocket {
     return path in TYPES
   }
 
-  /** Open the socket, in the background, unless it is open, opening, or failed a moment ago. */
+  /**
+   * Open the socket, in the background, unless it is open, opening, or failed a moment ago. Open already, with a token
+   * other than the one it holds: the new one is handed over on it (an "auth" frame), so the socket the API keeps is
+   * never one of an old token. Each call carries its own token as well.
+   */
   open(token: string): void {
-    this.usedAt = Date.now()
+    if (this.ws?.readyState === WebSocket.OPEN && token !== this.token) {
+      try {
+        this.ws.send(JSON.stringify({ id: "auth", type: "auth", authorization: "Bearer " + token }))
+        this.token = token
+      } catch {}
+    }
     if (this.ws || this.opening || Date.now() - this.failedAt < RETRY_MS) return
+    this.token = token
     this.opening = true
     const url = this.api.replace(/^http/, "ws") + "/api/playground/ws"
     let ws: WebSocket
@@ -110,7 +120,6 @@ export class ModelSocket {
     ws.onopen = () => {
       this.opening = false
       this.ping = setInterval(() => {
-        if (Date.now() - this.usedAt > IDLE_MS) return this.close()
         try {
           ws.send(JSON.stringify({ id: "ping", type: "ping" }))
         } catch {}
@@ -145,7 +154,6 @@ export class ModelSocket {
   call(path: string, body: unknown, token: string, capabilities: string, signal: AbortSignal): Promise<SocketAnswer> {
     const ws = this.ws
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new SocketLost(false))
-    this.usedAt = Date.now()
     const id = String(++this.next)
     return new Promise<SocketAnswer>((resolve, reject) => {
       const done = () => signal.removeEventListener("abort", stop)
