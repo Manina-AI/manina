@@ -481,6 +481,12 @@ export class IPhone implements Device {
   readonly aim = { corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }
   /** The time `point` took, all of it, in ms: what a step's record says aiming took (`aim_ms`). */
   aimMs = 0
+  /** The time measuring the pointer's travel took, all of it, in ms (a run's `calibrate_ms`). */
+  calibrateMs = 0
+  /** The time input waited for the phone to link again over Bluetooth, in ms (a run's `link_wait_ms`). */
+  get linkWaitMs(): number {
+    return this.radio.waitedMs
+  }
 
   private saved: Saved
   /** This phone's fields are the file's own (`firstIphone`): its id is "iphone", its receiver plain NAME. */
@@ -1747,6 +1753,7 @@ export class IPhone implements Device {
    * says which.
    */
   private async measure(budget?: number): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+    const started = Date.now()
     try {
       const measured = await this.measureOnce(budget)
       const { travel, seconds, off, before } = measured
@@ -1755,6 +1762,8 @@ export class IPhone implements Device {
     } catch (error) {
       logLine((error as Error).message)
       throw error
+    } finally {
+      this.calibrateMs += Date.now() - started
     }
   }
 

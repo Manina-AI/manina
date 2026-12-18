@@ -565,6 +565,8 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     phone_ms: c.phone_ms,
     act_calls: c.act_calls,
     step_ms_p50: c.step_ms_p50,
+    calibrate_ms: c.calibrate_ms,
+    link_wait_ms: c.link_wait_ms,
   } as const
 }
 
