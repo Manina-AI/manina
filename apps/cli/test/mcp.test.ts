@@ -212,5 +212,5 @@ test("find_tap out of credit tells the agent to stop and tell the person, not to
     return out.fail(new ServerError("out of credit: top up at manina.ai/account", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).toContain("Stop and tell the person to top up")
+  expect((result.content[0] as { text: string }).text).toContain("they add credit at manina.ai/account")
 })
