@@ -378,7 +378,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
 export function accountStop(failed: unknown): string {
   const code = failed === undefined ? undefined : commandFailure(failed).failure_code
   if (code === "signed_out") return "\n\nManina's model cannot be used: this computer is signed out. Stop and ask the person to run `manina login` (new accounts get free credits), then call this again. Tap at x, y only if they choose to go on without the model."
-  if (code === "out_of_credit") return "\n\nManina's model cannot be used: the Manina account has no credit left. Stop and tell the person: they add credit at manina.ai/account, signed in with the account this computer uses (\`manina doctor\` shows its balance), then you call this again. Tap at x, y only if they choose to go on without the model."
+  if (code === "out_of_credit") return "\n\nManina's model cannot be used: the Manina account has no credit left. Stop and tell the person: they add credit at manina.ai/account, signed in with the account this computer uses (`manina doctor` shows its balance), then you call this again. Tap at x, y only if they choose to go on without the model."
   return ""
 }
 
