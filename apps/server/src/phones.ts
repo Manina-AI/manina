@@ -334,6 +334,9 @@ export class Phones {
    */
   holdFor?: (device: Pick<Device, "id" | "verify">) => Promise<Disposable>
 
+  /** Set by whoever does the runs: whether a run or a command holds the phone `id` now. */
+  holding?: (id: string) => boolean
+
   /**
    * The name of the iPhone meant: `name` when given (one of this Mac's, or the first when there is none yet), else
    * the only paired one (the first when none has paired). Between several, none is guessed. A name that has not
@@ -372,6 +375,8 @@ export class Phones {
     const watched = () => {
       const status = phone.status()
       if (status.keyboard && !status.mirroring) this.allowReceiver()
+      // Mirroring with its keyboard and held by nothing: the pointer is checked now, so the first command need not wait for it.
+      if (status.keyboard && status.mirroring && !this.holding?.(phone.id)) phone.checkAhead()
       return status
     }
     const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => phone.pairingSeen())

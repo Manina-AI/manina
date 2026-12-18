@@ -110,3 +110,43 @@ test("once the receiver ended, the last picture it decoded is not taken for the 
   Object.assign(phone, { mirroring: false, video: { frame: async () => Uint8Array.of(1), reset: () => {} } })
   expect(codeOf(await phone.frame().catch((e: unknown) => e))?.code).toBe("mirroring_lost")
 })
+
+test("the pointer is checked as soon as the phone mirrors with its own device, once a session, and a command waits for that same check", async () => {
+  writeFileSync(file(), JSON.stringify({ phones: [{ name: "main", identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }] }))
+  const { phone } = phone_("main", undefined, { moves: true })
+  let points = 0
+  Object.assign(phone, { point: async () => void points++ })
+  phone.checkAhead()
+  // A command that comes meanwhile is given the check going on, not a second one.
+  const first = phone.verify()
+  expect(await first).toBe(true)
+  const one = points
+  expect(one).toBeGreaterThan(0)
+  phone.checkAhead()
+  expect(await phone.verify()).toBe(true)
+  expect(points).toBe(one)
+  // A device that has not passed a check yet is left to the pairing window's own checks.
+  const fresh = phone_("main", undefined, { fresh: true })
+  let moved = 0
+  Object.assign(fresh.phone, { point: async () => void moved++ })
+  fresh.phone.checkAhead()
+  await Bun.sleep(0)
+  expect(moved).toBe(0)
+  expect(fresh.denied).toEqual([])
+}, 20_000)
+
+test("a check ahead that misses is not made again in that session: the command checks, and is refused saying why", async () => {
+  writeFileSync(file(), JSON.stringify({ phones: [{ name: "main", identity: "02:00:00:00:00:01", owner: "A", phoneIp: "192.168.1.9" }] }))
+  const { phone, denied } = phone_("main", undefined)
+  let points = 0
+  Object.assign(phone, { point: async () => void points++ })
+  phone.checkAhead()
+  await expect(phone.verify()).rejects.toThrow()
+  const one = points
+  phone.checkAhead()
+  await Bun.sleep(0)
+  expect(points).toBe(one)
+  await expect(phone.verify()).rejects.toThrow()
+  expect(points).toBeGreaterThan(one)
+  expect(denied).toEqual([])
+}, 20_000)
