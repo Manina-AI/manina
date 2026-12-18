@@ -5,6 +5,8 @@
 - `manina` in a terminal takes the whole window again: what has happened is at the top, scrolled with the mouse wheel
   or PageUp and PageDown, and the box and the line under it stay at the bottom. Text picked with the mouse is copied.
   When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line.
+- `manina` in a terminal: leaving it prints all of what happened, not only the box and the line under it. A
+  `/login PROVIDER` cancelled with Esc or Ctrl+C comes back to the interface; it used to end `manina` there.
 - iPhone on Windows: when the PC's Bluetooth cannot show Manina to phones ("could not advertise: Aborted"), pairing
   says to turn Bluetooth off and on in Settings → Bluetooth & devices, and to restart the PC if it says so again.
   It used to say to run `manina serve --stop` and pair again, which starts the same helper and fails the same way.

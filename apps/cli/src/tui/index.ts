@@ -10,7 +10,7 @@
 import { Container, ProcessTerminal, ScrollView, TuiAltScreen, truncateToWidth, visibleWidth, VStack, type Component } from "@earendil-works/pi-tui"
 import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
-import { auth } from "../auth.ts"
+import { auth, Cancelled } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
 import { systemWords } from "../feedback.ts"
 import { newerRelease } from "../update.ts"
@@ -274,7 +274,10 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
     open,
     diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
     // A provider's sign-in asks its own questions, in the terminal as the command does.
-    login: (args) => auth(api, new Output(false), ["login", ...args]),
+    // A sign-in cancelled with Esc or Ctrl-C comes back here, as one that ended.
+    login: (args) => auth(api, new Output(false), ["login", ...args]).catch((error) => {
+      if (!(error instanceof Cancelled)) throw error
+    }),
   })
   const view = () => session.view
   // Text picked with the mouse is copied: on a Mac with pbcopy (Terminal.app does not take the terminal's own way).
@@ -385,6 +388,9 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   await left
   clearInterval(timer)
   await ui.terminal.drainInput?.(200)
+  // What has happened is printed into the terminal at its whole length: in the window's layout it has only the rows
+  // left over above the box, and none at all once the window is gone.
+  ui.setLayoutRoot(transcript)
   ui.stop()
   return 0
 }
