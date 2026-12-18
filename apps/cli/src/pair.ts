@@ -2,7 +2,7 @@
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once.
-import { allDone, connectSteps, currentStep, hintAfterMs, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, connectSteps, currentStep, hintAfterMs, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -148,6 +148,7 @@ export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">):
   if (bt === "powered off") return { code: "bluetooth_off", said: `${mac}'s Bluetooth is off, ${so}. ${step.what}, then run \`${v.retry}\` again.` }
   if (bt === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${here(v.mac)}'s Bluetooth, ${so}. ${step.what}, then run \`manina serve --stop\` and \`${v.retry}\` again.` }
   if (step.mark === "fail") return { code: "helper_missing", said: `${step.what[0]!.toUpperCase()}${step.what.slice(1)}.` }
+  if (v.mac?.windows && notAdvertised(bt)) return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not show Manina to phones (${bt}), ${so}. ${step.what}, then run \`${v.retry}\` again. If it says this again, restart this PC, then run it again.` }
   return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not be used (${bt}), ${so}. Run \`manina serve --stop\`, then \`${v.retry}\` again.` }
 }
 
