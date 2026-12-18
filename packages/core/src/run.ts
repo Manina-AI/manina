@@ -679,11 +679,13 @@ const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
 /**
  * After an app is opened, and before the planner checks the screen against the goal: how often the picture is looked
- * at again, and how many looks in a row must show the same page. At most OPENED_LOOKS x OPENED_LOOK_MS = 3 s; a page
- * that already holds still costs OPENED_STILL looks, 1 s.
+ * at again, and how many looks in a row must show the same page. At most OPENED_MS = 3 s; a page that already holds
+ * still costs OPENED_STILL looks, 1 s. From a live stream (`Device.live`) the looks come every OPENED_LIVE_MS: a
+ * still page costs 0.5 s, and one still moving (a splash screen, an app redrawing) is still waited for up to 3 s.
  */
 const OPENED_LOOK_MS = 500
-const OPENED_LOOKS = 6
+const OPENED_LIVE_MS = 250
+const OPENED_MS = 3000
 const OPENED_STILL = 2
 /**
  * Where an app's back button is, in thousandths of the screen: the top left. A tap there that left the page as it
@@ -1200,13 +1202,14 @@ class Loop {
 
   /**
    * After an app was opened, and before a check: pictures until OPENED_STILL looks in a row show the same page,
-   * OPENED_LOOKS at most (3 s on a phone), and the last one. A page that stays the same costs one more second.
+   * for OPENED_MS at most, and the last one.
    */
   private async stillShot(shot: Shot): Promise<Shot> {
     const started = Date.now()
     try {
-      for (let looks = 0, still = 0; looks < OPENED_LOOKS && still < OPENED_STILL; looks++) {
-        await Bun.sleep(this.o.pauses ? this.o.pauses.settle : OPENED_LOOK_MS)
+      const every = this.o.pauses ? this.o.pauses.settle : (await this.device.live?.(this.o.signal)) ? OPENED_LIVE_MS : OPENED_LOOK_MS
+      for (let looks = 0, still = 0; looks < OPENED_MS / (this.o.pauses ? OPENED_LOOK_MS : every) && still < OPENED_STILL; looks++) {
+        await Bun.sleep(every)
         const next = await makeShot(await this.device.frame(this.o.signal))
         still = screenMoved(shot, next) <= SAME_PAGE ? still + 1 : 0
         shot = next

@@ -393,6 +393,11 @@ class Android implements Device {
     return out.subarray(at)
   }
 
+  async live() {
+    const link = this.link && (await this.link)
+    return Boolean(link?.alive)
+  }
+
   /** Waits for the screen to stop changing after an action, at most `most` ms; without a stream, `most` ms. */
   async settle(most: number, signal?: AbortSignal) {
     const link = this.link && (await this.link)

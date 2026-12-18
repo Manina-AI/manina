@@ -167,6 +167,7 @@ export function createApp(options: AppOptions) {
   const runs = new Runs(deps)
   // A check an iPhone makes by itself while it pairs takes it as any use does.
   phones.holdFor = (device) => runs.hold(device)
+  phones.holding = (id) => runs.holding(id)
   /** The run a request names in its path. */
   const liveRun = (id: string) => {
     const live = runs.get(id)

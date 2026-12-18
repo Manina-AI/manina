@@ -161,7 +161,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   chevron, Back or 返回; never a word alone such as New), then
   tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
-- **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
+- **Opening an app**, in a `manina run`, goes home (not again when the run has just gone there and nothing was
+  sent since: the Home Screen is used as it is, and Spotlight, which iOS 26 brings back on the way home after an
+  app opened from it, is typed into), brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin; for an
   app not Apple's with an English name that is not its pinyin, that name in either language: WeChat for 微信, Alipay,
@@ -169,7 +171,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   taps the app itself in the results: its row under "Apps", or the Top Hit shown as a tile, or else its icon as
   located, never the one under "Settings" (the app's page in Settings has the same name and icon). With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
-  the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates). Where
+  the first result whatever it is, is pressed only when the Top Hit is the app's own tile and the keyboard is the
+  English one (on pinyin, Return puts the letters into the field), or where nothing can locate an icon (no model
+  that locates). Where
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
   back to it) or a text field of the app still in front: Escape first, which closes Spotlight, then the swipe up
   from the bottom edge.
