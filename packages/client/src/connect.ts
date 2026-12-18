@@ -44,6 +44,13 @@ export const hintAfterMs = (step: ConnectStep) => step.key === "mirroring" ? 5_0
 /** The Bluetooth helper is older than this Manina (`HELPER_OUTDATED` in the core). */
 const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth helper is older")
 
+/**
+ * Windows could not advertise the keyboard (the helper's "could not advertise: Aborted" and the like). The helper
+ * tries again by itself, so starting it again does not help; turning Bluetooth off and on does (the helper advertises
+ * again when it comes back on), and restarting the PC when that does not.
+ */
+export const notAdvertised = (bluetooth: string) => /could not (?:publish|advertise)|advertising stopped/.test(bluetooth)
+
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
 
@@ -84,6 +91,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
           : { key: "bluetooth", where, what: "Control Centre → Bluetooth → turn it on", mark: "now", pane: "bluetooth" }
         : bt === "permission denied"
           ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${app}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
+          : pc && notAdvertised(bt)
+            ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth off, then on again", mark: "now", aside: bt, stuck: "Still says so? Restart this PC." }
           : outdated(bt)
             ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
             : { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- iPhone on Windows: when the PC's Bluetooth cannot show Manina to phones ("could not advertise: Aborted"), pairing
+  says to turn Bluetooth off and on in Settings → Bluetooth & devices, and to restart the PC if it says so again.
+  It used to say to run `manina serve --stop` and pair again, which starts the same helper and fails the same way.
 - Run: a step that says where something should be ("Scroll down a little so General is clear of the Search bar")
   is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing.
 - Run with your own steps: an app asked for again right after it was opened is checked against the goal once, and

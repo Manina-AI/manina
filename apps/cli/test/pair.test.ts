@@ -254,6 +254,11 @@ test("pair --json that ends without a phone is an error with its code and the wo
   expect(answer.data.bluetooth).toBe("permission denied")
 })
 
+test("a PC whose Bluetooth could not advertise is told to turn Bluetooth off and on, not to restart the server again", () => {
+  const pc = { app: "Windows Terminal", windows: { name: "TEST-PC" } }
+  expect(bluetoothBlocked(view(phone({ paired: false, keyboard: false, bluetooth: "could not advertise: Aborted" }), { mac: pc }))?.said).toBe("This PC's Bluetooth could not show Manina to phones (could not advertise: Aborted), so no iPhone could pair. Settings → Bluetooth & devices → turn Bluetooth off, then on again, then run `manina iphone pair demo` again. If it says this again, restart this PC, then run it again.")
+})
+
 test("an iPhone paired before and not connected, with Bluetooth not allowed: the pairing stops and names the setting", () => {
   const away = phone({ keyboard: false, bluetooth: "permission denied" })
   expect(bluetoothOff(away)).toBe(true)
