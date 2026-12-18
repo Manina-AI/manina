@@ -550,9 +550,10 @@ test("a goal that begins by opening an app: the actor opens it, and the planner 
   const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE: No events" : '1. Tap "20"') }
   const result = await run({ actor, planner }, device, { goal: "Open Calendar, go to January 20, 2027, and tell me what is scheduled that day.", maxSteps: 10 })
   expect(result.status).toBe("done")
-  // Home, the open the actor chose with no plan asked for, then one plan from Calendar's screen.
+  // Home, the open the actor chose with no plan asked for, then one plan from Calendar's screen, written while the
+  // first action there (chosen for the goal) is made.
   expect(asked.filter((a) => a === "plan")).toHaveLength(1)
-  expect(shown.slice(0, 2)).toEqual(["1. Open Calendar", '1. Tap "20"'])
+  expect(shown.slice(0, 3)).toEqual(["1. Open Calendar", "1. Open Calendar, go to January 20, 2027, and tell me what is scheduled that day.", '1. Tap "20"'])
   expect(did.slice(0, 2)).toEqual(["home", "open Calendar"])
 })
 
@@ -1410,7 +1411,76 @@ test("when the first plan only opens an app, plan the next action from its scree
   const result = await run({ actor, planner }, device, { goal: "Work out 3 in the Calculator app", mode: "auto", maxSteps: 10 })
   expect(result.status).toBe("done")
   expect(asked).toEqual(["plan", "plan", "check"])
-  expect(shown).toEqual(["1. Open Calculator", "1. Tap 3", "1. Tap 3"])
+  expect(shown).toEqual(["1. Open Calculator", "1. Work out 3 in the Calculator app", "1. Tap 3"])
+})
+
+// On our test 13 Pro and Mi Note, the first plan in an app just opened took 1.1-1.6 s before any action there. It is
+// asked with the first action, and that action is made while it is written.
+test("the first plan in the app is written while the first action there is made, and the run goes on from its second line", async () => {
+  const { device, did } = phone(true)
+  const order: string[] = []
+  let acted!: () => void
+  const actAsked = new Promise<void>((resolve) => (acted = resolve))
+  const shown: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Settings" }), answer({ point: { x: 100, y: 300 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => (shown.push(plan), shown.length === 2 && (order.push("act"), acted()), script.shift()!),
+    locate: async () => ({ point: { x: 102, y: 305 }, on_screen: true, present_prob: 0.9 }),
+  }
+  const asked: string[] = []
+  const planner: Planner = {
+    id: "p",
+    sees: true,
+    plansSeeing: true,
+    plan: async ({ ask }) => {
+      asked.push(ask.kind)
+      if (ask.kind === "check") return "DONE"
+      if (asked.length === 1) return "1. Open Settings"
+      order.push("plan asked")
+      await Promise.race([actAsked, new Promise((r) => setTimeout(r, 1000))])
+      order.push("plan written")
+      return "1. Tap Wi-Fi\n2. Tap the Wi-Fi switch"
+    },
+  }
+  const result = await run({ actor, planner }, device, { goal: "Turn on Wi-Fi in the Settings app", mode: "auto", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(order).toEqual(["plan asked", "act", "plan written"])
+  expect(did).toEqual(["open Settings", "tap 100 300"])
+  // The tap was the plan's first line: the model is shown the second.
+  expect(shown).toEqual(["1. Open Settings", "1. Turn on Wi-Fi in the Settings app", "1. Tap the Wi-Fi switch"])
+})
+
+// A keypad's keys are tapped in order: a first key that was not the plan's first would stay on the display, and the
+// plan's own keys add to it. The planner looks at the screen and writes the plan again.
+test("a first action in the app that is not the plan's first key: the planner writes the plan again from the screen", async () => {
+  const { device } = phone(true)
+  const shown: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Calculator" }), answer({ point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: async () => ({ point: { x: 400, y: 500 }, on_screen: true, present_prob: 0.9 }) }
+  const asked: string[] = []
+  const planner: Planner = {
+    id: "p",
+    sees: true,
+    plansSeeing: true,
+    plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.why === "opened" ? "1. Tap AC\n2. Tap 3\n3. Tap +\n4. Tap 4\n5. Tap =" : ask.kind === "check" ? "DONE" : asked.length === 1 ? "1. Open Calculator" : "1. Tap 3\n2. Tap +\n3. Tap 4\n4. Tap ="),
+  }
+  const result = await run({ actor, planner }, device, { goal: "Work out 3 + 4 in the Calculator app", mode: "auto", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(asked.slice(0, 3)).toEqual(["plan", "plan", "check opened"])
+  expect(shown.slice(1, 3)).toEqual(["1. Work out 3 + 4 in the Calculator app", "1. Tap AC"])
+})
+
+// A goal that sends: its steps that send are asked about by the plan's tags, so the plan is waited for first.
+test("a goal that sends: no action in the app before its plan is written", async () => {
+  const { device } = phone(true)
+  const shown: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Messages" }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : asked.length === 1 ? "1. Open Messages" : "1. Tap Mom\n2. Type hi\n3. Tap Send") }
+  await run({ actor, planner }, device, { goal: "Send hi to Mom in the Messages app", mode: "auto", maxSteps: 6 })
+  expect(shown.slice(0, 2)).toEqual(["1. Open Messages", "1. Tap Mom\n2. Type hi\n3. Tap Send"])
 })
 
 // Keys of a calculator (each press changes the screen a little): the keys after the first are found on its screen at
