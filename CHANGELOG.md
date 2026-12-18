@@ -1,14 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Usage stats: a task's `run_ended` says how long the iPhone spent measuring its pointer's travel (`calibrate_ms`) and
+  waiting for Bluetooth to link again after a drop (`link_wait_ms`), so a slow step can be told apart from a slow
+  model or phone. Times only, as the other `_ms` fields.
+
 ## 0.2.24 · 2026-12-18
 
 - Agents: when Manina's model cannot be used because the computer is signed out or the account has no credit left,
   `manina mcp` tells the agent to stop and tell the person (sign in, or top up), and to tap at x, y only if the person
   chooses to go on without the model. `manina doctor` says the same. Before, `doctor` said only that "the direct
   commands still work", and the MCP instructions named a signed-out account as the time to tap at x, y.
-- Usage stats: a task's `run_ended` says how long the iPhone spent measuring its pointer's travel (`calibrate_ms`) and
-  waiting for Bluetooth to link again after a drop (`link_wait_ms`), so a slow step can be told apart from a slow
-  model or phone. Times only, as the other `_ms` fields.
 - `manina` in a terminal takes the whole window again: what has happened is at the top, scrolled with the mouse wheel
   or PageUp and PageDown, and the box and the line under it stay at the bottom. Text picked with the mouse is copied.
   When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line (#509).
