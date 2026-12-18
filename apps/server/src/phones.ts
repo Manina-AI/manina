@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -63,12 +63,39 @@ export class SeveralError extends Error {
   }
 }
 
-/** The phone cannot be used yet, and why, as a kind. */
+/** The phone cannot be used yet, and why, as a kind; `retryAfter`: seconds before asking again is worth it. */
 export class NotReadyError extends Error {
-  constructor(why: FailureCode, message: string) {
+  constructor(why: FailureCode, message: string, readonly retryAfter?: number) {
     super(message)
     coded(this, why, "phones.ready")
   }
+}
+
+/**
+ * No iPhone paired yet: the command that pairs one, and what it will ask on the iPhone, so that a first try knows
+ * what is coming.
+ */
+export function notPaired(pair = "manina iphone pair"): string {
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${BLUETOOTH_NAME}”, then Screen Mirroring), about a minute in all`
+}
+
+/** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
+export function notMirroring(receiver: string): string {
+  return `the iPhone is not mirroring: on the iPhone, open Control Centre > Screen Mirroring and choose “${receiver}” (the iPhone on the same Wi-Fi as ${THIS_COMPUTER}). Not listed there: \`manina doctor\` says why`
+}
+
+/**
+ * Why no Android phone can be used, when adb or the phone says so: the code of adb's own failure to list them (adb
+ * missing, its server not started, another adb in the way), else a phone that has not allowed this computer or is
+ * offline, else another adb seen lately; undefined when none is plugged in.
+ */
+export function androidKept(devices: DeviceInfo[], failed?: unknown, otherAdb = otherAdbLately()): FailureCode | undefined {
+  const code = failed === undefined ? undefined : codeOf(failed)?.code
+  if (code && code !== "adb_failed") return code
+  const state = (s: string) => devices.some((d) => d.platform === "android" && d.state === s)
+  if (state("unauthorized") || state("no permissions")) return "unauthorized"
+  if (state("offline")) return "offline"
+  return otherAdb ? "adb_version_mismatch" : undefined
 }
 
 /** What an iPhone still lacked, as a kind. */
@@ -84,6 +111,14 @@ export function missing(s: IPhoneStatus): Missing {
   if (!s.keyboard) return s.stage.startsWith("turned away") ? "other_device" : "bluetooth_not_connected"
   if (!s.mirroring) return "not_mirroring"
   return "none"
+}
+
+/** This computer's Bluetooth turned off or not allowed for Manina, as a code and the one thing that fixes it. */
+export function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
+  const windows = process.platform === "win32"
+  if (bluetooth === "powered off") return { code: "bluetooth_off", said: `${THIS_COMPUTER}'s Bluetooth is off, so the iPhone cannot connect: turn it on (${windows ? "Settings → Bluetooth & devices" : "Control Centre → Bluetooth"}), and the iPhone links again once it is unlocked near ${THIS_COMPUTER}` }
+  if (bluetooth === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${THIS_COMPUTER}'s Bluetooth, so the iPhone cannot connect: in System Settings → Privacy & Security → Bluetooth, turn on the app Manina runs in, then run \`manina serve --stop\`` }
+  return undefined
 }
 
 /** What the helper said of this computer's Bluetooth, as one of RADIO_STATES: never its own words. */
@@ -110,10 +145,13 @@ export interface ToldFacts {
 export const GONE_MS = 45_000
 /**
  * A command that finds an iPhone's Bluetooth not connected again within this long of the last one that did waits
- * LINK_BACK_MS for it before it fails, in ms: a script or an agent that tries again at once is slowed to one failure
- * per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once.
+ * for it before it fails, in ms: LINK_BACK_MS the first time, twice as long each time after, up to
+ * ASKED_AGAIN_MAX_TIMES × LINK_BACK_MS (8, 16, 32 s). A script or an agent that tries again at once is slowed to
+ * one failure per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once, and
+ * each failure says how long the next call waits.
  */
 export const ASKED_AGAIN_MS = 60_000
+const ASKED_AGAIN_MAX_TIMES = 4
 /**
  * How long after an iPhone is first held (the server started, or a command started it) its Bluetooth link is waited
  * for before it has come up once, in ms. The phone links by itself within seconds of the helper starting (1.5–2 s on
@@ -296,6 +334,9 @@ export class Phones {
    */
   holdFor?: (device: Pick<Device, "id" | "verify">) => Promise<Disposable>
 
+  /** Set by whoever does the runs: whether a run or a command holds the phone `id` now. */
+  holding?: (id: string) => boolean
+
   /**
    * The name of the iPhone meant: `name` when given (one of this Mac's, or the first when there is none yet), else
    * the only paired one (the first when none has paired). Between several, none is guessed. A name that has not
@@ -334,6 +375,8 @@ export class Phones {
     const watched = () => {
       const status = phone.status()
       if (status.keyboard && !status.mirroring) this.allowReceiver()
+      // Mirroring with its keyboard and held by nothing: the pointer is checked now, so the first command need not wait for it.
+      if (status.keyboard && status.mirroring && !this.holding?.(phone.id)) phone.checkAhead()
       return status
     }
     const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => phone.pairingSeen())
@@ -577,11 +620,22 @@ export class Phones {
   }
 
   async list(): Promise<DeviceList> {
+    return (await this.listed()).list
+  }
+
+  /**
+   * `list`, and why no Android phone can be used when it is adb's or the phone's to say, for the usage stats: adb
+   * missing, its server not started, another adb in the way, the computer not allowed, the phone offline.
+   */
+  private async listed(): Promise<{ list: DeviceList; android?: FailureCode }> {
     const problems: string[] = []
+    let failed: unknown
     const devices = await androidDevices().catch((error) => {
       problems.push("android: " + (error as Error).message)
+      failed = error
       return [] as DeviceInfo[]
     })
+    const android = androidKept(devices, failed)
     // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
     if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
     devices.push(...(await simulators()))
@@ -606,9 +660,9 @@ export class Phones {
           problems.push(`${id}: ` + (error as Error).message)
         }
       }
-      return { devices, problems, mac: await this.mac(statuses) }
+      return { list: { devices, problems, mac: await this.mac(statuses) }, android }
     }
-    return { devices, problems }
+    return { list: { devices, problems }, android }
   }
 
   /**
@@ -618,7 +672,7 @@ export class Phones {
    */
   anyIphones(): { phone: string; device?: Device; why?: string }[] {
     const paired = iphoneHost() ? pairedIphones() : []
-    if (!paired.length) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`manina iphone pair\``)
+    if (!paired.length) throw new NotReadyError("not_paired", notPaired())
     return paired.map((name) => {
       const phone = paired.length === 1 ? "iphone" : `iphone:${name}`
       try {
@@ -646,12 +700,13 @@ export class Phones {
     if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
     if (kind === "simulator") return openSimulator(id)
     if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
-    const android = await androidDevices().catch(() => [] as DeviceInfo[])
+    let noAdb = false
+    const android = await androidDevices().catch((error: unknown) => ((noAdb = codeOf(error)?.code === "adb_not_found"), [] as DeviceInfo[]))
     if (android.some((phone) => phone.state === "device")) return openAndroid("")
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
     // A Mac or PC with no iPhone paired yet and no Android phone plugged in: an iPhone user is not sent to set up adb.
     if (!hostsIphone() && iphoneHost() !== undefined && !android.length) {
-      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or plug in an Android phone with USB debugging on`)
+      throw new NotReadyError("not_paired", `no phone: pair an iPhone with \`manina iphone pair\`, or ${noAdb ? "for an Android phone run `manina android setup` (adb is not installed here), then plug it in with USB debugging on" : "plug in an Android phone with USB debugging on"}`)
     }
     if (!hostsIphone()) return openAndroid("")
     return this.ready()
@@ -665,10 +720,11 @@ export class Phones {
     if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
-      const { devices, problems } = await this.list()
+      const { list: { devices, problems }, android } = await this.listed()
       const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
       if (names.length > 1) throw new SeveralError(names)
-      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), "no_phone", "phones.pick")
+      // No phone: counted as what kept the Android phone out when adb or the phone said so (adb missing, not allowed…).
+      if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), android ?? "no_phone", "phones.pick")
       chosen = names[0]!
     }
     const [kind, id] = phoneSpec(chosen)
@@ -700,14 +756,29 @@ export class Phones {
   /** How long a command waits for a link that just dropped: LINK_BACK_MS, shorter in tests. */
   linkBackMs = LINK_BACK_MS
 
-  /** When a command last found each iPhone, by name, not connected over Bluetooth. */
-  private notConnected = new Map<string, number>()
+  /** When a command last found each iPhone, by name, not connected over Bluetooth, and how many did so in a row. */
+  private notConnected = new Map<string, { at: number; times: number }>()
 
-  /** Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS). */
-  private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
+  /** How long a command waits for Bluetooth after `times` commands in a row found it not connected, in ms. */
+  private backoff(times: number): number {
+    return this.linkBackMs * Math.min(ASKED_AGAIN_MAX_TIMES, 2 ** (times - 1))
+  }
+
+  /** The last failures in a row, when the last was within ASKED_AGAIN_MS. */
+  private lastNotConnected(name: string): { at: number; times: number } | undefined {
     const last = this.notConnected.get(name)
-    if (status.keyboard || !status.paired || status.bluetooth !== "powered on" || last === undefined || Date.now() - last >= ASKED_AGAIN_MS) return status
-    for (const until = Date.now() + this.linkBackMs; !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    return last && Date.now() - last.at < ASKED_AGAIN_MS ? last : undefined
+  }
+
+  /**
+   * Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS),
+   * whatever this computer's Bluetooth says. A script that asks again and again while it is off is slowed as much as
+   * one that asks while the phone is away.
+   */
+  private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
+    const last = this.lastNotConnected(name)
+    if (status.keyboard || !status.paired || !last) return status
+    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
 
@@ -715,13 +786,20 @@ export class Phones {
     const named = this.named(name)
     const phone = this.hold(named)
     const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
+    const times = (this.lastNotConnected(named)?.times ?? 0) + 1
     if (status.keyboard) this.notConnected.delete(named)
-    else this.notConnected.set(named, Date.now())
+    else this.notConnected.set(named, { at: Date.now(), times })
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
-    if (!status.paired) throw new NotReadyError("not_paired", `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\``)
+    if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). This needs the person: they unlock the iPhone near ${THIS_COMPUTER} and it links again by itself. Trying again before that fails the same way: ask them, then check with \`manina iphone status\``)
-    if (!status.mirroring) throw new NotReadyError("not_mirroring", `the iPhone is not mirroring: in Control Centre, choose Screen Mirroring > ${status.receiver}`)
+    if (!status.keyboard) {
+      const wait = Math.round(this.backoff(times) / 1000)
+      // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
+      const off = radioBlocked(status.bluetooth)
+      if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
+      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
+    }
+    if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone

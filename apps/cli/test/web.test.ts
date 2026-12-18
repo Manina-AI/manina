@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createApp, webAddress } from "@manina/server"
-import { hasPage, openPage } from "../src/web.ts"
+import { hasPage, openPage, openSkydivePage } from "../src/web.ts"
 
 const dir = mkdtempSync(join(tmpdir(), "manina-web-"))
 const info = { port: 4096, token: "0123abcdef" }
@@ -49,3 +49,9 @@ test("a server from before the page existed is told apart from one that has it, 
   before.stop(true)
   await expect(hasPage({ port: free })).rejects.toThrow("the Manina server did not send the page")
 }, 30_000)
+
+test("Skydive opens its own view through the private file, even without a browser launcher", async () => {
+  const file = join(dir, "skydive.html")
+  await openSkydivePage(info, true, file)
+  expect(readFileSync(file, "utf8")).toContain(`http://127.0.0.1:${info.port}/web/?skydive#token=${info.token}`)
+})

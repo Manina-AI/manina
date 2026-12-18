@@ -1,15 +1,16 @@
 // `manina` with no command, in a terminal: the interface to stay in. Loaded only then, so the one-shot commands
 // do not carry it.
 //
-// It draws into the terminal's own screen: the header and what has happened go up into the scrollback, where the
-// terminal scrolls them, and only the bottom is drawn again: the task going on (its plan, the spinner, a question),
+// It takes the whole window, as pi does: the header and what has happened at the top, scrolled with the wheel or
+// PageUp and PageDown, and kept at the foot of the window: the task going on (its plan, the spinner, a question),
 // the box to type in between two rules, and under it one line of where things stand: the mode, the phone, the
-// models and the keys that work now. Everything it knows comes from the Session.
+// models and the keys that work now. On leaving, what happened is printed into the terminal. Everything it knows
+// comes from the Session.
 
-import { Container, ProcessTerminal, TuiMainScreen, truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui"
+import { Container, ProcessTerminal, ScrollView, TuiAltScreen, truncateToWidth, visibleWidth, VStack, type Component } from "@earendil-works/pi-tui"
 import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
-import { auth } from "../auth.ts"
+import { auth, Cancelled } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
 import { systemWords } from "../feedback.ts"
 import { newerRelease } from "../update.ts"
@@ -100,7 +101,7 @@ class Live implements Component {
     const rows: string[] = []
     const tick = Math.floor(performance.now() / 120)
     if (this.hello) rows.push(...hello(BLINK[this.hello.frame]!.frame, width), "")
-    // The plan is in the scrollback once it was written while this followed the task; else it is shown here.
+    // The plan is above once it was written while this followed the task; else it is shown here.
     if (run?.plan && view.lines.findLast((line) => line.kind === "plan" || line.kind === "goal")?.kind !== "plan") rows.push(...planBlock(run.plan, width), "")
     if (run && !asking) {
       const seconds = (performance.now() - run.since) / 1000
@@ -258,6 +259,12 @@ function openHere(url: string): boolean {
   return true
 }
 
+/** Put text picked with the mouse on a Mac's clipboard; Chinese needs the locale said. */
+async function pbcopy(text: string): Promise<boolean> {
+  const env = { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" }
+  return Bun.spawnSync(["/usr/bin/pbcopy"], { stdin: Buffer.from(text), env }).exitCode === 0
+}
+
 /** Run the interface until the person leaves it. Tasks started in it go on in the server. `open`: what opens a page. */
 export async function tui(api: Connection, open: (url: string) => boolean | void = openHere): Promise<number> {
   const { askDoctor } = await import("../ask-doctor.ts")
@@ -267,10 +274,14 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
     open,
     diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
     // A provider's sign-in asks its own questions, in the terminal as the command does.
-    login: (args) => auth(api, new Output(false), ["login", ...args]),
+    // A sign-in cancelled with Esc or Ctrl-C comes back here, as one that ended.
+    login: (args) => auth(api, new Output(false), ["login", ...args]).catch((error) => {
+      if (!(error instanceof Cancelled)) throw error
+    }),
   })
   const view = () => session.view
-  const ui = new TuiMainScreen(new ProcessTerminal())
+  // Text picked with the mouse is copied: on a Mac with pbcopy (Terminal.app does not take the terminal's own way).
+  const ui = new TuiAltScreen(new ProcessTerminal(), undefined, undefined, process.platform === "darwin" ? { copySelection: pbcopy } : {})
   const header = new Header(VERSION)
   const transcript = new Container()
   transcript.addChild(header)
@@ -280,14 +291,25 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   prompt.setAutocompleteProvider(new Slash(list))
   prompt.opens = new Set(list.filter((command) => command.complete).map((command) => command.name))
   const keys = new Keys(prompt, session)
-  ui.addChild(transcript)
-  ui.addChild(live)
-  ui.addChild(prompt)
-  ui.addChild(new Footer(view, () => ({ typed: Boolean(prompt.getText()), menu: prompt.isShowingAutocomplete(), hint: keys.hint() })))
-  ui.addChild(new UpdateLine(newerRelease()?.line))
+  const footer = new Footer(view, () => ({ typed: Boolean(prompt.getText()), menu: prompt.isShowingAutocomplete(), hint: keys.hint() }))
+  const newer = new UpdateLine(newerRelease()?.line)
+  for (const part of [transcript, live, prompt, footer, newer]) ui.addChild(part)
+  // What has happened fills the window above and follows its end; the rest stands at the foot, as in pi.
+  const bottom = new VStack([
+    { component: live, shrink: 1, minSize: 0 },
+    { component: prompt, shrink: 1, minSize: 3 },
+    { component: footer, shrink: 1, minSize: 0 },
+    { component: newer, shrink: 1, minSize: 0 },
+  ])
+  ui.setLayoutRoot(
+    new VStack([
+      { component: new ScrollView(transcript, { follow: "end", primary: true, overscroll: "chain", scrollbar: "auto" }), basis: 0, grow: 1, shrink: 1, minSize: 1 },
+      { component: bottom, basis: "auto", grow: 0, shrink: 1, minSize: 1 },
+    ]),
+  )
   ui.setFocus(prompt)
 
-  // The lines of what has happened go into the scrollback as they come; the greeting is the header's to say.
+  // The lines of what has happened are added as they come; the greeting is the header's to say.
   let printed = 0
   const update = () => {
     const { lines, run, setup } = session.view
@@ -297,7 +319,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
       const before = lines.slice(0, printed).findLast((earlier) => !earlier.opening)
       transcript.addChild(new Said(line, gapBefore(line, before)))
     }
-    // The header says what the server said first, and then stays as it is: it is in the scrollback.
+    // The header says what the server said first, and then stays as it is, as it would in a scrollback.
     if (setup && !header.setup) header.setup = setup
     // The rules take the colour of what is going on: Manina acting, or the person's turn.
     const asking = run?.asking
@@ -338,7 +360,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
 
   // The sign-in prompts by itself: it gets the terminal, and the interface is drawn again after it.
   session.suspend = async (work) => {
-    ui.stop()
+    ui.stop({ preserveScreen: true })
     try {
       await work()
     } finally {
@@ -366,6 +388,9 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   await left
   clearInterval(timer)
   await ui.terminal.drainInput?.(200)
+  // What has happened is printed into the terminal at its whole length: in the window's layout it has only the rows
+  // left over above the box, and none at all once the window is gone.
+  ui.setLayoutRoot(transcript)
   ui.stop()
   return 0
 }

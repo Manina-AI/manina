@@ -1,15 +1,17 @@
 {
   "name": "@manina/core",
-  "version": "0.2.20",
+  "version": "0.2.26",
   "private": true,
   "type": "module",
   "license": "BUSL-1.1",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./skydive": "./src/skydive/index.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "^1.7.0",
     "@manina/contracts": "workspace:*",
-    "pinyin-pro": "^3.29.5"
+    "pinyin-pro": "^3.29.5",
+    "werift": "0.29.4"
   }
 }

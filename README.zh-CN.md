@@ -156,6 +156,23 @@ manina run "打开设置，进入 WLAN"
 
 `manina web` 在浏览器里显示同样的内容，旁边是手机画面。
 
+## Skydive
+
+用**你自己的 ChatGPT 账号**，通过文字或语音操作 iPhone 或安卓手机。Skydive 是实验功能，需要有访问权限的 ChatGPT 套餐。
+Manina 内置音视频支持，无需安装 Python 或 uv。只有 Skydive 命令会使用这条连接，`run`、`find`、`find --tap` 和 MCP 的默认模型保持不变。
+
+1. [安卓手机](#android)请开启 USB 调试并连接电脑。iPhone 首次运行 `manina iphone pair`，按 [iPhone 设置步骤](#iphone)配对。打开辅助触控，在「控制中心 → 屏幕镜像」选择 Manina 接收端。运行 `manina devices` 检查连接。
+2. 如果尚未登录，在终端运行 `codex login` 并选择用 ChatGPT 登录。运行 `manina skydive check` 查看会使用哪个登录。如果已通过 `manina login openai-codex` 登录，Manina 会优先使用它。
+3. 运行 `manina skydive`，在 `127.0.0.1` 的本地页面按提示选择手机。输入**打开设置**并按回车，在屏幕旁查看操作记录。也可以直接运行 `manina skydive "打开设置" --phone iphone`。
+4. 点击**语音**，允许使用麦克风，看到**正在听**后说出指令。点击**静音**暂停麦克风，点击**停止**结束会话。
+
+**会话期间，OpenAI 会收到实时屏幕、指令以及语音模式下的麦克风音频。**
+Skydive 会直接操作，无需逐步确认。请全程留意操作，避免屏幕显示敏感信息。
+
+如果没有画面，请重新连接蓝牙，确认手机和电脑在同一 Wi-Fi 下，重新选择屏幕镜像接收端，并运行 `manina doctor` 排查。
+Codex 登录过期时重新运行 `codex login`。检查通过仅表示已登录，启动时报 HTTP 403 或 404 可能表示账号或地区尚未开放。
+语音连接失败时，请检查麦克风权限及网络是否允许 WebRTC 使用 UDP。[了解更多](docs/skydive.md)。
+
 ## 在 coding agent 里使用
 
 ```sh
@@ -166,16 +183,19 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
 
-<details>
-<summary>或者装成 Claude Code 插件</summary>
+在 ADE / Agent 工作台里用（Claude Code 桌面版、Codex app、Cursor、Cline、Roo Code、Orca、Conductor），包括多个 Agent 在并行 worktree 里时怎么分手机：见 [在 ADE 里使用 Manina](docs/ade.md)（英文）。
 
-先装好上面的 Manina，再在 Claude Code 里输入这条（不是终端）。插件会跟着本仓库自动更新。
+<details>
+<summary>或者装成 Claude Code 插件（skill 和 MCP server 一起装）</summary>
+
+先装好上面的 Manina，再在 Claude Code 里输入这两条（不是终端）。插件带 `phone` skill 和 `manina mcp` 这个 MCP server，会跟着本仓库自动更新。
 
 ```text
-/plugin install manina --marketplace Manina-AI/manina
+/plugin marketplace add Manina-AI/manina
+/plugin install manina@manina-ai
 ```
 
-旧版 Claude Code：先 `/plugin marketplace add Manina-AI/manina`，再 `/plugin install manina@manina-ai`（[详见](docs/claude-plugin.md)，英文）。
+Claude Code 2.1.275 及以上一条就够：`/plugin install manina --marketplace Manina-AI/manina`（[详见](docs/claude-plugin.md)，英文）。
 
 </details>
 
@@ -189,7 +209,7 @@ claude mcp add manina -- manina mcp      # Claude Code
 codex mcp add manina -- manina mcp       # Codex
 ```
 
-Cursor 等其他客户端：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
+Cursor：[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D)，或写进 `.cursor/mcp.json`；其他客户端用同样的 JSON：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
 
 </details>
 

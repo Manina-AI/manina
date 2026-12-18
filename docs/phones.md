@@ -275,7 +275,8 @@ runs on two phones go at once and two on one phone do not.
   (`{identity, owner, phoneIp, denied}`), with `name` beside them only when it is not `main`, so that an older
   Manina reads it (it ignores `name` and takes that phone for `main`); the other phones are beside them in
   `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
-  under the name it had. With one phone the file is the old one. **Going back** to an older Manina after a second
+  under the name it had. Only the newest pairing counts: a device in `former`, or an old one that only listens, is
+  not taken for another name, but a pairing made now on the iPhone is (and leaves `former`). With one phone the file is the old one. **Going back** to an older Manina after a second
   phone was added: it reads and drives the first phone alone, as `main`, keeps the rest of the file as it found it
   (this version reads back whatever it changed in the first phone), and the other phones are not driven until this
   version runs again. If the first phone was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
@@ -297,8 +298,8 @@ runs on two phones go at once and two on one phone do not.
   and here this version differs from the one before on purpose: the device the phone has keeps its place while it
   listens (before, any device that paired in the window took it); a phone mirroring from its own address keeps it
   (before, the receiver was opened to any sender, which also cut off the picture); the timed check every two seconds
-  looks only at a device new in this window, never at the one the phone had (that one is checked at its first use,
-  as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
+  looks only at a device new in this window, never at the one the phone had (that one is checked as it mirrors or at
+  its first use, as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
   under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
   (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
   it had. A check at first use turns a new device away at once. A new device is kept as `pending` beside the
@@ -317,6 +318,10 @@ runs on two phones go at once and two on one phone do not.
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
   open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
   picture (`pointerAnywhere`), so a travel that is another model's does not fail it.
+  The check of the device the phone has starts as soon as the phone mirrors with it listening and nothing holds the
+  phone (`IPhone.checkAhead`, from the phone's watch every second), once per mirroring session, so the first command
+  does not wait the seconds it takes; a command that comes meanwhile waits for that same check (`verify` gives the one
+  going on), and one after a miss checks again. Not while the pairing window is open, nor for a `pending` device.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture, and taken off any other phone's
@@ -357,11 +362,17 @@ runs on two phones go at once and two on one phone do not.
   by hand (`calibration_failed`; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
   (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
-  fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`). `manina iphone pointer
+  fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
+  once measuring failed, with the default travel still, a `tap` clicks only where a look shows the pointer on the
+  place, on a Mac and a PC alike, and else taps nothing (`pointer_unseen`, with the command to measure it). `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
+- **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
+  On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring
+  session, the next tap can start a relative move from where the last tap aimed. The new target must be clear
+  of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual.
 - **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
   synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
   of a run says the model of phone, not its name.

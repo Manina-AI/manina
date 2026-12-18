@@ -1,9 +1,10 @@
 import type { Intent } from "@manina/contracts"
-import { formatPlan, planLines, readAct, type ActResult, type Point } from "../act.ts"
+import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
+import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -34,12 +35,7 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
- * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
- * write one (an iPhone Home Screen folder is made by them).
- */
-export const CAPABILITIES = "gestures"
+export { CAPABILITIES }
 
 /** A planner's NEEDS answer that came as the 422 planner_needs: why the run cannot go on. */
 export class PlannerNeeds extends Error {
@@ -178,6 +174,34 @@ export interface Located {
   present_prob: number
 }
 
+/**
+ * How often the server makes the model's connection ready again (`keepModelWarm`), in ms: under the five minutes before
+ * its ID token runs out, when `Session.token` renews it, so no call waits for a renewal.
+ */
+const KEEP_WARM_MS = 4 * 60_000
+
+/**
+ * For the server, for as long as it runs: the model's socket kept open (socket.ts) and the ID token renewed before it
+ * is due, now and every KEEP_WARM_MS, so the first command after a pause (a voice command, an agent's next call) does
+ * not wait for a renewal on its way to the model. On our test iPhone, with the token made due every 90 s to try it,
+ * the first `find` after two idle minutes took 0.74-0.87 s in the server when it renewed the token first, and
+ * 0.44-0.49 s when the token had been renewed beforehand. A renewal from a new process took 0.9-1.4 s on our test Mac.
+ * A socket the network dropped (the Mac asleep, another Wi-Fi) is opened again within KEEP_WARM_MS too. Signed out:
+ * nothing, until signed in. Returns what stops it.
+ */
+export function keepModelWarm(load: () => Session = () => Session.load(), every = KEEP_WARM_MS): () => void {
+  keepModelSocket()
+  const warm = () => {
+    try {
+      new Client(load()).warm()
+    } catch {}
+  }
+  warm()
+  const timer = setInterval(warm, every)
+  timer.unref?.()
+  return () => clearInterval(timer)
+}
+
 /** When the API last answered this process (`warm`). */
 let answeredAt = 0
 /** A connection the API answered on this long ago is taken to be still kept, in ms. */
@@ -193,12 +217,16 @@ export class Client {
    * The ID token refreshed when due, and a connection to the API opened, while the caller reads the screen. After a
    * few idle minutes the first `find` waited for each in turn after the picture (on our test Android phone, 4.6 s
    * where the next took 1.2 s; a new connection to the API took 0.9 s of it, a kept one 0.2 s). The connection is
-   * opened by a small request of the API's front page, which bills nothing: `fetch.preconnect` refuses port 443.
+   * opened by a small request of the API's front page, which bills nothing: `fetch.preconnect` refuses port 443. In
+   * the server, the model's socket is opened instead (socket.ts).
    */
   warm(): void {
     this.warming = this.session.token().catch(() => undefined)
-    // Answered within the last WARM_MS: the connection is still kept, and a request now would only hold it while the
-    // call that comes next opens another.
+    const socket = modelSocket(this.session.env.api)
+    if (socket) {
+      void this.warming.then((token) => typeof token === "string" && socket.open(token))
+      return
+    }
     if (Date.now() - answeredAt < WARM_MS) return
     answeredAt = Date.now()
     void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
@@ -215,24 +243,12 @@ export class Client {
       this.warming = undefined
       await warming
       const token = await this.session.token(both)
-      const res = await fetch(this.session.env.api + path, {
-        method,
-        headers: {
-          Authorization: "Bearer " + token,
-          "User-Agent": "manina-cli/" + VERSION,
-          "X-Manina-Capabilities": CAPABILITIES,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: both,
-      })
+      const res = await this.send(method, path, body, token, both)
       if (res.status === 422) {
-        // The planner said the run cannot go on (NEEDS: why), answered to a client too old for the line as a plan it
-        // could not use: it is taken as that NEEDS line.
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
       }
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.redirected ? undefined : { retryAfter: res.headers.get("retry-after") })
+      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined)
       const text = await res.text()
       answeredAt = Date.now()
       return text
@@ -240,6 +256,36 @@ export class Client {
       if (timeout.aborted && !signal?.aborted) throw new ApiError("unavailable", 0, true, undefined, `${path}, waited ${Math.round(timeoutMs / 1000)} s`)
       throw error
     }
+  }
+
+  /**
+   * One request over the model's socket when it is open (socket.ts), else over HTTP, which also opens the socket for
+   * the calls after it. A call the socket could not send goes over HTTP; one the socket lost on the way fails as a
+   * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
+   */
+  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
+    if (socket?.ready) {
+      try {
+        const answer = await socket.call(path, body, token, CAPABILITIES, signal)
+        return { status: answer.status, text: async () => answer.text, retryAfter: answer.retryAfter, direct: true }
+      } catch (error) {
+        if (!(error instanceof SocketLost) || error.sent) throw error
+      }
+    }
+    socket?.open(token)
+    const res = await fetch(this.session.env.api + path, {
+      method,
+      headers: {
+        Authorization: "Bearer " + token,
+        "User-Agent": "manina-cli/" + VERSION,
+        "X-Manina-Capabilities": CAPABILITIES,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    })
+    return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
 
   /** The part of GET /api/account that is shown. */
@@ -300,12 +346,14 @@ export class Client {
    * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
    * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal): Promise<ActResult> {
-    const body = { image, goal, plan: plan || null, history: history || null, run_id: runId }
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false): Promise<ActResult> {
+    const model = actModel()
+    // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
+    const body = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text: string
     try {
-      text = await this.call("POST", "/api/playground/act", body, 15_000, signal)
+      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal)
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
       throw error
@@ -319,7 +367,10 @@ export class Client {
     const said = () => (out ?? {}) as { id?: unknown; balanceMicroUsd?: unknown; freeCreditMicroUsd?: unknown }
     let answer: ActResult
     try {
-      answer = readAct(out === undefined || typeof out === "string" ? {} : (out as object))
+      // With no plan, the beta's step_text is the goal itself, no step of a plan: read as one (on our test 13 Pro), "Clock and show the
+      // Timer tab" was taken for the app to open.
+      const beta = model && out && typeof out === "object" ? { ...fromBeta(out), ...(model === "beta-goal" ? { step_text: null } : {}) } : out
+      answer = readAct(out === undefined || typeof out === "string" ? {} : (beta as object))
     } catch (error) {
       keep(error, said)
       throw error

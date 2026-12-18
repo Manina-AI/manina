@@ -65,7 +65,10 @@ for other steps. `manina iphone pair` names exactly what to choose: the name the
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
 computer there announced "Manina" first), with the names beside it not to choose (this Mac's own AirPlay, another
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
-config directory) runs on this computer, and says what to stop; `manina doctor` says the same. When no iPhone has
+config directory) runs on this computer, and says what to stop; `manina doctor` says the same. Run by an agent (no
+terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth off or not allowed for Manina (for an iPhone paired
+before and not connected too), and says what the person has to do (with `--json`, as an error with its code), instead of waiting for
+the window to close. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
 waiting, the window stays open up to ten minutes, and closes within 15 seconds once the command stops), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
@@ -77,7 +80,9 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt. Only the standalone
+   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt: `manina iphone pair`
+   says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
+   when it is not clicked soon ("pairing took too long"). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
@@ -156,7 +161,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   chevron, Back or 返回; never a word alone such as New), then
   tries Cmd+[ (iOS 16 takes no swipe from a screen edge from a pointer). The way that worked is kept for each iPhone.
   When the screen did not change, the command says so instead of `ok`; `home` on the Home Screen already is `ok`.
-- **Opening an app**, in a `manina run`, goes home, brings up Spotlight with Cmd+Space (or the Home Screen's
+- **Opening an app**, in a `manina run`, goes home (not again when the run has just gone there and nothing was
+  sent since: the Home Screen is used as it is, and Spotlight, which iOS 26 brings back on the way home after an
+  app opened from it, is typed into), brings up Spotlight with Cmd+Space (or the Home Screen's
   Search button when that does nothing), clears what it kept from the last search, types the app's name (for
   an app it knows in English and Chinese, in the language the Home Screen is in: Settings, or 设置 as pinyin; for an
   app not Apple's with an English name that is not its pinyin, that name in either language: WeChat for 微信, Alipay,
@@ -164,13 +171,16 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   taps the app itself in the results: its row under "Apps", or the Top Hit shown as a tile, or else its icon as
   located, never the one under "Settings" (the app's page in Settings has the same name and icon). With no such icon there (looked for twice), the app is taken as not
   installed: the run hands the step back (failure code `app_not_found`) and opens nothing else. Return, which opens
-  the first result whatever it is, is pressed only where nothing can locate an icon (no model that locates). Where
+  the first result whatever it is, is pressed only when the Top Hit is the app's own tile and the keyboard is the
+  English one (on pinyin, Return puts the letters into the field), or where nothing can locate an icon (no model
+  that locates). Where
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
   back to it) or a text field of the app still in front: Escape first, which closes Spotlight, then the swipe up
   from the bottom edge.
 - **An app that opens on a page it was left on** may not look opened to the model, which then asks to open it
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
-  and plans from the page shown.
+  and plans from the page shown. With your own steps, the screen is checked against the goal once instead, and an
+  ask after that hands the run back.
 - **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
   computer's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
 - **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
@@ -224,7 +234,9 @@ manina run "Open Settings and go to Wi-Fi"
 ```
 
 Manina's own model takes it from there: a **planner** writes the plan, an **actor** picks each next action from
-the current screen, and the phone does it. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
+the current screen, and the phone does it. With `MANINA_ACT_PLAN=1`, for a goal of one line of 100 characters at
+most, the actor writes the plan itself together with its first action, and the planner is asked only when it gives
+none. Each step says what was done on the phone (`tapped`, `swiped up`, `opened Settings`) and the plan
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
@@ -239,7 +251,10 @@ On an iPhone, when your goal or your own steps start with Open Settings and a ta
 Manina can back out of About or General if Settings reopened there. It checks the page title before going back.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
-box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
+box. It takes the whole terminal window: what has happened is at the top, where the mouse wheel, PageUp and PageDown
+scroll it (Ctrl+Home and Ctrl+End go to its start and end), and the box and the line under it stay at the bottom.
+Text picked with the mouse is copied. When you leave, what happened is printed into the terminal. Type a goal to start
+a task and watch its plan and steps come.
 While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
 (answered by a chat model of your own only), and its own questions are answered in the same box. A message shows
 at once as waiting until the task takes it before its next step; one it ended before taking is said to be not done.
@@ -446,8 +461,13 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   Reporting completion again without acting on a disputed result leads to a hand-back.
 - A goal that begins by opening an app Manina recognizes ("打开地图，…", "Open Settings and …", "打开 Safari, …")
   starts from the Home Screen, so what the last run left on the screen is not taken for this one's work. Manina's
-  model opens the app first, and the planner writes the first plan once, from the app's own screen. Your own
-  steps (`--steps`) start where the phone is.
+  model opens the app first, and the first plan is written once, from the app's own screen (by the actor, as above, or
+  else the planner). If a different goal
+  gets a plan that only opens an app, the planner writes the rest as soon as the app opens. Your own steps (`--steps`)
+  start where the phone is.
+- With automatic planning, if the next action would open the same app again or press Home for a third
+  time in a row, Manina checks the current screen against the goal first. It follows the remaining plan
+  or hands back when no check is left. This leaves your own steps (`--steps`) alone.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
   `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as
@@ -460,12 +480,19 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   `--max-steps 0`.
 - A plan with the same key twice (the keys of a sum on a calculator, a number with a digit twice) is done
   in order, one step at a time: the actor is shown only the step that is due, and the next is due once the screen
-  changed after it. When every step is done, the planner looks at the screen and writes the steps that come after,
+  changed after it. Clearing an empty calculator with AC or C can leave the screen unchanged, so the next key
+  is due after one tap. When every step is done, the planner looks at the screen and writes the steps that come after,
   or says the goal is done: this is how a task longer than one plan (12 steps) goes on, and these looks are not
   among the three checks. Such a plan is also written again once, when the app it opens is in front: the first plan
   is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal
   goes on from it ("multiply that by 2"), and cleared first only when it would spoil the result (an unfinished sum
   under a new calculation).
+- Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
+  that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
+  it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the
+  tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
+  screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
+  as it is.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
@@ -488,6 +515,21 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
   screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
   when it checks counts only for the plan it writes then.)
+- The actor's own gestures and keys are made as it gives them (`MANINA_ACT_V2=0` asks it for the older set only): a
+  drag with both of its ends on the screen goes from one to the other with no further look; a scroll at a place (a
+  time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
+  click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
+  Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
+  `MANINA_ACT_PLAN=0`). An answer of the older set is taken exactly as before. A pinch or a
+  hover, and anything else the phone cannot make (keys on Android), goes to the planner, which writes that step
+  another way.
+- Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
+  step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
+  else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
+- A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
+  before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
+  Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client
+  cannot make hands back as an unsure step. Unset, nothing changes.
 
 `--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
 to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
@@ -620,6 +662,8 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `devices` | phones this computer reaches |
 | `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
+| `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
+| `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
 | `screen [FILE] [--text]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it with where each piece is, read on this computer), and one thing done on it. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. Not on an iOS Simulator: drag the file onto its window |

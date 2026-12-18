@@ -1,5 +1,5 @@
 import type { Direction } from "../act.ts"
-import { appPackages } from "../apps.ts"
+import { appLabels, appPackages } from "../apps.ts"
 import { message, Scrcpy, type Decoder } from "./android/scrcpy.ts"
 import { parseDump } from "./android/texts.ts"
 import { BACK, HOME, keyReport, KEYS_DESCRIPTOR, KEYS_NAME, moveSteps, pressSteps, swipeSteps, tapSteps, TOUCH_DESCRIPTOR, TOUCH_NAME, touchReport, type Step } from "./android/touch.ts"
@@ -11,11 +11,19 @@ import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./typ
 import { adbCommand, coded, type FailureCode } from "../stats.ts"
 import type { Token } from "./view.ts"
 
+/** What monkey prints for a package that is not on the phone, or has nothing to start. */
+const NOT_THERE = /No activities found|monkey aborted/i
+
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
 const ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
-/** The stream is let go after this long without use: it keeps the phone's video encoder busy. It starts again in about a second. */
-const IDLE_MS = 120_000
+/**
+ * The stream is let go after this long without a command. Starting it again costs the next command about 2.3 s
+ * (reproduced on our Mi Note), so it is kept through the pauses of a session (voice, MCP, a person reading the
+ * screen): a still screen sends next to nothing. After this long it is let go to free the phone's video encoder,
+ * and the next command starts it again.
+ */
+export const IDLE_MS = 30 * 60_000
 /** After the stream failed to start, screenshots are used for this long before it is tried again. */
 const RETRY_MS = 60_000
 
@@ -385,6 +393,11 @@ class Android implements Device {
     return out.subarray(at)
   }
 
+  async live() {
+    const link = this.link && (await this.link)
+    return Boolean(link?.alive)
+  }
+
   /** Waits for the screen to stop changing after an action, at most `most` ms; without a stream, `most` ms. */
   async settle(most: number, signal?: AbortSignal) {
     const link = this.link && (await this.link)
@@ -403,9 +416,14 @@ class Android implements Device {
     await this.input(["swipe", String(x), String(y), String(x), String(y), String(ms)], signal)
   }
 
+  /**
+   * Without a stream (on our Android 6 test phone, which has no `input draganddrop` either): `input swipe` from one
+   * place to the other, as slow as the hold and the move take, so that what it presses comes along (a time wheel's
+   * column, an icon) rather than being flung.
+   */
   async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal) {
     if (await this.gesture(moveSteps(x, y, toX, toY, 400, hold), signal)) return
-    throw new UnsupportedError()
+    await this.input(["swipe", ...[x, y, toX, toY].map((v) => String(Math.round(v))), String(hold + 400)], signal)
   }
 
   async swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
@@ -432,6 +450,24 @@ class Android implements Device {
   home(signal?: AbortSignal) {
     return this.key(HOME, 3, "KEYCODE_HOME", signal)
   }
+  async doubleTap(x: number, y: number, signal?: AbortSignal) {
+    await this.tap(x, y, signal)
+    await Bun.sleep(60)
+    await this.tap(x, y, signal)
+  }
+
+  /** A finger from the first place of `path` to its last in `duration` ms, after `hold` ms there: the places between are not gone through. */
+  async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false) {
+    const [from, to] = [path[0], path.at(-1)]
+    if (!from || !to || path.length < 2) throw new UnsupportedError()
+    if (await this.gesture(moveSteps(from[0], from[1], to[0], to[1], duration, hold, Math.random, !carry), signal)) return
+    await this.input(["swipe", ...[...from, ...to].map(String), String(hold + duration)], signal)
+  }
+
+  async switcher(signal?: AbortSignal) {
+    await this.input(["keyevent", "KEYCODE_APP_SWITCH"], signal)
+  }
+
   async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
     await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
   }
@@ -483,37 +519,47 @@ class Android implements Device {
 
   /**
    * An app the table in apps.ts knows is started by its package; with a stream, any other is looked for by the
-   * start of its name as the phone shows it, and without one by its name in the package names the phone has
-   * ("Test Feed" is ai.test.feed, "Instagram" com.instagram.android).
+   * start of its name as the phone shows it (also by the Chinese names an English one stands for: "Photos" is 相册
+   * on a phone in Chinese), and without one by its name in the package names the phone has ("Test Feed" is
+   * ai.test.feed, "Instagram" com.instagram.android). Only the stream can rule out an app by its displayed name.
    */
   async open(app: string, signal?: AbortSignal) {
     const packages = appPackages(app)
     const link = await this.stream()
     if (link) {
-      for (const name of [...packages, "?" + app]) {
+      // Every package and every name answered "No app found": none of them is on the phone.
+      let none = true
+      for (const name of [...packages, ...appLabels(app).map((label) => "?" + label)]) {
         const said = link.nextLine((line) => /Starting app|No app found|No unique app/.test(line), name.startsWith("?") ? 20_000 : 5000)
         const sent = performance.now()
         link.send(message.startApp(name))
-        if (!(await said)?.includes("Starting app")) continue
+        const line = await said
+        if (!line?.includes("Starting app")) {
+          if (!line?.includes("No app found")) none = false
+          continue
+        }
         // An app can take longer to show than the run waits after a step: the next look would still see where it was started from.
         await link.changed(sent, 2500, signal)
         return
       }
+      if (none) throw coded(new Error(`${app.trim()} is not on the phone`), "app_not_found", "android.adb")
       throw new UnsupportedError()
     }
     if (packages.length === 0) packages.push(...(await this.packagesNamed(app, signal)))
-    if (packages.length === 0) throw new UnsupportedError()
     let last: unknown
     for (const pkg of packages) {
       try {
         const out = await this.shell(["monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1"], signal)
-        if (/No activities found|monkey aborted/i.test(out)) throw coded(new Error(`${pkg} is not on the phone`), "app_not_found", "android.adb")
-        return
+        if (!NOT_THERE.test(out)) return
       } catch (error) {
-        last = error
+        // Android 7 and later pass monkey's exit code on, and its words go with it only to stdout, which adb's error
+        // leaves out (reproduced on our Android 13 test phone): the phone is asked whether the package is there.
+        const there = NOT_THERE.test(String((error as Error)?.message)) ? false : await this.shell(["pm", "path", pkg], signal).then((out) => out.includes("package:"), () => false)
+        if (there) last = error
       }
     }
-    throw last
+    // Another maker's Messages may have a different package. Let the planner look for it on screen.
+    throw last ?? new UnsupportedError()
   }
 
   /**

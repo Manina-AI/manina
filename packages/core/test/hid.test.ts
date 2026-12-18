@@ -2,8 +2,9 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
+import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
 import { codeOf, coded } from "../src/stats.ts"
 
@@ -20,6 +21,25 @@ test("a move adds up to what was asked, in steps", async () => {
   calls.length = 0
   await pointer.run("move", "5 -1 3")
   expect(calls.map(([, d]) => [signed(d[1]!), signed(d[2]!)])).toEqual([[3, -1], [2, 0]])
+})
+
+test.each([false, true])("vertical Skydive strokes on iPhone stop before release (drag: %s)", async (drag) => {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const moves: number[] = []
+  let released = 0
+  Object.assign(phone, {
+    frame: async () => png(200, 400),
+    travel: () => [0, 500, 1000],
+    point: async () => {},
+    input: async (command: string) => {
+      if (command.startsWith("move ")) moves.push(performance.now())
+      if (command === "release") released = performance.now()
+    },
+  })
+  await phone.unaided().stroke!([[100, 240], [100, 160]], 22, 131, undefined, drag)
+  expect(moves).toHaveLength(20)
+  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(400)
+  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(175)
 })
 
 test("a press is released, keys are pressed and let go", async () => {
@@ -618,6 +638,15 @@ test("the app's own place in Spotlight: its row under Apps, or the Top Hit as a 
   expect(appPlace(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
   expect(underSettings(tile, 0.47)).toBe(true)
   expect(underSettings(tile, 0.18)).toBe(false)
+  // Return opens the Top Hit: only when that is the app's tile, never the row of its page in Settings.
+  expect(topHit(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
+  expect(topHit(rows, "TikTok")).toBeUndefined()
+  expect(topHit(tile, "Notes")).toBeUndefined()
+  // Spotlight brought back on the way Home is typed into; an app's text field with its keyboard up is not.
+  const keys = [..."qwertyuiop"].map((k, i) => at(k, 0.02 + i * 0.1, 0.75))
+  expect(spotlightUp([...tile, ...keys])).toBe(true)
+  expect(spotlightUp([at("Add a comment", 0.05, 0.6), ...keys])).toBe(false)
+  expect(spotlightUp(tile)).toBe(false)
 })
 
 /**

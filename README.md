@@ -171,6 +171,30 @@ manina run "Open Settings and go to Wi-Fi"
 
 `manina web` shows the same in a browser, with the phone's screen beside the task.
 
+## Skydive
+
+Use **your own ChatGPT account** to control an iPhone or Android phone by text or voice. Skydive is experimental and requires a
+ChatGPT plan with access to it. Manina includes the video and audio support. You don't need Python or uv.
+Only the Skydive command uses this connection. The defaults for `run`, `find`, `find --tap` and MCP stay the same.
+
+1. For [Android](#android), enable USB debugging and connect the phone. For iPhone,
+   run `manina iphone pair` once and follow the [iPhone setup](#iphone). Turn on AssistiveTouch and choose the
+   Manina receiver in Control Center → Screen Mirroring. Check the connection with `manina devices`.
+2. Run `codex login` and sign in with ChatGPT if you haven't already. Run `manina skydive check` to see which
+   sign-in Manina will use. An existing `manina login openai-codex` sign-in takes precedence over Codex.
+3. Run `manina skydive`. On the local page at `127.0.0.1`, select your phone if prompted. Type **Open Settings**
+   and press Enter. Watch the actions beside the screen. You can also run `manina skydive "Open Settings" --phone iphone`.
+4. For voice, click **Voice**, allow microphone access and wait for **Listening**. Speak a request. Use **Mute**
+   to pause the microphone or **Stop** to end the session.
+
+**During a session, OpenAI receives the live screen, instructions and, in voice mode, microphone audio.**
+Skydive acts without asking for confirmation. Keep sensitive information off the screen and supervise it.
+
+If the screen is missing, reconnect Bluetooth and reselect the receiver on the same Wi-Fi. Run `manina doctor` for
+help. For an expired Codex sign-in, run `codex login` again. A successful check cannot guarantee access. HTTP 403
+or 404 at startup can mean Skydive is unavailable for your account or region. If audio fails, check microphone
+permissions and whether the network allows WebRTC over UDP. [More about Skydive](docs/skydive.md).
+
 ## Use it from a coding agent
 
 ```sh
@@ -181,16 +205,21 @@ Then start a new Claude Code or Codex session and ask, “Open Settings on my iP
 
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
 
-<details>
-<summary>Or add it as a Claude Code plugin</summary>
+In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
+agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).
 
-Type this in Claude Code, not your shell, after installing Manina above. The plugin updates with this repository.
+<details>
+<summary>Or add it as a Claude Code plugin (the skill and the MCP server in one)</summary>
+
+Type these in Claude Code, not your shell, after installing Manina above. The plugin brings the `phone` skill and the
+`manina mcp` server, and updates with this repository.
 
 ```text
-/plugin install manina --marketplace Manina-AI/manina
+/plugin marketplace add Manina-AI/manina
+/plugin install manina@manina-ai
 ```
 
-On an older Claude Code: `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai` ([more](docs/claude-plugin.md)).
+On Claude Code 2.1.275 or later, one line does both: `/plugin install manina --marketplace Manina-AI/manina` ([more](docs/claude-plugin.md)).
 
 </details>
 
@@ -205,8 +234,8 @@ claude mcp add manina -- manina mcp      # Claude Code
 codex mcp add manina -- manina mcp       # Codex
 ```
 
-Cursor and other clients: `{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Pair the phone and
-sign in from a terminal first. More, with every tool: [docs/mcp.md](docs/mcp.md).
+Cursor: [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D), or in `.cursor/mcp.json`; other clients take the same JSON:
+`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Pair the phone and sign in from a terminal first. More, with every tool: [docs/mcp.md](docs/mcp.md).
 
 </details>
 

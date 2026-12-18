@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { codeOf, IPhone, iphoneId, setStatsSink, type IPhoneStatus } from "@manina/core"
-import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, Phones } from "../src/phones.ts"
+import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, NotReadyError, Phones } from "../src/phones.ts"
 
 let sent: [string, Record<string, unknown>][] = []
 const before = process.env.MANINA_CONFIG_DIR
@@ -135,6 +135,11 @@ test("Bluetooth gone: the first command fails at once, one asked again soon afte
   at = Date.now()
   expect(await failure(phones.pick("iphone"))).toBe("bluetooth_not_connected")
   expect(Date.now() - at).toBeGreaterThanOrEqual(550)
+  // Asked again once more: it waits twice as long, and says how long the next call would wait.
+  at = Date.now()
+  const third = await phones.pick("iphone").catch((error: NotReadyError) => error)
+  expect(Date.now() - at).toBeGreaterThanOrEqual(1150)
+  expect((third as NotReadyError).retryAfter).toBe(2)
   // The person unlocks the phone meanwhile: the waiting command goes on.
   setTimeout(() => (s = status()), 200)
   expect(await failure(phones.pick("iphone"))).toBe("none")
@@ -185,4 +190,19 @@ test("a pairing that times out says why: what the pair command found, whether a 
   expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no" })
   expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes" })
   expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter" })
+})
+
+test("this computer's Bluetooth off: said as off with what turns it on, and asked again soon after it waits as well", async () => {
+  const s = status({ bluetooth: "powered off", keyboard: false })
+  let clock = 0
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => clock))
+  clock = FIRST_LINK_MS
+  phones.linkBackMs = 600
+  const first = await phones.pick("iphone").catch((error: NotReadyError) => error)
+  expect(codeOf(first)?.code).toBe("bluetooth_off")
+  expect((first as Error).message).toContain("Bluetooth is off")
+  // A script that asks again at once is slowed, as when the phone is away.
+  const at = Date.now()
+  expect(await failure(phones.pick("iphone"))).toBe("bluetooth_off")
+  expect(Date.now() - at).toBeGreaterThanOrEqual(550)
 })

@@ -4,8 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Direction } from "../act.ts"
 import { moveSteps, pressSteps, swipeSteps, tapSteps, type Step } from "./android/touch.ts"
+import { keyboardReport } from "./iphone/hid.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { IOS_WAYS } from "./iphone/ways.ts"
+import { coded } from "../stats.ts"
 import { UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
 
 /**
@@ -171,6 +173,31 @@ class Simulator implements Device {
   swipe(direction: Direction, w: number, h: number, signal?: AbortSignal) {
     return this.gesture(swipeSteps(direction, w, h), signal)
   }
+  async doubleTap(x: number, y: number, signal?: AbortSignal) {
+    await this.gesture(tapSteps(x, y), signal)
+    await Bun.sleep(60)
+    await this.gesture(tapSteps(x, y), signal)
+  }
+  /** A finger from the first place of `path` to its last in `duration` ms, after `hold` ms there. */
+  stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal) {
+    const [from, to] = [path[0], path.at(-1)]
+    if (!from || !to || path.length < 2) throw new UnsupportedError()
+    return this.gesture(moveSteps(from[0], from[1], to[0], to[1], duration, hold), signal)
+  }
+
+  /** Keys pressed together on the simulator's keyboard ("cmd+space"): its modifiers down, the keys, all let go. */
+  async chord(combo: string) {
+    let report: Uint8Array
+    try {
+      report = keyboardReport(combo)
+    } catch {
+      throw new UnsupportedError()
+    }
+    const modifiers = [0, 1, 2, 3].filter((bit) => report[0]! & (1 << bit)).map((bit) => 224 + bit)
+    const keys = [...report.slice(2)].filter(Boolean)
+    for (const usage of [...modifiers, ...keys]) await this.command({ op: "key", usage, down: true })
+    for (const usage of [...keys, ...[...modifiers].reverse()]) await this.command({ op: "key", usage, down: false })
+  }
 
   /** iOS has no Back key: the swipe from the left edge that goes back in most apps. It moves at an even speed to
    * near the right edge, so it is still moving when it lifts: an eased swipe that slows to a stop is put back. */
@@ -220,7 +247,7 @@ class Simulator implements Device {
     const wanted = app.trim().toLowerCase()
     const names = Object.entries(apps).map(([id, info]) => [id, (info.CFBundleDisplayName ?? info.CFBundleName ?? "").toLowerCase()] as const)
     const found = names.find(([, name]) => name === wanted) ?? names.find(([, name]) => name.startsWith(wanted))
-    if (!found) throw new UnsupportedError()
+    if (!found) throw coded(new Error(`${app.trim()} is not on the phone`), "app_not_found", "run.phone")
     await xcrun(["launch", this.udid, found[0]])
   }
 

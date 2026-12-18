@@ -8,8 +8,9 @@ export function maninaBrain(client: Client): Actor & Planner {
     // The account's planner is sent the screenshot with every question.
     sees: true,
     plansSeeing: true,
+    plans: true,
     plan: ({ goal, shot, runId, ask, signal, served }) => client.plan(goal, shot.base64, runId, ask, signal, served),
-    act: ({ goal, shot, plan, history, runId, signal }) => client.act(goal, shot.base64, plan, history, runId, signal),
+    act: ({ goal, shot, plan, history, runId, signal, wantPlan }) => client.act(goal, shot.base64, plan, history, runId, signal, wantPlan),
     locate: ({ shot, text, runId, signal }) => client.locate(shot.base64, text, runId, signal),
     warm: () => client.warm(),
     ready: async (signal) => void (await client.session.token(signal)),

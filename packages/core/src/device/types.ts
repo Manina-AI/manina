@@ -51,6 +51,10 @@ export interface Device {
   readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number; readonly nowhere: number }
   /** iPhone, since the phone was started: the ms spent bringing the pointer to places and looking for it there (a step's `aim_ms`). */
   readonly aimMs?: number
+  /** iPhone, since the phone was started: the ms spent measuring the pointer's travel (calibrating), tries that failed included. */
+  readonly calibrateMs?: number
+  /** iPhone, since the phone was started: the ms input waited for the phone to link again over Bluetooth after a drop. */
+  readonly linkWaitMs?: number
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
@@ -111,11 +115,34 @@ export interface Device {
   open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
+  /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
+  hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
+  doubleTap?(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: keys of the keyboard pressed together, as "cmd+space", "esc" or "left": the keys before the last are
+   * modifiers (cmd, ctrl, shift, alt). What iOS does with them is iOS's (Cmd+Space: Spotlight; Esc: back in some apps).
+   */
+  chord?(combo: string, signal?: AbortSignal): Promise<void>
+  /**
+   * A finger down at the first place of `path` for `hold` ms, moved through the others in `duration` ms, and lifted:
+   * a swipe as long and as fast as asked. With `carry`, it presses on a thing that is to come along (a slider, an
+   * icon), so the place it presses is aimed at as a tap's is. With `settle`, a vertical stroke on an iPhone is slowed at
+   * its end and held still before it is lifted, so the page stops where it ends instead of coasting on.
+   */
+  stroke?(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry?: boolean, settle?: boolean): Promise<void>
+  /** The cards of the apps that are open (the App Switcher, Recents). */
+  switcher?(signal?: AbortSignal): Promise<void>
   /**
    * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen has stopped changing
    * after an action, at most `most` ms. Without it the run waits `most` ms.
    */
   settle?(most: number, signal?: AbortSignal): Promise<void>
+  /**
+   * Whether the pictures come from a live video stream now (an iPhone's AirPlay picture on a Mac, Android's scrcpy
+   * stream), a new one within a tenth of a second or so of a change: a screen can then be looked at again sooner.
+   */
+  live?(signal?: AbortSignal): Promise<boolean>
   /** Android: the text on the screen as the phone itself lists it, for a computer that cannot read a picture. */
   texts?(signal?: AbortSignal): Promise<Token[]>
 }

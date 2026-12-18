@@ -1,5 +1,5 @@
-import { expect, spyOn, test } from "bun:test"
-import { adb, adbNoted, adbSaid, androidDevices, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { expect, jest, spyOn, test } from "bun:test"
+import { adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -56,7 +56,7 @@ test("adb's list is read, with the model as the name", async () => {
   ])
 })
 
-test("without a stream, taps, swipes and ASCII text go through `input`, and a drag is handed back", async () => {
+test("without a stream, taps, swipes, drags and ASCII text go through `input`", async () => {
   const { run, calls } = fake(one)
   const phone = await openAndroid("", run)
   expect([phone.id, phone.name, phone.source]).toEqual(["android-abc123", "Android Mi 14", "adb"])
@@ -64,14 +64,16 @@ test("without a stream, taps, swipes and ASCII text go through `input`, and a dr
   await phone.press(10, 20, 800)
   await phone.swipe("up", 1000, 2000)
   await phone.type("a b$c")
+  await phone.drag!(100.4, 200, 300, 400, 1000)
   expect(calls.slice(1)).toEqual([
     "-s abc123 shell getprop ro.build.version.sdk",
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
     "-s abc123 shell input text a%sb\\$c",
+    // A drag is a swipe as slow as its hold and its move: what it presses comes along.
+    "-s abc123 shell input swipe 100 200 300 400 1400",
   ])
-  expect(phone.drag!(1, 2, 3, 4, 500)).rejects.toThrow(UnsupportedError)
 })
 
 test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {
@@ -80,6 +82,29 @@ test("without a stream, an app the table does not know is opened by its name in 
   await phone.open!("Test Feed")
   expect(calls.at(-1)).toBe("-s abc123 shell monkey -p ai.test.feed -c android.intent.category.LAUNCHER 1")
   expect(phone.open!("测试视频")).rejects.toThrow(UnsupportedError)
+})
+
+// On our test Android phone, "Open Play Store" with no Play Store said the raw adb command and went round six steps.
+test("an app is reported missing when the stream finds neither its package nor its name", async () => {
+  const { connect } = link({ 16: "No app found" })
+  const phone = await openAndroid("", fake(one).run, undefined, connect)
+  const error = await phone.open!("Play Store").catch((e: Error) => e)
+  expect(codeOf(error)?.code).toBe("app_not_found")
+})
+
+test("without a stream, a missing package leaves the planner free to find another maker's Messages", async () => {
+  const { run } = fake(one, { "monkey -p com.android.mms": "** No activities found to run, monkey aborted.\n" })
+  const phone = await openAndroid("", run)
+  await expect(phone.open!("Messages")).rejects.toThrow(UnsupportedError)
+  // Android 7 and later: monkey fails, its words not in adb's error; the package manager has no path for it.
+  const failing: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("monkey")) throw new Error("adb shell monkey: exit 252")
+    if (args.includes("pm")) throw new Error("adb shell pm path: exit 1")
+    return Buffer.from("")
+  }
+  const newer = await openAndroid("", failing)
+  await expect(newer.open!("短信")).rejects.toThrow(UnsupportedError)
 })
 
 test("a swipe goes over half the screen and lifts still moving, so a full-screen video feed turns to the next one", () => {
@@ -205,4 +230,31 @@ test("adb's own troubles are told apart: its server not started, and another adb
   adbNoted("adb server version (40) doesn't match this client (41); killing...\n* daemon started successfully", now)
   expect(otherAdbLately(now + 60_000)).toBe(true)
   expect(otherAdbLately(now + 3_600_000)).toBe(false)
+})
+
+test("the stream is kept through a pause of minutes, and let go after half an hour without a command", async () => {
+  let starts = 0
+  let closed = 0
+  const { connect } = link()
+  const counting: Connect = async (serial) => {
+    starts++
+    const live = (await connect(serial))!
+    return { ...live, close: async () => void closed++ }
+  }
+  jest.useFakeTimers()
+  try {
+    const phone = await openAndroid("", fake(one).run, undefined, counting)
+    await phone.frame()
+    jest.advanceTimersByTime(3 * 60_000)
+    await phone.frame()
+    expect([starts, closed]).toEqual([1, 0])
+    jest.advanceTimersByTime(IDLE_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(closed).toBe(1)
+    await phone.frame()
+    expect(starts).toBe(2)
+  } finally {
+    jest.useRealTimers()
+  }
 })

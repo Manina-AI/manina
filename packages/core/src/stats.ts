@@ -41,6 +41,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "update",
   // Android over adb (`android connect`, `push`), and what had no word before
   "android", "push", "feedback", "remote", "stop",
+  // a task given to ChatGPT's Skydive
+  "skydive",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
@@ -119,6 +121,7 @@ export const STAGES = [
   "iphone.host", "iphone.frame", "iphone.video", "iphone.ocr", "iphone.radio", "iphone.input", "iphone.open", "iphone.keyboard", "iphone.type",
   "android.adb",
   "provider.http", "provider.chat", "provider.answer", "manina.api", "manina.session",
+  "skydive",
   "cli", "server", "server.start", "other",
 ] as const
 export type Stage = (typeof STAGES)[number]
@@ -342,6 +345,10 @@ export const EVENTS = {
     done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
+    /** Action Space V2 ops made as the model gave them, sent to the planner for want of a way to make them, and stops before a final step left to the person. */
+    v2_native: number,
+    v2_planner: number,
+    confirms: number,
     /** Actions after which the screen was the same; and of them, taps. */
     unchanged: number,
     taps_unchanged: number,
@@ -389,6 +396,9 @@ export const EVENTS = {
      */
     act_calls: number,
     step_ms_p50: number,
+    /** iPhone: time measuring the pointer's travel, and waiting for Bluetooth to link again after a drop (ms, to 100). */
+    calibrate_ms: number,
+    link_wait_ms: number,
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
@@ -403,8 +413,10 @@ export const EVENTS = {
   /**
    * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) clicked without its pointer seen on the place:
    * not seen, and whether it was nowhere on the picture; or still off after the last correction. Only taps that missed.
+   * `calibration`: where the phone's travel came from, as in run_ended: measuring failed (`failed`) is told apart from
+   * never measured (`default`).
    */
-  tap_unconfirmed: { pointer: word(["not_seen", "nowhere", "still_off"]), calibrated: boolean },
+  tap_unconfirmed: { pointer: word(["not_seen", "nowhere", "still_off"]), calibrated: boolean, calibration: word(["auto", "approx", "manual", "failed", "default"]) },
   /** When and how the person steps in while a task runs, at which step. */
   run_corrected: { via: way, kind: word(CORRECTIONS), step: number },
   /** The Manina account signed in on this computer (from the command line, the interface or the page). */

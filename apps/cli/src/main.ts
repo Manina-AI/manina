@@ -3,7 +3,7 @@ import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError } from "./args.ts"
-import { auth } from "./auth.ts"
+import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
 import { feedback } from "./feedback.ts"
@@ -14,9 +14,10 @@ import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
+import { skydive } from "./skydive.ts"
 import { serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
-import { hasPage, openPage } from "./web.ts"
+import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
@@ -73,6 +74,13 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    last saw. The task is not changed. (In the terminal of \`manina run\`: ? QUESTION)
   stop [--run ID]                  stop a running task (in the terminal of \`manina run\`, Ctrl-C)
   runs                             the runs going on now, with their ids
+  skydive [--no-open]              open the local phone page for text and voice (--no-open gives its private file)
+  skydive "TASK" [--phone P] [--most N]   the task given to Skydive, ChatGPT's model that watches the screen as video and
+                                   acts on it itself: no plan and no model of Manina's. On a ChatGPT account: \`manina login
+                                   openai-codex\`, or the Codex CLI's sign-in on this computer. Experimental (docs: skydive.md)
+  skydive send "TEXT" | stop       say more to the session going on, or stop it (Ctrl-C where it runs); with several,
+                                   --phone says which
+  skydive check                    whose ChatGPT sign-in a session would use, or how to sign in; starts nothing
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
                                    (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
@@ -146,6 +154,7 @@ export { ran } from "./ran.ts"
 const WAY_IN = new Map<string, Way>([
   ["run", "run"],
   ["intents run", "run"],
+  ["skydive", "run"],
   ["find", "phone"],
   ["iphone shot", "phone"],
   ["iphone input", "phone"],
@@ -166,7 +175,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -182,7 +191,7 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -219,7 +228,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         if (args.includes("--stop")) {
           const stopped = await stopServer()
           // The Bluetooth helper that stays between servers (Windows) ends too: Manina is stopped.
-          await stopResident()
+          if (process.platform === "win32") await stopResident()
           out.print({ stopped }, stopped ? "The server has stopped." : "The server is not running.")
           return 0
         }
@@ -244,6 +253,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           return 0
         }
         await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate })
+        return 0
+      }
+      case "skydive": {
+        if (args.length && !(args.length === 1 && args[0] === "--no-open")) break
+        const info = await ensureServer(connectTo)
+        if (!(await hasPage(info))) throw new Error("Restart Manina with `manina serve --restart` to load the Skydive page.")
+        const { file, opened } = await openSkydivePage(info, args.length > 0)
+        out.print({ file, opened }, opened === "yes" ? "Opened Skydive in your browser." : `Open ${file} in your browser. Keep this file private. It gives access to Manina.`)
         return 0
       }
       case "web": {
@@ -339,6 +356,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         return 0
       case "run":
         return await runCommand(api, out, args)
+      case "skydive":
+        return await skydive(api, out, args)
       case "send":
         await sendCommand(api, out, args)
         return 0
@@ -386,6 +405,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     }
     throw unknown(command)
   } catch (error) {
+    // The prompt said it was cancelled.
+    if (error instanceof Cancelled) return 130
     ran.failed = error
     return out.fail(error)
   }

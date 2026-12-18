@@ -15,7 +15,7 @@ export async function buildWeb(): Promise<{ files: Record<string, string>; metaf
   const script = built.outputs.find((output) => output.kind === "entry-point")
   if (!built.success || !script) throw new Error("the page could not be built")
   return {
-    files: { "index.html": readFileSync(join(src, "index.html"), "utf8"), "app.css": readFileSync(join(src, "app.css"), "utf8"), "index.js": await script.text() },
+    files: { "index.html": readFileSync(join(src, "index.html"), "utf8"), "app.css": ["app.css", "skydive.css"].map((name) => readFileSync(join(src, name), "utf8")).join("\n"), "index.js": await script.text() },
     metafile: built.metafile,
   }
 }

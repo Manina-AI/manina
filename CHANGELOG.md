@@ -2,15 +2,253 @@
 
 ## Unreleased
 
-- Windows: the Bluetooth keyboard and pointer stay published while the server restarts, updates or ends when idle,
-  as long as an iPhone is paired: the helper that publishes them stays between servers, and the next server takes it
-  over. Published again, the keyboard left our test iPhone 15 holding the link without listening on it, in about
-  one restart in eight, until Bluetooth was turned off and on on the iPhone. The helper is started outside the job
-  of a scheduled task that starts the server, and so is the AirPlay receiver: a receiver kept through
-  `manina serve --restart` kept the task "running", and the task started no next server. `manina serve --stop`
-  ends the helper too.
+- Windows keeps the Bluetooth keyboard and pointer connected across server restarts, updates with the same
+  helper and idle exits while an iPhone is paired. `manina serve --stop` ends the helper too. A scheduled server
+  can now restart while the iPhone keeps mirroring (#460).
+
+## 0.2.26 · 2026-12-18
+
+- Opening an app is faster. On the iPhone, a run that just went Home goes straight to Spotlight instead of going Home
+  again, and the app's own Top Hit is opened with Return (tapped with pinyin). With a live stream (the iPhone's
+  mirroring on a Mac, Android), the page after an open is looked at every 250 ms instead of 500 ms until it stands
+  still; a page that keeps moving is still waited for up to 3 s. On our test 13 Pro, opening an app went from 6.6 s to
+  2.9 s (median of 12), and on our Mi Note from 1.9 s to 1.4 s (#517).
+- iPhone: the pointer check runs as soon as the phone mirrors, not at the first command, so that command no longer
+  waits several seconds for it. A command that comes during the check still waits for it to pass (#518).
+- The server keeps its sign-in token renewed ahead of time, and its connection to the model open, for as long as it
+  runs. Before, the token was renewed only when a call needed it, on that call's way, and the connection closed after
+  30 minutes without a call. On our test iPhone, with the token made due every 90 s to try it, the first `find` after
+  a pause took 0.74-0.87 s in the server before and 0.44-0.49 s now. In normal use the token falls due once an hour,
+  and a renewal over a new connection took 0.9-1.4 s on our test Mac (#520).
+- Android: the video stream is kept through 30 idle minutes instead of 2, so the first command after a pause no longer
+  restarts it (about 1.5 s on our test phone, now about 0.35 s) (#521).
+- Agents: a `run` from `manina mcp` that ends because the computer is signed out or out of credit now says to stop and
+  tell the person, as `find_tap` does since 0.2.25, instead of "run again ... or find_tap" (#516).
+
+## 0.2.25 · 2026-12-18
+
+- Agents: when Manina's model cannot be used because the computer is signed out or the account has no credit left,
+  `manina mcp` tells the agent to stop and tell the person (sign in, or top up), and to tap at x, y only if the person
+  chooses to go on without the model. `manina doctor` says the same. Before, `doctor` said only that "the direct
+  commands still work", and the MCP instructions named a signed-out account as the time to tap at x, y (#511).
+- iPhone: with this computer's Bluetooth turned off (or not allowed for Manina), a command says so and what turns it
+  on, as `bluetooth_off` (or `bluetooth_permission`). It used to say the iPhone was not connected and to unlock it
+  near the computer, which does not help. A command asked again soon after waits longer each time (8, 16, 32 s) in
+  this case too, as it already did while the phone was away: a script that asks in a loop is slowed, not answered at
+  once each time (#512).
+- iPhone: when one of Manina's own helper programs is missing from an installed Manina, the message gives the install
+  command that puts it back and `manina serve --stop`, and on Windows where to look when security software removed it.
+  It used to say to build it with `./native/build.sh`, which only works in a checkout of the source (#513).
+- Usage stats: a task's `run_ended` says how long the iPhone spent measuring its pointer's travel (`calibrate_ms`) and
+  waiting for Bluetooth to link again after a drop (`link_wait_ms`), so a slow step can be told apart from a slow
+  model or phone. Times only, as the other `_ms` fields (#513).
+
+## 0.2.24 · 2026-12-18
+
+- `manina` in a terminal takes the whole window again: what has happened is at the top, scrolled with the mouse wheel
+  or PageUp and PageDown, and the box and the line under it stay at the bottom. Text picked with the mouse is copied.
+  When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line (#509).
+- `manina` in a terminal: leaving it prints all of what happened, not only the box and the line under it. A
+  `/login PROVIDER` cancelled with Esc or Ctrl+C comes back to the interface; it used to end `manina` there (#510).
+- iPhone on Windows: when the PC's Bluetooth cannot show Manina to phones ("could not advertise: Aborted"), pairing
+  says to turn Bluetooth off and on in Settings → Bluetooth & devices, and to restart the PC if it says so again.
+  It used to say to run `manina serve --stop` and pair again, which starts the same helper and fails the same way (#507).
+- Run: a step that says where something should be ("Scroll down a little so General is clear of the Search bar")
+  is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing (#503).
+- Run with your own steps: an app asked for again right after it was opened is checked against the goal once, and
+  asked for again after that, the run hands back. It used to open the app again until the step limit (#505).
+- Run on the iPhone: a row under a bar at the bottom of the screen (General under the Search bar in iOS Settings)
+  is scrolled clear with a quarter-screen scroll that is held still before it is let go. A whole swipe sent the
+  row past the top. On our test 13 Pro, Settings > General > About took 6 steps in 4 of 4 runs, against 6 to 10 (#504).
+- A test switch for Manina's beta act model: `MANINA_ACT_MODEL=beta` (or `beta-goal`) asks the beta model. Unset,
+  every call goes exactly as before (#506).
+
+## 0.2.23 · 2026-12-18
+
+- Skydive on the iPhone: vertical swipes and drags slow down at the end and hold still for 180 ms before the pointer
+  is released, so the page stops where the stroke ends instead of coasting several screens past it (#500). On our test
+  iPhone a one-screen scroll in Safari had moved about 3,900 px with 1,600 px of coast; it now moves about 790 px
+  with none. Horizontal strokes, runs and Android keep their timing.
+- Skydive: after a safety check, a request to look again carries the latest typed request, so Skydive goes on with it
+  instead of asking what is left to do (#502). In a voice session it keeps listening and says the request can be
+  repeated.
+
+## 0.2.22 · 2026-12-17
+
+- iPhone: a command that finds the iPhone not connected over Bluetooth again and again waits longer each time (8, 16,
+  then 32 s), and the error says the computer keeps reaching for the phone and when to retry. The server's answer
+  carries `retry_after` and a `Retry-After` header. An agent looping `screen --text` got about 7 failures a minute.
+- The Claude Code plugin carries the MCP server with the phone skill (`/plugin marketplace add Manina-AI/manina`),
+  and the READMEs have an Add to Cursor link. [docs/ade.md](docs/ade.md) shows how to use Manina in Claude Code,
+  Codex, Cursor, Cline, Roo Code, Orca and Conductor.
+- Android: on a phone where the live picture does not start, a drag is a slow `input swipe`, where it failed as not
+  supported (a timer's wheel on our Android 6 test phone).
+- Runs take the model's newer actions (gestures and keys) and make them on the phone directly, where they cost extra
+  lookups or a planner call. A server that does not send them answers as before; `MANINA_ACT_V2=0` asks for the
+  older set only.
+- `manina run`: the planner writes every plan again, as in 0.2.21. A plan written by Manina's own model with its
+  first action (#477) is off by default until the model plans better; `MANINA_ACT_PLAN=1` turns it on. The
+  model's own gestures and keys are still taken. On our test iPhone, with the model's plans, 6 of 10 goals ended done
+  against 7 of 10 and several took longer ("Turn on dark mode" went round for 82 steps).
+
+- `manina run`: an app opened from a plan Manina's model wrote ("Open the Calculator app") is not opened a second time
+  when the model's plan from the app's screen only opens it again ("Open Calculator"): the planner writes the plan
+  from that screen then, as before the model wrote plans. On our test iPhone each such second open took 7 to 9 s.
+
+- Skydive on Android: an icon Skydive tapped twice on the same picture is tapped once when the first tap opens an app:
+  the second waits until the app can show (0.6 s after the first) and is left out once it does, where it landed in
+  the app. Skydive is told that a drag down from the top edge opens the notifications, which it did once to scroll.
+
+- `manina run` checks the screen before opening the same app twice in a row or pressing Home a third
+  time under automatic planning. On our test phone a full-screen picture led to repeated launches.
+
+- Skydive on iPhone: a click Skydive sends while the pointer is still on its way to where it moved it is made once
+  the pointer gets there. It was looked at only after the pointer's second or two of travel, taken as outdated, and
+  left out: on our test iPhone 13 Pro, a task changed half-way to "open Calculator" stopped in Spotlight with the
+  pointer on the icon.
+- Skydive: a safety check Skydive makes on an action is waited for, and the session goes on once it is allowed. It
+  ended the session at once: on our test Android phone, a search in a map app stopped before anything was typed.
+
+- `manina iphone pair` run by an agent also stops after 10 s, with the setting to turn on, when the iPhone was
+  paired before and is not connected while this computer's Bluetooth is off or not allowed for Manina. It waited out
+  the whole window (up to ten minutes) with nothing said.
+- `manina iphone pair --json` that ends without the phone mirroring answers `"status":"error"` with a code
+  (`bluetooth_permission`, `bluetooth_off`, `not_paired`, ...) and the words that say what to do, as the text does.
+  It answered `"status":"ok"` with nothing to read, so an agent took it as paired.
+- Skydive on Android: Esc is Back, where it was refused as not on the phone; whether a tap showed a change is judged
+  once the phone's picture can show it (up to 0.35 s after the input), where every tap was said to have done nothing;
+  and a new page that comes only after the tap still keeps what Skydive decided on the old one from being done on it.
+  When Skydive ends a session itself, the code it gave is said (`limit_exceeded`, one of its limits: a new session
+  starts again), where it was only "Skydive ended the session". Found on our test Android phone against the service,
+  and checked there: 12 taps of 13 seen to have done something (the one left did nothing indeed), and Esc closed a
+  menu.
+- Skydive, for a page that shows a session: the way of a drag or a swipe (`path`) and the marks Skydive draws for
+  the person (`drawing`) come as events, on the phone's frame; with `confirm`, each action waits until the person
+  confirms it (`POST /skydive/ID/confirm`). Each action's line in `server.log` says whether the frame it was decided
+  on showed the action before it. A voice session's page loaded again is heard by Skydive as the same voice going on,
+  where its sound came numbered anew; `server.log` says how much sound went each way. A click Skydive makes after
+  it watched the iPhone's pointer reach the place is made, where the session ended with "No recent target" once the
+  move was 3.2 s old (found on our test iPhone 13 Pro).
+- Skydive on iPhone: when Skydive moves the pointer and has not clicked yet, the iPhone's pointer goes there
+  meanwhile, so the click is made at once instead of after the pointer's second or so of travel, the pointer seen
+  there or not. Cmd+Space goes Home first, where iOS 26 opens Spotlight, where it took 5.4 s each time on our test
+  iPhone 13 Pro; and a key that changes little (Calculator's) is looked at until the mirroring shows it, where it was
+  said to have done nothing. Tried there: Calculator by its keys, a task changed half-way, and Maps, done.
+- `manina skydive` opens a local page for iPhone and Android with a live preview, a dot where Skydive aims,
+  text and voice instructions, and an action transcript. Switch between English and Chinese or light and dark
+  mode. [Setup](README.md#skydive).
+
+- iPhone: after a tap on an icon that hides the pointer, the next tap can skip the trip back to the corner
+  when the mirrored picture confirms the new aim.
+
+- `manina iphone pair` on a Mac without Accessibility for the terminal says, the moment the iPhone begins to pair
+  and with a bell, that the Mac is about to ask to connect it and that Connect must be clicked at once. A prompt
+  clicked late made the iPhone give up ("pairing took too long").
+
+- `manina iphone pair` run by an agent (no terminal, or `--json`) stops after 10 s when this computer's Bluetooth
+  is off or not allowed for Manina, and says what the person has to do, instead of waiting out the three-minute window
+  that only the person can make work, which an agent would then run again.
+
+- iPhone: once measuring the pointer has failed and the phone has only the default travel, `manina tap` clicks only
+  where a look shows the pointer on the place, on a Mac and a PC alike; else it taps nothing and gives the command to
+  measure it (`manina iphone pointer NAME measure`). Another iPhone's travel could put the tap far off. A task does
+  not get there: it does not start unmeasured.
+
+- iPhone pairing: only the newest pairing counts. A pairing made now on the iPhone is taken in place of an old
+  pairing of this computer's that only listens, and even when the device was another phone's before that phone was
+  forgotten; it was ignored or refused, and the wrong phone could be taken. An old pairing that only listens takes
+  no part, and the note says how to pair that iPhone afresh. The Bluetooth helpers say which pairing was made now.
+
+## 0.2.21 · 2026-12-17
+
+- A new step after a change of plan no longer inherits the previous step's repeat count just because
+  both steps have the same number.
+
+- On an Android phone with no live picture of its own (an older Android), a drag is made as a slow swipe from one place to
+  the other instead of failing, so a time wheel or an icon can be moved there too.
+- After starting a timer, a run checks the countdown before repeating the last step on another play button.
+
+- When tapping Search at the bottom of the screen leaves the page unchanged, a run no longer scrolls up
+  to uncover it. A keyboard key or a Search tab stays in place when the page scrolls.
+
+- First steps say what comes next: with no phone yet and adb not installed, a task says to run `manina android
+  setup` for an Android phone, instead of only to plug one in with USB debugging on; no iPhone paired says what
+  `manina iphone pair` will ask on the iPhone (Settings > Bluetooth, then Screen Mirroring, about a minute); not
+  mirroring says where on the iPhone to choose the receiver, on the same Wi-Fi, and that `manina doctor` says why
+  when it is not listed.
+- Usage stats: a direct command that finds no phone because of adb or the Android phone is counted by why (adb not
+  installed, its server not started, another adb version in the way, the computer not allowed, the phone offline)
+  instead of as no phone; and an iPhone tap that clicked without seeing its pointer says whether the phone's pointer
+  travel failed to measure or was never measured. Still only words and numbers from the fixed lists.
+- Runs take the model's newer gestures and keys as it gives them: a drag goes straight to the end the model points at
+  with no further look, a scroll moves only the wheel or sheet it points at, double taps and key combinations such as
+  Cmd+Space are made directly, and a pinch or a hover goes to the planner. Where the model stops before a payment,
+  a send, a delete or a sign-in, the run hands that step to you with its reason, unless the goal asked for that
+  send or delete.
+- For a short goal, the model writes the plan together with its first action, and gives the text to type and the app
+  to open itself: fewer planner calls per run.
+- `find --tap` and MCP `find_tap` read the screen as soon as it settles on phones with a live picture, saving
+  part of the 800 ms wait after a tap.
+- MCP: with several phones connected, a tool call that names no `phone` no longer goes to the Android phone. It goes
+  to the phone the session used last, or, when none was used yet, fails with `several_phones` and the list of phones.
+- When tapping a search field opens it, the model sees the query to type next so it can go on without tapping the field again.
+- Runs save a model call when the first plan only opens an app. The planner writes the rest from the app's screen.
+- In a calculation, Manina taps AC or C once and goes on to the next key even when the display was already clear.
+- Skydive by voice, for a page to use: a session started with `voice` on the server's API listens, and goes on from
+  one thing said to the next until it is stopped. Skydive answers in words drawn on the screen (`drawing` events
+  with a label), not aloud: asked to speak, it said it cannot in this session. The page connects its microphone and speaker to the
+  server over WebRTC (`POST /skydive/ID/audio`), and the server passes the sound on to Skydive and back, so the
+  browser cancels the echo as in any call. A voice session nobody speaks to ends by itself: 10 s after its page's
+  sound stopped, or after a minute when no page ever connected. `GET /skydive/ID/frame` is the frame Skydive last
+  saw, for the page to show ([skydive.md](docs/skydive.md#voice)). Tried on our test iPhone 13 Pro against the service,
+  with a recorded voice in Chrome: "Open Settings", then "Open Calculator", both done.
+- `manina skydive "TASK"`: the task is given to Skydive, the model of ChatGPT that watches a screen as live video
+  and says what to do on it, and Manina carries that out on the phone: iPhone from a Mac or a Windows PC, or
+  Android. No plan and no model of Manina's; the phone's screen goes to OpenAI as video while the session lasts. It
+  runs on a ChatGPT account: `manina login openai-codex`, else the Codex CLI's own sign-in on this computer.
+  `skydive send "TEXT"` says more to the session, `skydive stop` (or Ctrl-C) stops it. Experimental: Skydive's
+  interface is not a published one and is open only to some accounts. It is a command of its own: `run`, `find`
+  and the MCP tools use Manina's models as before. Nothing has to be installed for it: the video is encoded and
+  sent by the server itself. `skydive check` says whose sign-in a session would use, and starts nothing. On our
+  test Mac + iPhone 13 Pro, five tasks of five were done (Settings, a sum in Calculator, a search in Safari, a page
+  found by scrolling, a stop half-way), in 17 to 34 s, a tap taking 1 to 1.4 s; Android and Windows are not tried
+  yet ([skydive.md](docs/skydive.md)).
+- Android ends a run at once with "<app> is not on the phone" when the stream finds neither a package nor a
+  matching app name. Without a stream, Manina can try another plan because the phone maker may use a different
+  package for the same app. The iOS Simulator now ends the run when no installed app matches the name, as an
+  iPhone already does.
+- Android: a goal that only opens an app ("打开相册", "Open Settings") ends done again. After Manina opened the app,
+  the plan written from its screen could ask to open it once more, by its iPhone name ("打开 Photos" for 相册); the
+  phone had no app by that name, and the run ended as needs. A plan that only opens the app just opened is now
+  checked against the screen instead, and an app is the same app by any of its names. Android also knows the Play
+  Store ("Open Play Store" failed every time on our test phone), Calendar, Photos, Mail, Maps, the Xiaomi app store,
+  Feishu, DingTalk, Tencent Meeting, WeCom, WhatsApp, Telegram, Discord and TikTok by name, and an English name is
+  also looked for under the Chinese names it stands for on a phone in Chinese.
+- Runs: the plan's next taps on one screen (the keys of a calculation) are found at once while the tap before them is
+  made, and tapped without asking the model for each: one locate for each instead of one act. Only lines that tap one
+  thing by its name, each another, none that sends, pays, deletes or posts, while each tap changes the screen only as
+  a key's press does. On our test Android phone, 37 × 48 took 21.8 s instead of 24.6 s (median of 5), each key after
+  the first 0 s of waiting for the model instead of 0.65 s.
+- iPhone: a run's aim starts where the last aim saw the pointer instead of going home first, and a tap at the same
+  place again needs no move. On our test 13 Pro an aim took 1.38 s instead of 1.88 s over the same 8 tasks, and the
+  8 taps of a calculation 8.6 s instead of 16.7 s.
+- iPhone: opening an app is faster. It waits for the screen instead of fixed times: Spotlight is taken as up once
+  it shows, the results are read as they come (the app's place read the same twice), and the Home key's "nothing
+  changed" is decided after 0.6 s instead of 1.2 s. On our test 13 Pro an open took 5.1 s instead of 8.4 s over the
+  same 8 tasks.
+- MCP: a run that ended needs or max_steps is answered as a run, not as an error, so its picture reaches the agent.
+  Claude Code drops the pictures of an error: the answer said the picture followed, none came, and the agent asked
+  `screen` for it and went on tapping at x, y. On our test iPhone 13 Pro and Android phone, a Claude Code agent with
+  only the Manina MCP server did this after most runs that ended needs.
 - iPhone: each aim's line in server.log says where its time went: measuring the pointer's travel, going home, the
   move, and each round of looks with its correction ("in 2067 ms: home 610, move 120, looks 450 + 520").
+- The model's calls (find, tap by text, a run's steps and plans) are faster. The server keeps one connection to
+  Manina open (a WebSocket, opened when it starts and kept while it is used), so no call waits for a new connection:
+  from our test Mac a new one took 0.7-3.4 s, once 15.7 s, before the model's 0.25 s. Where the socket is not
+  there or fails, the call goes over HTTP as before (`MANINA_MODEL_SOCKET=0` keeps it off). The screen is sent as a
+  JPEG of quality 75 (80 for a landscape screen) instead of 85, 23% smaller, and found the same element for 24 of 24
+  targets on our test screens; a landscape screen (a computer, a phone turned) is sent at up to 960 x 540 instead of
+  540 wide. On our test Mac a find took 1.57 s in the middle of 15 against 2.53 s, 3.2 s at most against 11 s.
 - iPhone: a run is faster. After an action it waits until the mirrored picture holds still, and for a change to
   start at least about as long as the fixed 0.7 s before (0.5 s at 30 pictures a second): a page that slides in a
   little late was caught halfway at 0.4 s on our test 13 Pro, and the step was tapped again. A Mac now mirrors the
@@ -20,6 +258,21 @@
   its plan written again after the third, as with two places in turn; on our test phone such a round went on for 7
   steps. Each step in `runs.jsonl` and `--json` also says where its time went: `aim_ms`, `do_ms`, `settle_ms`,
   `check_ms`, `replan_ms` ([data.md](docs/data.md)).
+- Agents can read the screen text after `run`, `find --tap` and `type`. Over MCP, a run ending in `needs` or
+  `max_steps` also returns the picture. When signed in, `tap --text` uses the model to find the label. Text
+  recognition is used when signed out. The phone skill, Hermes copy and command help describe the changes.
+- A plan can long press an icon or drag it onto another icon. The model locates the targets, Manina makes the
+  gesture once and the actor sees the steps that follow.
+- On iPhone a drag follows the item being moved and waits three seconds over its destination. If nothing moved,
+  Manina releases where it pressed.
+- A run follows the swipe direction in the plan and presses Home when the step calls for Home.
+- When the planner says it cannot continue, the run ends with `needs` and gives the reason. When a tap at the
+  bottom edge changes nothing, Manina scrolls to uncover the target once per plan step.
+- For navigation alone, a confident model answer can finish the run. Changes and questions still get a planner
+  check. Tapping empty space to close a menu no longer counts as a final action. After opening an app, Manina
+  waits for the page to settle before reading it.
+- Android reports refused input in `tap` and `manina doctor`, including on Android 6 and with a screen stream.
+  When adb finds no phone the error code is `no_phone`.
 - Runs: a plan line that says to go to the Home Screen ("Press Home") is made Home when the actor answers it with a
   tap, a press, a swipe or Back. On our test phone it was answered with taps at three places in a row, and the run
   went round for 40 seconds before Home was pressed; on our test 13 Pro it was answered with Back.
@@ -29,8 +282,10 @@
   test Mac + iPhone 13 Pro, `manina screen --text` in a loop across 5 server restarts: 3 refused before (4 and 3 in
   earlier rounds), none in two rounds after (99 and 93 calls, all answered).
 - iPhone: a command that finds the phone not connected over Bluetooth again within a minute of the last one waits
-  up to 8 s for it before it fails, and the error says only the person can fix it (unlock the iPhone near the
-  computer) and that trying again before that fails the same way; the phone skill says to stop and ask. Each failure
+  for it before it fails, 8 s the first time and twice as long each time after, up to 32 s, and the error says only
+  the person can fix it (unlock the iPhone near the computer), that the computer keeps reaching for it meanwhile, and
+  to retry after that many seconds (`retry_after` in the server's answer, and its `Retry-After`); the phone skill
+  says to stop and ask. Each failure
   came back in about 0.1 s, so a script or an agent that tried again at once failed hundreds of times a minute. On
   our test Mac, `manina screen --text` in a loop against a paired iPhone that is not connected: 405 failures in a
   minute before, 9 after.

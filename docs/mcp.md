@@ -5,7 +5,7 @@ Cursor and others) the commands the [skill](agents.md) teaches. Its main path is
 for a task, `find_tap` to tap one thing described in words, and `screen` to read where the phone is, as text. It
 also has the direct commands: type, swipe, go back or home, wait for text, tap at x, y as a fallback, put a file on
 the phone and list the phones. Each tool call runs the command of the same name (`apps/cli/src/mcp.ts` calls `main` in
-`apps/cli/src/main.ts`), so it picks the same phone, takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
+`apps/cli/src/main.ts`), so it takes the same checks and fails with the same message. The skill and the MCP server are two ways to the
 same commands: use the one your agent takes; both together work but say the same twice.
 
 ## Before you add it
@@ -46,7 +46,17 @@ Hermes Agent, as a plugin with the MCP server and the [skill](agents.md) togethe
 hermes plugins install Manina-AI/manina/integrations/hermes --enable
 ```
 
-Cursor, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), and any client that takes the same JSON:
+Claude Code, as a plugin with the [skill](agents.md) and this server together ([claude-plugin.md](claude-plugin.md)):
+`/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai`.
+
+Cursor, with one click on this link: it opens Cursor, which prompts to install the server below (Cursor's
+documentation says so; checked here only as far as Cursor opening on the link):
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D)
+
+The link is Cursor's install link (`cursor://anysphere.cursor-deeplink/mcp/install?name=manina&config=…`, read in
+Cursor's documentation on 2026-12-17), where `config` is `{"command":"manina","args":["mcp"]}` in base64. Or by
+hand, in `~/.cursor/mcp.json` (or `.cursor/mcp.json` in a project), and any client that takes the same JSON:
 
 ```json
 {
@@ -70,7 +80,7 @@ They are listed in this order, the model first.
 | `screen` | `manina screen FILE --text` | `picture` (boolean): also the picture, with each piece of text's place; `text` (boolean): each piece of text's place without the picture. By default the result is a line with the width, height and phone and the text on the screen, top to bottom; the picture comes too when no text could be read. The file is deleted once read |
 | `tap` | `manina tap X Y`, or `tap --text LABEL` | `x`, `y` (whole numbers, pixels of the last picture), or `text` |
 | `press` | `manina press X Y [--for MS]` | `x`, `y`, `ms` |
-| `drag` | `manina drag X Y TO_X TO_Y [--hold MS]` | `x`, `y`, `to_x`, `to_y`, `hold` (iPhone only) |
+| `drag` | `manina drag X Y TO_X TO_Y [--hold MS]` | `x`, `y`, `to_x`, `to_y`, `hold` |
 | `swipe` | `manina swipe DIRECTION` | `direction`: `up`, `down`, `left` or `right` |
 | `type` | `manina type -- TEXT` | `text` |
 | `back`, `home` | `manina back`, `manina home` | none |
@@ -82,8 +92,12 @@ They are listed in this order, the model first.
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |
 
 Every tool but `devices`, `runs` and `stop` also takes `phone`: `iphone`, `iphone:NAME`, `android`,
-`android:SERIAL` or `simulator:UDID`, needed only when several phones are connected. An argument a tool does not
-take, or of the wrong type, is refused before anything reaches the phone.
+`android:SERIAL` or `simulator:UDID`, needed when several phones are connected. A call without it goes to the phone
+this session used last (named in an earlier call that worked, or the only one connected then); with several phones
+and none used yet, it is refused before anything reaches a phone: the text starts with `several_phones:` and lists
+each phone (as `phone` takes it, its platform and name), and `structuredContent` is
+`{"code":"several_phones","phones":[{"phone","platform","name"}]}`. One phone: nothing changes. An argument a tool
+does not take, or of the wrong type, is refused before anything reaches the phone.
 
 A result is the text the command prints; a refusal is an error result with the command's message, and nothing was
 done on the phone. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can
@@ -174,7 +188,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `tap`: Tap at x, y or on a label (fallback)
 
-Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. x, y are pixels of the screen from its top left, as screen gives them with picture: true or text: true; it fails, doing nothing, if the screen's size changed since (call screen again). With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns `ok PHONE` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.
+Fallback for find_tap: use find_tap to tap, and this only when the person chose to go on without Manina's model (signed out or out of credit), or find_tap has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. x, y are pixels of the screen from its top left, as screen gives them with picture: true or text: true; it fails, doing nothing, if the screen's size changed since (call screen again). With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns `ok PHONE` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.
 
 - `x` (integer): Pixels from the left edge of the last screen picture.
 - `y` (integer): Pixels from the top edge of the last screen picture.
@@ -194,7 +208,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `drag`: Drag from one point to another
 
-iPhone only (on Android it fails and does nothing): press at x, y, hold, move to to_x, to_y and let go. x, y are pixels of the screen from its top left, as screen gives them with picture: true or text: true; it fails, doing nothing, if the screen's size changed since (call screen again). Use it to move one thing (a slider, a list row, an app icon, a floating button); to scroll the content use swipe. Returns `ok PHONE`.
+Press at x, y, hold, move to to_x, to_y and let go (on an Android phone with no live picture of its own, a slow swipe from one to the other). x, y are pixels of the screen from its top left, as screen gives them with picture: true or text: true; it fails, doing nothing, if the screen's size changed since (call screen again). Use it to move one thing (a slider, a list row, an app icon, a floating button); to scroll the content use swipe. Returns `ok PHONE`.
 
 - `x` (integer, required): Pixels from the left edge of the last screen picture.
 - `y` (integer, required): Pixels from the top edge of the last screen picture.

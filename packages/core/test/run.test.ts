@@ -330,6 +330,7 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(["Tap WLAN", "打开支付宝", "Open Settings", "Open Order history", "打开我的订阅", "Go to checkout", "Set an alarm for 7 AM"].filter(isFinalStep)).toEqual([])
   // "Empty" naming where to tap, as a plan on our test phone wrote it to close a menu: no final step; emptying still is.
   expect(["Tap the empty area above the keypad to dismiss the AssistiveTouch menu", "Tap an empty space to close the popup"].filter(isFinalStep)).toEqual([])
+  expect(["Scroll down a little so General is clear of the Search bar", "Scroll until the row is clear"].filter(isFinalStep)).toEqual([])
   expect(["Empty the trash", "Tap Empty", "Empty Recently Deleted"].filter((step) => !isFinalStep(step))).toEqual([])
 })
 
@@ -555,6 +556,66 @@ test("a goal that begins by opening an app: the actor opens it, and the planner 
   expect(did.slice(0, 2)).toEqual(["home", "open Calendar"])
 })
 
+// With 相册 just opened on an Android phone, the planner wrote "1. 打开 Photos" without looking at the screen;
+// Photos was not found on the phone and the run ended as needs. The screen is checked instead, and the run is done.
+test("a first plan that only opens the app just opened is checked against the screen, not opened again", async () => {
+  const { device, did } = phone(true)
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ op: "OPEN", step: "step 1", step_text: plan.replace(/^1\. /, "") }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), ask.kind === "check" ? "DONE" : "1. 打开 Photos") }
+  const result = await run({ actor, planner }, device, { goal: "打开相册", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["home", "open 相册"])
+  expect(asked).toEqual(["plan", "check reopen"])
+})
+
+// On our test 13 Pro, the person's steps "Open Photos, Tap the most recent photo": Photos was opened 40 times over
+// the photo it showed, until the step limit.
+test("with the person's own steps, an app asked for again just after it was opened is checked once, then handed back", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => answer({ op: "OPEN", step: "step 1", step_text: "Open Photos", value: "Photos" }) }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind + (ask.why ? " " + ask.why : "")), "1. Tap the most recent photo") }
+  const result = await run({ actor, planner }, device, { goal: "Open the latest photo in Photos", steps: "Open Photos\nTap the most recent photo", maxSteps: 40 })
+  expect(result.status).toBe("needs")
+  expect(did.filter((d) => d === "open Photos")).toHaveLength(1)
+  expect(asked).toContain("check reopen")
+})
+
+test("a check that keeps asking for the app in front cannot send the phone back through the launcher", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => answer({ op: "OPEN", step_text: "Open Calendar" }) }
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async () => "1. Open Calendar" }
+  const result = await run({ actor, planner }, device, { goal: "Open Calendar and view the next event", maxSteps: 10 })
+  expect(did).toEqual(["home", "open Calendar"])
+  expect(result.status).toBe("needs")
+})
+
+test("when the actor keeps pressing Home, the planner can give a way on from that screen", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", locate: nowhere, act: async ({ plan }) => plan.includes("Calendar")
+    ? answer({ op: "OPEN", step_text: "Open Calendar" })
+    : answer({ op: "HOME", step_text: "Press Home" }) }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check"
+    ? did.includes("open Calendar") ? "DONE" : "1. Open Calendar"
+    : "1. Press Home" }
+  const result = await run({ actor, planner }, device, { goal: "Show my schedule", maxSteps: 10 })
+  expect(did).toEqual(["home", "home", "open Calendar"])
+  expect(result.status).toBe("done")
+})
+
+// On our test Android phone, an app not on the phone was opened, planned again and opened again for six steps.
+test("an app the phone says it does not have ends the run at once, with nothing planned again", async () => {
+  const { device } = phone(true)
+  device.open = async (app) => { throw coded(new Error(`${app} is not on the phone`), "app_not_found", "android.adb") }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "OPEN", step: "step 1", step_text: "Open Play Store" }), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. Open Play Store") }
+  const result = await run({ actor, planner }, device, { goal: "Open Play Store", maxSteps: 10 })
+  expect([result.status, result.steps.length, asked]).toEqual(["needs", 1, []])
+  expect(result.text).toContain("Play Store is not on the phone")
+})
+
 // On the real phone a Maps search was "done" at the first look, on the results the run before had left.
 test("a goal that begins by opening an app starts from the Home Screen, unless the person wrote the steps", async () => {
   const first: string[][] = []
@@ -769,6 +830,8 @@ function account(acts: ((image: string) => Response)[], plans: (() => Response)[
   const api = Bun.serve({
     port: 0,
     async fetch(req) {
+      // A run opens its connection to the model first, with a GET of the front page.
+      if (req.method === "GET") return new Response("")
       const text = await req.text()
       const body = JSON.parse(text) as { image: string; history?: string | null }
       if (new URL(req.url).pathname === "/api/playground/plan") return (calls.plan++, plans.shift()?.() ?? Response.json({ plan: [body.history?.includes("Check the screen against the goal") ? "DONE" : "Tap WLAN"] }))
@@ -803,43 +866,45 @@ function screens(source = "adb") {
   return { device: { ...device, frame } as Device, did, screen }
 }
 
-test("a busy model's step asks again about its own screenshot, and is one step: same steps, plan, events and step limit", async () => {
-  const runOf = async (acts: ((image: string) => Response)[]) => {
-    const { api, brain, calls, bodies } = account(acts)
-    const { busy, waits } = clock()
-    const events: RunEvent[] = []
-    const asked: string[] = []
-    const live: string[] = []
-    const { device, did, screen } = screens()
-    let stats: RunStats | undefined
-    try {
-      const result = await run({ actor: brain, planner: brain }, device, {
-        goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), onShot: (shot) => live.push(shot.base64), busy,
-      })
-      const steps = result.steps.map((s) => [s.n, s.op])
-      return { status: result.status, steps, events: JSON.stringify(events), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, bodies, live, stats }
-    } finally {
-      api.stop(true)
+test("a busy model's step asks again about its own screenshot, and is one step: same steps, plan, events and step limit", () =>
+  // The planner writes the plan here: the fake model writes none when asked.
+  withoutModelPlans(async () => {
+    const runOf = async (acts: ((image: string) => Response)[]) => {
+      const { api, brain, calls, bodies } = account(acts)
+      const { busy, waits } = clock()
+      const events: RunEvent[] = []
+      const asked: string[] = []
+      const live: string[] = []
+      const { device, did, screen } = screens()
+      let stats: RunStats | undefined
+      try {
+        const result = await run({ actor: brain, planner: brain }, device, {
+          goal: "g", maxSteps: 2, ask: async (q) => (asked.push(q), true), onEvent: (e) => events.push(e), onStats: (s) => (stats = s), onShot: (shot) => live.push(shot.base64), busy,
+        })
+        const steps = result.steps.map((s) => [s.n, s.op])
+        return { status: result.status, steps, events: JSON.stringify(events), did, plans: calls.plan, acts: calls.act, waits, asked, frames: screen.frames, bodies, live, stats }
+      } finally {
+        api.stop(true)
+      }
     }
-  }
-  const plain = await runOf([() => tapAt(270, 100), finished])
-  const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
-  expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
-  const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
-  expect(same(busier)).toEqual(same(plain))
-  // Two of the frames are the looks that the page holds still before the done check.
-  expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
-  // Each ask again is the same request, byte for byte, about the step's own screenshot.
-  expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
-  expect(new Set(busier.bodies.slice(3)).size).toBe(1)
-  // The screenshots taken to see whether the screen looks the same are published nowhere: the live picture is each
-  // step's own, once; events hold no picture of them.
-  expect(busier.live).toHaveLength(2)
-  expect(busier.live).toEqual([JSON.parse(busier.bodies[0]!).image, JSON.parse(busier.bodies[3]!).image])
-  for (const body of busier.bodies) expect(busier.events).not.toContain(JSON.parse(body).image.slice(0, 64))
-  // Counted as one step each; the asks again are not steps, taps or replans.
-  expect(busier.stats).toMatchObject({ steps: 2, taps: 1, replans: 0, steps_done: 2 })
-})
+    const plain = await runOf([() => tapAt(270, 100), finished])
+    const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
+    expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
+    const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
+    expect(same(busier)).toEqual(same(plain))
+    // Two of the frames are the looks that the page holds still before the done check.
+    expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
+    // Each ask again is the same request, byte for byte, about the step's own screenshot.
+    expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
+    expect(new Set(busier.bodies.slice(3)).size).toBe(1)
+    // The screenshots taken to see whether the screen looks the same are published nowhere: the live picture is each
+    // step's own, once; events hold no picture of them.
+    expect(busier.live).toHaveLength(2)
+    expect(busier.live).toEqual([JSON.parse(busier.bodies[0]!).image, JSON.parse(busier.bodies[3]!).image])
+    for (const body of busier.bodies) expect(busier.events).not.toContain(JSON.parse(body).image.slice(0, 64))
+    // Counted as one step each; the asks again are not steps, taps or replans.
+    expect(busier.stats).toMatchObject({ steps: 2, taps: 1, replans: 0, steps_done: 2 })
+  }))
 
 /**
  * A fake mail screen on an iPhone: Subject (y 300) has the focus, Body (y 600) gets it when tapped; typing goes into
@@ -929,6 +994,24 @@ test("iPhone: a plan with two steps of the same words is done in order, one step
   // With every step done the actor is not asked: the planner checks, and says what is left or that it is done.
   expect(asked).toEqual(["plan", "check"])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "TAP", "TAP", "DONE"])
+})
+
+test("clearing an already empty calculator advances to the first digit", async () => {
+  const { device, did } = phone(true)
+  const tap = device.tap
+  device.tap = async (x, y) => {
+    if (x === 100) did.push("clear")
+    else await tap(x, y)
+  }
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: plan.includes("AC") ? 100 : 320, y: 520 }, present_prob: 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 3\n3. Tap =' }
+  const result = await run({ actor, planner }, device, { goal: "Calculate 3", maxSteps: 6 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["clear", "tap 320 520", "tap 320 520"])
 })
 
 // On our test phone: the planner wrote "Tap 1, 2, 3, ×, 4, 5, then =" as one line, or each key bare ("Tap 1"), and
@@ -1155,6 +1238,17 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
 })
 
+// On our test 13 Pro: Settings opened scrolled, General under the Search bar; a whole swipe up sent it past the top, and
+// General was tapped for nine steps until the run was handed back.
+test("the scroll for a row under a bar at the bottom edge is a short one where the phone can make it", async () => {
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: "Tap General", point: { x: 270, y: 1100 }, present_prob: 0.99 })), locate: nowhere }
+  const { device, did } = phone()
+  device.stroke = async (path, _hold, _ms, _signal, _carry, settle) => void did.push(`stroke ${path.map(([x, y]) => `${x},${y}`).join(" ")}${settle ? " settled" : ""}`)
+  await run({ actor }, device, { goal: "Open General", steps: "Tap General", maxSteps: 3 })
+  expect(did).toEqual(["tap 270 1100", "stroke 270,725 270,433 settled", "tap 270 1100"])
+})
+
 // On our test iPhone: Safari's reload button on an error page changed nothing at each tap, the scroll moved the page, and
 // the run went round reload and scroll until it was handed back.
 test("a step whose tap at the bottom edge changes nothing is scrolled for once, not at every other step", async () => {
@@ -1174,6 +1268,13 @@ test("a key of a keypad at the bottom edge that changes nothing is not followed 
   const { device, did } = phone()
   await run({ actor }, device, { goal: "Calculate 37 x 24", steps: 'Tap "="', maxSteps: 3 })
   expect(did).not.toContain("swipe up")
+})
+
+test("the Search button at the foot of the screen stays in place for a second tap", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: 'Tap "Search"', point: { x: 470, y: 1050 }, present_prob: 0.99 }), locate: nowhere }
+  const { device, did } = phone()
+  await run({ actor }, device, { goal: "Search for a book", steps: 'Tap "Search"', maxSteps: 2 })
+  expect(did).toEqual(["tap 470 1050", "tap 470 1050"])
 })
 
 // On our test iPhone a plan of the one line "Tap Next" tapped Next in a video editor, then Next on the caption page
@@ -1298,3 +1399,103 @@ test("own steps: nothing to tap before the last line, on a screen that shows the
   const result = await run({ actor, planner }, device, { goal: "Go to the Instagram Home feed", steps: lines, maxSteps: 4 })
   expect([result.status, did]).toEqual(["done", ["open Instagram"]])
 })
+
+test("when the first plan only opens an app, plan the next action from its screen", async () => {
+  const { device } = phone(true)
+  const shown: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Calculator" }), answer({ step_text: "Tap 3", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), script.shift()!), locate: nowhere }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : asked.length === 1 ? "1. Open Calculator" : "1. Tap 3") }
+  const result = await run({ actor, planner }, device, { goal: "Work out 3 in the Calculator app", mode: "auto", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(asked).toEqual(["plan", "plan", "check"])
+  expect(shown).toEqual(["1. Open Calculator", "1. Tap 3", "1. Tap 3"])
+})
+
+// Keys of a calculator (each press changes the screen a little): the keys after the first are found on its screen at
+// once and tapped there without asking the actor for each; a tap that changes the screen more (a sheet comes up) ends
+// that, and the actor is asked again.
+test("iPhone: keys in a row are found ahead and tapped without the actor, until a tap changes more than a key does", async () => {
+  const { device, did } = phone(true, "iphone")
+  let taps = 0
+  device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
+  device.frame = async () => png(540, 1170, (x, y) => ((taps >= 4 && y > 600) || (y > 100 && y < 100 + 8 * taps) ? 255 : 0))
+  const shown: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })),
+    locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
+  const result = await run({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toHaveLength(6)
+  // The actor: the first key, and the first key after the tap that brought the sheet up ("=" is found ahead from there).
+  expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
+  // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
+  expect(result.calls?.locate).toBe(6)
+})
+
+test("after the search field opens, the run moves on to typing the query", async () => {
+  const { device, did } = phone(true)
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => {
+      if (did.includes("type brightness")) return answer({ op: "DONE", step: "done" })
+      if (plan.startsWith("1. Type")) return answer({ op: "TYPE", step_text: 'Type "brightness"' })
+      return answer({ step_text: "Tap the search field", point: { x: 200, y: 120 }, present_prob: 0.99 })
+    },
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "type" ? "brightness" : ask.kind === "check" ? "DONE" : '1. Tap the search field\n2. Type "brightness"',
+  }
+  const result = await run({ actor, planner }, device, { goal: "Search for brightness", maxSteps: 4 })
+  expect(did).toEqual(["tap 200 120", "type brightness"])
+  expect(result.status).toBe("done")
+})
+
+test("starting a timer checks the countdown before another play button can start a second timer", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async () => answer({ step: "step 1", step_text: "Tap the green start button", point: { x: 850, y: did.length ? 440 : 550 }, present_prob: 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap the green start button",
+  }
+  const result = await run({ actor, planner }, device, { goal: "Start a two minute timer", mode: "auto", maxSteps: 4 })
+  expect(did.filter(action => action.startsWith("tap"))).toHaveLength(1)
+  expect(result.status).toBe("done")
+})
+
+test("a new first step after scrolling can tap the row without another check", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => plan.includes("Tap Appearance")
+      ? answer({ step_text: "Tap Appearance", point: { x: 200, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+      : answer({ op: "SWIPE_DOWN", step_text: "Swipe down", confidence: did.length === 7 ? 0.001 : 0.99 }),
+    locate: nowhere,
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? "1. Tap Appearance" : "1. Swipe down",
+  }
+  await run({ actor, planner }, device, { goal: "Find the theme", maxSteps: 9 })
+  expect(did.at(-1)).toBe("tap 200 300")
+})
+
+/** `f` with every plan left to the planner (MANINA_ACT_PLAN=0), put back after it. */
+async function withoutModelPlans(f: () => Promise<void>) {
+  process.env.MANINA_ACT_PLAN = "0"
+  try {
+    await f()
+  } finally {
+    delete process.env.MANINA_ACT_PLAN
+  }
+}

@@ -19,11 +19,18 @@ const OWN = "\0own"
 
 export const interactive = () => Boolean(process.stdin.isTTY && process.stdout.isTTY)
 
+/** Ctrl-C or Esc in a prompt: the command ends (with 130), and an interface it was run from goes on. */
+export class Cancelled extends Error {
+  constructor() {
+    super("Cancelled.")
+  }
+}
+
 /** What the person chose; Ctrl-C or Esc in a prompt ends the command. */
 export function answered(value: unknown): string {
   if (isCancel(value)) {
     cancel("Cancelled.")
-    process.exit(130)
+    throw new Cancelled()
   }
   return String(value)
 }
@@ -86,11 +93,16 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (!a.flag("no-browser") && !device) openBrowser(started.url)
       out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
       // Ctrl-C: the server stops waiting too, and lets go of the port the browser was to come back to.
-      const stop = () => void api.delete(`${path}?attempt=${started.attempt}`).catch(() => {}).finally(() => process.exit(130))
+      let stopped = false
+      const stop = () => void (stopped = true)
       process.once("SIGINT", stop)
       try {
         for (;;) {
           await Bun.sleep(1000)
+          if (stopped) {
+            await api.delete(`${path}?attempt=${started.attempt}`).catch(() => {})
+            throw new Cancelled()
+          }
           const now = await api.get<SignIn>(`${path}?attempt=${started.attempt}`)
           if (now.state === "error") throw new Error(now.error)
           if (now.state === "done") {

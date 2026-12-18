@@ -1,12 +1,17 @@
 // Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
 
-const OPS = new Set(["TAP", "TYPE", "KEY", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN"])
+/**
+ * Ops of Action Space V2 that the model gives only to a client that says "act-v2" (CAPABILITIES), each with its own
+ * fields. LONG_PRESS and HOLD_DRAG are read as gestures (GESTURE_OPS); these keep their own name.
+ */
+const V2_OPS = ["SCROLL", "DOUBLE_TAP", "HOTKEY", "ASK_CONFIRM", "PINCH_IN", "PINCH_OUT", "RIGHT_CLICK", "HOVER"]
+const OPS = new Set(["TAP", "TYPE", "KEY", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "HOME", "BACK", "WAIT", "DONE", "OPEN", ...V2_OPS])
 /**
  * Ops a model may give for a plan step that long presses or drags (on our test 13 Pro, "DRAG" for 'Drag "Discord"
  * onto "Messages"'): read as a tap at its point, marked `gesture`, and the run makes the gesture itself.
  */
-const GESTURE_OPS: Record<string, "press" | "drag"> = { DRAG: "drag", DRAG_AND_DROP: "drag", LONG_PRESS: "press", LONGPRESS: "press", PRESS: "press", PRESS_AND_HOLD: "press", HOLD: "press" }
+const GESTURE_OPS: Record<string, "press" | "drag"> = { DRAG: "drag", HOLD_DRAG: "drag", DRAG_AND_DROP: "drag", LONG_PRESS: "press", LONGPRESS: "press", PRESS: "press", PRESS_AND_HOLD: "press", HOLD: "press" }
 
 export interface Point {
   x: number
@@ -39,7 +44,42 @@ export interface ActResult {
   stepFromPlan?: boolean
   /** The model's op was a long press or a drag (GESTURE_OPS): `op` is TAP, and a plain tap must not be made for it. */
   gesture?: "press" | "drag"
+  /**
+   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG), given only to a client that says "act-v2": what is new is
+   * done only for these, and an answer of the ops before them goes exactly as it went.
+   */
+  v2?: true
+  /** A drag's end (to_point) and how sure the model is it is on the screen (to_present_prob), when it gives one. */
+  to?: Point
+  toPresentProb?: number
+  /** How long a long press or a drag holds, in ms, when the model says. */
+  durationMs?: number
+  /** SCROLL: which way the content scrolls ("down" brings what is below into view) and by how many notches (1-20). */
+  direction?: Direction
+  amount?: number
+  /** PINCH_IN / PINCH_OUT: how much bigger (above 1) or smaller the content is to be. */
+  scale?: number
+  /** HOTKEY, or a KEY that names one: the keys pressed together, as "cmd+space" or "enter". */
+  combo?: string
+  /**
+   * The plan the model wrote itself, asked for with want_plan (its `planned`): absent when it took the goal for too
+   * hard to plan, and then its `plan` is only the goal as one line, which is no plan.
+   */
+  planned?: string
+  /** TYPE: the text to type; OPEN: the app to open, when the model gives them (else the planner is asked). */
+  text?: string
+  app?: string
+  /** ASK_CONFIRM: what the step would confirm, and the model's words for it. */
+  confirmKind?: ConfirmKind
+  confirmReason?: string
+  /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
+  think?: string
 }
+
+export type ConfirmKind = "payment" | "send" | "delete" | "auth"
+const CONFIRM_KINDS = new Set<string>(["payment", "send", "delete", "auth"])
+const DIRECTIONS = new Set<string>(["up", "down", "left", "right"])
+const isPoint = (p: any): p is Point => p != null && typeof p.x === "number" && typeof p.y === "number"
 
 export class InvalidAnswerError extends Error {
   /** `why`: what was wrong with it, in a few words (no part of the screen or the task). */
@@ -61,10 +101,11 @@ export function readAct(body: string | object): ActResult {
   }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
+  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG")
   if (gesture) r = { ...r, op: "TAP" }
   if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
   if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
-  if (!step && r.op !== "DONE") throw new InvalidAnswerError(`no step for ${r.op}`)
+  if (!step && r.op !== "DONE" && r.op !== "ASK_CONFIRM") throw new InvalidAnswerError(`no step for ${r.op}`)
   if (r.box != null && !(Array.isArray(r.box) && r.box.length === 4)) throw new InvalidAnswerError()
   if (!prob(r.present_prob) || !prob(r.confidence) || !prob(r.step_prob)) throw new InvalidAnswerError()
   return {
@@ -83,8 +124,67 @@ export function readAct(body: string | object): ActResult {
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
     ...(gesture ? { gesture } : {}),
+    ...(v2 ? { v2 } : {}),
+    ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
+    ...v2Fields(r),
   }
 }
+
+/** The fields of a V2 answer that are there and well formed; others are left out, and the op does without them. */
+function v2Fields(r: any): Partial<ActResult> {
+  const out: Partial<ActResult> = {}
+  if (isPoint(r.to_point)) out.to = { x: r.to_point.x, y: r.to_point.y }
+  if (typeof r.to_present_prob === "number" && prob(r.to_present_prob)) out.toPresentProb = r.to_present_prob
+  if (typeof r.duration_ms === "number" && r.duration_ms > 0) out.durationMs = r.duration_ms
+  const direction = typeof r.direction === "string" ? r.direction.toLowerCase() : ""
+  if (DIRECTIONS.has(direction)) out.direction = direction as Direction
+  if (typeof r.amount === "number" && r.amount > 0) out.amount = Math.min(20, Math.max(1, Math.round(r.amount)))
+  if (typeof r.scale === "number" && r.scale > 0) out.scale = r.scale
+  // Only a HOTKEY's keys are read: a KEY goes as it always went, by the step's words.
+  const combo = r.op === "HOTKEY" ? keyCombo(typeof r.combo === "string" && r.combo.trim() ? r.combo : typeof r.key === "string" ? r.key : "") : ""
+  if (combo) out.combo = combo
+  if (typeof r.planned === "string" && r.planned.trim()) out.planned = r.planned
+  if (r.op === "TYPE" && typeof r.text === "string" && r.text) out.text = r.text
+  if (r.op === "OPEN" && typeof r.app === "string" && r.app.trim()) out.app = r.app.trim()
+  if (typeof r.confirm_kind === "string" && CONFIRM_KINDS.has(r.confirm_kind.toLowerCase())) out.confirmKind = r.confirm_kind.toLowerCase() as ConfirmKind
+  if (typeof r.confirm_reason === "string" && r.confirm_reason.trim()) out.confirmReason = r.confirm_reason.trim()
+  return out
+}
+
+/**
+ * A test switch for Manina's beta model, which answers on routes of its own: MANINA_ACT_MODEL=beta asks it with the
+ * plan as before, MANINA_ACT_MODEL=beta-goal with no plan at all (the model plans for itself, no first plan is
+ * written). Unset, every call goes exactly as it went.
+ */
+export function actModel(): "beta" | "beta-goal" | undefined {
+  const model = process.env.MANINA_ACT_MODEL
+  return model === "beta" || model === "beta-goal" ? model : undefined
+}
+
+/**
+ * The beta's answer made one this client reads: an op it has no way to make (NOTE, or one it does not know) is a
+ * WAIT, which hands back as the model being unsure, instead of an answer that cannot be read; a FLICK is a swipe.
+ */
+export function fromBeta(r: any): any {
+  if (!r || typeof r.op !== "string") return r
+  const op = r.op.toUpperCase()
+  const flick = /^FLICK(?:_(UP|DOWN|LEFT|RIGHT))?$/.exec(op)
+  if (flick?.[1]) return { ...r, op: "SWIPE_" + flick[1] }
+  if (OPS.has(op) || GESTURE_OPS[op]) return op === r.op ? r : { ...r, op }
+  return { ...r, op: "WAIT", op_prob: 0, step: r.step || "step 1" }
+}
+
+/**
+ * A goal Manina's own model writes the plan for, with its first action (act with want_plan), before any planner is
+ * asked: one line of 100 characters at most. Only with MANINA_ACT_PLAN=1: on our test iPhone, the live model's plans took
+ * longer and finished fewer goals than the planner's (0.2.22's check), so the planner writes every plan by default.
+ */
+export function simpleGoal(goal: string): boolean {
+  const g = goal.trim()
+  return process.env.MANINA_ACT_PLAN === "1" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !ONLY_OPENS.test(g)
+}
+/** A goal that only opens an app ("Open Clock"): one step, which the model does not plan (it plans 2-6 steps). */
+const ONLY_OPENS = /^(?:open|launch|start|打开|启动)\s*[^\s,，.。]+(?:\s+app)?[.。!！]?$/i
 
 /** The bars a DONE must clear to end a run without the planner's check: how sure the model is of the step and that the screen shows the goal. */
 export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }
@@ -117,25 +217,74 @@ export type Decision =
   | { kind: "swipe"; direction: Direction }
   | { kind: "back" | "type" | "key" | "open" | "done" }
   | { kind: "handback"; reason: "home" | "wait" | "unsure" | "offscreen" | "lost" }
+  | V2Decision
+
+/**
+ * What an Action Space V2 op makes. scroll: the content at (x, y) scrolled `direction` by `amount` notches (a wheel
+ * column, a half sheet), not the whole screen swiped. hotkey: keys pressed together. confirm: the model stops before
+ * a step that pays, sends, deletes or signs in. pinch, secondary (a right click) and hover: where the phone has them.
+ */
+export type V2Decision =
+  | { kind: "scroll"; x: number; y: number; direction: Direction; amount: number }
+  | { kind: "double" | "secondary" | "hover"; x: number; y: number }
+  | { kind: "pinch"; x: number; y: number; scale: number }
+  | { kind: "hotkey"; combo: string }
+  | { kind: "confirm"; confirmKind?: ConfirmKind; reason: string }
+
+/** The kinds of V2Decision. */
+export const V2_KINDS = new Set<string>(["scroll", "double", "secondary", "hover", "pinch", "hotkey", "confirm"])
+export const isV2 = (d: Decision): d is V2Decision => V2_KINDS.has(d.kind)
+
+/** Keys the phone's own pressKey makes, as a combo names them. */
+export const plainKey = (combo: string): "enter" | "backspace" | undefined => (combo === "enter" || combo === "backspace" ? combo : undefined)
+
+/** The names a model may give keys, as a keyboard's chord takes them. */
+const KEY_NAMES: Record<string, string> = { command: "cmd", "⌘": "cmd", control: "ctrl", option: "alt", opt: "alt", escape: "esc", return: "enter", delete: "backspace", arrowup: "up", arrowdown: "down", arrowleft: "left", arrowright: "right" }
+const KEYS = /^(?:cmd|ctrl|shift|alt|enter|esc|backspace|tab|space|up|down|left|right|[a-z0-9]|[-=[\];',./`])$/
+
+/**
+ * Keys pressed together, as "cmd+space": each named the keyboard's way (Command is cmd, Return is enter). "" when a
+ * part is no key a keyboard has: such a KEY goes the old way, by the step's words.
+ */
+export function keyCombo(said: string): string {
+  const parts = said.trim().toLowerCase().split(/\s*\+\s*/).map((part) => KEY_NAMES[part] ?? part)
+  return parts.length > 0 && parts.every((part) => KEYS.test(part)) ? parts.join("+") : ""
+}
 
 /** The op_prob a tap, swipe or Back needs to run without handing back (set with the model). */
 export const AUTO_MIN_OP_PROB = 0.7
 const PRESENT_THRESHOLD = 0.5
 
 export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
+  // A stop before paying, sending, deleting or signing in: never taken for an unsure step that is guessed again.
+  if (r.op === "ASK_CONFIRM") return { kind: "confirm", ...(r.confirmKind ? { confirmKind: r.confirmKind } : {}), reason: r.confirmReason ?? r.stepText ?? "" }
   if (r.op === "DONE" || r.step === "done") return { kind: "done" }
   if (r.step === "other") return { kind: "handback", reason: "lost" }
   if (r.op === "TYPE") return { kind: "type" }
   if (r.op === "OPEN") return { kind: "open" }
-  if (r.op === "KEY") return { kind: "key" }
+  // A HOTKEY's keys pressed together (Cmd+Space for Spotlight); one that is a plain Return or delete is a key, pressed
+  // the way the phone presses it.
+  if (r.op === "HOTKEY" && r.combo && !plainKey(r.combo)) return { kind: "hotkey", combo: r.combo }
+  if (r.op === "KEY" || r.op === "HOTKEY") return { kind: "key" }
   if (r.opProb < threshold) return { kind: "handback", reason: "unsure" }
   if (r.op === "HOME") return { kind: "handback", reason: "home" }
   if (r.op === "WAIT") return { kind: "handback", reason: "wait" }
   if (r.op === "BACK") return { kind: "back" }
   if (r.op.startsWith("SWIPE_")) return { kind: "swipe", direction: r.op.slice(6).toLowerCase() as Direction }
+  // A scroll with no place on the screen is the whole screen swiped: "down" brings what is below, as SWIPE_UP does.
+  if (r.op === "SCROLL" && (!r.point || (r.presentProb ?? 0) < PRESENT_THRESHOLD)) return r.direction ? { kind: "swipe", direction: FINGER[r.direction] } : { kind: "handback", reason: "offscreen" }
   if (!r.point || r.presentProb == null || r.presentProb < PRESENT_THRESHOLD) return { kind: "handback", reason: "offscreen" }
-  return { kind: "tap", x: r.point.x, y: r.point.y }
+  const { x, y } = r.point
+  if (r.op === "SCROLL") return r.direction ? { kind: "scroll", x, y, direction: r.direction, amount: r.amount ?? 3 } : { kind: "handback", reason: "unsure" }
+  if (r.op === "DOUBLE_TAP") return { kind: "double", x, y }
+  if (r.op === "RIGHT_CLICK") return { kind: "secondary", x, y }
+  if (r.op === "HOVER") return { kind: "hover", x, y }
+  if (r.op === "PINCH_IN" || r.op === "PINCH_OUT") return { kind: "pinch", x, y, scale: r.scale ?? (r.op === "PINCH_IN" ? 0.5 : 2) }
+  return { kind: "tap", x, y }
 }
+
+/** The way a finger moves for content to scroll `direction` ("down": what is below comes up, the finger goes up). */
+export const FINGER: Record<Direction, Direction> = { down: "up", up: "down", left: "right", right: "left" }
 
 /** An action as the model reads it in its history: taps in 0-1000 of the image. */
 export type Action =

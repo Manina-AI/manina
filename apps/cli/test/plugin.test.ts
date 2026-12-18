@@ -13,3 +13,7 @@ test("the Claude Code plugin carries the release's version and points at the ski
   const market = json(".claude-plugin/marketplace.json")
   expect(market.plugins.map((p: { name: string; source: string }) => [p.name, p.source])).toEqual([[plugin.name, "./skills"]])
 })
+
+test("the Claude Code plugin's MCP server is the installed command line's", () => {
+  expect(json("skills/.mcp.json").mcpServers).toEqual({ manina: { command: "manina", args: ["mcp"] } })
+})

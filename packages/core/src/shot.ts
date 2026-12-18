@@ -1,7 +1,15 @@
 import { grayFromPng, type Gray } from "./pixels.ts"
 
-/** The model is evaluated on 540-wide JPEGs; more only adds upload time. */
+/**
+ * What the model is sent: a phone screen 540 px wide, a landscape one (a computer, a phone turned) scaled to at most 960
+ * x 540; the model was trained and evaluated on such JPEGs, and more only adds upload time. A JPEG of this size and of at
+ * most PASSTHROUGH bytes reaches the model as it is (any other is decoded and encoded again on the way). q75 on a phone
+ * and q80 on a landscape screen (small toolbar text) found the same element as q85 for 24 of 24 targets on our test
+ * screens, 23% smaller.
+ */
 export const UPLOAD_MAX_WIDTH = 540
+const LANDSCAPE_MAX_WIDTH = 960
+const PASSTHROUGH = 200_000
 /** Keeps one request under the site's 2 MB proxy limit. */
 const UPLOAD_MAX_BASE64 = 1_900_000
 const THUMB_W = 90
@@ -23,18 +31,21 @@ export interface Shot {
 /** Decode a PNG or JPEG frame. */
 export async function makeShot(frame: Uint8Array): Promise<Shot> {
   const { width: frameWidth, height: frameHeight } = await new Bun.Image(frame).metadata()
-  let [width, height] = [frameWidth, frameHeight]
-  if (width > UPLOAD_MAX_WIDTH) {
-    height = Math.max(1, Math.round((height * UPLOAD_MAX_WIDTH) / width))
-    width = UPLOAD_MAX_WIDTH
-  }
+  const [width, height] = uploadSize(frameWidth, frameHeight)
+  const thumbing = new Bun.Image(frame).resize(THUMB_W, THUMB_H, { fit: "fill" }).png().bytes()
   let base64 = ""
-  for (const quality of [85, 75, 65, 55]) {
+  for (const quality of [frameWidth > frameHeight ? 80 : 75, 70, 60, 50]) {
     base64 = await new Bun.Image(frame).resize(width, height, { fit: "fill" }).jpeg({ quality }).toBase64()
-    if (base64.length <= UPLOAD_MAX_BASE64) break
+    if (base64.length * 0.75 <= PASSTHROUGH || (quality <= 70 && base64.length <= UPLOAD_MAX_BASE64)) break
   }
-  const thumb = grayFromPng(await new Bun.Image(frame).resize(THUMB_W, THUMB_H, { fit: "fill" }).png().bytes())
+  const thumb = grayFromPng(await thumbing)
   return { base64, width, height, frameWidth, frameHeight, thumb }
+}
+
+/** The size a frame is sent to the model at: 540 wide for a portrait one, min(1, 540/h, 960/w) of a landscape one. */
+export function uploadSize(frameWidth: number, frameHeight: number): [width: number, height: number] {
+  const scale = frameWidth > frameHeight ? Math.min(1, UPLOAD_MAX_WIDTH / frameHeight, LANDSCAPE_MAX_WIDTH / frameWidth) : Math.min(1, UPLOAD_MAX_WIDTH / frameWidth)
+  return [Math.max(1, Math.round(frameWidth * scale)), Math.max(1, Math.round(frameHeight * scale))]
 }
 
 /** The small gray picture a Shot keeps, of a frame alone: for a second look a moment later, without the upload. */

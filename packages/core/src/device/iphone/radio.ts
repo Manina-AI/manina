@@ -183,8 +183,11 @@ export interface RadioPhone {
   owner(): string | undefined
   /** Whether a device is this phone's: the one it has, or a new one that paired as it and is being checked. */
   has?(id: string): boolean
-  /** A new device paired while this phone's window was open: the phone may take it as its own. */
-  paired(id: string): void
+  /**
+   * A new device paired while this phone's window was open: the phone may take it as its own. `fresh`: the pairing
+   * was made now, on the iPhone (not a device bonded before that began to listen): the newest, taken first.
+   */
+  paired(id: string, fresh?: boolean): void
 }
 
 /** Said when this computer still held a pairing the iPhone no longer has (a Windows PC), and removed it. */
@@ -374,7 +377,7 @@ export class Radio {
           this.contactAt = Date.now()
           this.bond = undefined
           if (FAILED.test(this.status.stage)) this.status.stage = "Bluetooth pairing complete"
-          this.paired(m.id)
+          this.paired(m.id, m.fresh === true)
         }
         else if (m.event === "ack") {
           this.pending.get(m.ticket)?.(m.ok)
@@ -412,10 +415,10 @@ export class Radio {
   }
 
   /** A device paired while a window was open: the phone whose window it is may take it, unless it is another phone. */
-  private paired(id: string) {
+  private paired(id: string, fresh = false) {
     if (this.owners.includes(id) || !this.accepting) return
     if (!this.offered.includes(id)) this.offered.push(id)
-    this.accepting.phone.paired(id)
+    this.accepting.phone.paired(id, fresh)
     // Not taken: the helper made it an owner, and it is none.
     const phone = this.accepting.phone
     if (!(phone.has ? phone.has(id) : phone.owner() === id)) this.send({ op: "owners", ids: this.owners })
@@ -592,8 +595,17 @@ export class RadioView {
   /** Send one input report to this phone; an InputError when it does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
     const owner = this.phone.owner()
-    return this.radio.report(this.status.phone ?? (await this.radio.back(owner, this.backMs)), report, data, owner)
+    let to = this.status.phone
+    if (!to) {
+      const started = Date.now()
+      to = await this.radio.back(owner, this.backMs)
+      this.waitedMs += Date.now() - started
+    }
+    return this.radio.report(to, report, data, owner)
   }
+
+  /** How long reports waited for this phone to listen again, in all, in ms. */
+  waitedMs = 0
 
   /** How long a report waits for this phone when it stopped listening a moment ago: LINK_BACK_MS, shorter in tests. */
   backMs = LINK_BACK_MS
