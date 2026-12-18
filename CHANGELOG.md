@@ -11,6 +11,12 @@
   near the computer, which does not help. A command asked again soon after waits longer each time (8, 16, 32 s) in
   this case too, as it already did while the phone was away: a script that asks in a loop is slowed, not answered at
   once each time.
+- iPhone: when one of Manina's own helper programs is missing from an installed Manina, the message gives the install
+  command that puts it back and `manina serve --stop`, and on Windows where to look when security software removed it.
+  It used to say to build it with `./native/build.sh`, which only works in a checkout of the source.
+- Usage stats: a task's `run_ended` says how long the iPhone spent measuring its pointer's travel (`calibrate_ms`) and
+  waiting for Bluetooth to link again after a drop (`link_wait_ms`), so a slow step can be told apart from a slow
+  model or phone. Times only, as the other `_ms` fields.
 
 ## 0.2.24 · 2026-12-18
 

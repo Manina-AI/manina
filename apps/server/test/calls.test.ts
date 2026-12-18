@@ -110,6 +110,8 @@ const DONE = {
   act_calls: 6,
   // and of the pointer not found, the times it was nowhere on the picture
   pointer_nowhere: 0,
+  // and the time spent calibrating and waiting for Bluetooth to link again (none with a stand-in phone)
+  calibrate_ms: 0, link_wait_ms: 0,
 }
 const ERROR = {
   ...DONE, status: "error", failure_code: "model_error", failure_stage: "run.model", error_class: "Error", http_status: 0, failed_step: 3,

@@ -51,6 +51,10 @@ export interface Device {
   readonly aim?: { readonly corrections: number; readonly notFound: number; readonly gaveUp: number; readonly nowhere: number }
   /** iPhone, since the phone was started: the ms spent bringing the pointer to places and looking for it there (a step's `aim_ms`). */
   readonly aimMs?: number
+  /** iPhone, since the phone was started: the ms spent measuring the pointer's travel (calibrating), tries that failed included. */
+  readonly calibrateMs?: number
+  /** iPhone, since the phone was started: the ms input waited for the phone to link again over Bluetooth after a drop. */
+  readonly linkWaitMs?: number
   /** PNG or JPEG of the screen now. */
   frame(signal?: AbortSignal): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>

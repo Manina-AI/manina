@@ -436,8 +436,17 @@ export class RadioView {
   /** Send one input report to this phone; an InputError when it does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
     const owner = this.phone.owner()
-    return this.radio.report(this.status.phone ?? (await this.radio.back(owner, this.backMs)), report, data, owner)
+    let to = this.status.phone
+    if (!to) {
+      const started = Date.now()
+      to = await this.radio.back(owner, this.backMs)
+      this.waitedMs += Date.now() - started
+    }
+    return this.radio.report(to, report, data, owner)
   }
+
+  /** How long reports waited for this phone to listen again, in all, in ms. */
+  waitedMs = 0
 
   /** How long a report waits for this phone when it stopped listening a moment ago: LINK_BACK_MS, shorter in tests. */
   backMs = LINK_BACK_MS

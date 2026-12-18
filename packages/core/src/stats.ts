@@ -396,6 +396,9 @@ export const EVENTS = {
      */
     act_calls: number,
     step_ms_p50: number,
+    /** iPhone: time measuring the pointer's travel, and waiting for Bluetooth to link again after a drop (ms, to 100). */
+    calibrate_ms: number,
+    link_wait_ms: number,
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
