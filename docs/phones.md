@@ -298,8 +298,8 @@ runs on two phones go at once and two on one phone do not.
   and here this version differs from the one before on purpose: the device the phone has keeps its place while it
   listens (before, any device that paired in the window took it); a phone mirroring from its own address keeps it
   (before, the receiver was opened to any sender, which also cut off the picture); the timed check every two seconds
-  looks only at a device new in this window, never at the one the phone had (that one is checked at its first use,
-  as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
+  looks only at a device new in this window, never at the one the phone had (that one is checked as it mirrors or at
+  its first use, as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
   under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
   (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
   it had. A check at first use turns a new device away at once. A new device is kept as `pending` beside the
@@ -318,6 +318,10 @@ runs on two phones go at once and two on one phone do not.
   after a restart turned the phone's own device away, with its pairing, when a Screen Mirroring list was still
   open.) The check finds the pointer near the place aimed at, or as the one pointer-sized disc anywhere on the
   picture (`pointerAnywhere`), so a travel that is another model's does not fail it.
+  The check of the device the phone has starts as soon as the phone mirrors with it listening and nothing holds the
+  phone (`IPhone.checkAhead`, from the phone's watch every second), once per mirroring session, so the first command
+  does not wait the seconds it takes; a command that comes meanwhile waits for that same check (`verify` gives the one
+  going on), and one after a miss checks again. Not while the pairing window is open, nor for a `pending` device.
 - **Which phone a picture is.** Bluetooth knows a phone by its CoreBluetooth id (`owner`), a receiver by the sender's
   IPv4 address (`phoneIp`) and by the AirPlay id the receiver reports as a session
   begins (`D`; kept as `mirrors` once that phone's pointer was seen on that picture, and taken off any other phone's
