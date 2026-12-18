@@ -614,6 +614,17 @@ function inOrder(all: string[]): { ordered: boolean; keypad: boolean } {
   return { ordered, keypad }
 }
 
+/**
+ * A goal without its first clause when that clause opens an app ("Open Settings and go to Wi-Fi": "go to Wi-Fi"),
+ * once the app is open: "" when nothing is left. Any other goal as it is.
+ */
+export function afterOpening(goal: string): string {
+  const g = goal.trim()
+  if (!namedApp(g) && !appFromStep(g)) return g
+  const m = /^.*?(?:[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再)(.*)$/is.exec(g)
+  return (m?.[1] ?? "").replace(/^\s*(?:and\s+|then\s+|然后|再|并)*/i, "").trim()
+}
+
 /** Keep each remaining line together with its original wording and risk tag. */
 function afterLine(shown: Tagged, start: number): Tagged {
   return Object.freeze({
@@ -1345,6 +1356,10 @@ class Loop {
     const goal = this.o.goal
     if (process.env.MANINA_PLAN_ALONG === "0" || !this.auto || this.own || this.out || !this.brain.planner?.plansSeeing) return undefined
     if (ONLY_OPENS.test(goal.trim()) || FINAL.some((word) => word.test(goal)) || irreversibleTap(goal)) return undefined
+    // The line the action is for: a line that opens an app is taken for an open by the run, whatever the model does
+    // (on our test 13 Pro, the goal "Open Settings and go to Wi-Fi" as the line had Settings opened again, 9.5 s).
+    const line = afterOpening(goal)
+    if (!line || appFromStep(line) || namedApp(line)) return undefined
     const acted = this.acted
     const plan = this.planner(shot, { kind: "plan" }).then((first) => {
       // Written for the screen before the first action, which may have been made by the time it came.
@@ -1355,7 +1370,7 @@ class Loop {
     let answer: ActResult
     this.tally.count("act")
     try {
-      answer = await this.brain.actor.act({ goal: this.goal, shot, plan: formatPlan([goal]), history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
+      answer = await this.brain.actor.act({ goal: this.goal, shot, plan: formatPlan([line]), history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
       this.tally.answered(answer)
     } catch (error) {
       this.tally.answered(error)
@@ -1791,7 +1806,7 @@ class Loop {
       if (early) {
         // The first action is the one the model chose for the goal alone; the plan written meanwhile is taken up at
         // the next step (joinPlan).
-        this.plan = untagged(formatPlan([this.o.goal]))
+        this.plan = untagged(formatPlan([afterOpening(this.o.goal)]))
         this.modelAnswer = { plan: this.plan.plan, answer: early }
       } else {
         const along = this.along

@@ -553,8 +553,10 @@ test("a goal that begins by opening an app: the actor opens it, and the planner 
   // Home, the open the actor chose with no plan asked for, then one plan from Calendar's screen, written while the
   // first action there (chosen for the goal) is made.
   expect(asked.filter((a) => a === "plan")).toHaveLength(1)
-  expect(shown.slice(0, 3)).toEqual(["1. Open Calendar", "1. Open Calendar, go to January 20, 2027, and tell me what is scheduled that day.", '1. Tap "20"'])
-  expect(did.slice(0, 2)).toEqual(["home", "open Calendar"])
+  // The first action there is for the goal past its opening (on our test 13 Pro, the whole goal as the line had the
+  // app opened a second time).
+  expect(shown.slice(0, 3)).toEqual(["1. Open Calendar", "1. go to January 20, 2027, and tell me what is scheduled that day.", '1. Tap "20"'])
+  expect(did.slice(0, 3)).toEqual(["home", "open Calendar", "tap 100 800"])
 })
 
 // With 相册 just opened on an Android phone, the planner wrote "1. 打开 Photos" without looking at the screen;
