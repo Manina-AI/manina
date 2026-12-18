@@ -138,6 +138,11 @@ export interface Device {
    * after an action, at most `most` ms. Without it the run waits `most` ms.
    */
   settle?(most: number, signal?: AbortSignal): Promise<void>
+  /**
+   * Whether the pictures come from a live video stream now (an iPhone's AirPlay picture on a Mac, Android's scrcpy
+   * stream), a new one within a tenth of a second or so of a change: a screen can then be looked at again sooner.
+   */
+  live?(signal?: AbortSignal): Promise<boolean>
   /** Android: the text on the screen as the phone itself lists it, for a computer that cannot read a picture. */
   texts?(signal?: AbortSignal): Promise<Token[]>
 }

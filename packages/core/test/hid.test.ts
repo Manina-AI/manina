@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
@@ -638,6 +638,10 @@ test("the app's own place in Spotlight: its row under Apps, or the Top Hit as a 
   expect(appPlace(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
   expect(underSettings(tile, 0.47)).toBe(true)
   expect(underSettings(tile, 0.18)).toBe(false)
+  // Return opens the Top Hit: only when that is the app's tile, never the row of its page in Settings.
+  expect(topHit(tile, "TikTok")?.[1]).toBeCloseTo(0.18)
+  expect(topHit(rows, "TikTok")).toBeUndefined()
+  expect(topHit(tile, "Notes")).toBeUndefined()
 })
 
 /**
