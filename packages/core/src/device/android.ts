@@ -17,8 +17,13 @@ const NOT_THERE = /No activities found|monkey aborted/i
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
 const ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
-/** The stream is let go after this long without use: it keeps the phone's video encoder busy. It starts again in about a second. */
-const IDLE_MS = 120_000
+/**
+ * The stream is let go after this long without a command. Starting it again costs the next command about 2.3 s
+ * (reproduced on our Mi Note), so it is kept through the pauses of a session (voice, MCP, a person reading the
+ * screen): a still screen sends next to nothing. After this long it is let go to free the phone's video encoder,
+ * and the next command starts it again.
+ */
+export const IDLE_MS = 30 * 60_000
 /** After the stream failed to start, screenshots are used for this long before it is tried again. */
 const RETRY_MS = 60_000
 

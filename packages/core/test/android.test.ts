@@ -1,5 +1,5 @@
-import { expect, spyOn, test } from "bun:test"
-import { adb, adbNoted, adbSaid, androidDevices, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { expect, jest, spyOn, test } from "bun:test"
+import { adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -230,4 +230,31 @@ test("adb's own troubles are told apart: its server not started, and another adb
   adbNoted("adb server version (40) doesn't match this client (41); killing...\n* daemon started successfully", now)
   expect(otherAdbLately(now + 60_000)).toBe(true)
   expect(otherAdbLately(now + 3_600_000)).toBe(false)
+})
+
+test("the stream is kept through a pause of minutes, and let go after half an hour without a command", async () => {
+  let starts = 0
+  let closed = 0
+  const { connect } = link()
+  const counting: Connect = async (serial) => {
+    starts++
+    const live = (await connect(serial))!
+    return { ...live, close: async () => void closed++ }
+  }
+  jest.useFakeTimers()
+  try {
+    const phone = await openAndroid("", fake(one).run, undefined, counting)
+    await phone.frame()
+    jest.advanceTimersByTime(3 * 60_000)
+    await phone.frame()
+    expect([starts, closed]).toEqual([1, 0])
+    jest.advanceTimersByTime(IDLE_MS)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(closed).toBe(1)
+    await phone.frame()
+    expect(starts).toBe(2)
+  } finally {
+    jest.useRealTimers()
+  }
 })
