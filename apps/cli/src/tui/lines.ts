@@ -1,4 +1,4 @@
-// One line of what has happened, as it goes into the terminal's scrollback: set out by its kind, wrapped to the
+// One line of what has happened, as it goes into the window: set out by its kind, wrapped to the
 // width, and set in from the left edge. A step is a card with its number, what it did in a colour of its own, the plan
 // line it was for (wrapped inside the card when long) and how long it took; narrower than CARD_COLUMNS the card would
 // crowd, so it is one line instead, its text cut before its time.
@@ -103,7 +103,7 @@ export function said(line: Line, width: number): string[] {
   return wrap(line.text, width, "  ", "  ", dim)
 }
 
-/** A line printed into the scrollback, with a blank row above it unless it goes on from the one before. */
+/** A line of what has happened, with a blank row above it unless it goes on from the one before. */
 export class Said implements Component {
   private cached?: { width: number; rows: string[] }
   constructor(
