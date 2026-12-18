@@ -96,7 +96,18 @@ export function nativePath(name: string): string {
     resolve(import.meta.dir, "../../../../../.build/native"),
   ].filter((place): place is string => Boolean(place))
   for (const place of places) if (existsSync(join(place, name))) return join(place, name)
-  throw coded(new Error(`the ${name.split("/").pop()} helper is missing (looked in ${places.join(", ")}): build it with ./native/build.sh`), "helper_missing", "iphone.host")
+  throw coded(new Error(`the ${name.split("/").pop()} helper is missing (looked in ${places.join(", ")}): ${helperFix(join(dirname(process.execPath), "native"))}`), "helper_missing", "iphone.host")
+}
+
+/**
+ * What brings a missing helper back. Run from source: building it. Installed, it came with the program and is gone
+ * since (on Windows, security software can remove a program it does not know): installing again puts it back.
+ */
+export function helperFix(folder: string, program = process.execPath, platform = process.platform): string {
+  if (/^bun(-debug)?(\.exe)?$/i.test(program.split(/[\\/]/).pop() ?? "")) return "build it with ./native/build.sh"
+  const install = platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
+  const again = platform === "win32" ? ` If it is missing again after that, security software removed it: restore it from quarantine and allow the folder ${folder}.` : ""
+  return `install Manina again (\`${install}\`), then run \`manina serve --stop\`.${again}`
 }
 
 export function hasNative(name: string): boolean {

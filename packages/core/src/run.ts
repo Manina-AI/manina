@@ -145,6 +145,9 @@ export interface RunStats {
   act_calls: number
   /** The median time of a step. */
   step_ms_p50: number
+  /** iPhone: time spent measuring the pointer's travel, and waiting for Bluetooth to link again after a drop (ms). */
+  calibrate_ms: number
+  link_wait_ms: number
 }
 
 /** The middle one of some numbers (the mean of the middle two when they are even), 0 for none. */
@@ -889,8 +892,10 @@ class Loop {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
     steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, v2_native: 0, v2_planner: 0, confirms: 0, unchanged: 0, taps_unchanged: 0,
-    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, pointer_nowhere: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0,
+    taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, pointer_nowhere: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0, calibrate_ms: 0, link_wait_ms: 0,
   }
+  /** The phone's calibrating and link waits when the run started: the run's own are what came after. */
+  private spentAtStart = { calibrate: 0, link: 0 }
   /** How long each step took. */
   private stepMs: number[] = []
   private planned = false
@@ -1059,6 +1064,7 @@ class Loop {
     // of its own between the run's last line and the caller.
     try {
       const started = Date.now()
+      this.spentAtStart = { calibrate: this.device.calibrateMs ?? 0, link: this.device.linkWaitMs ?? 0 }
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       // The sign-in and the connection to the model made ready while the phone goes Home.
       this.brain.actor.warm?.()
@@ -1137,6 +1143,8 @@ class Loop {
           last_step_ms: ms(c.last_step_ms),
           act_calls: this.brain.actor.id === "manina" ? this.tally.actorCalls() : 0,
           step_ms_p50: ms(median(this.stepMs)),
+          calibrate_ms: ms((this.device.calibrateMs ?? 0) - this.spentAtStart.calibrate),
+          link_wait_ms: ms((this.device.linkWaitMs ?? 0) - this.spentAtStart.link),
         })
       }
       this.result.calls = this.tally.written()
