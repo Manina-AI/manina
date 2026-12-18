@@ -113,6 +113,14 @@ export function missing(s: IPhoneStatus): Missing {
   return "none"
 }
 
+/** This computer's Bluetooth turned off or not allowed for Manina, as a code and the one thing that fixes it. */
+export function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
+  const windows = process.platform === "win32"
+  if (bluetooth === "powered off") return { code: "bluetooth_off", said: `${THIS_COMPUTER}'s Bluetooth is off, so the iPhone cannot connect: turn it on (${windows ? "Settings → Bluetooth & devices" : "Control Centre → Bluetooth"}), and the iPhone links again once it is unlocked near ${THIS_COMPUTER}` }
+  if (bluetooth === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${THIS_COMPUTER}'s Bluetooth, so the iPhone cannot connect: in System Settings → Privacy & Security → Bluetooth, turn on the app Manina runs in, then run \`manina serve --stop\`` }
+  return undefined
+}
+
 /** What the helper said of this computer's Bluetooth, as one of RADIO_STATES: never its own words. */
 export function radioState(said: string): RadioState {
   if (["unknown", "resetting", "unsupported", "starting"].includes(said)) return said as RadioState
@@ -757,10 +765,14 @@ export class Phones {
     return last && Date.now() - last.at < ASKED_AGAIN_MS ? last : undefined
   }
 
-  /** Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS). */
+  /**
+   * Bluetooth not connected, asked again soon after the last command that found so: waited for (ASKED_AGAIN_MS),
+   * whatever this computer's Bluetooth says. A script that asks again and again while it is off is slowed as much as
+   * one that asks while the phone is away.
+   */
   private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
     const last = this.lastNotConnected(name)
-    if (status.keyboard || !status.paired || status.bluetooth !== "powered on" || !last) return status
+    if (status.keyboard || !status.paired || !last) return status
     for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
@@ -777,6 +789,9 @@ export class Phones {
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) {
       const wait = Math.round(this.backoff(times) / 1000)
+      // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
+      const off = radioBlocked(status.bluetooth)
+      if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
       throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }
     if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
