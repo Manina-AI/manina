@@ -521,6 +521,8 @@ export class IPhone implements Device {
   /** The AirPlay id of the phone mirroring to this receiver now, when the receiver said it. */
   private sender?: string
   private checking?: Promise<boolean>
+  /** The device and mirroring session the pointer was checked for ahead of any command (`checkAhead`): once each. */
+  private ahead?: string
   private checkNote = ""
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
   private seen: Seen = { alike: [] }
@@ -1513,6 +1515,23 @@ export class IPhone implements Device {
    */
   verify(timed = false): Promise<boolean> {
     return this.confirmed(timed)
+  }
+
+  /**
+   * The same check as `verify`, started as soon as the phone mirrors and its own device listens, before any command
+   * asks: the first command then waits for none of it, or only for what is left of it (`verify` gives the check
+   * going on). Once per device and mirroring session, whatever it found (a command that comes after a miss checks
+   * again, and is refused saying why). Not for a device that has not passed a check yet, nor while the pairing window
+   * is open: the window's own timed checks look at those. Whoever calls this makes sure no run or command holds the phone.
+   */
+  checkAhead(): void {
+    const status = this.radio?.status
+    const device = status?.phone
+    if (!device || device !== this.saved.owner || !status.ready || !this.mirroring || this.pairingUntil || this.checking) return
+    const key = `${device}|${this.session}`
+    if (this.checked === key || this.ahead === key) return
+    this.ahead = key
+    this.confirmed().catch(() => {})
   }
 
   private confirmed(timed = false): Promise<boolean> {
