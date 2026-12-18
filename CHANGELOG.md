@@ -1,22 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.2.24 · 2026-12-18
 
 - `manina` in a terminal takes the whole window again: what has happened is at the top, scrolled with the mouse wheel
   or PageUp and PageDown, and the box and the line under it stay at the bottom. Text picked with the mouse is copied.
-  When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line.
+  When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line (#509).
 - `manina` in a terminal: leaving it prints all of what happened, not only the box and the line under it. A
-  `/login PROVIDER` cancelled with Esc or Ctrl+C comes back to the interface; it used to end `manina` there.
+  `/login PROVIDER` cancelled with Esc or Ctrl+C comes back to the interface; it used to end `manina` there (#510).
 - iPhone on Windows: when the PC's Bluetooth cannot show Manina to phones ("could not advertise: Aborted"), pairing
   says to turn Bluetooth off and on in Settings → Bluetooth & devices, and to restart the PC if it says so again.
-  It used to say to run `manina serve --stop` and pair again, which starts the same helper and fails the same way.
+  It used to say to run `manina serve --stop` and pair again, which starts the same helper and fails the same way (#507).
 - Run: a step that says where something should be ("Scroll down a little so General is clear of the Search bar")
-  is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing.
+  is no longer held as one that deletes. "clear of" and "is clear" read as a place, not as clearing (#503).
 - Run with your own steps: an app asked for again right after it was opened is checked against the goal once, and
-  asked for again after that, the run hands back. It used to open the app again until the step limit.
+  asked for again after that, the run hands back. It used to open the app again until the step limit (#505).
 - Run on the iPhone: a row under a bar at the bottom of the screen (General under the Search bar in iOS Settings)
   is scrolled clear with a quarter-screen scroll that is held still before it is let go. A whole swipe sent the
-  row past the top. On our test 13 Pro, Settings > General > About took 6 steps in 4 of 4 runs, against 6 to 10.
+  row past the top. On our test 13 Pro, Settings > General > About took 6 steps in 4 of 4 runs, against 6 to 10 (#504).
+- A test switch for Manina's beta act model: `MANINA_ACT_MODEL=beta` (or `beta-goal`) asks the beta model. Unset,
+  every call goes exactly as before (#506).
 
 ## 0.2.23 · 2026-12-18
 
