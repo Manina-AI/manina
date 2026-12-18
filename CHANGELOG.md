@@ -5,6 +5,8 @@
 - Windows keeps the Bluetooth keyboard and pointer connected across server restarts, updates with the same
   helper and idle exits while an iPhone is paired. `manina serve --stop` ends the helper too. A scheduled server
   can now restart while the iPhone keeps mirroring (#460).
+- iPhone: after pointer measurement fails, repeating a coordinate tap checks the pointer again. A pointer moved
+  by another input could otherwise click the wrong control.
 
 ## 0.2.26 · 2026-12-18
 

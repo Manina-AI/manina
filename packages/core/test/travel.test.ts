@@ -317,3 +317,21 @@ test("`manina iphone pointer NAME measure` goes to the Home Screen first", async
   expect(state.homes).toBe(1)
   expect(close(measured.travel, X, 3)).toBe(true)
 })
+
+test("a failed measurement requires a new look even at the last tap's coordinates", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent, state } = phone(X, "sheet")
+  Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
+  expect(await fake.verify()).toBe(true)
+  await fake.tap(500, 500).catch(() => {})
+  expect(fake.calibration()).toBe("failed")
+  state.screen = "still"
+  await fake.tap(500, 500)
+  expect(sent.filter((s) => s === "click")).toHaveLength(1)
+  // Another pointer moves the cursor while the screen hides it.
+  state.screen = "sheet"
+  await (fake as any).pointer.run("move", "0 80 10")
+  const error = await fake.tap(500, 500).catch((e: unknown) => e)
+  expect(sent.filter((s) => s === "click")).toHaveLength(1)
+  expect(codeOf(error)?.code).toBe("pointer_unseen")
+}, 30_000)

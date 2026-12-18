@@ -2018,6 +2018,9 @@ export class IPhone implements Device {
     if (hovered && hovered.moves === this.moves && Date.now() - hovered.time < 10_000 && Math.abs(hovered.at[0] - at[0]) <= 2 && Math.abs(hovered.at[1] - at[1]) <= 2 && this.calibration() !== "failed") return this.input("click")
     if (!this.inCheck && !this.calibrating) await this.measureIfDue()
     if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
+    // Another input can move the pointer without this server knowing. Even a repeat tap needs a new sighting.
+    this.lastAt = undefined
+    this.atHome = undefined
     if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
     await this.input("click")
   }
