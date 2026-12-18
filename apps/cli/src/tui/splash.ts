@@ -1,5 +1,5 @@
-// What the interface prints first, once, into the scrollback: the name in the site's rainbow, the version and the
-// phone. One narrower than the name gets it on one line.
+// What the interface shows first, at the top of what has happened: the name in the site's rainbow, the version and
+// the phone. One narrower than the name gets it on one line.
 //
 // The character from manina.ai is kept for /hi (Hello), which /help does not list. A terminal without colour gets
 // it in lines.
@@ -59,7 +59,7 @@ export class Header implements Component {
   setup?: Setup
   constructor(private version: string) {}
   render(width: number): string[] {
-    // Only a phone that is ready is named: the header stays in the scrollback, and "no phone" there would still be
+    // Only a phone that is ready is named: the header stays at the top, and "no phone" there would still be
     // said after the phone connected. The bar at the bottom says how the phone is, as it goes.
     const where = dim(`v${this.version}`) + (this.setup?.phoneReady ? rule("  ·  ") + `${signal("good")("●")} ${this.setup.phone}` : "")
     const next = this.setup && !this.setup.connected ? dim("New here? The steps below lead the way.") : `${dim("Type a goal, or")} ${bold("/help")}`

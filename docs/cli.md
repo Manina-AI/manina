@@ -247,7 +247,10 @@ On an iPhone, when your goal or your own steps start with Open Settings and a ta
 Manina can back out of About or General if Settings reopened there. It checks the page title before going back.
 
 You can start and follow a run yourself as well. `manina` alone, in a terminal, opens an interface with an input
-box. Type a goal to start a task and watch its plan and steps come; they go into the terminal's own scrollback.
+box. It takes the whole terminal window: what has happened is at the top, where the mouse wheel, PageUp and PageDown
+scroll it (Ctrl+Home and Ctrl+End go to its start and end), and the box and the line under it stay at the bottom.
+Text picked with the mouse is copied. When you leave, what happened is printed into the terminal. Type a goal to start
+a task and watch its plan and steps come.
 While it runs, what you type is a message that changes it, `?` alone says how far it is, `? QUESTION` asks about it
 (answered by a chat model of your own only), and its own questions are answered in the same box. A message shows
 at once as waiting until the task takes it before its next step; one it ended before taking is said to be not done.
