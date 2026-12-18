@@ -292,3 +292,20 @@ const alive = (pid: number) => {
     return false
   }
 }
+
+test("stopping after a helper exited leaves a different process with its old pid alone", async () => {
+  const config = process.env.MANINA_CONFIG_DIR
+  const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)"])
+  try {
+    process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-config-"))
+    const socket = process.platform === "win32" ? "\\\\.\\pipe\\manina-radio-000000000000" : join(dir, "gone.sock")
+    writeFileSync(join(process.env.MANINA_CONFIG_DIR, "radio.json"), JSON.stringify({ pid: other.pid, socket, sha256: "old" }))
+    await stopResident()
+    expect(await Promise.race([other.exited.then(() => false), Bun.sleep(200).then(() => true)])).toBe(true)
+  } finally {
+    other.kill()
+    await other.exited
+    if (config === undefined) delete process.env.MANINA_CONFIG_DIR
+    else process.env.MANINA_CONFIG_DIR = config
+  }
+}, 15_000)

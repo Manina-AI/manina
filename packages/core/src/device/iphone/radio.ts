@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
-import { forgetResident, launchOutside, noteResident, resident, stamp } from "./keep.ts"
+import { forgetResident, launchOutside, noteResident, resident, stamp, type Resident } from "./keep.ts"
 import { coded } from "../../stats.ts"
 
 /**
@@ -73,9 +73,25 @@ export async function stopResident(): Promise<void> {
   const there = resident()
   if (!there) return
   const s = await reach(there.socket, there.pid, REACH_MS, () => {}, () => {})
-  s?.write(JSON.stringify({ op: "stop" }) + "\n")
-  for (let i = 0; i < 20 && alive(there.pid); i++) await Bun.sleep(100)
-  kill(there.pid)
+  await endRecorded(there, s)
+}
+
+/** A stale note can name a pid Windows has given to another process. Only force an exit for this pipe's helper. */
+async function endRecorded(there: Resident, socket?: Socket<undefined>): Promise<void> {
+  if (socket) {
+    socket.write(JSON.stringify({ op: "stop" }) + "\n")
+    for (let i = 0; i < 20 && alive(there.pid); i++) await Bun.sleep(100)
+  }
+  if (process.platform === "win32" && alive(there.pid)) {
+    const name = /manina-radio-[0-9a-f]{12}$/.exec(there.socket)?.[0]
+    if (name && Number.isSafeInteger(there.pid) && there.pid > 0) {
+      const script = `(Get-CimInstance Win32_Process -Filter "ProcessId = ${there.pid} AND Name = 'manina-helper.exe'").CommandLine`
+      try {
+        const command = Bun.spawnSync(["powershell", "-NoProfile", "-Command", script], { stderr: "ignore", windowsHide: true })
+        if (command.stdout.toString().replaceAll('"', "").trim().endsWith(` radio --pipe ${name}`)) kill(there.pid)
+      } catch {}
+    }
+  }
   forgetResident()
 }
 
@@ -109,12 +125,7 @@ function residentHelper(program: string): Helper {
       if (s && there.sha256 === sha256) {
         to = s
         helper.pid = there.pid
-      } else {
-        s?.write(JSON.stringify({ op: "stop" }) + "\n")
-        for (let i = 0; i < 20 && alive(there.pid); i++) await Bun.sleep(100)
-        kill(there.pid)
-        forgetResident()
-      }
+      } else await endRecorded(there, s)
     }
     if (!to) {
       const name = `manina-radio-${randomBytes(6).toString("hex")}`
