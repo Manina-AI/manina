@@ -469,7 +469,7 @@ export class Runs {
  */
 export const REFUSALS: readonly FailureCode[] = [
   "busy", "signed_out", "no_model", "model_not_connected", "model_misconfigured", "no_phone", "helper_missing",
-  "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device",
+  "not_paired", "bluetooth_not_connected", "not_mirroring", "other_device", "bluetooth_off", "bluetooth_permission",
   // a direct phone command when a link is down (outside a task, nothing else went wrong), or more than one
   // phone could be meant
   "mirroring_lost", "bluetooth_lost", "several_phones",
