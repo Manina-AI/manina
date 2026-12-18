@@ -1,22 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.25 · 2026-12-18
 
 - Agents: when Manina's model cannot be used because the computer is signed out or the account has no credit left,
   `manina mcp` tells the agent to stop and tell the person (sign in, or top up), and to tap at x, y only if the person
   chooses to go on without the model. `manina doctor` says the same. Before, `doctor` said only that "the direct
-  commands still work", and the MCP instructions named a signed-out account as the time to tap at x, y.
+  commands still work", and the MCP instructions named a signed-out account as the time to tap at x, y (#511).
 - iPhone: with this computer's Bluetooth turned off (or not allowed for Manina), a command says so and what turns it
   on, as `bluetooth_off` (or `bluetooth_permission`). It used to say the iPhone was not connected and to unlock it
   near the computer, which does not help. A command asked again soon after waits longer each time (8, 16, 32 s) in
   this case too, as it already did while the phone was away: a script that asks in a loop is slowed, not answered at
-  once each time.
+  once each time (#512).
 - iPhone: when one of Manina's own helper programs is missing from an installed Manina, the message gives the install
   command that puts it back and `manina serve --stop`, and on Windows where to look when security software removed it.
-  It used to say to build it with `./native/build.sh`, which only works in a checkout of the source.
+  It used to say to build it with `./native/build.sh`, which only works in a checkout of the source (#513).
 - Usage stats: a task's `run_ended` says how long the iPhone spent measuring its pointer's travel (`calibrate_ms`) and
   waiting for Bluetooth to link again after a drop (`link_wait_ms`), so a slow step can be told apart from a slow
-  model or phone. Times only, as the other `_ms` fields.
+  model or phone. Times only, as the other `_ms` fields (#513).
 
 ## 0.2.24 · 2026-12-18
 
