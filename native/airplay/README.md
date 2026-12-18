@@ -13,6 +13,7 @@ page attaches these files with the UxPlay archive they build, as `manina-receive
 | File | |
 |---|---|
 | `receiver.c` | the program |
+| `gop.h` | the video it keeps for a server that takes it over |
 | `CMakeLists.txt` | downloads UxPlay at a pinned commit, checks the archive's SHA-256, patches and builds it |
 | `peer.patch` | Manina's changes to UxPlay's library |
 | `LICENSE` | GPL-3.0 |

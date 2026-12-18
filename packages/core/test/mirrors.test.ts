@@ -40,6 +40,7 @@ function phone(name: string, sender: string | undefined, { moves = false, pairin
     receiver: name === "main" ? "Manina" : `Manina ${name}`,
     first: name === "main",
     mirroring: true,
+    decodable: true,
     session: 1,
     checkNote: "",
     pairingUntil: pairing ? Date.now() + 60_000 : 0,
@@ -109,4 +110,29 @@ test("once the receiver ended, the last picture it decoded is not taken for the 
   // Not mirroring, a picture still held is not given either.
   Object.assign(phone, { mirroring: false, video: { frame: async () => Uint8Array.of(1), reset: () => {} } })
   expect(codeOf(await phone.frame().catch((e: unknown) => e))?.code).toBe("mirroring_lost")
+})
+
+test("a phone that mirrors here with no picture to decode is not said to mirror, once its picture is late", () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  Object.assign(phone, {
+    saved: { name: "main", owner: "A", phoneIp: "192.168.1.9" },
+    receiver: "Manina",
+    session: 0,
+    checkNote: "",
+    radio: { status: { ready: true, radio: "powered on", advertising: true, stage: "" } },
+    lookAround: () => {},
+    secondsLeft: () => 0,
+    travelNow: () => ({}),
+    video: { push: () => {}, reset: () => {} },
+  })
+  const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
+  // A receiver taken over after `serve --restart`: the session goes on, but no keyframe was kept.
+  heard({ type: "mirror", on: true })
+  expect(phone.status()).toMatchObject({ mirroring: true })
+  Object.assign(phone, { mirrorSince: Date.now() - 6_000 })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x41, 7) })
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "no_picture" })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3) })
+  expect(phone.status()).toMatchObject({ mirroring: true })
+  expect(phone.status().mirroringLost).toBeUndefined()
 })

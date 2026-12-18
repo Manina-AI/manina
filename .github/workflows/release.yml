@@ -77,7 +77,7 @@ jobs:
           curl -fsSL "$url" -o "$uxplay"
           echo "$sum  $uxplay" | sha256sum -c -
           # SOURCE_FILES in scripts/receiver.ts, which a test keeps equal to what native/airplay holds
-          for file in CMakeLists.txt LICENSE README.md peer.patch receiver.c; do
+          for file in CMakeLists.txt LICENSE README.md gop.h peer.patch receiver.c; do
             test -s "$RUNNER_TEMP/bundle/$bundle/$file"
           done
           mkdir -p receiver-source
@@ -422,7 +422,7 @@ jobs:
           {
             echo "## The AirPlay receiver's source"
             echo
-            echo "The Mac and Windows archives carry the AirPlay receiver, \`native/receiver\` (\`native/receiver.exe\` on Windows), under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: [\`native/airplay/\`](https://github.com/$GITHUB_REPOSITORY/tree/v$version/native/airplay) of this repository at the tag \`v$version\`, with the UxPlay archive it builds. Each of these archives also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`README.md\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
+            echo "The Mac and Windows archives carry the AirPlay receiver, \`native/receiver\` (\`native/receiver.exe\` on Windows), under GPL-3.0. Its complete source is [\`$bundle\`](https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$bundle) below: [\`native/airplay/\`](https://github.com/$GITHUB_REPOSITORY/tree/v$version/native/airplay) of this repository at the tag \`v$version\`, with the UxPlay archive it builds. Each of these archives also has the receiver's own files (\`CMakeLists.txt\`, \`LICENSE\`, \`README.md\`, \`gop.h\`, \`peer.patch\`, \`receiver.c\`; CMake downloads UxPlay's archive) in \`native/receiver-source/\`, and \`native/SOURCE.receiver\` says how to build it."
             echo
             for target in darwin-arm64 darwin-x64 windows-x64; do
               if [[ "$target" == windows-* ]]; then archive="manina-$target.zip"; notice="$(unzip -p "release-assets/$archive" "manina-$target/native/SOURCE.receiver")"
