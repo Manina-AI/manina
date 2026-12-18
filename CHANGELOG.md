@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.24 · 2026-12-18
+## Unreleased
 
 - Agents: when Manina's model cannot be used because the computer is signed out or the account has no credit left,
   `manina mcp` tells the agent to stop and tell the person (sign in, or top up), and to tap at x, y only if the person
@@ -11,6 +11,9 @@
   near the computer, which does not help. A command asked again soon after waits longer each time (8, 16, 32 s) in
   this case too, as it already did while the phone was away: a script that asks in a loop is slowed, not answered at
   once each time.
+
+## 0.2.24 · 2026-12-18
+
 - `manina` in a terminal takes the whole window again: what has happened is at the top, scrolled with the mouse wheel
   or PageUp and PageDown, and the box and the line under it stay at the bottom. Text picked with the mouse is copied.
   When you leave, what happened is printed into the terminal. Since 0.2.3 it opened under the shell's last line (#509).
