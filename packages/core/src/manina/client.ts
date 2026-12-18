@@ -4,7 +4,7 @@ import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
 import { Session, SignedOutError } from "./session.ts"
-import { CAPABILITIES, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
+import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -172,6 +172,34 @@ export interface Located {
   point: Point
   on_screen: boolean
   present_prob: number
+}
+
+/**
+ * How often the server makes the model's connection ready again (`keepModelWarm`), in ms: under the five minutes before
+ * its ID token runs out, when `Session.token` renews it, so no call waits for a renewal.
+ */
+const KEEP_WARM_MS = 4 * 60_000
+
+/**
+ * For the server, for as long as it runs: the model's socket kept open (socket.ts) and the ID token renewed before it
+ * is due, now and every KEEP_WARM_MS, so the first command after a pause (a voice command, an agent's next call) does
+ * not wait for a renewal on its way to the model. On our test iPhone, with the token made due every 90 s to try it,
+ * the first `find` after two idle minutes took 0.74-0.87 s in the server when it renewed the token first, and
+ * 0.44-0.49 s when the token had been renewed beforehand. A renewal from a new process took 0.9-1.4 s on our test Mac.
+ * A socket the network dropped (the Mac asleep, another Wi-Fi) is opened again within KEEP_WARM_MS too. Signed out:
+ * nothing, until signed in. Returns what stops it.
+ */
+export function keepModelWarm(load: () => Session = () => Session.load(), every = KEEP_WARM_MS): () => void {
+  keepModelSocket()
+  const warm = () => {
+    try {
+      new Client(load()).warm()
+    } catch {}
+  }
+  warm()
+  const timer = setInterval(warm, every)
+  timer.unref?.()
+  return () => clearInterval(timer)
 }
 
 /** When the API last answered this process (`warm`). */
