@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { MODES, type DeviceList } from "@manina/contracts"
 import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
-import { commandStat } from "./command-stats.ts"
+import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
 import { runFailure } from "./tasks.ts"
@@ -26,8 +26,8 @@ run and find_tap end their answer with the text on the screen after them: read i
 - Scrolling and going back go through the model too: to read a list longer than the screen, run with the step "Scroll down to the end of the list" (its answer has all the text it passed); to tap a thing further down, find_tap with scroll: true; to leave a page on the way, a step "Go back" in run.
 - screen: where the phone is now, as text, when you have not just had it from run or find_tap; picture: true only when you must see an icon, a picture or a switch's state.
 type, wait, and swipe, back and home (single moves, for when run does not fit) each do one thing; look again with screen or wait after each, never assume it worked. Apps can resume on a subpage, and a failed type can leave part of the text: look before retrying.
-tap x, y is a fallback, for when find_tap cannot be used (no signed-in account) or missed twice on a target described exactly: x, y are pixels of the screen, as screen gives them with picture: true or text: true.
-If run or find_tap reports a signed-out account, stop and ask the person to run \`manina login\` (new accounts get free credits). Wait for sign-in or an explicit choice to proceed without the account.
+tap x, y is a fallback, for when the person chose to go on without Manina's model, or find_tap missed twice on a target described exactly: x, y are pixels of the screen, as screen gives them with picture: true or text: true.
+If run or find_tap reports a signed-out account or no credit left, stop and tell the person: they run \`manina login\` (new accounts get free credits) or top up at manina.ai/account. Wait for that, or for their explicit choice to go on without the model; do not switch to tap x, y on your own.
 Stop and ask the person before you send, post, pay, buy, order, delete or sign out (unless that exact thing is what they asked for), give an app a permission, or go past a passcode, password, Face ID, a code sent to them or a CAPTCHA: those are theirs to do.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
@@ -177,7 +177,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap at x, y or on a label (fallback)",
-    description: `Fallback for find_tap: use find_tap to tap, and this only when find_tap cannot be used (no signed-in account) or has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. ${RECT} With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
+    description: `Fallback for find_tap: use find_tap to tap, and this only when the person chose to go on without Manina's model (signed out or out of credit), or find_tap has missed twice on a target described exactly. Taps once, either at x, y or, with text, on the piece of text on the screen now that reads it. ${RECT} With text and a signed-in account, Manina-4B-Lite finds the label, as find_tap does; otherwise, or when the model does not find it, it matches the text read on the screen ignoring case and spaces (whole text first, else text containing it), waits for the label to stand still and taps its middle; when the text is not there, is there several times or keeps moving, it taps nothing and says why. To hold use press. Returns \`ok PHONE\` (with the text it tapped and where). The tap does whatever that control does in the app: check with screen.`,
     inputSchema: schema({ ...XY, text: { type: "string", description: "A label on the screen to tap instead of x, y, e.g. \"Wi-Fi\". Give either text or both x and y." } }),
     annotations: acting,
     argv: (input) => {
@@ -359,7 +359,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
     const onward = short ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
-    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after)
+    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + accountStop(out.failed) + after)
     if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
     // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
@@ -369,6 +369,17 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     void passed?.stop()
     for (const made of [file, stepsFile]) if (made) rmSync(made, { force: true })
   }
+}
+
+/**
+ * What an agent is told when the model could not be used for the account: to stop and tell the person, rather than
+ * go on with tap x, y for the rest of the task without the person hearing of it.
+ */
+export function accountStop(failed: unknown): string {
+  const code = failed === undefined ? undefined : commandFailure(failed).failure_code
+  if (code === "signed_out") return "\n\nManina's model cannot be used: this computer is signed out. Stop and ask the person to run `manina login` (new accounts get free credits), then call this again. Tap at x, y only if they choose to go on without the model."
+  if (code === "out_of_credit") return "\n\nManina's model cannot be used: the account has no credit left. Stop and tell the person to top up at manina.ai/account, then call this again. Tap at x, y only if they choose to go on without the model."
+  return ""
 }
 
 /** One MCP session (one `manina mcp` process): the phone its calls went to. */

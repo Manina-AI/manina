@@ -204,3 +204,13 @@ test("with several phones, a call that names none is refused with the list, then
   await callTool("run", { goal: "Open Settings" }, command({ devices: [two.devices[1]], problems: [] }), undefined, undefined, {})
   expect(ran[0]!.some((arg) => arg.startsWith("--phone"))).toBe(false)
 })
+
+test("find_tap out of credit tells the agent to stop and tell the person, not to tap at x, y on its own", async () => {
+  const { ServerError } = await import("@manina/client")
+  const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
+    return out.fail(new ServerError("out of credit: top up at manina.ai/account", 402, "out_of_credit", "manina.api"))
+  })
+  expect(result.isError).toBe(true)
+  expect((result.content[0] as { text: string }).text).toContain("Stop and tell the person to top up")
+})

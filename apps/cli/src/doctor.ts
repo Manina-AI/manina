@@ -409,7 +409,9 @@ export const mirrorAgain = (s: IPhoneStatus) =>
 
 async function accountCheck(api: Connection): Promise<Check> {
   const optional = true
-  const next = "sign in: run `manina login`"
+  // Not only "the direct commands still work": read that way, it is leave to tap at x, y without asking the person.
+  // The agent is told to ask first, as when a run or a find fails signed out.
+  const next = "sign in with `manina login` (new accounts get free credits): run and find --tap, the way to tap, need it. An agent asks the person, and taps at x, y only if they choose to go on without it"
   let state: AuthState
   try {
     state = await api.get<AuthState>("/auth")
@@ -426,7 +428,7 @@ async function accountCheck(api: Connection): Promise<Check> {
     if (account.renewal) return { name: "account", ok: false, saw: `signed in to Manina, ${usd}, but ${account.renewal}`, next: "then run `manina doctor` again" }
     return left > 0
       ? { name: "account", ok: true, saw: `signed in to Manina, ${usd}` }
-      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}: no task can run`, next: "top up at manina.ai/account; the direct commands still work" }
+      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}: no task can run`, next: "top up at manina.ai/account: run and find --tap, the way to tap, need credit. An agent tells the person, and taps at x, y only if they choose to go on without it" }
   } catch (error) {
     // The sign-in ran out: only then is signing in what helps.
     if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, optional, saw: "signed out of Manina: no task can run", next }
