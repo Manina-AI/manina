@@ -347,7 +347,10 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const seenOnTheWay = passed ? await passed.stop() : ""
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
-    const status = tool.name === "run" ? (out.data as { status?: string } | undefined)?.status : undefined
+    const result = tool.name === "run" ? (out.data as { status?: string; failure?: string } | undefined) : undefined
+    const status = result?.status
+    // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
+    const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code))
     if (ok || status !== undefined) remember(given, session)
     const short = status === "needs" || status === "error" || status === "max_steps"
     // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
@@ -358,9 +361,9 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
-    const onward = short ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
-    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + accountStop(out.failed) + after)
-    if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
+    const onward = short && !stop ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
+    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + stop + after)
+    if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + stop + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
     // A tap at x, y read off a picture is often a little off: the next one is said to go through the model.
     const nudge = tool.name === "tap" && given.text === undefined ? "\n\nNext tap: find_tap with the thing in words; Manina-4B-Lite aims at it on the screen as it is then." : ""
@@ -375,8 +378,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
  * What an agent is told when the model could not be used for the account: to stop and tell the person, rather than
  * go on with tap x, y for the rest of the task without the person hearing of it.
  */
-export function accountStop(failed: unknown): string {
-  const code = failed === undefined ? undefined : commandFailure(failed).failure_code
+export function accountStop(code: string | undefined): string {
   if (code === "signed_out") return "\n\nManina's model cannot be used: this computer is signed out. Stop and ask the person to run `manina login` (new accounts get free credits), then call this again. Tap at x, y only if they choose to go on without the model."
   if (code === "out_of_credit") return "\n\nManina's model cannot be used: the Manina account has no credit left. Stop and tell the person: they add credit at manina.ai/account, signed in with the account this computer uses (`manina doctor` shows its balance), then you call this again. Tap at x, y only if they choose to go on without the model."
   return ""
