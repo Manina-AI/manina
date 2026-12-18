@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Client, configDir, keepModelSocket, logTime, readConfig, runningManinas, Session, VERSION } from "@manina/core"
+import { configDir, keepModelWarm, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp, type AppOptions } from "./app.ts"
@@ -145,11 +145,9 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   rotating.unref()
   console.error(`${logTime()} manina ${VERSION} (${process.platform} ${process.arch}) serving on http://127.0.0.1:${server.port}`)
   phones.startPaired()
-  // The model's socket is kept by this server, and opened now: the first find or run does not wait for a connection.
-  keepModelSocket()
-  try {
-    new Client(Session.load()).warm()
-  } catch {}
+  // The model's socket is kept by this server, opened now and kept ready with a fresh token while it runs: the first
+  // find or run, and the first one after a pause, does not wait for a connection.
+  const stopWarm = keepModelWarm()
   const scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   const watch = setInterval(() => {
@@ -163,6 +161,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   await ended
   clearInterval(watch)
   clearInterval(rotating)
+  stopWarm()
   scheduler?.stop()
   await runs.stopAll()
   await skydives.close()

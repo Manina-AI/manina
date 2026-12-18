@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { Client, Session } from "../src/index.ts"
+import { Client, keepModelWarm, Session } from "../src/index.ts"
 import { keepModelSocket, modelSocket } from "../src/manina/socket.ts"
 
 const answer = { point: { x: 1, y: 2 }, on_screen: true, present_prob: 1 }
@@ -16,6 +16,7 @@ const server = Bun.serve({
     message(ws, data) {
       const frame = JSON.parse(String(data))
       seen.push(`ws ${frame.type} ${frame.authorization}`)
+      if (frame.type === "auth") return void ws.send(JSON.stringify({ id: frame.id, type: "auth", ok: true, status: 200, body: { authenticated: true } }))
       ws.send(JSON.stringify({ id: frame.id, ok: true, status: frame.body.text === "missing" ? 402 : 200, body: answer }))
     },
   },
@@ -42,4 +43,37 @@ test("a model call goes over the socket once it is open, over HTTP before; an AP
   expect(await older.locate("img", "x")).toEqual(answer)
   expect(seen.filter((s) => s.includes("locate"))).toEqual(["old /api/playground/locate", "old /api/playground/locate"])
   expect(modelSocket(`http://127.0.0.1:${old.port}`)?.ready).toBe(false)
+})
+
+test("the server's socket is open again by itself after the API closed it: the next call does not wait for a connection", async () => {
+  const url = `http://127.0.0.1:${server.port}`
+  const stop = keepModelWarm(() => Session.fake(url), 50)
+  try {
+    await settle()
+    expect(modelSocket(url)?.ready).toBe(true)
+    // The API (or the network) drops it while nothing is asked.
+    modelSocket(url)!.close()
+    expect(modelSocket(url)?.ready).toBe(false)
+    await settle()
+    seen.length = 0
+    expect(await new Client(Session.fake(url)).locate("img", "x")).toEqual(answer)
+    expect(seen).toEqual(["ws locate Bearer test"])
+  } finally {
+    stop()
+  }
+})
+
+test("a renewed token is handed over on the open socket, not by opening another", async () => {
+  const url = `http://127.0.0.1:${server.port}`
+  keepModelSocket()
+  const socket = modelSocket(url)!
+  socket.open("one")
+  await settle()
+  expect(socket.ready).toBe(true)
+  seen.length = 0
+  socket.open("one")
+  socket.open("two")
+  await settle()
+  expect(seen).toEqual(["ws auth Bearer two"])
+  expect(socket.ready).toBe(true)
 })

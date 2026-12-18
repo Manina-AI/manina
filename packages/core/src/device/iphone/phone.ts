@@ -1016,8 +1016,14 @@ export class IPhone implements Device {
     const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
     this.busy = next.catch(() => {})
     if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
+    if (command !== "move") this.sent++
     return next
   }
+
+  /** Keyboard and pointer commands sent since the phone was started, pointer moves aside (they change no page). */
+  private sent = 0
+  /** `sent` when `home` last ended on the Home Screen: nothing sent since, the phone is still there. */
+  private homeSent = -1
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
@@ -1128,6 +1134,11 @@ export class IPhone implements Device {
    */
   private frameMs(): number {
     return 1000 / (this.fps > 0 ? this.fps : 5)
+  }
+
+  /** On a Mac, the AirPlay picture comes at 30 a second; a PC's comes at 5, a quarter of a second late. */
+  async live(): Promise<boolean> {
+    return this.mirroring && !this.pc && this.frameMs() <= 50
   }
 
   /**
@@ -2315,9 +2326,10 @@ export class IPhone implements Device {
       const seen = await this.changes(before, signal, way === "key" ? HOME_CHANGE_MS + this.pictureLag : CHANGE_MS)
       if (seen.changed) {
         if (way !== known) this.remember({ home: way })
+        this.homeSent = this.sent
         return
       }
-      if (homeScreen(await this.textOn(seen.frame, signal))) return
+      if (homeScreen(await this.textOn(seen.frame, signal))) return void (this.homeSent = this.sent)
       before = await this.gray(seen.frame, true)
     }
     throw coded(new NoEffectError(NO_HOME), "no_effect", "iphone.input")
@@ -2428,20 +2440,40 @@ export class IPhone implements Device {
     let cleared = 0
     for (let attempt = 0; ; attempt++) {
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
-      // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
-      await this.home(signal).catch((error) => {
-        if (!(error instanceof NoEffectError)) throw error
-      })
-      // Until the Home Screen stands still, not a fixed 1.2 s.
-      await this.stillPicture()
-      const shown = await this.frame()
+      // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen): not Home
+      // again, which cost 1.5-2 s on our test 13 Pro before every app a run opened. Where it is read, the Home Screen
+      // is used as it is. Or it is Spotlight, which iOS 26 brings back on the way Home after an app opened from it:
+      // its own results under their headings, and its keyboard, are no app's text field, and the name is typed there
+      // (what is in the field is cleared first, as always).
+      let shown: Uint8Array | undefined
+      let read: Token[] = []
+      if (attempt === 0 && this.homeSent === this.sent) {
+        shown = await this.frame()
+        read = await this.textOn(shown, signal)
+        const found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
+        logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
+        if (found === "Spotlight") {
+          app = await this.named(app, shown, signal)
+          break
+        }
+        if (!found) shown = undefined
+      }
+      if (!shown) {
+        // A Home Screen that cannot be told as one (no Search button read) is no reason to stop: Spotlight says.
+        await this.home(signal).catch((error) => {
+          if (!(error instanceof NoEffectError)) throw error
+        })
+        // Until the Home Screen stands still, not a fixed 1.2 s.
+        await this.stillPicture()
+        shown = await this.frame()
+        read = await this.textOn(shown, signal)
+      }
       // A keyboard up and no Home Screen read. It is Spotlight left from before (iOS 26 comes back to it, the name
       // still in its field, after an app opened from it): Escape closes it. Or it is still in the app: where a
       // video plays, the picture changes by itself and every way home looks as if it worked (on the real phone, with
       // a comment field open, the app's name was then typed into the field and sent as a comment); Escape does
       // nothing there, and the swipe from the bottom edge is next. That swipe on Spotlight opens the app switcher
       // (on the real phone, six runs of nineteen ended there), so it is never the first thing tried.
-      const read = await this.textOn(shown, signal)
       if (!homeScreen(read) && keyboardLanguage(read) !== undefined && cleared < 3) {
         if (cleared++ % 2 === 0) await this.input("key esc")
         else {
@@ -2477,7 +2509,8 @@ export class IPhone implements Device {
     // A name of two words is another matter: the space takes a pinyin candidate for the first ("App Store" became
     // Chinese characters and "Store", and the App Store "may not be installed").
     const keyboard = keyboardLanguage(await this.read())
-    if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) await this.setKeyboard("english")
+    let english = keyboard === "english"
+    if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) english = await this.setKeyboard("english")
     await this.input("key cmd+a")
     await this.input("key backspace")
     await this.input("type " + keysFor(app))
@@ -2493,12 +2526,20 @@ export class IPhone implements Device {
     // six times running).
     // The results read as soon as they come, up to the 1.8 s they were once given at a fixed wait: the app's place
     // is taken once two reads in a row find it at the same place (results that come in later move the first ones).
+    // The app as the Top Hit's tile is taken on the first read: it heads the results, and later ones come in below it.
+    // With English keys, Return opens it, and the pointer is not brought there (0.8-1.9 s on our test 13 Pro); not on
+    // pinyin's, where Return puts the letters being composed into the field.
     const place = (tokens: Token[]) => appPlace(tokens, app) ?? (label !== app ? appPlace(tokens, label) : undefined)
+    const hit = (tokens: Token[]) => topHit(tokens, app) ?? (label !== app ? topHit(tokens, label) : undefined)
     const typed = Date.now()
     let results: Token[] = []
     let listed: [number, number] | undefined
     for (let was: [number, number] | undefined; ; was = listed) {
       results = await this.textOn(await this.frame(), signal)
+      const tile = hit(results)
+      if (tile) logLine(`open ${app}: Top Hit read after ${Date.now() - typed} ms, ${english ? "Return" : "tapped"}`)
+      if (tile && english) return void (await this.input("key enter"))
+      if (tile) return this.tapAt(Math.round(1000 * tile[0]), Math.round(1000 * tile[1]))
       listed = place(results)
       if (listed && was && Math.abs(listed[0] - was[0]) < 0.01 && Math.abs(listed[1] - was[1]) < 0.01) break
       if (Date.now() - typed >= 1800) break
@@ -3582,13 +3623,31 @@ export function appPlace(tokens: Token[], app: string): [x: number, y: number] |
   const apps = heading(tokens, /^(?:Apps?|应用|应用程序)$/)
   const row = apps && below(apps, 0.09)[0]
   if (row && same(row.text, app)) return [(row.left + row.right) / 2, (row.top + row.bottom) / 2]
+  return topHit(tokens, app)
+}
+
+/**
+ * Where the icon of the app `app` is when it is Spotlight's Top Hit shown as a tile: the name under the icon, with
+ * the app's own shortcuts beside it. Not the Top Hit shown as a row, "TikTok" over "Apps" or "Settings": that may
+ * be the app's page in Settings.
+ */
+export function topHit(tokens: Token[], app: string): [x: number, y: number] | undefined {
   // The text is read word by word: "Top Hit" comes as "Top" and "Hit" (taken as one, the tile was never found, and
   // "open Settings" ended as no such app every second time on the real phone).
   const top = heading(tokens, /^(?:Top(?: Hit)?|最佳.*结果|热门.*结果)$/)
-  const tile = top && below(top, 0.13).find((t) => same(t.text, app) && t.left < 0.15)
+  const tile = top && tokens.filter((t) => t.top > top.bottom && t.top - top.bottom < 0.13).find((t) => same(t.text, app) && t.left < 0.15)
   if (!tile) return undefined
   const kind = tokens.some((t) => /^(?:Apps?|应用|应用程序|Settings|设置)$/.test(t.text.trim()) && t.top > tile.top && t.top - tile.bottom < 0.03 && Math.abs(t.left - tile.left) < 0.06)
   return kind ? undefined : [(tile.left + tile.right) / 2, tile.top - 0.03]
+}
+
+/**
+ * Whether text read off a screen is Spotlight's, up with its keyboard: the headings of its results (Top Hit,
+ * Suggestions) at the left, over the keys.
+ */
+export function spotlightUp(tokens: Token[]): boolean {
+  const head = tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri 建议)$/.test(t.text.trim()))
+  return head && keyboardLanguage(tokens) !== undefined
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */
