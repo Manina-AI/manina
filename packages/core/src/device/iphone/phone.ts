@@ -1160,6 +1160,7 @@ export class IPhone implements Device {
       const initial = seen
       let key = keypad && await this.live()
       let responded = false
+      let lit = false
       let changed = start
       for (;;) {
         const now = Date.now()
@@ -1175,10 +1176,13 @@ export class IPhone implements Device {
         // A page transition rules out the shortcut for this tap, even if it bounces back.
         if (key) {
           const response = movedShare(initial, look)
-          if (response > 0.1) key = false
-          const small = key && response >= 0.002 && response <= 0.02
-          if (small && !responded) changed = Date.now()
-          responded = small
+          if (response > 0.04) key = false
+          // A pressed key can briefly change more than the resulting text. Count quiet
+          // time while it fades, but wait for the same small response before returning.
+          const visible = key && response >= 0.002
+          if (visible && !lit) changed = Date.now()
+          lit = visible
+          responded = visible && response <= 0.02
         }
         if (movedShare(seen, look) > SETTLING) changed = Date.now()
         ;[last, seen] = [next, look]

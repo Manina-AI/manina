@@ -275,3 +275,23 @@ test("only a visible key response on a live keypad can end the wait early", asyn
   expect(await settle(100, false)).toBeGreaterThanOrEqual(530)
   expect(await settle(100, true, true)).toBeGreaterThanOrEqual(530)
 })
+
+test("quiet time can include a fading key highlight only if a small response remains", async () => {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  const elapsed = async (remaining: number) => {
+    const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone>
+    const start = Date.now()
+    Object.assign(phone, {
+      mirroring: true, fps: 30, pictureLag: 100,
+      frame: async () => Uint8Array.of(Math.floor((Date.now() - start) / 40)),
+      gray: async ([tick]: Uint8Array) => {
+        const pixels = tick! < 2 ? 0 : tick! < 5 ? 260 : Math.max(remaining, 260 - (tick! - 4) * 40)
+        return { width: 100, height: 100, data: new Uint8Array(10000).fill(255, 1000, 1000 + pixels) }
+      },
+    })
+    await phone.settle(700, undefined, true)
+    return Date.now() - start
+  }
+  expect(await elapsed(160)).toBeLessThan(350)
+  expect(await elapsed(260)).toBeGreaterThanOrEqual(530)
+})
