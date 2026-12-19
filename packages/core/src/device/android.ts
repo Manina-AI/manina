@@ -82,13 +82,13 @@ export function adbSaid(said: string): FailureCode | undefined {
 
 export const adb: Adb = async (args, signal) => {
   const program = adbProgram()
-  if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+  if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb", { adb: adbCommand(args) })
   const once = async () => {
     let child
     try {
       child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true, signal })
     } catch {
-      throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
+      throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb", { adb: adbCommand(args) })
     }
     const [out, err, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited])
     adbNoted(err)
@@ -154,18 +154,18 @@ export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSig
   if (!ready.length) {
     const state = (s: string) => meant.some((p) => p.state === s)
     if (state("unauthorized")) {
-      throw coded(new Error("this computer isn't allowed yet: unlock the phone and tap Allow on its USB debugging prompt (no prompt: unplug the phone and plug it in again)"), "unauthorized", "android.adb")
+      throw coded(new Error("this computer isn't allowed yet: unlock the phone and tap Allow on its USB debugging prompt (no prompt: unplug the phone and plug it in again)"), "unauthorized", "android.adb", { adb: "devices" })
     }
     if (state("no permissions")) {
-      throw coded(new Error("this computer may not open the phone's USB port (adb: no permissions): add the udev rules for Android phones (the android-udev-rules package), then plug the phone in again"), "unauthorized", "android.adb")
+      throw coded(new Error("this computer may not open the phone's USB port (adb: no permissions): add the udev rules for Android phones (the android-udev-rules package), then plug the phone in again"), "unauthorized", "android.adb", { adb: "devices" })
     }
     if (state("offline")) {
-      throw coded(new Error(`Android phone ${serial || meant.find((p) => p.state === "offline")!.id} is offline: unplug it and plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb")
+      throw coded(new Error(`Android phone ${serial || meant.find((p) => p.state === "offline")!.id} is offline: unplug it and plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb", { adb: "devices" })
     }
-    if (serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb")
-    throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks`), "no_phone", "android.adb")
+    if (serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb", { adb: "devices" })
+    throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks`), "no_phone", "android.adb", { adb: "devices" })
   }
-  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb")
+  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb", { adb: "devices" })
   const { id, name = "" } = ready[0]!
   if (run !== adb || connect) return new Android(id, name, run, connect)
   let phone = held.get(id)

@@ -206,6 +206,9 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn(refusing.tap(1, 2))).toBe("inject_refused@android.adb")
   // With the adb command that failed: the program run on the phone, never its arguments.
   const adbIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.adb)
+  expect(await adbIn(openAndroid("missing", fake(one).run))).toBe("devices")
+  expect(await adbIn(openAndroid("", fake("List of devices attached\n").run))).toBe("devices")
+  expect(await adbIn(openAndroid("", fake("example  offline usb:1\n").run))).toBe("devices")
   expect(await adbIn(plain.tap(1, 2))).toBe("input")
   expect(await adbIn(plain.frame())).toBe("screencap")
   const noList: Adb = async () => Promise.reject(new Error("adb devices -l: exit 1 cannot connect to daemon"))
