@@ -1024,6 +1024,7 @@ export class IPhone implements Device {
   private sent = 0
   /** `sent` when `home` last ended on the Home Screen: nothing sent since, the phone is still there. */
   private homeSent = -1
+  private homeWait?: { sent: number; moves: number; session: number; since: number; ended: number }
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
@@ -1151,7 +1152,13 @@ export class IPhone implements Device {
    */
   async settle(most: number, signal?: AbortSignal): Promise<void> {
     const start = Date.now()
-    const least = REACT_MS + this.pictureLag + this.frameMs()
+    // The Home key already waited for a reaction. Count that time once, while still
+    // requiring a fresh quiet interval here, including on a screen that kept moving.
+    const home = this.homeWait
+    this.homeWait = undefined
+    const waited = home && home.sent === this.sent && home.moves === this.moves && home.session === this.session && start - home.ended < 100
+      ? start - home.since : 0
+    const least = REACT_MS + this.pictureLag + this.frameMs() - waited
     const quiet = this.pictureLag + this.frameMs()
     const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
     try {
@@ -2326,13 +2333,14 @@ export class IPhone implements Device {
       }
       // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
       // and on the Home Screen already, before every app is opened, the key changes nothing.
+      const wait = way === "key" && await this.live() ? { sent: this.sent, moves: this.moves, session: this.session, since: Date.now() } : undefined
       const seen = await this.changes(before, signal, way === "key" ? HOME_CHANGE_MS + this.pictureLag : CHANGE_MS)
-      if (seen.changed) {
-        if (way !== known) this.remember({ home: way })
+      if (seen.changed || homeScreen(await this.textOn(seen.frame, signal))) {
+        if (seen.changed && way !== known) this.remember({ home: way })
         this.homeSent = this.sent
+        this.homeWait = wait && { ...wait, ended: Date.now() }
         return
       }
-      if (homeScreen(await this.textOn(seen.frame, signal))) return void (this.homeSent = this.sent)
       before = await this.gray(seen.frame, true)
     }
     throw coded(new NoEffectError(NO_HOME), "no_effect", "iphone.input")
@@ -2456,7 +2464,7 @@ export class IPhone implements Device {
         const found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
         logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
         if (found === "Spotlight") {
-          app = await this.named(app, shown, signal)
+          app = this.named(app, read)
           break
         }
         if (!found) shown = undefined
@@ -2488,7 +2496,7 @@ export class IPhone implements Device {
         attempt--
         continue
       }
-      if (!named) app = await this.named(app, shown, signal)
+      if (!named) app = this.named(app, read)
       named = true
       const before = await this.gray(shown, true)
       await this.input("key cmd+space")
@@ -2584,14 +2592,14 @@ export class IPhone implements Device {
 
   /**
    * `app` as the phone names it: for an app Manina knows by both names (IOS_APPS), the one in the language of the
-   * Home Screen on `frame` (its Search button: Search or 搜索). Spotlight on a phone in English does not find 设置
+   * Home Screen already read (its Search button: Search or 搜索). Spotlight on a phone in English does not find 设置
    * from "shezhi"; its first suggestion there was a Siri shortcut instead.
    */
-  private async named(app: string, frame: Uint8Array, signal?: AbortSignal): Promise<string> {
+  private named(app: string, tokens: Token[]): string {
     const english = IOS_APPS[app]
     const chinese = english ? undefined : Object.keys(IOS_APPS).find((name) => IOS_APPS[name]!.toLowerCase() === app.toLowerCase())
     if (!english && !chinese) return app
-    this.language ??= homeLanguage(await this.textOn(frame, signal))
+    this.language ??= homeLanguage(tokens)
     return this.language === "en" && english ? english : this.language === "zh" && chinese ? chinese : app
   }
 

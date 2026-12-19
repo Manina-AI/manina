@@ -256,3 +256,24 @@ test("opening Settings for Bluetooth leaves About and General, but keeps About w
   await p.fake.open("Settings", undefined, "Tap Bluetooth")
   expect(page).toBe(2)
 })
+
+test("only the settle immediately after a live Home key can count the reaction it already watched", async () => {
+  const elapsed = async (change: Record<string, unknown> = {}, live = true) => {
+    const { fake } = phone("home", { key: true })
+    Object.assign(fake, { mirroring: live, fps: 30, moves: 0, sent: 1, session: 1 })
+    await fake.home()
+    Object.assign(fake, change)
+    const start = Date.now()
+    await fake.settle(700)
+    const first = Date.now() - start
+    const again = Date.now()
+    await fake.settle(700)
+    expect(Date.now() - again).toBeGreaterThanOrEqual(530)
+    return first
+  }
+  const cost = await elapsed()
+  expect(cost).toBeGreaterThanOrEqual(130)
+  expect(cost).toBeLessThan(400)
+  for (const change of [{ sent: 2 }, { moves: 1 }, { session: 2 }]) expect(await elapsed(change)).toBeGreaterThanOrEqual(530)
+  expect(await elapsed({}, false)).toBeGreaterThanOrEqual(530)
+})
