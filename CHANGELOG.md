@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.28 · 2026-12-19
+
+- Long replans keep the latest actions and the final check within the planner's history limit (#526).
+- Android selection errors identify the adb command that failed, without its arguments (#527).
+- When a script repeats `doctor` or `android status` within five seconds and the phone or Bluetooth link
+  is still missing, the command reports the result and waits two seconds before exiting. A successful
+  check returns immediately (#528).
+- The README links to the official testing plugins. Release notes link to the Locate and Act APIs (#525).
+
 ## 0.2.27 · 2026-12-19
 
 - Windows keeps the Bluetooth keyboard and pointer connected across server restarts, updates with the same
