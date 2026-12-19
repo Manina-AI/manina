@@ -25,6 +25,8 @@
 
 </div>
 
+**[Skydive for phones](#skydive)** — 在电脑上运行 `manina skydive`，输入或说出「打开设置」，确认 iPhone 或安卓手机上出现「设置」页面。这个实验功能由 Manina 独立开发，需要有 Skydive 访问权限的 ChatGPT 账号。
+
 <p align="center">
   <img src="assets/promo-demo.gif" width="100%" alt="iPhone 15 真机实跑（Manina-4B-Lite 驱动）：在 Amazon、Walmart、Target 和 Best Buy 四家商店同步对比 AirTag 四件装价格，选出支持次日达的 Walmart 并加入购物车">
 </p>
@@ -160,7 +162,7 @@ manina run "打开设置，进入 WLAN"
 
 ## Skydive
 
-用**你自己的 ChatGPT 账号**，通过文字或语音操作 iPhone 或安卓手机。Skydive 是实验功能，需要有访问权限的 ChatGPT 套餐。
+先在电脑上[安装 Manina](#安装)。此实验功能使用未公开的接口，随时可能变更或停用。能否使用取决于你的 ChatGPT 套餐、账号和所在地区。
 Manina 内置音视频支持，无需安装 Python 或 uv。只有 Skydive 命令会使用这条连接，`run`、`find`、`find --tap` 和 MCP 的默认模型保持不变。
 
 1. [安卓手机](#android)请开启 USB 调试并连接电脑。iPhone 首次运行 `manina iphone pair`，按 [iPhone 设置步骤](#iphone)配对。打开辅助触控，在「控制中心 → 屏幕镜像」选择 Manina 接收端。运行 `manina devices` 检查连接。

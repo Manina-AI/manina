@@ -25,6 +25,8 @@ Control one real phone or many with Manina's own phone-use model — sign in and
 
 </div>
 
+**[Skydive for phones](#skydive)** — Run `manina skydive` on your computer. Type or say “Open Settings” and check that Settings opens on your iPhone or Android phone. Manina’s independent experiment requires a ChatGPT account with Skydive access.
+
 <p align="center">
   <img src="assets/promo-demo.gif" width="100%" alt="Real runs on an iPhone 15 with Manina-4B-Lite: comparing AirTag 4-pack prices across Amazon, Walmart, Target and Best Buy, picking Walmart for next-day delivery, and adding it to the cart">
 </p>
@@ -175,8 +177,9 @@ manina run "Open Settings and go to Wi-Fi"
 
 ## Skydive
 
-Use **your own ChatGPT account** to control an iPhone or Android phone by text or voice. Skydive is experimental and requires a
-ChatGPT plan with access to it. Manina includes the video and audio support. You don't need Python or uv.
+First, [install Manina](#install) on your computer. This experimental Manina integration uses an unpublished interface
+that can change or close without notice. Access depends on your ChatGPT plan, account and region.
+Manina includes the video and audio support. You don't need Python or uv.
 Only the Skydive command uses this connection. The defaults for `run`, `find`, `find --tap` and MCP stay the same.
 
 1. For [Android](#android), enable USB debugging and connect the phone. For iPhone,
