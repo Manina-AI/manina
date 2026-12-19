@@ -56,6 +56,18 @@ test("a check is a replan to the account's planner, with the check as the last o
   expect(["1. DONE\n2. Tap A", "Tap Done", "点\"完成\""].some(isDonePlan)).toBe(false)
 })
 
+test("a long replan keeps the latest actions and the final check within the history limit", async () => {
+  const latest = "Tapped the switch"
+  const history = "Earlier action, screen changed\n".repeat(350) + latest
+  await client.plan("goal", "img", "run1", { kind: "check", history })
+  const sent = seen.at(-1)!.body.history
+  expect(sent.length).toBeLessThanOrEqual(8000)
+  expect(sent.endsWith(latest + "\n" + CHECK)).toBe(true)
+  expect(sent.startsWith("Earlier action, screen changed\n")).toBe(true)
+  await client.plan("goal", "img", "run1", { kind: "replan", history: "a".repeat(8000) })
+  expect(seen.at(-1)!.body.history).toBe("a".repeat(8000))
+})
+
 test("an action is read", async () => {
   expect((await client.act("goal", "img", "", "", "run1")).op).toBe("BACK")
   expect(seen.at(-1)!.body).toMatchObject({ plan: null, history: null })
