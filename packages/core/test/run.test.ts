@@ -200,6 +200,16 @@ test("a DONE the model is sure of ends a goal that only goes somewhere without t
   expect(await tries("Open the Settings app", { ...sure, done_verified_prob: 0.9 })).toEqual(["done", "done", 1])
 })
 
+test("a planner credit refusal stops before another model call", async () => {
+  let calls = 0
+  const actor: Actor = { id: "a", act: async () => (calls++, answer({ op: "DONE" })), locate: nowhere }
+  const planner: Planner = { id: "p", plan: async () => Promise.reject(new ApiError("topup", 402)) }
+  const result = await run({ actor, planner }, phone().device, { goal: "Read the title" })
+  expect(result.status).toBe("error")
+  expect(result.retryable).toBeUndefined()
+  expect(calls).toBe(0)
+})
+
 test("a run whose model call timed out says which call, and that it may be started again", async () => {
   const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })

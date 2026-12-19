@@ -22,8 +22,8 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 
 ## Sign in first
 
-If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` (new accounts get
-free credits) and end your turn. Wait for them to sign in. If they explicitly choose to continue without an
+If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` (eligible new
+accounts get $0.10 signup credit) and end your turn. Wait for them to sign in. If they explicitly choose to continue without an
 account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
@@ -107,7 +107,8 @@ again. A miss is not a reason to tap X Y: a place read off a picture misses more
 
 `find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
 or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it
-says the credit is used up, tell them. Only if they choose to continue without an account, use
+credit is insufficient, stop and show the billing instructions. After payment, check the balance with `manina auth`,
+inspect the current phone screen and retry only the remaining steps. Only if they choose to continue without an account, use
 `manina tap --text "Label"` for text (with an account it is found by the model too), or `manina screen` and
 `manina tap X Y`.
 

@@ -411,7 +411,13 @@ export function createApp(options: AppOptions) {
     const account = await new Client(session).account().catch((error: unknown) => {
       throw problem ? new Error(problem, { cause: error }) : error
     })
-    return c.json({ email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null, ...(problem ? { renewal: problem } : {}) })
+    const price = (account.locate as { pricePerCallMicroUsd?: unknown } | undefined)?.pricePerCallMicroUsd
+    return c.json({
+      email: session.email, env: session.env.name, balanceMicroUsd: account.balance ?? null, freeCredit: account.freeCredit ?? null,
+      ...(account.freeCreditDeclined ? { freeCreditDeclined: true } : {}),
+      ...(typeof price === "number" && Number.isSafeInteger(price) && price >= 0 ? { pricePerCallMicroUsd: price } : {}),
+      ...(problem ? { renewal: problem } : {}),
+    })
   })
 
   app.get("/devices", async (c) => {

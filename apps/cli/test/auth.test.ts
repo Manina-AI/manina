@@ -14,8 +14,9 @@ const state: AuthState = {
 
 test("login with no provider signs in to the Manina account, without asking which provider", async () => {
   const posts: string[] = []
+  const account = { balanceMicroUsd: 0, freeCredit: null, freeCreditDeclined: true }
   const api = {
-    get: async (path: string) => (path === "/auth" ? state : { state: "done", email: "a@b.c" }),
+    get: async (path: string) => (path === "/auth" ? state : path === "/account" ? account : { state: "done", email: "a@b.c" }),
     post: async (path: string) => (posts.push(path), { state: "waiting", attempt: 1, url: "https://manina.ai/cli/login" }),
   } as unknown as Connection
   const log = console.log
@@ -27,7 +28,7 @@ test("login with no provider signs in to the Manina account, without asking whic
     console.log = log
   }
   expect(posts).toEqual(["/auth/manina/login"])
-  expect(JSON.parse(said.at(-1)!).data).toEqual({ provider: "manina", email: "a@b.c" })
+  expect(JSON.parse(said.at(-1)!).data).toEqual({ provider: "manina", email: "a@b.c", account, creditStatus: "insufficient" })
 })
 
 test("a flag only other providers take, with no provider named, does not start the Manina sign-in", async () => {

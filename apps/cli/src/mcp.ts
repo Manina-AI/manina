@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { MODES, type DeviceList } from "@manina/contracts"
+import { CREDIT_HELP, MODES, type DeviceList } from "@manina/contracts"
 import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
@@ -27,7 +27,7 @@ run and find_tap end their answer with the text on the screen after them: read i
 - screen: where the phone is now, as text, when you have not just had it from run or find_tap; picture: true only when you must see an icon, a picture or a switch's state.
 type, wait, and swipe, back and home (single moves, for when run does not fit) each do one thing; look again with screen or wait after each, never assume it worked. Apps can resume on a subpage, and a failed type can leave part of the text: look before retrying.
 tap x, y is a fallback, for when the person chose to go on without Manina's model, or find_tap missed twice on a target described exactly: x, y are pixels of the screen, as screen gives them with picture: true or text: true.
-If run or find_tap reports a signed-out account or no credit left, stop and tell the person: they run \`manina login\` (new accounts get free credits) or top up at manina.ai/account. Wait for that, or for their explicit choice to go on without the model; do not switch to tap x, y on your own.
+If signed out, ask the person to run \`manina login\`. If credit is insufficient, stop and show them the billing instructions. Wait for them to confirm the balance or explicitly choose to continue without the model. Check the current screen before continuing with only the remaining steps.
 Stop and ask the person before you send, post, pay, buy, order, delete or sign out (unless that exact thing is what they asked for), give an app a permission, or go past a passcode, password, Face ID, a code sent to them or a CAPTCHA: those are theirs to do.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
@@ -100,7 +100,7 @@ export const TOOLS: Tool[] = [
   {
     name: "find_tap",
     title: "Tap a thing described in words",
-    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Several things, one per line, are tapped in order in one call (the keys of a number on a keypad: \"1\", \"2\", \"×\"...), stopping at the first one not found. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
+    description: "The way to tap: describe one thing on the phone's screen (a button, a field, a row, an app icon, icons without a label included) and Manina-4B-Lite finds it on the screen as it is now and taps it, only when it is there. It aims more exactly than x, y read off a picture, and no picture enters your context. Say which one when there are several (\"the second result\", \"Send next to the message field\"). Several things, one per line, are tapped in order in one call (the keys of a number on a keypad: \"1\", \"2\", \"×\"...), stopping at the first one not found. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped, then the text on the screen after the tap; on screen false: call it again with scroll: true for a thing further down a list or page, or go back. Needs a signed-in Manina account and uses its credit; if signed out, ask the person to run `manina login`. If credit is insufficient, stop and show them the billing instructions.",
     inputSchema: schema({
       what: { type: "string", description: "The thing, in words that pick it out (several, one per line, are tapped in order): label, kind, colour or place, e.g. \"the search field at the top\", \"the blue Continue button\", \"the Settings app icon\"." },
       scroll: { type: "boolean", description: "true: when it is not on the screen, scroll down and look again, until it is found or the page ends (default false). For a list or a page, not the Home Screen." },
@@ -166,7 +166,7 @@ export const TOOLS: Tool[] = [
   {
     name: "find",
     title: "Find where a described thing is on screen",
-    description: "Locate one thing described in words on the phone's screen as it is now, found by Manina-4B-Lite, without tapping it; with tap: true it also taps it, as find_tap does. Use it to check whether something is there; to tap it, call find_tap. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped; on screen false: swipe or go back, then try again. Needs a signed-in Manina account and uses its credit; signed out or out of credit, it fails and says so (the person runs `manina login`).",
+    description: "Locate one thing described in words on the phone's screen as it is now, found by Manina-4B-Lite, without tapping it; with tap: true it also taps it, as find_tap does. Use it to check whether something is there; to tap it, call find_tap. Returns `(x, y) on screen true|false, present P` (P: 0-1, how sure it is the thing is there) and `tapped` when it tapped; on screen false: swipe or go back, then try again. Needs a signed-in Manina account and uses its credit; if signed out, ask the person to run `manina login`. If credit is insufficient, stop and show them the billing instructions.",
     inputSchema: schema({
       what: { type: "string", description: "The one thing, in words that pick it out: label, kind, colour or place, e.g. \"the search field at the top\", \"Send next to the message box\"." },
       tap: { type: "boolean", description: "true: tap it when it is found on the screen (default false: only say where it is)." },
@@ -350,7 +350,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const result = tool.name === "run" ? (out.data as { status?: string; failure?: string } | undefined) : undefined
     const status = result?.status
     // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
-    const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code))
+    const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code), out.error ?? out.text)
     if (ok || status !== undefined) remember(given, session)
     const short = status === "needs" || status === "error" || status === "max_steps"
     // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
@@ -378,9 +378,12 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
  * What an agent is told when the model could not be used for the account: to stop and tell the person, rather than
  * go on with tap x, y for the rest of the task without the person hearing of it.
  */
-export function accountStop(code: string | undefined): string {
-  if (code === "signed_out") return "\n\nManina's model cannot be used: this computer is signed out. Stop and ask the person to run `manina login` (new accounts get free credits), then call this again. Tap at x, y only if they choose to go on without the model."
-  if (code === "out_of_credit") return "\n\nManina's model cannot be used: the Manina account has no credit left. Stop and tell the person: they add credit at manina.ai/account, signed in with the account this computer uses (`manina doctor` shows its balance), then you call this again. Tap at x, y only if they choose to go on without the model."
+export function accountStop(code: string | undefined, message = ""): string {
+  if (code === "signed_out") return "\n\nManina's model cannot be used: this computer is signed out. Stop and ask the person to run `manina login` (eligible new accounts get $0.10 signup credit), then call this again. Tap at x, y only if they choose to go on without the model."
+  if (code === "out_of_credit") {
+    const help = message.includes(CREDIT_HELP) ? "" : CREDIT_HELP + "\n"
+    return "\n\n" + help + "Stop and tell the person. Wait for their confirmation. Tap at x, y only if they choose to go on without the model."
+  }
   return ""
 }
 

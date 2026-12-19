@@ -3,7 +3,7 @@
 // is the server's own and came with its token). The server answers no CORS preflight: a page from another origin
 // cannot call it.
 
-import type { ServerEvent } from "@manina/contracts"
+import { OUT_OF_CREDIT, type ServerEvent } from "@manina/contracts"
 
 /** The server refused, with its own words; and what failed and where, as words of the usage stats, when it said. */
 export class ServerError extends Error {
@@ -16,7 +16,7 @@ export class ServerError extends Error {
 async function refusal(res: Response, note?: string): Promise<ServerError> {
   const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown; stage?: unknown; adb?: unknown }
   const word = (value: unknown) => (typeof value === "string" ? value : undefined)
-  const said = word(body.error) ?? `the server answered ${res.status}`
+  const said = body.code === "out_of_credit" ? OUT_OF_CREDIT : word(body.error) ?? `the server answered ${res.status}`
   return new ServerError(note ? `${said} (${note})` : said, res.status, word(body.code), word(body.stage), word(body.adb))
 }
 

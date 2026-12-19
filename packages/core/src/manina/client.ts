@@ -1,4 +1,4 @@
-import type { Intent } from "@manina/contracts"
+import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
@@ -22,7 +22,7 @@ export class ApiError extends Error {
     super(
       {
         signin: "signed out: run `manina login`",
-        topup: "out of credit: top up at manina.ai/account",
+        topup: OUT_OF_CREDIT,
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
         soon: "Run a task isn't open on this account yet",
         input: "the request was refused as malformed",

@@ -1,7 +1,7 @@
 // How a task is set out for a person, the same in the terminal interface and in the page in a browser: the plan as
 // numbered rows, one action as verb, target and time, the ending as a mark and a word.
 
-import type { RunResult, RunStatus, Step } from "@manina/contracts"
+import { OUT_OF_CREDIT, type RunResult, type RunStatus, type Step } from "@manina/contracts"
 import { printable } from "./answers.ts"
 import { feedbackHint } from "./feedback.ts"
 
@@ -155,6 +155,7 @@ export function endingText(result: RunResult, flags = true): string {
   const steps = result.steps.length
   const counted = `${steps} ${steps === 1 ? "step" : "steps"}`
   const head = `${OUTCOME_WORD[result.status]} · ${counted} · ${result.seconds.toFixed(0)}s · run ${result.id.slice(0, 8)}`
+  if (result.failure === "out_of_credit") return head + "\n" + OUT_OF_CREDIT
   const text = result.text && result.text !== result.status ? printable(result.text) : ""
   const next = {
     done: text,
@@ -184,9 +185,6 @@ export function escapeKey(state: { typed: boolean; running: boolean; armedAt?: n
   if (!state.running) return "none"
   return state.armedAt !== undefined && state.now - state.armedAt < STOP_TWICE_MS ? "stop" : "arm"
 }
-
-/** An amount in millionths of a US dollar, as $0.00. */
-export const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
 
 /** A phone as it is called where room is short: an iPhone by that word (the server knows it as iPhone (iPhone16,2)). */
 export const shortPhone = (text: string) => text.replace(/^iPhone \([^)]*\)/, "iPhone")

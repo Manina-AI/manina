@@ -1,5 +1,5 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
-import type { Connection } from "@manina/client"
+import { credit, type Connection } from "@manina/client"
 import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
@@ -36,7 +36,6 @@ export function answered(value: unknown): string {
 }
 
 const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
-const usd = (value: unknown) => (typeof value === "number" ? `$${(value / 1e6).toFixed(2)}` : "—")
 export const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
 const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : text === "OAuth" ? "signed in" : `from ${text}`)
 
@@ -48,15 +47,17 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   if (sub === "list" || sub === "ls") {
     const saved = state.providers.filter((p) => p.connected)
     // The Manina account's balance, when it is signed in and reachable.
-    const account = saved.some((p) => p.id === "manina") ? await api.get<Account>("/account").catch(() => undefined) : undefined
+    const manina = saved.some((p) => p.id === "manina")
+    const account = manina ? await api.get<Account>("/account").catch(() => undefined) : undefined
+    const balance = manina ? credit(account) : undefined
     const lines = saved.map((p) => {
       let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
-      if (p.id === "manina" && account) detail += ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}`
+      if (p.id === "manina" && balance) detail = `${account?.email ?? detail} · ${balance.summary}`
       return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
     if (lines.length === 0) lines.push("Nothing is connected: manina login signs in to Manina")
     lines.push("", roles(state.config))
-    out.print({ connected: saved, config: state.config, account }, lines.join("\n"))
+    out.print({ connected: saved, config: state.config, account, creditStatus: balance?.status }, lines.join("\n"))
     return
   }
 
@@ -107,7 +108,9 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
           if (now.state === "error") throw new Error(now.error)
           if (now.state === "done") {
             if (!manina) break
-            out.print({ provider: provider.id, email: now.email }, `Signed in as ${now.email ?? "your account"}`)
+            const account = await api.get<Account>("/account").catch(() => undefined)
+            const balance = credit(account)
+            out.print({ provider: provider.id, email: now.email, account, creditStatus: balance.status }, `Signed in as ${now.email ?? "your account"} · ${balance.summary}`)
             return
           }
         }

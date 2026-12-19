@@ -209,10 +209,10 @@ test("find_tap out of credit tells the agent to stop and tell the person, not to
   const { ServerError } = await import("@manina/client")
   const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {
     if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.fail(new ServerError("out of credit: top up at manina.ai/account", 402, "out_of_credit", "manina.api"))
+    return out.fail(new ServerError("out of credit", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).toContain("they add credit at manina.ai/account")
+  expect((result.content[0] as { text: string }).text).toContain("https://manina.ai/account/billing?amount=5")
 })
 
 test("a run that ended out of credit or signed out stops with the same words as find_tap, not run again or find_tap", async () => {
@@ -225,7 +225,7 @@ test("a run that ended out of credit or signed out stops with the same words as 
     const credit = await callTool("run", { goal: "Open Settings", ...(steps ? { steps } : {}) }, runEnding("error", "out_of_credit"))
     const text = (credit.content[0] as { text: string }).text
     expect(credit.isError).toBe(true)
-    expect(text).toContain("they add credit at manina.ai/account")
+    expect(text).toContain("https://manina.ai/account/billing?amount=5")
     expect(text).not.toContain("run again")
   }
   const out = await callTool("run", { goal: "Open Settings" }, runEnding("needs", "signed_out"))

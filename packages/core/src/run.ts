@@ -30,6 +30,9 @@ const WAIT_MS = 1000
  */
 export const DEFAULT_MAX_STEPS = 100
 
+// Insufficient credit ends the step even where a missing model answer would normally allow a fallback.
+const needsCredit = (error: unknown) => error instanceof ApiError && error.kind === "topup"
+
 export type { RunCalls, RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 
 export interface RunOptions {
@@ -776,7 +779,7 @@ class Loop {
   private ownAhead = false
   /** The texts typed in this run. */
   private typedTexts = new Set<string>()
-  /** The planner is out for this run (no balance, or today's quota used): it is asked nothing more. */
+  /** The planner is out for this run (today's quota used): it is asked nothing more. */
   private out = false
   /** What was done, as the models are told it. The planner gets all of it; the actor from `actorFrom` on. */
   private history: string[] = []
@@ -1299,7 +1302,7 @@ class Loop {
       return plan
     } catch (error) {
       this.tally.answered(error)
-      if (this.stopped) throw error
+      if (this.stopped || needsCredit(error)) throw error
       return undefined
     }
   }
@@ -1341,11 +1344,12 @@ class Loop {
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
     } catch (error) {
-      if (error instanceof ApiError && (error.kind === "limit" || error.kind === "topup")) {
-        // Out for today, or no balance for the planner: carry on with what we have, ask no more this run.
+      if (needsCredit(error)) throw error
+      if (error instanceof ApiError && error.kind === "limit") {
+        // Out for today: carry on with what we have, ask no more this run.
         this.out = true
         // "Write the steps with --steps" does not help a run that has them: say what the run does without the planner.
-        this.note(this.own && error.kind === "limit" ? OUT_WITH_OWN_STEPS : (error as Error).message)
+        this.note(this.own ? OUT_WITH_OWN_STEPS : error.message)
       } else this.note("planner unavailable, carrying on: " + (error as Error).message)
       this.counts.plan_failures++
       this.counts.plan_failure_code = describeFailure(error, { code: "model_error", stage: "run.plan" }).code
@@ -2116,7 +2120,7 @@ class Loop {
       await this.settle()
       return true
     } catch (error) {
-      if (this.stopped) throw error
+      if (this.stopped || needsCredit(error)) throw error
       return false
     }
   }
@@ -2133,7 +2137,7 @@ class Loop {
       const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
       if (got.on_screen && got.present_prob >= 0.5) return { decision: { kind: "tap", x: got.point.x, y: got.point.y }, op: "TAP", point: got.point }
     } catch (error) {
-      if (this.stopped) throw error
+      if (this.stopped || needsCredit(error)) throw error
     }
     return { decision: { kind: "handback", reason: missing }, op: "TAP" }
   }
@@ -2225,7 +2229,7 @@ class Loop {
         const got = await this.brain.actor.locate({ shot, text: `Tap ${what}`, runId: this.result.id, signal: this.o.signal })
         return got.on_screen && got.present_prob >= 0.5 ? got.point : undefined
       } catch (error) {
-        if (this.stopped) throw error
+        if (this.stopped || needsCredit(error)) throw error
         return undefined
       }
     }
@@ -2554,7 +2558,7 @@ class Loop {
       const [a, b] = [tapAction(at.x, at.y, shot.width, shot.height), tapAction(got.point.x, got.point.y, shot.width, shot.height)]
       return a.action === "tap" && b.action === "tap" && near(a, b)
     } catch (error) {
-      if (this.stopped) throw error
+      if (this.stopped || needsCredit(error)) throw error
       return false
     }
   }

@@ -320,13 +320,13 @@ export type Followed = RunResult & { chosen?: string }
 export function report(out: Output, result: Followed, screen?: Seen): number {
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
-  const onward = out.aside && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + GO_ON : ""
+  const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + GO_ON : ""
   const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
   if (screen) result = { ...result, ...screen } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
   // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
   // ended it, as the server counted it, in code.
-  return out.fail(Object.assign(new Error(text), { code: ended?.code }), result)
+  return out.fail(Object.assign(new Error(text), { code: ended?.code ?? result.failure }), result)
 }
 
 /** A goal as typed, refused before it is sent when it is longer than a run takes. */

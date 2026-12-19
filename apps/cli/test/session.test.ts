@@ -233,7 +233,7 @@ test("opened with nobody signed in, Enter signs in through the browser and the s
   expect(posts).toEqual([])
   await session.submit("")
   expect(opened).toEqual(["https://manina.ai/cli/login"])
-  expect(session.view.guide).toEqual({ email: "a@b.c", money: "free credit $2.00" })
+  expect(session.view.guide).toEqual({ email: "a@b.c", money: "balance unavailable · free credit $2.00" })
   expect(session.view.signIn).toBeUndefined()
   expect(session.view.connect).toBeDefined()
   expect(posts).toEqual(["/auth/manina/login", "/iphone/pair"])

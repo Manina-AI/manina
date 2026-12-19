@@ -26,6 +26,9 @@ let iphone: Partial<IPhoneStatus> = {}
 let afterRefusal: Partial<IPhoneStatus> | undefined
 let devices: DeviceInfo[] | undefined
 let statusUnavailable = false
+let balance = 0
+let free = 760_000
+let actor: string | undefined
 let reads: (string | null)[] = []
 let readDelay = 0
 let readFailure: { code: string; stage: string; error: string } | undefined
@@ -63,8 +66,8 @@ beforeAll(() => {
     if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
     if (url.pathname === "/android") return Response.json({ phone: "android:test", name: "test", sdk: 33, input: true, screen: "stream", touchscreen: true })
     if (url.pathname === "/runs") return Response.json({ runs: [{ id: "3779a56a0000", at: "2026-12-08T07:14:00Z", goal: "Open Maps", phone: "test", steps: 12 }] })
-    if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }], config: {} })
-    if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: 0, freeCredit: { remainingMicroUsd: 760_000 } })
+    if (url.pathname === "/auth") return Response.json({ providers: [{ id: "manina", name: "Manina", connected: true, models: 1 }, { id: "typesafe", connected: true }], config: { actor } })
+    if (url.pathname === "/account") return Response.json({ env: "live", balanceMicroUsd: balance, freeCredit: { remainingMicroUsd: free } })
     return Response.json({ error: "not here" }, { status: 404 })
   } })
   writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
@@ -81,6 +84,9 @@ beforeEach(() => {
   found = []
   iphone = {}
   devices = undefined
+  balance = 0
+  free = 760_000
+  actor = undefined
   statusUnavailable = false
   reads = []
   readDelay = 0
@@ -197,7 +203,7 @@ test("doctor says each check, and the next step for each that fails", async () =
   expect(fine.code).toBe(0)
   expect(fine.out).toContain("ok    mirroring")
   expect(fine.out).toContain("1 pieces of text read")
-  expect(fine.out).toContain("$0.76 left")
+  expect(fine.out).toContain("$0.76")
   expect(fine.out).toContain("Ready. Run `manina` and type a goal, or `manina run \"GOAL\"`.")
 
   iphone = { mirroring: false }
@@ -208,6 +214,20 @@ test("doctor says each check, and the next step for each that fails", async () =
   expect(data.ready).toBe(false)
   expect(data.checks.find((c: { name: string }) => c.name === "mirroring")).toMatchObject({ ok: false, next: expect.stringContaining("on the iPhone: Control Centre → Screen Mirroring → Manina") })
   expect(data.checks.some((c: { name: string }) => c.name === "screen")).toBe(false)
+})
+
+test("doctor checks one source can pay for a call only when the selected model needs it", async () => {
+  devices = [{ id: "test", platform: "android", name: "test", state: "device" }]
+  balance = free = 150
+  const split = await manina("doctor", "--json")
+  expect(split.code).toBe(1)
+  expect(JSON.parse(split.out).data).toMatchObject({ ready: false, phoneReady: true })
+  balance = 300
+  expect((await manina("doctor")).code).toBe(0)
+  balance = free = 0
+  expect((await manina("doctor")).code).toBe(1)
+  actor = "typesafe"
+  expect((await manina("doctor")).code).toBe(0)
 })
 
 test("each way the iPhone can be not ready has its own next step", () => {

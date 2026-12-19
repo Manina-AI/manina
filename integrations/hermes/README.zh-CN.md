@@ -16,7 +16,7 @@
    ```
 
 2. **连接手机。** iPhone：`manina iphone pair`（Mac 或 Windows 电脑，和手机在同一个 Wi-Fi）。Android：打开 USB 调试并插上电脑。然后运行 `manina doctor`，它会告诉你还缺什么，以及每一项下一步怎么做。
-3. **登录：** `manina login`（新账户有免费额度）。`find`（技能里点击的方式）和 `run`（由 Manina 的模型完成整个目标）使用你的 Manina 账户，按次或按步计费。其他工具不需要账户。
+3. **登录：** `manina login`（符合条件的新账号可获 $0.10 注册额度）。`find`（技能里点击的方式）和 `run`（由 Manina 的模型完成整个目标）使用你的 Manina 账户，按次或按步计费。其他工具不需要账户。
 4. **安装插件**，然后开一个新的 Hermes 会话：
 
    ```sh
@@ -48,7 +48,7 @@
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.28, mcp]
+    args: [-y, manina@0.2.29, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # 每次调用工具前 Hermes 都会问你

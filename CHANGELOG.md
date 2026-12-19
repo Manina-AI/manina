@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.29 · 2026-12-19
+
+- `manina doctor` checks the selected model separately from the phone. Sign-in and `manina auth` show
+  balances smaller than one cent and distinguish declined signup credit from unavailable information.
+- When Manina reports insufficient credit, check the browser account against `manina auth` before adding
+  credit. After payment, check the balance with `manina auth`, inspect the phone and retry only the remaining steps.
+- Both READMEs introduce Skydive for phones (#530) and clarify signup credit eligibility.
+
 ## 0.2.28 · 2026-12-19
 
 - Long replans keep the latest actions and the final check within the planner's history limit (#526).

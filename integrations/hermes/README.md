@@ -26,7 +26,7 @@ over adb. It is a portable Agent Plugins v1 package and adds:
 
 2. **Connect a phone.** iPhone: `manina iphone pair` (Mac or Windows PC on the same Wi-Fi). Android: turn on USB
    debugging and plug it in. Then `manina doctor` says what is still missing, with the next step for each.
-3. **Sign in:** `manina login` (new accounts get free credit). `find` (the skill's way to tap) and `run` (a whole
+3. **Sign in:** `manina login` (eligible new accounts get $0.10 signup credit). `find` (the skill's way to tap) and `run` (a whole
    goal done by Manina's model) use your Manina account, billed per call or step. The other tools need no account.
 4. **Install the plugin** and start a new Hermes session:
 
@@ -81,7 +81,7 @@ To approve every action yourself, override the server in `config.yaml` (a same-n
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.28, mcp]
+    args: [-y, manina@0.2.29, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # Hermes asks before each tool call

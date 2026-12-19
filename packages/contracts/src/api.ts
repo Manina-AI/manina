@@ -251,9 +251,16 @@ export interface Account {
   env: string
   balanceMicroUsd: number | null
   freeCredit: { remainingMicroUsd?: number } | null
+  freeCreditDeclined?: boolean
+  pricePerCallMicroUsd?: number
   /** Set when this computer cannot reach where the sign-in is renewed: what to do, as a sentence. */
   renewal?: string
 }
+
+export const CREDIT_HELP =
+  "Before paying, check that the browser account matches `manina auth`. After payment, check the balance with `manina auth`, " +
+  "inspect the current phone screen and retry only the remaining steps. Top up ($5 minimum) at https://manina.ai/account/billing?amount=5"
+export const OUT_OF_CREDIT = "Insufficient Manina credit. " + CREDIT_HELP
 
 /** GET /models */
 export interface ModelList {

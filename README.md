@@ -44,7 +44,7 @@ r = requests.post("https://llm.manina.ai/v1/locate", json={"image": img, "text":
 print(r["point"] if r["on_screen"] else "not on screen")  # {'x': 1203, 'y': 330}
 ```
 
-`point` is the tap point in the pixels of the screenshot you sent; don't tap when `on_screen` is `false`. $0.0003 per answered call, errors free, $0.10 signup credit. Full reference: [Locate API](https://manina.ai/docs/api-locate).
+`point` is the tap point in the pixels of the screenshot you sent; don't tap when `on_screen` is `false`. $0.0003 per answered call, errors free, $0.10 signup credit for eligible new accounts. Full reference: [Locate API](https://manina.ai/docs/api-locate).
 
 Official testing plugins · [Appium](https://github.com/Manina-AI/appium-manina-plugin) · [uiautomator2](https://github.com/Manina-AI/uiautomator2-manina) · [WebdriverIO](https://github.com/Manina-AI/wdio-manina-service) · [Robot Framework](https://github.com/Manina-AI/robotframework-maninalibrary)
 
@@ -113,9 +113,11 @@ Welcome to Manina   step 2 of 3
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
-Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). A new
-account gets a $0.50 signup credit, spent before anything else, so you can try Manina before paying.
-`manina login` signs in outside the interface, and `manina auth` shows what is connected.
+Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). Eligible new
+accounts get $0.10 signup credit. Manina uses it first. Sign in with `manina login` and check your balance with
+`manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=5) ($5 minimum), make sure the
+browser account matches `manina auth`. After payment, check the balance with `manina auth`, inspect the current
+phone screen and retry only the remaining steps.
 
 ## Connect a phone
 

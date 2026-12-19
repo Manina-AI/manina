@@ -1,4 +1,5 @@
-import { ServerError, turnedAway, type Connection } from "@manina/client"
+import { credit, ServerError, turnedAway, usd, type Connection } from "@manina/client"
+import { CREDIT_HELP } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
 import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
@@ -19,6 +20,7 @@ export interface Check {
   busy?: boolean
   saw: string
   next?: string
+  code?: FailureCode
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -71,7 +73,7 @@ function failureOf(c: Check): FailureCode {
   if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
   if (c.name === "pointer" && c.saw.includes(UNMEASURED)) return "uncalibrated"
   if (c.name === "mirroring") return c.saw.startsWith("the picture on") ? "other_device" : "not_mirroring"
-  if (c.name === "account") return c.saw.startsWith("not signed in") || c.saw.startsWith("signed out") ? "signed_out" : c.saw.endsWith("no task can run") ? "out_of_credit" : "account_unavailable"
+  if (c.name === "account") return c.code ?? "account_unavailable"
   const by: Partial<Record<Check["name"], FailureCode>> = { server: "server_unreachable", pointer: "pointer_unseen", input: "phone_error", screen: "screenshot_failed" }
   return by[c.name] ?? "other"
 }
@@ -116,6 +118,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   if (macos) checks.push(macos)
   if (latest) checks.push(latest.check)
   const failed = checks.some((c) => !c.ok && !c.optional)
+  const phoneReady = !checks.some((c) => c.name !== "account" && !c.ok && !c.optional)
   stat("doctor_ended", doctorStat(checks, !failed))
   // The report, with the mark of each check in its color where the stream takes colors: the rest stays plain.
   const report = (on: boolean, columns?: number) =>
@@ -126,7 +129,9 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
       }),
       "",
       failed
-        ? `Fix the first FAIL, then run \`manina doctor\` again.${checks.some((c) => c.name === "account" && !c.ok) ? "" : " Not clear what to do? `manina doctor --ask` has Manina's model look into it."}`
+        ? phoneReady
+          ? "Phone checks passed. Direct commands still work. Skydive uses a separate ChatGPT sign-in (`manina skydive check`)."
+          : `Fix the first FAIL, then run \`manina doctor\` again.${checks.some((c) => c.name === "account" && !c.ok) ? "" : " Not clear what to do? `manina doctor --ask` has Manina's model look into it."}`
         : checks.some((c) => c.busy)
           ? "Nothing is broken: a task is using the phone (see above)."
           : 'Ready. Run `manina` and type a goal, or `manina run "GOAL"`.',
@@ -135,7 +140,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   if (first) failedAs(failureOf(first))
   // For an agent, which reads the JSON: the newer release and what gets it, to tell the person.
   const newer = latest?.newer
-  const data = { ready: !failed, checks, ...(newer && { update: { latest: newer.latest, current: newer.current, command: newer.command } }) }
+  const data = { ready: !failed, phoneReady, checks, ...(newer && { update: { latest: newer.latest, current: newer.current, command: newer.command } }) }
   if (out.json) return failed ? out.fail(report(false), data) : (out.print(data, ""), 0)
   // A report that found something in the way: said where a failure is, and as it is, its first check too.
   if (failed) console.error(report(colors(process.stderr), process.stderr.columns))
@@ -408,36 +413,49 @@ export const mirrorAgain = (s: IPhoneStatus) =>
   `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
-  const optional = true
-  // Not only "the direct commands still work": read that way, it is leave to tap at x, y without asking the person.
-  // The agent is told to ask first, as when a run or a find fails signed out.
-  const next = "sign in with `manina login` (new accounts get free credits): run and find --tap, the way to tap, need it. An agent asks the person, and taps at x, y only if they choose to go on without it"
+  const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). An agent asks the person before continuing without the model."
   let state: AuthState
   try {
     state = await api.get<AuthState>("/auth")
   } catch (error) {
-    return { name: "account", ok: false, optional, saw: message(error), next: "run `manina doctor` again in ten seconds; the direct commands work without the account" }
+    return { name: "account", ok: false, saw: message(error), next: "run `manina doctor` again in ten seconds" }
   }
-  // Without it no task runs: a failure, though the step-by-step commands still work.
-  if (!state.providers.some((p) => p.id === "manina" && p.connected)) return { name: "account", ok: false, saw: "not signed in to Manina: no task can run", next }
+
+  // Match resolveBrain's defaults. An unrelated Manina balance says nothing about another provider.
+  const connected = (id: string) => state.providers.some((p) => p.id === id && p.connected)
+  const actor = state.config?.actor ?? (!connected("manina") && connected("typesafe") ? "typesafe" : "manina")
+  const planner = state.config?.planner ?? (actor === "manina" ? "manina" : "none")
+  for (const model of [actor, planner]) {
+    if (model === "none") continue
+    const provider = model.split("/")[0]!
+    if (connected(provider)) continue
+    if (provider === "manina") return { name: "account", ok: false, code: "signed_out", saw: "not signed in to Manina for the selected model", next }
+    return { name: "account", ok: false, code: "model_not_connected", saw: `${provider} is not connected`, next: "check the selected models with `manina model`" }
+  }
+  if (actor !== "manina" && planner !== "manina") return { name: "account", ok: true, saw: `connected for ${actor}` }
+
   try {
     const account = await api.get<Account>("/account")
-    const left = (account.balanceMicroUsd ?? 0) + (account.freeCredit?.remainingMicroUsd ?? 0)
-    const usd = `$${(left / 1e6).toFixed(2)} left`
-    // Fine now, but not for long: a run started after the token in hand runs out fails.
-    if (account.renewal) return { name: "account", ok: false, saw: `signed in to Manina, ${usd}, but ${account.renewal}`, next: "then run `manina doctor` again" }
-    return left > 0
-      ? { name: "account", ok: true, saw: `signed in to Manina, ${usd}` }
-      : { name: "account", ok: false, optional, saw: `signed in to Manina, ${usd}: no task can run`, next: "top up at manina.ai/account: run and find --tap, the way to tap, need credit. An agent tells the person, and taps at x, y only if they choose to go on without it" }
+    const { text, status, price } = credit(account)
+    const saw = `signed in to Manina, ${text}`
+    if (account.renewal) return { name: "account", ok: false, saw: `${saw}, but ${account.renewal}`, next: "then run `manina doctor` again" }
+    if (status === "unavailable") return { name: "account", ok: false, saw, next: "check the balance again with `manina auth`" }
+    if (actor !== "manina") {
+      if (!account.balanceMicroUsd && !account.freeCredit?.remainingMicroUsd) return { name: "account", ok: false, code: "out_of_credit", saw: `${saw} · no credit for planning`, next: CREDIT_HELP }
+      return { name: "account", ok: true, saw: `${saw} · planning cost varies with the request` }
+    }
+    const cost = `one Step or Find (${usd(price)})`
+    if (status === "insufficient") return { name: "account", ok: false, code: "out_of_credit", saw: `${saw} · insufficient for ${cost}`, next: CREDIT_HELP }
+    return { name: "account", ok: true, saw: `${saw} · enough for ${cost}. Planning is billed separately.` }
   } catch (error) {
     // The sign-in ran out: only then is signing in what helps.
-    if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, optional, saw: "signed out of Manina: no task can run", next }
+    if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, code: "signed_out", saw: "signed out of Manina", next }
     // An older Google or Apple sign-in that cannot reach Google to be renewed: the message says to sign in again, which
     // helps where the network does not.
     const said = message(error)
-    if (/run `manina login` once/.test(said)) return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${said}`, next: "run `manina login` once, then `manina doctor` again; the direct commands still work" }
+    if (/run `manina login` once/.test(said)) return { name: "account", ok: false, saw: `signed in to Manina, balance unknown: ${said}`, next: "run `manina login` once, then `manina doctor` again; the direct commands still work" }
     // Offline, or the account service did not answer: the balance is not known, and the sign-in is not the problem.
-    return { name: "account", ok: false, optional, saw: `signed in to Manina, balance unknown: ${said}`, next: "check this computer's network, then run `manina doctor` again; the direct commands still work" }
+    return { name: "account", ok: false, saw: `signed in to Manina, balance unknown: ${said}`, next: "check this computer's network, then run `manina doctor` again; the direct commands still work" }
   }
 }
 

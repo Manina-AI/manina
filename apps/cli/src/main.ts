@@ -25,14 +25,16 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
 
   For coding agents (Claude Code, Codex, ...):
     1. Run \`manina doctor\`. If the account is not signed in, STOP. Ask the person to run \`manina login\`
-       (new accounts get free credits). End your turn without touching the phone.
+       (eligible new accounts get $0.10 signup credit). End your turn without touching the phone.
+       If credit is insufficient, stop and show the billing instructions. Check the balance with \`manina auth\`,
+       inspect the current phone screen and retry only the remaining steps.
     2. Plan the route yourself. Your first action should be \`manina run "GOAL" --steps - --json\`, with one step
        per line on stdin. Manina's model finds and opens apps too. Start with e.g. \`Open Notes\`, even when
        the icon is out of sight. Focus a field before a separate \`type "TEXT"\` line. Put the end state in GOAL.
     3. Read the end in run's answer: it ends with the screen's text. Apps can resume on a subpage. If stuck, write
        new steps from that screen, or tap one thing with \`manina find "the blue Continue button" --tap\` (its answer
        ends with the screen's text too). Check for partial input before retrying.
-    Only if the person explicitly chooses to continue without the account or runs out of credit, use
+    Only if the person explicitly chooses to continue without the model, use
     \`manina screen\` and \`manina tap X Y\` yourself. \`manina skill install\` installs the full guide.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it

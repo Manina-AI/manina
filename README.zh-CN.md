@@ -44,7 +44,7 @@ r = requests.post("https://llm.manina.ai/v1/locate", json={"image": img, "text":
 print(r["point"] if r["on_screen"] else "不在屏幕上")  # {'x': 1203, 'y': 330}
 ```
 
-`point` 是点击位置，单位是你发送的截图的像素；`on_screen` 为 `false` 时不要点。每次成功应答 $0.0003，出错不收费，注册送 $0.10 额度。完整说明：[Locate API](https://manina.ai/zh/docs/api-locate)。
+`point` 是点击位置，单位是你发送的截图的像素；`on_screen` 为 `false` 时不要点。每次成功应答 $0.0003，出错不收费，符合条件的新账号可获 $0.10 注册额度。完整说明：[Locate API](https://manina.ai/zh/docs/api-locate)。
 
 官方测试插件 · [Appium](https://github.com/Manina-AI/appium-manina-plugin) · [uiautomator2](https://github.com/Manina-AI/uiautomator2-manina) · [WebdriverIO](https://github.com/Manina-AI/wdio-manina-service) · [Robot Framework](https://github.com/Manina-AI/robotframework-maninalibrary)
 
@@ -111,7 +111,7 @@ Welcome to Manina   step 2 of 3
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。新账号有 $0.50 注册额度，最先扣用，付费前就能先试。在界面之外用 `manina login` 登录，`manina auth` 显示已连接的内容。
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。符合条件的新账号可获 $0.10 注册额度，优先使用。用 `manina login` 登录，`manina auth` 查看余额。[充值](https://manina.ai/account/billing?amount=5)（最低 $5）前，先核对浏览器账号与 `manina auth` 显示的账号是否一致。付款后用 `manina auth` 确认余额，再查看手机当前画面，只重试尚未完成的步骤。
 
 ## 连接手机
 

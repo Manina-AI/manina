@@ -5,7 +5,8 @@ import { ServerError, type Connection } from "./connection.ts"
 import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
 import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
-import { endingText, forPerson, plainNote, planHeading, stepText, usd } from "./faceplate.ts"
+import { endingText, forPerson, plainNote, planHeading, stepText } from "./faceplate.ts"
+import { credit } from "./credit.ts"
 import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
 import { allDone, androidStep, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
 
@@ -332,10 +333,7 @@ export class Session {
         this.set({ signIn: undefined, guide: { email: now.email } })
         await this.refresh()
         const account = await this.api.get<Account>("/account").catch(() => undefined)
-        // Said on the step's own line, ticked: who, and what is there to spend (the free credit while some is left,
-        // else the balance).
-        const credit = account?.freeCredit?.remainingMicroUsd
-        const money = credit ? `free credit ${usd(credit)}` : typeof account?.balanceMicroUsd === "number" ? `balance ${usd(account.balanceMicroUsd)}` : undefined
+        const money = credit(account).summary
         this.set({ guide: { email: now.email ?? account?.email, money } })
         return this.lead()
       }
@@ -809,7 +807,7 @@ export class Session {
         if (!connected.length) return this.say("info", "Nothing is connected: /login")
         // The Manina account's balance, as `manina auth` says it, when it is signed in and reachable.
         const account = connected.some((p) => p.id === "manina") ? await this.api.get<Account>("/account").catch(() => undefined) : undefined
-        return this.sayTable(connected.map((p) => [`● ${p.name}`, p.id + (p.id === "manina" && account ? ` · balance ${usd(account.balanceMicroUsd)} · free credit ${usd(account.freeCredit?.remainingMicroUsd)}` : "")]))
+        return this.sayTable(connected.map((p) => [`● ${p.name}`, p.id === "manina" ? `${account?.email ?? p.detail ?? p.id} · ${credit(account).summary}` : p.id]))
       }
       case "login": {
         // The Manina account asks nothing: it is signed in to from here, in a terminal and in a browser alike.
