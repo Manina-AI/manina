@@ -141,8 +141,10 @@ function serve(program: string): Serving {
   })()
     .catch(() => {})
     .finally(() => {
-      if (serving.get(program) === one) serving.delete(program)
-      if (!one.answered) oneShot.add(program)
+      if (serving.get(program) === one) {
+        serving.delete(program)
+        if (!one.answered) oneShot.add(program)
+      }
       for (const answer of one.waiting.splice(0)) answer()
     })
   return one
@@ -163,9 +165,15 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
     // A picture it takes longer than that over: the helper is stopped, and the next picture starts another.
     const limit = setTimeout(() => {
       finish(() => reject(coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")))
+      // A timeout says nothing about support for ocr-serve. Allow an immediate restart.
+      if (serving.get(program) === one) serving.delete(program)
       one.child.kill()
     }, timeout)
-    const aborted = () => finish(() => reject(signal!.reason))
+    const aborted = () => {
+      // Stop waiting now but keep the deadline until this reply leaves the queue.
+      limit.unref()
+      reject(signal!.reason)
+    }
     signal?.addEventListener("abort", aborted, { once: true })
     // Answers come in the order asked: an aborted one is still taken off the line when it comes.
     const answered = (answer?: { words?: Token[]; error?: string }) =>

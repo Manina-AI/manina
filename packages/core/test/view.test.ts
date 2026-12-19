@@ -73,3 +73,22 @@ echo '{"words":[{"text":"Clock","left":0.1,"top":0.1,"right":0.3,"bottom":0.2}]}
   await expect(first).rejects.toThrow("unreadable")
   expect((await second).map((word) => word.text)).toEqual(["Clock"])
 })
+
+test.skipIf(process.platform !== "darwin")("a cancelled first read cannot leave later reads behind a stuck helper", async () => {
+  const program = helper(`[ "$1" = ocr-serve ] || exit 3
+read -r picture
+if [ ! -e "$0.started" ]; then
+  touch "$0.started"
+  exec sleep 8
+fi
+echo '{"words":[]}'`)
+  const stop = new AbortController()
+  const picture = Uint8Array.of(1)
+  const first = ocr(program, picture, { signal: stop.signal, timeout: 1200 }).catch((error: Error) => error.name)
+  for (let i = 0; i < 100 && !existsSync(program + ".started"); i++) await Bun.sleep(10)
+  expect(existsSync(program + ".started")).toBe(true)
+  stop.abort()
+  expect(await first).toBe("AbortError")
+  await Bun.sleep(1300)
+  expect(await ocr(program, picture, { timeout: 1200 })).toEqual([])
+})
