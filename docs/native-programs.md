@@ -175,10 +175,11 @@ language > Language & region: add Chinese (Simplified)), else the user's languag
 character as a word of its own: neighbours in a line are joined when one side is Chinese, so a run without spaces is
 one entry as on a Mac. The picture is read at twice its size, which reads a mirrored screen's small text better.
 
-### `manina-helper ocr-serve` (Windows)
+### `manina-helper ocr-serve` (Windows and macOS)
 
 `ocr` for one picture after another in one process. Starting a process and Windows' OCR for each picture takes
-about half the time of a read. The server starts it at its first read and keeps it running (`ocr` in `view.ts`).
+about half the time of a read. On macOS this keeps Vision warm with the same recognition settings.
+The server starts it at its first read and keeps it running (`ocr` in `view.ts`).
 A cancelled read is no longer waited for (the helper still reads it, and its answer is dropped); a read that takes
 over 30 seconds stops the helper, and the next read starts another. One that ended before it answered
 (a helper built before this command) is not started again: each picture is read by `ocr` as before.

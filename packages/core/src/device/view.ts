@@ -90,7 +90,7 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
   const path = join(dir, "screen.jpg")
   try {
     writeFileSync(path, picture, { mode: 0o600 })
-    if (process.platform === "win32" && !oneShot.has(program)) {
+    if ((process.platform === "win32" || process.platform === "darwin") && !oneShot.has(program)) {
       const words = await served(program, path, signal, timeout)
       if (words) return words
     }
@@ -107,7 +107,7 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
 }
 
 /**
- * On Windows, one helper per program reads the pictures one after another (`ocr-serve`), started at the first:
+ * On Windows and macOS, one helper per program reads the pictures one after another (`ocr-serve`), started at the first:
  * starting a helper and Windows' OCR for each took about 0.09 s of the 0.19 s a picture took.
  */
 const serving = new Map<string, Serving>()

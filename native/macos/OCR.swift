@@ -3,21 +3,19 @@
 import Foundation
 import Vision
 
-func runOCR(_ path: String) -> Never {
+private enum OCRFailure: Error {
+  case unreadable
+}
+
+private func words(_ path: String) throws -> [[String: Any]] {
   guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-  else {
-    FileHandle.standardError.write(Data("ocr: cannot read \(path)\n".utf8))
-    exit(1)
-  }
+  else { throw OCRFailure.unreadable }
   let request = VNRecognizeTextRequest()
   request.recognitionLevel = .accurate
   request.recognitionLanguages = ["zh-Hans", "en-US"]
   request.usesLanguageCorrection = false
-  do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch {
-    FileHandle.standardError.write(Data("ocr: \(error.localizedDescription)\n".utf8))
-    exit(1)
-  }
+  try VNImageRequestHandler(cgImage: image).perform([request])
   var out: [[String: Any]] = []
   for line in request.results ?? [] {
     guard let best = line.topCandidates(1).first else { continue }
@@ -36,6 +34,31 @@ func runOCR(_ path: String) -> Never {
       start = end
     }
   }
-  FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: out)) ?? Data("[]".utf8))
-  exit(0)
+  return out
+}
+
+func runOCR(_ path: String) -> Never {
+  do {
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: words(path)))
+    exit(0)
+  } catch {
+    FileHandle.standardError.write(Data("ocr: \(error.localizedDescription)\n".utf8))
+    exit(1)
+  }
+}
+
+// Keep Vision warm between pictures. Release the image and its observations after each reply.
+func serveOCR() {
+  struct Picture: Decodable { let path: String }
+  while let line = readLine() {
+    autoreleasepool {
+      do {
+        let picture = try JSONDecoder().decode(Picture.self, from: Data(line.utf8))
+        let reply = try JSONSerialization.data(withJSONObject: ["words": words(picture.path)])
+        FileHandle.standardOutput.write(reply + Data([10]))
+      } catch {
+        FileHandle.standardOutput.write(Data("{\"error\":\"cannot read picture\"}\n".utf8))
+      }
+    }
+  }
 }

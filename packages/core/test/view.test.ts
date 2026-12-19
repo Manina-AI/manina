@@ -61,3 +61,15 @@ test("ocr says why it failed, stops at its time limit, and stops when asked", as
   expect((stopped as Error).name).toBe("AbortError")
   expect(Date.now() - started).toBeLessThan(2000)
 })
+
+test.skipIf(process.platform !== "darwin")("a Mac helper replies in order and keeps serving after an unreadable picture", async () => {
+  const program = helper(`[ "$1" = ocr-serve ] || exit 3
+read -r first
+echo '{"error":"unreadable"}'
+read -r second
+echo '{"words":[{"text":"Clock","left":0.1,"top":0.1,"right":0.3,"bottom":0.2}]}'`)
+  const first = ocr(program, Uint8Array.of(1))
+  const second = ocr(program, Uint8Array.of(2))
+  await expect(first).rejects.toThrow("unreadable")
+  expect((await second).map((word) => word.text)).toEqual(["Clock"])
+})

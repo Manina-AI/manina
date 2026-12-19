@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On macOS, repeated screen reads reuse the Vision helper to open iPhone apps faster.
+
 ## 0.2.29 · 2026-12-19
 
 - `manina doctor` checks the selected model separately from the phone. Sign-in and `manina auth` show
