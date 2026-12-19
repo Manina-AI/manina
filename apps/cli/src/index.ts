@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { pollDelay } from "./poll.ts"
 import { stat } from "@manina/core"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
@@ -49,4 +50,6 @@ if (event) stat("cli_command", event)
 flush()
 updateNotice(args, json(argv))
 await written
+const delay = event && !process.stdout.isTTY ? pollDelay(event, sub) : 0
+if (delay) await Bun.sleep(delay)
 process.exit(code)

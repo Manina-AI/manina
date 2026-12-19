@@ -3,6 +3,9 @@
 What Manina keeps on this computer, what it sends and to whom, and how its local server is reached. The commands
 themselves are in [cli.md](cli.md).
 
+- **Scripted connection checks** keep a marker in the config directory for `doctor` and one for `android status`.
+  A marker holds only a flag. If the same check finds a missing phone or Bluetooth link again within five
+  seconds, the CLI waits two seconds before exiting. A successful check returns immediately.
 - **`manina run` with the Manina account** sends the goal and pictures of the screen to Manina's service, which
   plans and picks actions. Signed-in intents belong to the account. An intent saved as steps (`--flow`) is kept
   on this computer only, in `flows.json` in the config dir, with when its approval phase was last done on each
