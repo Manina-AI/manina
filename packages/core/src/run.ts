@@ -1228,7 +1228,16 @@ class Loop {
     const started = Date.now()
     try {
       if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
-      else await (this.device.settle ? this.device.settle(SETTLE_MS, this.o.signal) : Bun.sleep(SETTLE_MS))
+      else if (this.device.settle) {
+        const tap = this.tapLine
+        const ahead = this.ahead
+        let keypad = false
+        if (this.action?.action === "tap" && tap?.stayed && ahead?.plan === tap.shown && ahead.next === tap.at + 1) {
+          const lines = planLines(tap.shown.plan)
+          keypad = keypadKey(lines[tap.at] ?? "") && keypadKey(lines[ahead.next] ?? "")
+        }
+        await this.device.settle(SETTLE_MS, this.o.signal, keypad)
+      } else await Bun.sleep(SETTLE_MS)
     } finally {
       this.time("settle_ms", Date.now() - started)
     }

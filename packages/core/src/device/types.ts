@@ -135,9 +135,10 @@ export interface Device {
   switcher?(signal?: AbortSignal): Promise<void>
   /**
    * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen has stopped changing
-   * after an action, at most `most` ms. Without it the run waits `most` ms.
+   * after an action, at most `most` ms. Without it the run waits `most` ms. The keypad hint applies only
+   * between two keys on a page that stayed put, with the next key already being located.
    */
-  settle?(most: number, signal?: AbortSignal): Promise<void>
+  settle?(most: number, signal?: AbortSignal, keypad?: boolean): Promise<void>
   /**
    * Whether the pictures come from a live video stream now (an iPhone's AirPlay picture on a Mac, Android's scrcpy
    * stream), a new one within a tenth of a second or so of a change: a screen can then be looked at again sooner.

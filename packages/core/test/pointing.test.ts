@@ -254,3 +254,24 @@ test("after an action an iPhone waits until its picture holds still, and for a p
   // On our test 13 Pro a page sliding in after 0.43 s was caught halfway, and the step was tapped again.
   expect(await settling(450)).toBeGreaterThanOrEqual(700)
 })
+
+test("only a visible key response on a live keypad can end the wait early", async () => {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  const settle = async (pixels: number, keypad = true, pc = false) => {
+    const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone>
+    const start = Date.now()
+    Object.assign(phone, {
+      mirroring: true, pc, fps: 30, pictureLag: 100,
+      frame: async () => Uint8Array.of(Number(Date.now() - start >= 80)),
+      gray: async (frame: Uint8Array) => ({ width: 100, height: 100, data: new Uint8Array(10000).fill(255, 1000, 1000 + pixels * frame[0]!) }),
+    })
+    await phone.settle(700, undefined, keypad)
+    return Date.now() - start
+  }
+  const cost = await settle(100)
+  expect(cost).toBeGreaterThanOrEqual(260)
+  expect(cost).toBeLessThan(450)
+  for (const pixels of [0, 5, 2000]) expect(await settle(pixels)).toBeGreaterThanOrEqual(530)
+  expect(await settle(100, false)).toBeGreaterThanOrEqual(530)
+  expect(await settle(100, true, true)).toBeGreaterThanOrEqual(530)
+})

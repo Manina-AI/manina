@@ -1428,6 +1428,8 @@ test("when the first plan only opens an app, plan the next action from its scree
 // that, and the actor is asked again.
 test("iPhone: keys in a row are found ahead and tapped without the actor, until a tap changes more than a key does", async () => {
   const { device, did } = phone(true, "iphone")
+  const quick: boolean[] = []
+  device.settle = async (_, _signal, keypad) => void quick.push(Boolean(keypad))
   let taps = 0
   device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
   device.frame = async () => png(540, 1170, (x, y) => ((taps >= 4 && y > 600) || (y > 100 && y < 100 + 8 * taps) ? 255 : 0))
@@ -1438,9 +1440,10 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
     locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
   }
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
-  const result = await run({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
+  const result = await runTask({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(did).toHaveLength(6)
+  expect(quick).toEqual([false, true, true, true, false, false])
   // The actor: the first key, and the first key after the tap that brought the sheet up ("=" is found ahead from there).
   expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
   // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.

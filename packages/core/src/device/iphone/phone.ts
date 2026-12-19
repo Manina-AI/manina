@@ -1124,8 +1124,9 @@ export class IPhone implements Device {
   }
 
   private async gray(picture: Uint8Array, thumb = false): Promise<Gray> {
+    // This intermediate image goes straight to the pixel reader. No need to compress it between looks.
     const image = new Bun.Image(picture)
-    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
+    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png({ compressionLevel: 0 }).bytes())
   }
 
   /**
@@ -1149,7 +1150,7 @@ export class IPhone implements Device {
    * the lag (`quiet`). For a still screen on a Mac that is 0.7 s at 5 pictures a second, as the fixed wait was, and
    * 0.53 s at 30.
    */
-  async settle(most: number, signal?: AbortSignal): Promise<void> {
+  async settle(most: number, signal?: AbortSignal, keypad = false): Promise<void> {
     const start = Date.now()
     const least = REACT_MS + this.pictureLag + this.frameMs()
     const quiet = this.pictureLag + this.frameMs()
@@ -1157,16 +1158,29 @@ export class IPhone implements Device {
     try {
       let last = await this.frame()
       let seen = await this.gray(last, true)
+      const initial = seen
+      let key = keypad && await this.live()
+      let responded = false
       let changed = start
       for (;;) {
         const now = Date.now()
         if (now - start >= most || (now - start >= least && now - changed >= quiet)) return
+        if (responded && now - start >= 2 * quiet && now - changed >= quiet) return
         await Bun.sleep(Math.min(this.frameMs() / 4, most - (now - start)))
         if (signal?.aborted) return
         const next = await this.frame()
         // The same picture again is no new one: no change, and the quiet goes on.
         if (bytes(next).equals(bytes(last))) continue
         const look = await this.gray(next, true)
+        // Between keys, start the quiet interval only once a visible response appears.
+        // A page transition rules out the shortcut for this tap, even if it bounces back.
+        if (key) {
+          const response = movedShare(initial, look)
+          if (response > 0.1) key = false
+          const small = key && response >= 0.002 && response <= 0.02
+          if (small && !responded) changed = Date.now()
+          responded = small
+        }
         if (movedShare(seen, look) > SETTLING) changed = Date.now()
         ;[last, seen] = [next, look]
       }
