@@ -321,7 +321,13 @@ export class Client {
     // The phone's own ways go after every check that may write steps in the app in front: not where the run only
     // goes back and forth, nor where it leaves the app.
     const said = CHECKS[why] + (why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? ""))
-    const history = check ? [ask.history, said].filter(Boolean).join("\n") : ask.history
+    // A replan can include three earlier plans. Keep whole recent lines and the final check
+    // within the planner's 8,000 UTF-16 unit limit, including the instructions added above.
+    let history = check ? [ask.history, said].filter(Boolean).join("\n") : ask.history
+    if (history && history.length > 8000) {
+      const newline = history.indexOf("\n", history.length - 8000 - 1)
+      history = newline < 0 ? "" : history.slice(newline + 1)
+    }
     if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     let out: any
