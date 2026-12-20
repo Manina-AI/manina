@@ -509,10 +509,12 @@ export class Radio {
    * The device `owner` once it listens again, when it stopped a moment ago (LEFT_MS): an idle or locked phone lets
    * Bluetooth sleep, and the helper links it again within seconds. Waits `ms` at most; undefined when it does not.
    */
-  async back(owner: string | undefined, ms = LINK_BACK_MS): Promise<string | undefined> {
+  async back(owner: string | undefined, ms = LINK_BACK_MS, signal?: AbortSignal): Promise<string | undefined> {
     const left = owner === undefined ? undefined : this.left.get(owner)
     if (this.outdated || left === undefined || Date.now() - left > LEFT_MS) return undefined
-    for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(200)) if (this.statusOf(owner).phone) return owner
+    for (const until = Date.now() + ms; Date.now() < until && !signal?.aborted; await Bun.sleep(200)) {
+      if (this.statusOf(owner).phone) return owner
+    }
     return this.statusOf(owner).phone
   }
 
@@ -604,14 +606,16 @@ export class RadioView {
   }
 
   /** Send one input report to this phone; an InputError when it does not take it. */
-  async report(report: 1 | 2 | 3, data: Uint8Array): Promise<void> {
+  async report(report: 1 | 2 | 3, data: Uint8Array, signal?: AbortSignal): Promise<void> {
     const owner = this.phone.owner()
     let to = this.status.phone
     if (!to) {
       const started = Date.now()
-      to = await this.radio.back(owner, this.backMs)
+      to = await this.radio.back(owner, this.backMs, signal)
       this.waitedMs += Date.now() - started
     }
+    // The command can be stopped while waiting for the phone to reconnect.
+    signal?.throwIfAborted()
     return this.radio.report(to, report, data, owner)
   }
 

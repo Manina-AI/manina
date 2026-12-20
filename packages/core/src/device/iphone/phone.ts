@@ -616,7 +616,7 @@ export class IPhone implements Device {
       has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id, fresh) => this.offered(id, fresh),
     })
-    this.pointer = new Pointer((report, data) => ((this.lastInput = Date.now()), this.radio.report(report, data)))
+    this.pointer = new Pointer((report, data, signal) => ((this.lastInput = Date.now()), this.radio.report(report, data, signal)))
     this.airOptions = {
       program: receiver,
       name: this.receiver,
@@ -1007,13 +1007,26 @@ export class IPhone implements Device {
    * before `Pointer.run` could refuse it, and type the rest as if it were all.
    */
   input(line: string): Promise<void> {
+    return this.enqueue(line)
+  }
+
+  private sendInput(line: string, signal?: AbortSignal): Promise<void> {
+    if (!signal) return this.input(line)
+    signal.throwIfAborted()
+    return this.enqueue(line, signal).then(() => signal.throwIfAborted())
+  }
+
+  private enqueue(line: string, signal?: AbortSignal): Promise<void> {
     const start = line.trimStart()
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
     const rest = space < 0 ? "" : start.slice(space + 1)
     if (!STAYS.has(command)) this.moves++
     const moves = this.moves
-    const next = this.busy.then(() => this.pointer.run(command, command === "type" ? rest : rest.trim()))
+    const next = this.busy.then(() => {
+      signal?.throwIfAborted()
+      return this.pointer.run(command, command === "type" ? rest : rest.trim(), signal)
+    })
     this.busy = next.catch(() => {})
     if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
     if (command !== "move") this.sent++
@@ -1193,8 +1206,8 @@ export class IPhone implements Device {
   }
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */
-  private async read(): Promise<Token[]> {
-    return this.textOn(await this.frame())
+  private async read(signal?: AbortSignal): Promise<Token[]> {
+    return this.textOn(await this.frame(), signal)
   }
 
   /** The text on a picture of the screen (`read`). */
@@ -2023,7 +2036,8 @@ export class IPhone implements Device {
   }
 
   /** Tap at a place given in thousandths of the screen. */
-  private async tapAt(x: number, y: number): Promise<void> {
+  private async tapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
     const last = this.unseenTap
     this.unseenTap = undefined
     // Approximate measurements work too. Only a confirmed aim can use the shortcut.
@@ -2035,11 +2049,11 @@ export class IPhone implements Device {
       const gray = await this.gray(frame)
       if (clearOf(gray, last.at, x, y)) {
         this.atHome = { frame, estimate: gray, moves: last.moves, from: last.at }
-        if (await this.point(x, y, { confirm: true })) return this.input("click")
+        if (await this.point(x, y, { confirm: true, signal })) return this.sendInput("click", signal)
       }
     }
-    const there = await this.point(x, y)
-    await this.input("click")
+    const there = await this.point(x, y, { signal })
+    await this.sendInput("click", signal)
     if (!there && measured && !this.drifted) {
       this.unseenTap = { at: [x, y], moves: this.moves, session: this.session, time: Date.now() }
     }
@@ -2360,11 +2374,11 @@ export class IPhone implements Device {
     for (const way of HOME_WAYS) {
       if (way === "flick" && known === "key") return
       signal?.throwIfAborted()
-      if (way === "key") await this.input(`consumer ${MENU_KEY}`)
+      if (way === "key") await this.sendInput(`consumer ${MENU_KEY}`, signal)
       else {
-        await this.point(500, 1000, { correct: false })
-        await this.input("move 0 120 10") // into the bottom edge, where the bar takes the press
-        await this.input("flick 0 -1000 40")
+        await this.point(500, 1000, { correct: false, signal })
+        await this.sendInput("move 0 120 10", signal) // into the bottom edge, where the bar takes the press
+        await this.sendInput("flick 0 -1000 40", signal)
       }
       // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
       // and on the Home Screen already, before every app is opened, the key changes nothing.
@@ -2479,11 +2493,13 @@ export class IPhone implements Device {
 
   /** Open, searching for `app`; its icon in the results may be labelled `app` or `label` (微信 for WeChat). */
   private async openAs(app: string, label: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
     if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
     let named = false
     let cleared = 0
     for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted()
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
       // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen): not Home
       // again, which cost 1.5-2 s on our test 13 Pro before every app a run opened. Where it is read, the Home Screen
@@ -2520,11 +2536,11 @@ export class IPhone implements Device {
       // nothing there, and the swipe from the bottom edge is next. That swipe on Spotlight opens the app switcher
       // (on the real phone, six runs of nineteen ended there), so it is never the first thing tried.
       if (!homeScreen(read) && keyboardLanguage(read) !== undefined && cleared < 3) {
-        if (cleared++ % 2 === 0) await this.input("key esc")
+        if (cleared++ % 2 === 0) await this.sendInput("key esc", signal)
         else {
-          await this.point(500, 1000, { correct: false })
-          await this.input("move 0 120 10")
-          await this.input("flick 0 -1000 40")
+          await this.point(500, 1000, { correct: false, signal })
+          await this.sendInput("move 0 120 10", signal)
+          await this.sendInput("flick 0 -1000 40", signal)
         }
         await Bun.sleep(1200)
         attempt--
@@ -2533,7 +2549,7 @@ export class IPhone implements Device {
       if (!named) app = await this.named(app, shown, signal)
       named = true
       const before = await this.gray(shown, true)
-      await this.input("key cmd+space")
+      await this.sendInput("key cmd+space", signal)
       // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
       // 0.3-0.5 s), not after a fixed 1.2 s; nothing changed in 1.2 s, the Search button is tried.
       const seen = await this.changes(before, signal)
@@ -2542,7 +2558,7 @@ export class IPhone implements Device {
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
-      await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
+      await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)), signal)
       if ((await this.changes(before, signal)).changed) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
@@ -2553,15 +2569,16 @@ export class IPhone implements Device {
     this.keyboardNow = undefined
     // A name of two words is another matter: the space takes a pinyin candidate for the first ("App Store" became
     // Chinese characters and "Store", and the App Store "may not be installed").
-    const keyboard = keyboardLanguage(await this.read())
+    const keyboard = keyboardLanguage(await this.read(signal))
+    signal?.throwIfAborted()
     let english = keyboard === "english"
-    if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) english = await this.setKeyboard("english")
-    await this.input("key cmd+a")
-    await this.input("key backspace")
-    await this.input("type " + keysFor(app))
+    if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) english = await this.setKeyboard("english", false, signal)
+    await this.sendInput("key cmd+a", signal)
+    await this.sendInput("key backspace", signal)
+    await this.sendInput("type " + keysFor(app), signal)
     if (!this.locate) {
       await Bun.sleep(1800)
-      return void (await this.input("key enter"))
+      return void (await this.sendInput("key enter", signal))
     }
     // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
     // Return would open the first result whatever it is (on the real phone, with 抖音 not installed, a web search
@@ -2581,16 +2598,17 @@ export class IPhone implements Device {
     let listed: [number, number] | undefined
     for (let was: [number, number] | undefined; ; was = listed) {
       results = await this.textOn(await this.frame(), signal)
+      signal?.throwIfAborted()
       const tile = hit(results)
       if (tile) logLine(`open ${app}: Top Hit read after ${Date.now() - typed} ms, ${english ? "Return" : "tapped"}`)
-      if (tile && english) return void (await this.input("key enter"))
-      if (tile) return this.tapAt(Math.round(1000 * tile[0]), Math.round(1000 * tile[1]))
+      if (tile && english) return void (await this.sendInput("key enter", signal))
+      if (tile) return this.tapAt(Math.round(1000 * tile[0]), Math.round(1000 * tile[1]), signal)
       listed = place(results)
       if (listed && was && Math.abs(listed[0] - was[0]) < 0.01 && Math.abs(listed[1] - was[1]) < 0.01) break
       if (Date.now() - typed >= 1800) break
       await Bun.sleep(150)
     }
-    if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]))
+    if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]), signal)
     const called = label !== app ? `"${app}" (or "${label}")` : `"${app}"`
     const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of ${called} in the search results` : `the app icon of ${called} in the search results (not the one with a small gear on it, under "Settings")`
     let spot = await this.locate(await this.frame(), icon)
@@ -2601,26 +2619,28 @@ export class IPhone implements Device {
       // The results had not all come in when they were read (on the real phone, "no app named TikTok" with its tile
       // there a moment later): read again before the icon is looked for again.
       const late = place(await this.textOn(await this.frame(), signal))
-      if (late) return this.tapAt(Math.round(1000 * late[0]), Math.round(1000 * late[1]))
+      if (late) return this.tapAt(Math.round(1000 * late[0]), Math.round(1000 * late[1]), signal)
       spot = await this.locate(await this.frame(), icon)
     }
     if (spot && pages(spot[1])) spot = undefined
-    if (spot) return this.tapAt(...spot)
+    if (spot) return this.tapAt(...spot, signal)
     // The app is there with no tile or row of its own: its contents are listed under its name, with "Search in App"
     // beside it (on the real phone, Reminders: the Top Hit was one reminder, and the app "may not be installed").
     // That opens the app, on its search, which its close button then leaves (Esc does not).
     const shownNow = await this.textOn(await this.frame(), signal)
     const inApp = searchInApp(shownNow, app) ?? (label !== app ? searchInApp(shownNow, label) : undefined)
     if (inApp) {
-      await this.tapAt(Math.round(1000 * inApp[0]), Math.round(1000 * inApp[1]))
+      await this.tapAt(Math.round(1000 * inApp[0]), Math.round(1000 * inApp[1]), signal)
       // Out of the app's search, which holds the app's name and lists what matches it (on the real phone, the new
       // reminder's text went into an old reminder found there).
       await Bun.sleep(1800)
       const close = await this.locate(await this.frame(), "the round X button right of the search field that closes the search (not the small x inside the field)")
-      if (close) await this.tapAt(...close)
+      if (close) await this.tapAt(...close, signal)
       return
     }
+    signal?.throwIfAborted()
     await this.home(signal).catch(() => {})
+    signal?.throwIfAborted()
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
   }
 
@@ -2642,9 +2662,9 @@ export class IPhone implements Device {
    * asked whichever is wanted, two letters keyed and 你 new over the keys being pinyin's, then taken out again. Not
    * asked: one whose space bar says which it is (space, 空格), or one with no letter keys (the emoji one).
    */
-  private async pcLook(): Promise<"pinyin" | "english" | "other" | undefined> {
+  private async pcLook(signal?: AbortSignal): Promise<"pinyin" | "english" | "other" | undefined> {
     const shown = await this.frame()
-    const before = await this.textOn(shown)
+    const before = await this.textOn(shown, signal)
     const read = keyboardLanguage(before)
     const said = read === "pinyin" ? pinyinKeys(before) : read === "english" && before.some((t) => t.top > 0.6 && /^space$/i.test(t.text.trim()))
     if (read === undefined || said || (read === "other" && letterKeys(before) < 5)) return read
@@ -2654,16 +2674,16 @@ export class IPhone implements Device {
     // no bar read, 你 more often over the keys than before.
     const ni = (tokens: Token[]) => tokens.filter((t) => t.top > 0.3 && t.text.includes("你")).length
     const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
-    await this.input("type ni")
+    await this.sendInput("type ni", signal)
     await Bun.sleep(700)
-    const tokens = await this.read()
+    const tokens = await this.read(signal)
     const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
     const first = candidates(tokens)[0]
     const pinyin = !kana && (first ? first.text.startsWith("你") && bar(tokens) !== bar(before) : ni(tokens) > ni(before))
-    await this.input("key backspace")
-    await this.input("key backspace")
+    await this.sendInput("key backspace", signal)
+    await this.sendInput("key backspace", signal)
     await Bun.sleep(300)
-    if (!kana) await this.emptyAgain(before)
+    if (!kana) await this.emptyAgain(before, signal)
     return kana ? "other" : pinyin ? "pinyin" : "english"
   }
 
@@ -2674,12 +2694,12 @@ export class IPhone implements Device {
    * read one n, but it reads the field's grey word when the field is empty ("Search"): a field that showed it before
    * is emptied until it shows it again, four more at most.
    */
-  private async emptyAgain(before: Token[]): Promise<void> {
+  private async emptyAgain(before: Token[], signal?: AbortSignal): Promise<void> {
     const keys = keysTop(before) ?? 0.69
     const empty = (tokens: Token[]) => tokens.some((t) => t.top > keys - 0.13 && t.bottom < keys && /(earch|搜索)\s*$/i.test(t.text.trim()))
     if (!empty(before)) return
-    for (let more = 0; more < 4 && !empty(await this.read()); more++) {
-      await this.input("key backspace")
+    for (let more = 0; more < 4 && !empty(await this.read(signal)); more++) {
+      await this.sendInput("key backspace", signal)
       await Bun.sleep(400)
     }
   }
@@ -2692,7 +2712,8 @@ export class IPhone implements Device {
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
    * distance is one wait.
    */
-  private async setKeyboard(want: "english" | "pinyin", confirm = false): Promise<boolean> {
+  private async setKeyboard(want: "english" | "pinyin", confirm = false, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted()
     if (this.keyboardNow === want) return true
     logLine(`keyboard ${want} wanted, now ${this.keyboardNow ?? "unknown"}${confirm ? ", to be read" : ""}`)
     const known = this.hops.get(`${this.keyboardNow}>${want}`)
@@ -2700,10 +2721,11 @@ export class IPhone implements Device {
       // Within one text the keyboard is where this left it, and the way to the other is known: no reading,
       // and no waiting for the list to go (the read-back at the end checks the text).
       for (let i = 0; i < known; i++) {
-        await this.input("key ctrl+space")
+        await this.sendInput("key ctrl+space", signal)
         await Bun.sleep(300)
       }
       await Bun.sleep(500)
+      signal?.throwIfAborted()
       logLine(`keyboard ${this.keyboardNow} to ${want} by ${known} known press(es), not read`)
       this.keyboardNow = want
       return true
@@ -2717,8 +2739,8 @@ export class IPhone implements Device {
     // On a PC, whose text recognition misses most key labels, a keyboard with letter keys is asked whichever is wanted
     // (`pcLook`): ASCII went into a pinyin keyboard read as English, and its candidates took the letters.
     const look = async () => {
-      if (this.pc) return this.pcLook()
-      const before = await this.read()
+      if (this.pc) return this.pcLook(signal)
+      const before = await this.read(signal)
       const read = keyboardLanguage(before)
       if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
       // The 拼 mark in the space bar's corner says pinyin without typing: in an empty search field the probe's letters
@@ -2735,19 +2757,19 @@ export class IPhone implements Device {
       // 你 over the keys already (the page's words, or the bar's guess after the last text) counts only if the bar changed.
       const bar = (tokens: Token[]) => candidates(tokens).map((t) => t.text).join(" ")
       const there = bar(before)
-      await this.input("type ni")
+      await this.sendInput("type ni", signal)
       await Bun.sleep(700)
-      const tokens = await this.read()
+      const tokens = await this.read(signal)
       // 你 is among pinyin's words for "ni"; a Japanese keyboard offers に, 二, 似 for the same letters.
       const kana = tokens.some((t) => t.top > 0.5 && /[\u3040-\u30ff]/.test(t.text))
       const pinyin = !kana && candidates(tokens).some((t) => t.text.includes("你")) && !(there.includes("你") && bar(tokens) === there)
-      await this.input("key backspace")
-      await this.input("key backspace")
+      await this.sendInput("key backspace", signal)
+      await this.sendInput("key backspace", signal)
       // Keyed as letters into a search field, "ni" brings the field's guess after it ("Manina ni — ..."), and the first
       // backspace takes the guess: an n stayed in the text (on our test 13 Pro, in Spotlight, every time).
-      if (!kana && !pinyin && guessed(tokens) && !guessed(before)) await this.input("key backspace")
+      if (!kana && !pinyin && guessed(tokens) && !guessed(before)) await this.sendInput("key backspace", signal)
       await Bun.sleep(200)
-      if (!kana) await this.emptyAgain(before)
+      if (!kana) await this.emptyAgain(before, signal)
       logLine(`keyboard asked with ni: ${kana ? "other" : pinyin ? "pinyin" : "english"} (bar ${bar(tokens) || "none"})`)
       return kana ? "other" : pinyin ? "pinyin" : "english"
     }
@@ -2762,6 +2784,7 @@ export class IPhone implements Device {
     // (on our test phone with English, Emoji and pinyin: 1, 2, 3, 4 and 5 presses from pinyin never read English).
     const counts = [1, 1, 2, 2, 3, 3]
     for (let tried = 0; tried <= counts.length; tried++) {
+      signal?.throwIfAborted()
       const presses = counts[tried] ?? 0
       if (now === want) {
         if (tried === 1) this.hops.set(`${start}>${want}`, 1)
@@ -2775,7 +2798,7 @@ export class IPhone implements Device {
       if (now === undefined && tried === 0) return want === "english"
       if (!presses) break
       for (let i = 0; i < presses; i++) {
-        await this.input("key ctrl+space")
+        await this.sendInput("key ctrl+space", signal)
         await Bun.sleep(300)
       }
       await Bun.sleep(2600) // until the list is gone from over the keys

@@ -2,6 +2,8 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Pointer } from "../src/device/iphone/hid.ts"
+import { RadioView } from "../src/device/iphone/radio.ts"
 import { backButton, guessed, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
 import type { Token } from "../src/device/view.ts"
@@ -256,3 +258,68 @@ test("opening Settings for Bluetooth leaves About and General, but keeps About w
   await p.fake.open("Settings", undefined, "Tap Bluetooth")
   expect(page).toBe(2)
 })
+
+test.each(["read", "queued", "layout", "probe", "reconnect", "shortcut", "held", "erase", "typing", "return"])(
+  "stopping an app open releases the held key and sends no further presses (%s)",
+  async (when) => {
+    const { fake } = phone("home", { key: true })
+    const stop = new AbortController()
+    const reports: boolean[] = []
+    const stopOn: Record<string, string> = {
+      shortcut: "cmd+space", layout: "ctrl+space", probe: "ni", held: "cmd+a", erase: "backspace", typing: "Clock", return: "enter",
+    }
+    let queued = false
+    let stoppedAt = -1
+    let command = ""
+    let reads = 0
+    const cancel = () => {
+      if (stop.signal.aborted) return
+      stoppedAt = reports.length
+      stop.abort()
+    }
+    const view = Object.create(RadioView.prototype) as RadioView
+    Object.assign(view, {
+      phone: { owner: () => "A" },
+      radio: {
+        statusOf: () => ({ phone: when === "reconnect" && command === "cmd+a" ? undefined : "A" }),
+        back: async () => { cancel(); return "A" },
+        report: async (_: string, id: number, data: Uint8Array) => {
+          if (id !== 1) return
+          const down = data.some(Boolean)
+          reports.push(down)
+          if (down && command === stopOn[when]) cancel()
+        },
+      },
+    })
+    const pointer = new Pointer((...args) => view.report(...args))
+    const run = pointer.run.bind(pointer)
+    pointer.run = (...args) => {
+      command = args[1] ?? ""
+      return run(...args)
+    }
+    Object.assign(fake, {
+      pointer, input: IPhone.prototype.input, busy: Promise.resolve(), hops: new Map(), sent: 0, moves: 0, pc: when === "probe",
+      changes: async () => ({ changed: command === "cmd+space", frame: Uint8Array.of(1) }),
+      textOn: async () => {
+        if (command !== "cmd+space") return TEXT.home
+        if (when === "read") cancel()
+        if (when === "queued") {
+          // Hold the queue until Select All has been enqueued behind this command.
+          const before = fake["sent"]
+          fake["busy"] = new Promise<void>((resolve) => setImmediate(() => {
+            queued = fake["sent"] > before
+            cancel()
+            resolve()
+          }))
+        }
+        if (when === "layout" || (when === "probe" && ++reads === 1)) return [token("かな", 0.1, 0.75, 0.2, 0.8)]
+        return [..."qwerty"].map((key) => token(key, 0.1, 0.75, 0.2, 0.8))
+      },
+    })
+    const error = await fake.open("Clock", stop.signal).catch((e: unknown) => e)
+    if (when === "queued") expect(queued).toBe(true)
+    expect(stoppedAt).toBeGreaterThan(0)
+    expect(reports.slice(stoppedAt)).toEqual(stoppedAt % 2 ? [false] : [])
+    expect(error).toBe(stop.signal.reason)
+  },
+)

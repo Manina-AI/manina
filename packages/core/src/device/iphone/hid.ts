@@ -7,7 +7,7 @@ import { recoded } from "../../stats.ts"
 export class InputError extends Error {}
 
 /** Sends one input report; throws an InputError when the phone does not take it. */
-export type SendReport = (report: 1 | 2 | 3, data: Uint8Array) => Promise<void>
+export type SendReport = (report: 1 | 2 | 3, data: Uint8Array, signal?: AbortSignal) => Promise<void>
 
 const PLAIN = "1234567890-=[]\\;'`,./"
 const SHIFTED = '!@#$%^&*()_+{}|:"~<>?'
@@ -81,8 +81,8 @@ export class Pointer {
 
   constructor(private send: SendReport) {}
 
-  private mouse(dx = 0, dy = 0, wheel = 0, pan = 0) {
-    return this.send(2, Uint8Array.of(this.held, int8(dx), int8(dy), int8(wheel), int8(pan)))
+  private mouse(dx = 0, dy = 0, wheel = 0, pan = 0, signal?: AbortSignal) {
+    return this.send(2, Uint8Array.of(this.held, int8(dx), int8(dy), int8(wheel), int8(pan)), signal)
   }
 
   /**
@@ -90,10 +90,12 @@ export class Pointer {
    * timed out), so one report that lets go is sent before the error is thrown. Without it the next move carried the
    * button down, a drag the phone kept after Manina had stopped. Its own failure does not hide the first error.
    */
-  private async lettingGo(down: Promise<void>, up: () => Promise<void>) {
+  private async lettingGo(down: Promise<void>, up: () => Promise<void>, signal?: AbortSignal) {
     try {
       await down
     } catch (error) {
+      // Only a cancellation before handoff can reject with the signal’s own reason.
+      if (signal?.aborted && error === signal.reason) throw error
       await up().catch(() => {})
       throw error
     }
@@ -121,8 +123,10 @@ export class Pointer {
     }
   }
 
-  private async stroke(report: 1 | 3, data: Uint8Array, ms: number) {
-    await this.lettingGo(this.send(report, data), () => this.send(report, new Uint8Array(data.length)))
+  private async stroke(report: 1 | 3, data: Uint8Array, ms: number, signal?: AbortSignal) {
+    // A type command contains many strokes. Never cancel a release after a down.
+    signal?.throwIfAborted()
+    await this.lettingGo(this.send(report, data, signal), () => this.send(report, new Uint8Array(data.length)), signal)
     try {
       await Bun.sleep(ms)
     } finally {
@@ -138,7 +142,7 @@ export class Pointer {
    *   consumer USAGE (a consumer key: 64, Menu, is Home on iOS)
    *   reset (everything released)
    */
-  async run(command: string, arg = ""): Promise<void> {
+  async run(command: string, arg = "", signal?: AbortSignal): Promise<void> {
     if (["press", "click", "release", "reset"].includes(command) && arg) throw new InputError("unexpected argument")
     if (["press", "press_for", "click", "flick"].includes(command)) {
       const delay = command === "press_for" ? numbers(arg, 1, 1)[0]! : 0
@@ -146,7 +150,7 @@ export class Pointer {
       const [dx = 0, dy = 0, speed = 10] = command === "flick" ? numbers(arg, 2, 3) : []
       clearTimeout(this.timer)
       this.held = 1
-      await this.lettingGo(this.mouse(), () => this.release())
+      await this.lettingGo(this.mouse(0, 0, 0, 0, signal), () => this.release())
       if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
       else if (command === "click" || command === "flick") {
         try {
@@ -179,9 +183,9 @@ export class Pointer {
       // A consumer key by its usage (0 to 1023), little-endian as the report map has it.
       const [usage = -1] = numbers(arg, 1, 1)
       if (usage < 0 || usage > 0x3ff) throw new InputError("usage must be 0..1023")
-      await this.stroke(3, Uint8Array.of(usage & 0xff, usage >> 8), 40)
-    } else if (command === "key" && arg === "eject") await this.stroke(3, Uint8Array.of(0xb8, 0), 40)
-    else if (command === "key") await this.stroke(1, keyboardReport(arg), 30)
+      await this.stroke(3, Uint8Array.of(usage & 0xff, usage >> 8), 40, signal)
+    } else if (command === "key" && arg === "eject") await this.stroke(3, Uint8Array.of(0xb8, 0), 40, signal)
+    else if (command === "key") await this.stroke(1, keyboardReport(arg), 30, signal)
     else if (command === "type") {
       const started = Date.now()
       const chars = [...arg]
@@ -193,8 +197,9 @@ export class Pointer {
           // One command types for four seconds at most: longer text is sent in parts.
           if (Date.now() - started > 4000) throw new InputError("budget")
           const [modifier, key] = asciiKey(char)
-          await this.stroke(1, Uint8Array.of(modifier, 0, key, 0, 0, 0, 0, 0), 10)
+          await this.stroke(1, Uint8Array.of(modifier, 0, key, 0, 0, 0, 0, 0), 10, signal)
         } catch (error) {
+          if (signal?.aborted && error === signal.reason) throw error
           if (error instanceof InputError) throw recoded(error, new InputError(`typed ${i} of ${chars.length}: ${error.message}`))
           throw error
         }
