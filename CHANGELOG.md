@@ -3,6 +3,8 @@
 ## Unreleased
 
 - On macOS, repeated screen reads reuse the Vision helper to open iPhone apps faster.
+- On a Mac, a mouse move or press waiting for room on the Bluetooth link is discarded when its iPhone suspends
+  input. A queued release is kept.
 
 ## 0.2.29 · 2026-12-19
 

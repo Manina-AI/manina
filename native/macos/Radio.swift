@@ -459,13 +459,23 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       guard let d = req.value, d.count == 1 else { continue }
       if req.characteristic.uuid == sig(0x2A4C) {
         logLine("control point: \(short(req.central.identifier)) \(d[0] == 0 ? "suspend" : "exit suspend")")
-        if d[0] == 0 { suspended.insert(req.central.identifier) } else { suspended.remove(req.central.identifier) }
+        if d[0] == 0 { suspend(req.central.identifier) } else { suspended.remove(req.central.identifier) }
       } else {
         own[req.central.identifier, default: [:]][ObjectIdentifier(req.characteristic)] = d
       }
     }
     pm.respond(to: first, withResult: .success)
     reportState()
+  }
+  func suspend(_ id: UUID) {
+    suspended.insert(id)
+    // The host can resume before the link has room again. Keep a queued release, but never replay a move or press.
+    guard let mouse = reports[2], let item = pending[id]?.first(where: { $0.ch === mouse }),
+      item.data.contains(where: { $0 != 0 }) else { return }
+    pending[id]?.removeAll { $0.ch === mouse }
+    if pending[id]?.isEmpty == true { pending[id] = nil }
+    own[id]?[ObjectIdentifier(mouse)] = nil
+    ack(item.ticket, false)
   }
   /** Ticket 0 is the helper's own report (`finish`): no one waits for it. */
   func ack(_ ticket: Int, _ ok: Bool) { if ticket != 0 { emit(["event": "ack", "ticket": ticket, "ok": ok]) } }

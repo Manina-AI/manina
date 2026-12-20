@@ -309,3 +309,14 @@ test("stopping after a helper exited leaves a different process with its old pid
     else process.env.MANINA_CONFIG_DIR = config
   }
 }, 15_000)
+
+test.skipIf(process.platform !== "darwin" || !Bun.which("swiftc"))("Mac suspend refuses pending mouse input once and keeps a release", async () => {
+  const mac = join(import.meta.dir, "../../../native/macos")
+  const program = join(dir, "suspend")
+  await Bun.$`swiftc ${mac}/Radio.swift ${mac}/test/main.swift -o ${program}`
+  const output = await Bun.$`${program}`.text()
+  expect(output.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
+    { event: "ack", ticket: 1, ok: false },
+    { event: "ack", ticket: 2, ok: false },
+  ])
+}, 30_000)
