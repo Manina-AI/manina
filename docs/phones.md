@@ -371,12 +371,19 @@ runs on two phones go at once and two on one phone do not.
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
   or more off, and a tenth of their move or more (the tracking speed changed), measure a measured or default travel
-  again at the next command; less is the pointer's own spread, which a correction takes up. A model
+  again at the next command; less is the pointer's own spread, which a correction takes up (on a Mac, a long
+  first move goes fast, see below, and counts only when it lands more than a quarter off what its reports did before). A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
 - **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
   On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring
   session, the next tap can start a relative move from where the last tap aimed. The new target must be clear
   of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual.
+- **Fast long moves (Mac).** A first move of 250 units or more goes in reports of 40 instead of 10, 8 ms apart as
+  always: about 40 ms instead of 400 across a keypad. How far a report of 40 goes (about 3 units of 10; the pointer
+  speeds up with its speed) is learned per phone while the server runs, from where each such move lands; the look
+  after it waits 0.15 s more, for the controls it passed over to stop lighting up. Corrections, the check that the
+  pointer reaches the phone, and measuring stay in reports of 10, and a tap clicks on the same looks as before. Not
+  on a PC.
 - **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
   synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
   of a run says the model of phone, not its name.

@@ -173,6 +173,12 @@ test("the pointer's aim is corrected three times at most on a Mac, from one look
   expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
 }, 10_000)
 
+test("on a Mac, a long move goes in reports of 40, its correction in reports of 10, and it clicks once on the place", async () => {
+  const fast = await aimed([[275, 555], [240, 520]])
+  const moves = fast.sent.filter((line) => line.startsWith("move "))
+  expect([moves.length, moves[0]!.endsWith(" 40"), moves[1]!.endsWith(" 10"), fast.sent.at(-1)]).toEqual([2, true, true, "click"])
+}, 10_000)
+
 test("a late picture is looked at until two agree: the pointer seen on its way is not corrected from", async () => {
   // Two pictures of the pointer far off and still moving, then two of it on the place: no correction.
   const moving = await aimed([[330, 640], [300, 600], [240, 520], [240, 520]], false, screen([HOME]), {}, 250)
@@ -206,7 +212,7 @@ test("on a Mac's 30 pictures a second, three quick pictures without the pointer 
   expect([landing.aim, landing.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
 }, 10_000)
 
-test("the travel is measured again after first aims off by a fifth tap after tap, not after aims a few percent off", async () => {
+test("the travel is measured again after first aims off by a third tap after tap, not after aims a few percent off", async () => {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   // Each tap aims at (240, 520) from home, about 500 pixels down: its first look shows the pointer at `at`, the
   // correction's look on the place.
@@ -221,7 +227,8 @@ test("the travel is measured again after first aims off by a fifth tap after tap
     }
     return phone.drifted
   }
-  expect(await drifted([[240, 420], [240, 420], [240, 420]])).toBe(true)
+  // A third short: on a Mac a long move goes fast, and a quarter off what the fast reports have done is still learned.
+  expect(await drifted([[240, 350], [240, 350], [240, 350]])).toBe(true)
   // 25 pixels short: as many units as before counted as far, but a twentieth of the move.
   expect(await drifted([[240, 495], [240, 495], [240, 495]])).toBe(false)
 }, 10_000)

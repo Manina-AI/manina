@@ -196,6 +196,13 @@ const MEASURE_ROUNDS = 4
 const FAR_UNITS = 20
 const FAR_SHARE = 0.1
 const FAR_IN_A_ROW = 3
+/**
+ * A move this long (units of 10 a report) goes in reports of 40 on a Mac, each worth about this many of 10: the same
+ * reports, 8 ms apart, at four times the speed, which the pointer's acceleration takes about three times as far (3.5
+ * and 3.4 measured on our test 13 Pro, 2.9 to 3.1 learned over its keypad's taps).
+ */
+const FAST_FROM = 250
+const FAST_RATIO = 3.2
 
 /** Whether three numbers can be a pointer's travel: x0 within the width, and the width and height a screen's. */
 export function travelOk(t: readonly number[]): t is [number, number, number] {
@@ -557,6 +564,8 @@ export class IPhone implements Device {
   private aimTimes?: AimTimes
   /** First aims in a row that landed FAR_UNITS or more off; `drifted` once FAR_IN_A_ROW did. */
   private farAims = 0
+  /** How far a report of 40 takes the pointer, in units of 10, across and down: learned from where long moves land. */
+  private fastRatio?: [number, number]
   private drifted = false
   /** What the last measurement of the travel came to, for `manina iphone pointer`. */
   private measureNote = ""
@@ -1399,7 +1408,13 @@ export class IPhone implements Device {
     const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
     const move = from ? off(from) : [x0 + Math.floor((x * width) / 1000), Math.floor((y * height) / 1000)]
-    const line = `move ${move.join(" ")} 10`
+    // A long move that is looked at after, on a Mac: in reports of 40 (on our test 13 Pro a key across the keypad, 40
+    // ms instead of 400). Where it lands is less sure (the pointer's speed builds up over the first reports), and
+    // what the look shows is corrected in reports of 10 as before, from which the travel is known. Never for the
+    // check that the pointer reaches the phone, nor while it is measured.
+    const ratios = (this.fastRatio ??= [FAST_RATIO, FAST_RATIO])
+    const fast = before && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
+    const line = fast ? `move ${fast.join(" ")} 40` : `move ${move.join(" ")} 10`
     if (guard) await this.enqueue(line, guard)
     else await this.input(line)
     if (!before) return undefined
@@ -1457,7 +1472,9 @@ export class IPhone implements Device {
     const frameMs = this.frameMs()
     for (let round = 0; ; round++) {
       this.aimTimes?.rounds.push(Date.now())
-      await Bun.sleep(100 + frameMs)
+      // After a fast move, 0.15 s more: the keys it passed over lit up under it and were still fading (on our test 13
+      // Pro, the keypad's), and the pointer among them was not seen 5 times in 37.
+      await Bun.sleep(100 + frameMs + (fast && round === 0 ? 150 : 0))
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
@@ -1511,7 +1528,20 @@ export class IPhone implements Device {
         // (24 s) every few dozen taps came out off by as much, while the correction this costs takes 0.15 s.
         const first = seen ?? anywhere ?? pointerAnywhere(before, after, from).at
         const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= Math.max(FAR_UNITS, FAR_SHARE * Math.hypot(move[0]!, move[1]!))
-        this.farAims = far ? (this.farAims ?? 0) + 1 : 0
+        // A fast move says how far a report of 40 goes: learned from where it landed, within a quarter of what it was.
+        // Farther from it, by FAR_UNITS too, it counts as far off (the tracking speed changed, or a look took a lit key
+        // for the pointer), and is not learned from.
+        let strange = false
+        if (fast && first) {
+          const landed = from ? [((first[0] - from[0]) * width) / 1000, ((first[1] - from[1]) * height) / 1000] : [x0 + (first[0] * width) / 1000, (first[1] * height) / 1000]
+          for (const i of [0, 1]) {
+            if (Math.abs(fast[i]!) < 15) continue
+            const ratio = landed[i]! / fast[i]!
+            if (Math.abs(ratio - ratios[i]!) < ratios[i]! / 4) ratios[i] = 0.6 * ratios[i]! + 0.4 * ratio
+            else strange = true
+          }
+        }
+        this.farAims = far && (!fast || strange) ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
       // Not settled (a late picture, the pointer still on its way): looked at again in the next round, nothing
