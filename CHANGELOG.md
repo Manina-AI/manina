@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Opening an app on an iPhone no longer stalls when Cmd+Space does nothing: on iOS 26 it is ignored for about 1.3 s
+  after Spotlight was closed. A miss is now seen within 0.6 s and Cmd+Space pressed again, instead of a 1.2 s wait and
+  a tap on the Search button (on our test iPhone 13 Pro, at most 1.7 s from the miss to Spotlight instead of up to
+  2.5 s). A screen still moving after Home, read as neither the Home Screen nor Spotlight, is looked at again once
+  still rather than sent Home.
+- An iPhone never types where no text field has the focus. The focus is checked on the screen right before typing:
+  for an app's name, Spotlight up with its keyboard; for `type`, a keyboard up. If the screen changed while it was
+  read, it is read again. With no focus seen, nothing is typed: `type` says `no_focus` where it used to send the
+  keys and then read whether they landed.
+- The search results of an app being opened are read back to back, without a pause in between.
+
 ## 0.2.37 · 2026-12-21
 
 - Android with ADBKeyBoard: typing is faster. On our test Mi Note (Android 6), a text took 5.3 s with Sogou as the

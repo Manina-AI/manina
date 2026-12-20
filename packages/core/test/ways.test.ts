@@ -6,7 +6,9 @@ import { Pointer } from "../src/device/iphone/hid.ts"
 import { RadioView } from "../src/device/iphone/radio.ts"
 import { backButton, guessed, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
+import { codeOf } from "../src/stats.ts"
 import type { Token } from "../src/device/view.ts"
+import type { Gray } from "../src/pixels.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -32,7 +34,8 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
   home: [token("FaceTime", 0.08, 0.17, 0.22, 0.19), token("Search", 0.45, 0.82, 0.56, 0.85)],
   // "◀ Search" in the status bar goes to another app: never taken for the back button.
   general: [token("Search", 0.08, 0.035, 0.18, 0.05), token("<", 0.03, 0.075, 0.06, 0.087), token("Settings", 0.1, 0.075, 0.23, 0.087), token("General", 0.44, 0.075, 0.57, 0.087)],
-  spotlight: [token("Search", 0.7, 0.85, 0.82, 0.9)],
+  // Up with its keyboard: the heading of its suggestions, and the letter keys.
+  spotlight: [token("Siri Suggestions", 0.04, 0.08, 0.3, 0.1), ...[..."qwertyuiop"].map((k, i) => token(k, 0.05 + i * 0.09, 0.7, 0.1 + i * 0.09, 0.73)), token("Search", 0.7, 0.85, 0.82, 0.9)],
   // An app's first page: "New" at the top left makes something; it is no way back.
   root: [token("New", 0.06, 0.077, 0.13, 0.09), token("Notes", 0.4, 0.077, 0.6, 0.09)],
   // A page whose back button is an icon alone: nothing to read.
@@ -43,7 +46,7 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
  * A phone on `screen` that takes `key` (the consumer key Menu: Home), `flick` (the flick up from the home bar),
  * `edge` (the swipe back from the left edge) and `arrow` (a tap on the back button), as `takes` says.
  */
-function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean; bounce?: boolean; stale?: boolean }) {
+function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: boolean; arrow?: boolean; spotlight?: boolean; bounce?: boolean; stale?: boolean; ignored?: number }) {
   const { phones: _, ...first } = JSON.parse(readFileSync(file(), "utf8"))
   const fake = Object.create(IPhone.prototype) as IPhone & Record<string, any>
   const log = { input: [] as string[], taps: [] as [number, number][], reads: 0 }
@@ -69,7 +72,8 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "general") screen = "settings"
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "icon") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
-      if (line === "key cmd+space" && screen === "home" && takes.spotlight !== false) screen = "spotlight"
+      // `ignored`: so many Cmd+Space do nothing first (iOS 26 just after Spotlight was closed).
+      if (line === "key cmd+space" && screen === "home" && takes.spotlight !== false && (takes.ignored = (takes.ignored ?? 0) - 1) < 0) screen = "spotlight"
     } },
     point: async () => {},
     tapAt: async (x: number, y: number) => {
@@ -197,6 +201,34 @@ test("open taps the Home Screen's Search button when Cmd+Space does not bring Sp
   expect([p.log.taps, p.log.input.filter((line) => line.startsWith("type "))]).toEqual([[[505, 835]], ["type Clock"]])
 }, 20_000)
 
+// On our test 13 Pro, Cmd+Space just after Home closed Spotlight did nothing, every time; the next one opened it.
+test("open presses Cmd+Space again when the first does nothing, without the Search button", async () => {
+  const p = phone("app", { key: true, ignored: 1 })
+  await p.fake.open("Notes")
+  expect([p.log.taps, p.log.input.filter((line) => line === "key cmd+space").length, p.screen()]).toEqual([[], 2, "spotlight"])
+}, 20_000)
+
+// Item 173: keys typed after the screen changed went somewhere else. The focus is seen right before the name is typed.
+test("open types the name only once Spotlight's focus is seen on a screen that held still, and never where it is not seen", async () => {
+  // The screen changes while the focus is read: read again, then typed.
+  const moved = phone("app", { key: true })
+  const look = IPhone.prototype["look"] as (this: IPhone) => Promise<{ frame: Uint8Array; thumb: Gray }>
+  let looks = 0
+  moved.fake["look"] = async function (this: IPhone) {
+    const seen = await look.call(this)
+    return moved.screen() === "spotlight" && looks++ === 1 ? { ...seen, thumb: await moved.fake["gray"](Uint8Array.of(SHADE.sheet), true) } : seen
+  }
+  await moved.fake.open("Notes")
+  expect(moved.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Notes"])
+  expect(looks).toBeGreaterThan(3)
+  // Cmd+Space changes the screen, but to no Spotlight (its keyboard never comes up): nothing is typed.
+  const blind = phone("app", { key: true })
+  blind.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Search", 0.7, 0.85, 0.82, 0.9)] : TEXT.home!)
+  const error = await blind.fake.open("Notes").catch((e: unknown) => e)
+  expect(codeOf(error)?.code).toBe("spotlight_failed")
+  expect(blind.log.input.filter((line) => line.startsWith("type "))).toEqual([])
+}, 30_000)
+
 test("open clears what Spotlight kept from the last search before it types the name", async () => {
   const p = phone("app", { key: true })
   await p.fake.open("Clock")
@@ -318,8 +350,9 @@ test.each(["read", "queued", "layout", "probe", "reconnect", "shortcut", "held",
             resolve()
           }))
         }
-        if (when === "layout" || (when === "probe" && ++reads === 1)) return [token("かな", 0.1, 0.75, 0.2, 0.8)]
-        return [..."qwerty"].map((key) => token(key, 0.1, 0.75, 0.2, 0.8))
+        const heading = token("Siri Suggestions", 0.04, 0.08, 0.3, 0.1)
+        if (when === "layout" || (when === "probe" && ++reads === 1)) return [heading, token("かな", 0.1, 0.75, 0.2, 0.8)]
+        return [heading, ...[..."qwerty"].map((key) => token(key, 0.1, 0.75, 0.2, 0.8))]
       },
     })
     const error = await fake.open("Clock", stop.signal).catch((e: unknown) => e)

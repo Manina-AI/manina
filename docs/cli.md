@@ -345,7 +345,8 @@ and tapped, the key pressed, the app opened; so does an OPEN for a line that nam
 names no key. When the phone says no field had the focus, the line before (the tap on the field) is done once more
 and the text typed again, before the step is handed back.
 
-The text goes into the field that has the focus, as any text Manina types: the field's contents are not checked, a
+The text goes into the field that has the focus, as any text Manina types (on an iPhone, only once a keyboard is seen
+up on a screen that holds still; with none, nothing is typed and the phone says no field had the focus): the field's contents are not checked, a
 few characters do not come out as written (on an iPhone a Tab moves to the next field and some full-width marks
 become their ASCII ones), and a text can be left partly typed when typing fails. Put the tap on the field in a step
 of its own before it. Everything else is as without this feature.

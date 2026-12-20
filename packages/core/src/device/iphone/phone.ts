@@ -89,6 +89,12 @@ const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key"
 const CHANGE_MS = 1200
 /** The same for the Home key, whose animation starts as soon as it is pressed (`home`), in ms. */
 const HOME_CHANGE_MS = 600
+/** How soon Spotlight is seen to come after Cmd+Space, and how many times more Cmd+Space is pressed when it did not. */
+const SPOTLIGHT_MS = 600
+const SPOTLIGHT_AGAIN = 3
+/** Reads for the focus before typing (`focusSeen`), and the wait between them for a keyboard coming up, in ms. */
+const FOCUS_LOOKS = 3
+const FOCUS_WAIT_MS = 300
 /** The share of the screen a way must change to have done something (`changedShare`). */
 const CHANGED = 0.03
 
@@ -258,7 +264,7 @@ const NOT_PINYIN =
   "the keyboard could not be brought to Simplified Pinyin: tap the text field and check with `manina screen` that the keyboard is up, then type again; " +
   "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
 const NO_FOCUS =
-  "no keyboard is on the screen and the text did not show, so no text field had the focus. Tap the field, check with `manina screen` that the keyboard came up, then type again"
+  "no keyboard is on the screen, so no text field had the focus, and nothing was typed. Tap the field, check with `manina screen` that the keyboard came up, then type again"
 /**
  * Said when the pointer of a phone paired before this pairing attempt did not show: nothing is turned away for it,
  * and what was seen is said. `moving`: the screen changed by itself while the pointer was away.
@@ -2581,6 +2587,25 @@ export class IPhone implements Device {
     }
   }
 
+  /**
+   * The focus seen right before typing: `seen` holds on a picture of the screen, and one taken just after it shows the
+   * same screen; one that changed (more than CHANGED) is read again. A keyboard still coming up is waited for, up to
+   * FOCUS_LOOKS reads. Not seen: undefined, and nothing is to be typed.
+   */
+  private async focusSeen(seen: (tokens: Token[]) => boolean, signal?: AbortSignal): Promise<Token[] | undefined> {
+    for (let look = 0; look < FOCUS_LOOKS; look++) {
+      if (look > 0) await Bun.sleep(FOCUS_WAIT_MS)
+      signal?.throwIfAborted()
+      const before = (await this.look()).thumb
+      const tokens = await this.read(signal)
+      if (!seen(tokens)) continue
+      if (changedShare(before, (await this.look()).thumb) <= CHANGED) return tokens
+      logLine("the screen changed while the focus was read: read again")
+    }
+    logLine("no focus seen: nothing typed")
+    return undefined
+  }
+
   /** Open, searching for `app`; its icon in the results may be labelled `app` or `label` (微信 for WeChat). */
   private async openAs(app: string, label: string, signal?: AbortSignal, go?: () => Promise<boolean>): Promise<void> {
     // Held (`open`): told not to go on, nothing more is done.
@@ -2590,6 +2615,8 @@ export class IPhone implements Device {
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
     let named = false
     let cleared = 0
+    // What the focus was seen on, right before the name is typed (`focusSeen`): Spotlight up, its field taking keys.
+    let focus: Token[] | undefined
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted()
       if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
@@ -2603,12 +2630,23 @@ export class IPhone implements Device {
       if (attempt === 0 && this.homeSent === this.sent) {
         shown = await this.frame()
         read = await this.textOn(shown, signal)
-        const found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
+        let found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
+        // Neither, read while the way home still moved (Spotlight coming back with its keyboard): looked at again once
+        // it stands still. Home on Spotlight closes it, and Cmd+Space then does nothing for about 1.3 s. A picture that
+        // did not move is not read again: on our test PC the Home Screen's Search button is never read, and reading a
+        // still Home Screen twice cost every open 0.8 s.
+        if (!found && changedShare(await this.gray(shown, true), (await this.look()).thumb) > CHANGED) {
+          await this.stillPicture()
+          shown = await this.frame()
+          read = await this.textOn(shown, signal)
+          found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
+        }
         logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
-        if (found === "Spotlight") {
+        if (found === "Spotlight" && (focus = await this.focusSeen(spotlightUp, signal))) {
           app = await this.named(app, shown, signal)
           break
         }
+        if (found === "Spotlight") found = undefined
         if (!found) shown = undefined
       }
       if (!shown) {
@@ -2643,15 +2681,23 @@ export class IPhone implements Device {
       const before = await this.gray(shown, true)
       await this.sendInput("key cmd+space", signal)
       // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
-      // 0.3-0.5 s), not after a fixed 1.2 s; nothing changed in 1.2 s, the Search button is tried.
-      const seen = await this.changes(before, signal)
-      if (seen.changed) break
+      // 0.3-0.5 s). Nothing changed in SPOTLIGHT_MS: Cmd+Space again. Just after Spotlight was closed (Home on it),
+      // iOS 26 takes no Cmd+Space for about 1.3 s, and one pressed then does nothing (our test 13 Pro, every time);
+      // pressed again it opens Spotlight (it never closes it). Then the Search button.
+      let seen = await this.changes(before, signal, SPOTLIGHT_MS + this.pictureLag)
+      for (let again = 0; !seen.changed && again < SPOTLIGHT_AGAIN; again++) {
+        await this.sendInput("key cmd+space", signal)
+        seen = await this.changes(before, signal, SPOTLIGHT_MS + this.pictureLag)
+      }
+      // Up, and the focus seen in its field; changed to something else (no Spotlight there), Home and again.
+      if (seen.changed && (focus = await this.focusSeen(spotlightUp, signal))) break
+      if (seen.changed) continue
       const after = seen.frame
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
       await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)), signal)
-      if ((await this.changes(before, signal)).changed) break
+      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(spotlightUp, signal))) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).
@@ -2661,7 +2707,8 @@ export class IPhone implements Device {
     this.keyboardNow = undefined
     // A name of two words is another matter: the space takes a pinyin candidate for the first ("App Store" became
     // Chinese characters and "Store", and the App Store "may not be installed").
-    const keyboard = keyboardLanguage(await this.read(signal))
+    // The keyboard is the one on the picture the focus was seen on, not read again.
+    const keyboard = keyboardLanguage(focus!)
     signal?.throwIfAborted()
     let english = keyboard === "english"
     if (keyboard === "other" || (keyboard === "pinyin" && /[^A-Za-z]/.test(keysFor(app)))) english = await this.setKeyboard("english", false, signal)
@@ -2692,7 +2739,7 @@ export class IPhone implements Device {
     for (let was: [number, number] | undefined; ; was = listed) {
       results = await this.textOn(await this.frame(), signal)
       signal?.throwIfAborted()
-      // The keyboard not read before (still coming up): read on the results, where it stands.
+      // The keyboard not read before (one OCR reads no letters of): read on the results, where it stands.
       if (keyboard === undefined && !english) english = keyboardLanguage(results) === "english"
       const tile = hit(results)
       if (tile) logLine(`open ${app}: Top Hit read after ${Date.now() - typed} ms, ${english ? "Return" : "tapped"}`)
@@ -2702,7 +2749,6 @@ export class IPhone implements Device {
       listed = place(results)
       if (listed && was && Math.abs(listed[0] - was[0]) < 0.01 && Math.abs(listed[1] - was[1]) < 0.01) break
       if (Date.now() - typed >= 1800) break
-      await Bun.sleep(150)
     }
     if (!(await goOn())) return
     if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]), signal)
@@ -3102,22 +3148,17 @@ export class IPhone implements Device {
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     this.placed = new Set()
     this.unsure = new Set()
+    // The keyboard up is the field's focus, seen right before the keys (`focusSeen`): with none seen nothing is typed,
+    // so keys never go to whatever the screen changed to.
+    if (!(await this.focusSeen(keyboardUp))) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
     if (/^[\x00-\x7f]*$/.test(text)) {
-      // The keyboard up is the field's focus; it is looked for twice, as it may be coming up. Some keyboards show
-      // nothing OCR reads: with none seen, the keys go in as they always did, and the read-back says if they landed.
-      let up = keyboardUp(await this.read())
-      if (!up) {
-        await Bun.sleep(600)
-        up = keyboardUp(await this.read())
-      }
-      if (up && !(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       await this.keys(text)
       // Read back as Chinese is, twice: keys lost on the way, or sent with no field to take them, would still say ok.
       for (let look = 0; look < 2; look++) {
         await Bun.sleep(600)
         if (asciiSeen(await this.read(), text)) return
       }
-      if (!up) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
       throw coded(new InputError(`typed, but not seen on the screen afterwards: ${lastWord(text)}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again`), "typed_not_seen", "iphone.type")
     }
     let field: { top: number; bottom: number } | undefined // the line the last part of Chinese composed on
@@ -3733,6 +3774,8 @@ const UNPASTED = "The clipboard's content is unknown: do not paste instead"
 /** A keyboard on the screen: one with letters (any language), or the pad of digits a number field brings up. */
 export function keyboardUp(tokens: Token[]): boolean {
   if (keyboardLanguage(tokens) !== undefined) return true
+  // Keyboards with no letter keys to read, by their own names (on our test 13 Pro: a voice keyboard).
+  if (tokens.some((t) => t.top > 0.55 && /^(?:Typeless|Tap to speak|Grammarly)$/i.test(t.text.trim()))) return true
   return new Set(tokens.filter((t) => t.top > 0.55 && /^[0-9]$/.test(t.text.trim())).map((t) => t.text.trim())).size >= 6
 }
 
@@ -3812,7 +3855,7 @@ export function topHit(tokens: Token[], app: string): [x: number, y: number] | u
  */
 export function spotlightUp(tokens: Token[]): boolean {
   const head = tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri 建议)$/.test(t.text.trim()))
-  return head && keyboardLanguage(tokens) !== undefined
+  return head && keyboardUp(tokens)
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */

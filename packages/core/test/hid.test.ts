@@ -163,11 +163,14 @@ test("candidates are the line above the keys, and the longest start of what is w
 })
 
 /** An iPhone with no phone behind it: what it would send, and an English keyboard on every look. */
+/** A screen that holds still while the focus is read before typing (`focusSeen`). */
+const STILL = async () => ({ frame: Uint8Array.of(0), thumb: { width: 9, height: 19, data: new Uint8Array(9 * 19) } })
+
 function fakeIPhone() {
   const phone = Object.create(IPhone.prototype) as IPhone
   const sent: string[] = []
   const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
-  Object.assign(phone, { hops: new Map(), input: async (line: string) => void sent.push(line), read: async () => english })
+  Object.assign(phone, { hops: new Map(), input: async (line: string) => void sent.push(line), read: async () => english, look: STILL })
   return { phone, sent }
 }
 
@@ -344,6 +347,7 @@ function typist(o: Sim = {}) {
   Object.assign(phone, {
     hops: new Map(),
     input,
+    look: STILL,
     read: async () => look(),
     textOn: async () => [],
     frame: async () => {
@@ -419,9 +423,10 @@ test("typing counts: a sentence of 15 characters, and one of Chinese and English
     const mixed = typist()
     await mixed.phone.type("今天天气不错 OK，明天见")
     expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
-    // As many as main: 7 and 8, and one more where a keyboard read as English is asked whether it is pinyin.
-    expect(chinese.state.reads).toBeLessThanOrEqual(7)
-    expect(mixed.state.reads).toBeLessThanOrEqual(9)
+    // As many as main: 7 and 8, one more where a keyboard read as English is asked whether it is pinyin, and the
+    // focus seen before the first key.
+    expect(chinese.state.reads).toBeLessThanOrEqual(8)
+    expect(mixed.state.reads).toBeLessThanOrEqual(10)
   }))
 
 test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
@@ -520,10 +525,11 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     Object.assign(phone, { read: async () => [token("Notes", 0.1, 0.1)] })
     const error = await phone.type("hello").catch((e: unknown) => e)
     expect(codeOf(error)?.code).toBe("no_focus")
-    // A keyboard OCR does not read: the keys go in as before, and the text shown is enough.
+    // No keyboard read: nothing is typed, whatever the screen shows (the keys would go wherever it changed to).
     const unread = fakeIPhone()
     Object.assign(unread.phone, { read: async () => [token("hello", 0.1, 0.1)] })
-    await unread.phone.type("hello")
+    expect(codeOf(await unread.phone.type("hello").catch((e: unknown) => e))?.code).toBe("no_focus")
+    expect(unread.sent).toEqual([])
     // One letter of ten lands: not ok.
     const lost = typist({ cycle: ["english", "pinyin"], ocr: (text) => text.slice(0, 1) })
     expect(codeOf(await lost.phone.type("goodmorning").catch((e: unknown) => e))?.code).toBe("typed_not_seen")
