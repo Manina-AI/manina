@@ -610,8 +610,11 @@ screenshots, and is not tried yet. Without adb, `manina android setup` downloads
 into Manina's config directory, where every command finds it; adb already on the PATH is used first. Then turn on USB
 debugging, plug the phone in and tap Allow on its prompt; `manina doctor` says which of these is still missing
 (Wi-Fi: `manina android pair HOST:PORT CODE`, then `manina android connect HOST:PORT`). Where the phone allows it, taps
-come from a touch screen of the phone's own (UHID), not injected events. Text in any language is pasted on
-Android 7 and later; Android 6 and earlier need [ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) for it.
+come from a touch screen of the phone's own (UHID), not injected events. With
+[ADBKeyBoard](https://github.com/senzhk/ADBKeyBoard) on the phone (installed; it need not be the keyboard in use),
+text is typed by it and the phone's own keyboard put back afterwards, which works whatever keyboard the phone has.
+Without it, text in any language is pasted on Android 7 and later, and Android 6 and earlier type only ASCII, and
+only with an English keyboard (a pinyin keyboard such as Sogou keeps the letters in its candidate bar).
 Xiaomi phones also need Developer options > USB debugging (Security settings); `manina android` says how the phone
 is driven and what is missing. The Android emulator works the same way.
 

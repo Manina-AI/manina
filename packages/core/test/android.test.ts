@@ -70,6 +70,8 @@ test("without a stream, taps, swipes, drags and ASCII text go through `input`", 
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
+    "-s abc123 shell ime list -a -s",
+    "-s abc123 shell settings get secure default_input_method",
     "-s abc123 shell input text a%sb\\$c",
     // A drag is a swipe as slow as its hold and its move: what it presses comes along.
     "-s abc123 shell input swipe 100 200 300 400 1400",
@@ -88,6 +90,22 @@ test("a stream that sends no picture is let go, and the next looks are screensho
   await phone.frame()
   await phone.frame()
   expect([asked, calls.filter((call) => call.includes("screencap")).length]).toEqual([1, 2])
+})
+
+// On our Mi Note with Sogou as its keyboard, typed letters stayed in the candidate bar and the field stayed empty.
+test("with a pinyin keyboard, text is committed by ADBKeyBoard and the keyboard put back, or pasted without it", async () => {
+  const sogou = "com.sohu.inputmethod.sogou.xiaomi/.SogouIME\n"
+  const withIt = link()
+  const { run, calls } = fake(one, { "ime list": "com.android.adbkeyboard/.AdbIME\n", "sdk": "23\n" })
+  await (await openAndroid("", run, undefined, withIt.connect)).type("brightness")
+  const script = calls.find((call) => call.includes("ADB_INPUT_B64"))!
+  expect(script).toContain(Buffer.from("brightness").toString("base64"))
+  expect(script).toContain(`ime set "$b"`)
+  expect(withIt.types()).not.toContain(message.text("x")[0])
+  const without = link()
+  const phone = await openAndroid("", fake(one, { "default_input_method": sogou, "sdk": "30\n" }).run, undefined, without.connect)
+  await phone.type("brightness")
+  expect(without.sent.map(String)).toContain("\x09true:brightness")
 })
 
 test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {

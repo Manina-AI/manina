@@ -16,6 +16,13 @@ const NOT_THERE = /No activities found|monkey aborted/i
 
 /** ADBKeyBoard (open source, github.com/senzhk/ADBKeyBoard) types any text sent by broadcast; `input text` is ASCII only. */
 const ADB_KEYBOARD = "com.android.adbkeyboard/.AdbIME"
+const NEEDS_ADB_KEYBOARD = "needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)"
+/**
+ * Keyboards that can hold typed letters as a composition (pinyin, wubi, zhuyin, Japanese, Korean): Sogou, Baidu,
+ * iFlytek, WeChat's and QQ's (the phone makers ship these under their own package names), and Gboard (one package
+ * for English and pinyin).
+ */
+const COMPOSING = /sogou|baidu|iflytek|pinyin|wubi|zhuyin|tencent|wetype|google\.android\.inputmethod\.latin|japanese|korean|chinese/i
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
 /**
  * The stream is let go after this long without a command. Starting it again costs the next command about 2.3 s
@@ -239,6 +246,7 @@ class Android implements Device {
   /** The size of the last picture given: places to tap are in its pixels. */
   private size?: [number, number]
   private sdk?: number
+  private adbIme?: Promise<boolean>
 
   constructor(private serial: string, private model: string, private run: Adb, private connect?: Connect) {}
 
@@ -485,21 +493,35 @@ class Android implements Device {
     await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
   }
 
+  /**
+   * A Chinese keyboard (pinyin and the like) takes typed letters into its candidate bar and leaves the field empty
+   * (reproduced on our Mi Note with Sogou as its keyboard). So text is typed by ADBKeyBoard when the phone has it,
+   * which commits it straight into the field; without it, such a keyboard gets the text pasted (Android 7+).
+   */
   async type(text: string, signal?: AbortSignal) {
     if (!text) return
+    if (await this.hasAdbKeyboard(signal)) return this.adbKeyboard(text)
     const ascii = /^[\x20-\x7e]+$/.test(text)
     const link = await this.stream()
-    if (link && ascii) {
+    const composing = ascii && COMPOSING.test(await this.shell(["settings", "get", "secure", "default_input_method"], signal).catch(() => ""))
+    if (link && ascii && !composing) {
       for (let at = 0; at < text.length; at += 300) link.send(message.text(text.slice(at, at + 300)))
       return this.refused(link)
     }
     if (link && (await this.sdkLevel(signal)) >= 24) return this.throughClipboard(link, text)
+    if (composing) throw coded(new Error(`the phone's keyboard keeps typed letters in its candidate bar, so the field stays empty: typing ${NEEDS_ADB_KEYBOARD}, or an English keyboard chosen on the phone`), "keyboard_not_english", "android.adb")
     if (ascii) {
       const escaped = text.replace(/[\\'"`$&|;<>()*?!#~{}[\]^]/g, (c) => "\\" + c).replaceAll(" ", "%s")
       await this.input(["text", escaped], signal)
       return
     }
-    await this.adbKeyboard(text, signal)
+    throw coded(new Error(`typing non-ASCII text on Android 6 and earlier ${NEEDS_ADB_KEYBOARD}`), "helper_missing", "android.adb")
+  }
+
+  /** Whether ADBKeyBoard is on the phone, enabled or not; asked once. */
+  private async hasAdbKeyboard(signal?: AbortSignal): Promise<boolean> {
+    this.adbIme ??= this.shell(["ime", "list", "-a", "-s"], signal).then((out) => out.includes(ADB_KEYBOARD), () => false)
+    return this.adbIme
   }
 
   /** Text through the clipboard and the Paste key; what the clipboard held before is put back. */
@@ -514,19 +536,25 @@ class Android implements Device {
 
   /**
    * One shell for the whole of it: on old phones each of `settings`, `ime` and `am` takes about a second to start,
-   * so the keyboard the person had is read, ADBKeyBoard used and that keyboard put back in a single round trip.
+   * so the keyboard the person had is read, ADBKeyBoard enabled and used, and that keyboard put back (and ADBKeyBoard
+   * disabled again if it was) in a single round trip. It is not cut short by a stop, so the person's keyboard is
+   * always put back.
    */
-  private async adbKeyboard(text: string, signal?: AbortSignal) {
+  private async adbKeyboard(text: string) {
     const script = [
       `b=$(settings get secure default_input_method)`,
-      `ime set ${ADB_KEYBOARD} || exit`,
-      `sleep 0.3`,
+      `e=`,
+      // Enabled only when it cannot be chosen as it is: each command is about a second on old phones.
+      `if [ "$b" != ${ADB_KEYBOARD} ]; then case "$(ime set ${ADB_KEYBOARD})" in *selected*) ;; *) e=$(ime enable ${ADB_KEYBOARD}); ime set ${ADB_KEYBOARD} >/dev/null ;; esac; sleep 0.3; fi`,
       `am broadcast -a ADB_INPUT_B64 --es msg ${Buffer.from(text).toString("base64")} >/dev/null`,
       `case "$b" in ""|null|${ADB_KEYBOARD}) ;; *) sleep 0.3; ime set "$b" >/dev/null ;; esac`,
+      `case "$e" in *"now enabled"*) ime disable ${ADB_KEYBOARD} >/dev/null ;; esac`,
+      `echo "$e"`,
     ].join("; ")
-    const said = await this.shell([script], signal)
-    if (/unknown input method|not found|error/i.test(said)) {
-      throw coded(new Error("typing non-ASCII text on Android 6 and earlier needs ADBKeyBoard on the phone (github.com/senzhk/ADBKeyBoard)"), "helper_missing", "android.adb")
+    const said = await this.shell([script])
+    if (/Unknown id|unknown input method/i.test(said)) {
+      this.adbIme = undefined
+      throw coded(new Error(`ADBKeyBoard was not there to type with: type again`), "helper_missing", "android.adb")
     }
   }
 

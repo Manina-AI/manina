@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Android: text is typed right whatever keyboard the phone uses. With a pinyin keyboard such as Sogou, typed letters
+  stayed in its candidate bar and the field stayed empty, and the run went round tapping candidates. Now, with
+  ADBKeyBoard on the phone, Manina types with it and puts the phone's own keyboard back after each text; without it,
+  such a keyboard gets the text pasted (Android 7 and later), and Android 6 says what is needed instead of typing.
+  On our test Mi Note with Sogou, a Notes task went from 0 of 3 done (20 steps each) to 3 of 3 (6 to 8 steps).
+
 ## 0.2.35 · 2026-12-21
 
 - On an Android phone whose video encoder is stuck (the stream starts but sends no picture), each look takes a
