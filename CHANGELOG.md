@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.31 · 2026-12-20
+
 - On Android with its video stream, the next step starts 0.15 s after the screen has changed and held still, instead
   of 0.25 s. If the screen moves again before the model's answer is acted on, the answer is dropped and the screen is
   read again after the full wait. `MANINA_EARLY_SETTLE=0` turns this off; `MANINA_EARLY_SETTLE=1` also turns it on for
