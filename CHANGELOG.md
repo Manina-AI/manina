@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.36 · 2026-12-21
+
 - Android: text is typed right whatever keyboard the phone uses. With a pinyin keyboard such as Sogou, typed letters
   stayed in its candidate bar and the field stayed empty, and the run went round tapping candidates. Now, with
   ADBKeyBoard on the phone, Manina types with it and puts the phone's own keyboard back after each text; without it,
