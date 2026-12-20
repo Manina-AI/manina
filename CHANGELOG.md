@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.35 · 2026-12-21
+
+- On an Android phone whose video encoder is stuck (the stream starts but sends no picture), each look takes a
+  screenshot at once instead of waiting 3 s for the stream first: on our test Mi Note, 0.8 s a look instead of 3.9 s.
+  `manina android` and the server's log say so; restarting the phone brings the stream back.
+
 ## 0.2.34 · 2026-12-21
 
 - An iPhone run that starts by opening an app opens it about 0.7 s sooner: the app is searched for in Spotlight while
