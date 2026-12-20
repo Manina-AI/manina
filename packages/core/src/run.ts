@@ -932,6 +932,8 @@ class Loop {
   private dueDone = false
   /** The check made when the first plan only opened the app just opened found the goal done: the run ends done. */
   private openDone = false
+  /** The app opened while the first step's actor was asked (`openAhead`), held until the step opens it. */
+  private opening: { app: string; go: (to: { next?: string } | false) => void; done: Promise<void> } | undefined
   /** Checks asked because the executor said done (MAX_DONE_CHECKS). */
   private doneChecks = 0
   /** The planner was asked once what the app holds from before (see step). */
@@ -1089,7 +1091,7 @@ class Loop {
         const stepStarted = Date.now()
         try {
           const before = this.acted
-          more = await this.step(n)
+          more = await this.step(n).finally(() => this.dropOpening())
           if (more && this.plannerNeeds) {
             this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
             more = false
@@ -1565,6 +1567,32 @@ class Loop {
     return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
   }
 
+  /** `app` looked for on the phone now, opened when `openHeld` says so. */
+  private openAhead(app: string): void {
+    let go: (to: { next?: string } | false) => void = () => {}
+    const held = new Promise<{ next?: string } | false>((resolve) => (go = resolve))
+    const done = this.device.open(app, this.o.signal, undefined, held)
+    done.catch(() => {})
+    this.opening = { app, go, done }
+  }
+
+  /** The app looked for ahead, opened now. */
+  private openHeld(next: string | undefined): Promise<void> {
+    const opening = this.opening!
+    this.opening = undefined
+    opening.go({ next })
+    return opening.done
+  }
+
+  /** The app looked for ahead and not opened: what was brought up for it closed, before anything else is done. */
+  private async dropOpening(): Promise<void> {
+    const opening = this.opening
+    this.opening = undefined
+    if (!opening) return
+    opening.go(false)
+    await opening.done.catch(() => {})
+  }
+
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
     this.timing = {}
@@ -1651,7 +1679,9 @@ class Loop {
     const fresh = this.o.messages?.() ?? []
     if (fresh.length > 0) await this.take(fresh, shot)
     const planning = fresh.length > 0 || !this.plan.plan
+    let openFirst = ""
     if (!this.plan.plan && this.opensFirst && this.auto && this.brain.planner?.plansSeeing) {
+      openFirst = this.opensFirst
       const open = /[\u4e00-\u9fff]/.test(this.o.goal) ? `打开${this.opensFirst}` : `Open ${this.opensFirst}`
       this.plan = untagged(formatPlan([open]))
       this.emit({ type: "plan", plan: this.plan.plan, why: "the app is opened first, then the plan is written from its screen" })
@@ -1755,6 +1785,9 @@ class Loop {
     else if (given) answer = given
     else if (found) answer = found
     else try {
+      // The plan only opens the goal's app: it is looked for while the actor is asked, and opened when the step
+      // opens it (0.75 s of the ask on our test 13 Pro). Answered anything else, the search is closed first.
+      if (openFirst && this.device.opensHeld) this.openAhead(openFirst)
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
       this.tally.count("act")
@@ -1805,6 +1838,7 @@ class Loop {
       this.tally.answered(answer)
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
+      if (this.opening && (!answer! || answer.op !== "OPEN")) await this.dropOpening()
     }
     // A picture taken as soon as the screen stood still after a change (`settle`, early): before anything is done
     // from the answer, a new picture must show the same screen (the status bar aside). One that moved since (a page
@@ -2902,7 +2936,8 @@ class Loop {
         if (kind === "open" && !this.own && !this.lastOpen && !this.said.length && /^(settings|设置)$/i.test(value)) {
           next = /^(?:打开设置|open settings)(?:[，,]\s*|\s+(?:and|then)\s+)(.+)$/i.exec(this.o.goal.trim())?.[1]
         }
-        const said = await (kind === "type" ? this.device.type(value, signal) : this.device.open(value, signal, next))
+        if (this.opening && (kind !== "open" || !sameApp(this.opening.app, value))) await this.dropOpening()
+        const said = await (kind === "type" ? this.device.type(value, signal) : this.opening ? this.openHeld(next) : this.device.open(value, signal, next))
         if (typeof said === "string") this.note(said)
         if (kind === "type" && typeof said === "string" && said) step.unconfirmed = said
       } catch (error) {

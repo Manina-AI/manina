@@ -111,8 +111,14 @@ export interface Device {
    * Universal Clipboard has carried it, and read back; a note as `type` gives one.
    */
   paste?(text: string, signal?: AbortSignal): Promise<string | void>
-  /** A next step explicitly supplied by the caller can tell the phone which page the app should open on. */
-  open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void>
+  /**
+   * A next step explicitly supplied by the caller can tell the phone which page the app should open on. With `held`
+   * (where `opensHeld`), the app is looked for at once and opened only when `held` says to go on, with the next step
+   * then known; false: what was brought up for it is closed and nothing is opened.
+   */
+  open(app: string, signal?: AbortSignal, nextStep?: string, held?: Promise<{ next?: string } | false>): Promise<void>
+  /** Whether `open` takes `held`. */
+  opensHeld?: boolean
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */

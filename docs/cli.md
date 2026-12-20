@@ -192,7 +192,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   that locates). Where
   going home leaves a keyboard up and no Home Screen, it is Spotlight left from the last app opened (iOS 26 comes
   back to it) or a text field of the app still in front: Escape first, which closes Spotlight, then the swipe up
-  from the bottom edge.
+  from the bottom edge. When the run's first plan only opens the goal's app, all this up to the last Return or tap
+  is done while the model is asked about the Home Screen; the app is opened when the step opens it, and when the
+  model answers anything else, Escape closes Spotlight before that is done.
 - **An app that opens on a page it was left on** may not look opened to the model, which then asks to open it
   again. The second ask within two actions is not carried out: the planner is told the app is open (once a run)
   and plans from the page shown. With your own steps, the screen is checked against the goal once instead, and an

@@ -601,6 +601,25 @@ test("a check that keeps asking for the app in front cannot send the phone back 
   expect(result.status).toBe("needs")
 })
 
+// On our test 13 Pro the first ask of the actor took 0.75 s, and the search for the app waited for it.
+test("the goal's app is searched for while the actor is asked, opened only when the step opens it, and closed when it does not", async () => {
+  const held = (first: object) => {
+    const { device, did } = phone(true, "iphone")
+    device.opensHeld = true
+    device.open = async (app, _signal, _next, held) => {
+      did.push("search " + app)
+      const to = await held
+      did.push(to === false ? "closed " + app : "open " + app)
+    }
+    let asks = 0
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => (did.push("asked"), asks++ === 0 ? answer(first) : answer({ op: "DONE", step: "done" })) }
+    const planner: Planner = { id: "p", sees: true, plansSeeing: true, plan: async () => "1. DONE" }
+    return run({ actor, planner }, device, { goal: "Open Calculator", maxSteps: 5 }).then(() => did)
+  }
+  expect((await held({ op: "OPEN", step_text: "Open Calculator" })).slice(0, 4)).toEqual(["home", "search Calculator", "asked", "open Calculator"])
+  expect((await held({ op: "HOME", step_text: "Press Home" })).slice(0, 5)).toEqual(["home", "search Calculator", "asked", "closed Calculator", "home"])
+})
+
 test("when the actor keeps pressing Home, the planner can give a way on from that screen", async () => {
   const { device, did } = phone(true, "iphone")
   const actor: Actor = { id: "a", locate: nowhere, act: async ({ plan }) => plan.includes("Calendar")

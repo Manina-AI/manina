@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An iPhone run that starts by opening an app opens it about 0.7 s sooner: the app is searched for in Spotlight while
+  Manina's model is asked about the first step, and opened once the answer says to open it (any other answer closes
+  Spotlight first). On our test iPhone 13 Pro, the first step took 2.3 s instead of 3.0 s. When the keyboard was not
+  read as Spotlight came up, it is read again on the results, so Return opens the app instead of a slower tap.
+
 ## 0.2.33 · 2026-12-21
 
 - On a Mac, an iPhone's pointer moves across in fewer, larger steps, and an aim takes about 0.2 s less. On our test

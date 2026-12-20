@@ -2537,8 +2537,18 @@ export class IPhone implements Device {
    * Home, Spotlight, the app's name on the keyboard, then a tap on its icon in the results. An app with an English
    * name (spotlightName) is searched by it, and by the name it was asked by only when that finds no app.
    */
-  async open(app: string, signal?: AbortSignal, nextStep?: string): Promise<void> {
-    await this.launch(app, signal)
+  readonly opensHeld = true
+
+  async open(app: string, signal?: AbortSignal, nextStep?: string, held?: Promise<{ next?: string } | false>): Promise<void> {
+    // Held: everything up to the last key or tap is done, then it waits; told not to go on, Escape closes Spotlight.
+    let ready: Promise<boolean> | undefined
+    const go = held && (() => (ready ??= held.then(async (to) => {
+      if (to === false) return this.sendInput("key esc", signal).then(() => false)
+      nextStep = to.next
+      return true
+    })))
+    await this.launch(app, signal, go)
+    if (go && !(await go())) return
     // Settings can resume in General > About. Its Bluetooth address is not the Bluetooth row to open.
     // Leave only recognised pages, only for a route explicitly starting with a Settings root row.
     if (!/^(settings|设置)$/i.test(app.trim()) || !nextStep) return
@@ -2558,21 +2568,23 @@ export class IPhone implements Device {
     }
   }
 
-  private async launch(app: string, signal?: AbortSignal): Promise<void> {
+  private async launch(app: string, signal?: AbortSignal, go?: () => Promise<boolean>): Promise<void> {
     const english = spotlightName(app)
     // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
     const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
-    if (english === app) return this.openAs(app, chinese ?? app, signal)
+    if (english === app) return this.openAs(app, chinese ?? app, signal, go)
     try {
-      return await this.openAs(english, app, signal)
+      return await this.openAs(english, app, signal, go)
     } catch (error) {
       if (codeOf(error)?.code !== "app_not_found") throw error
-      return this.openAs(app, app, signal)
+      return this.openAs(app, app, signal, go)
     }
   }
 
   /** Open, searching for `app`; its icon in the results may be labelled `app` or `label` (微信 for WeChat). */
-  private async openAs(app: string, label: string, signal?: AbortSignal): Promise<void> {
+  private async openAs(app: string, label: string, signal?: AbortSignal, go?: () => Promise<boolean>): Promise<void> {
+    // Held (`open`): told not to go on, nothing more is done.
+    const goOn = async () => !go || (await go())
     signal?.throwIfAborted()
     if (!keysFor(app)) throw coded(new InputError(`no keys for the app "${app}"`), "no_keys_for_app", "iphone.open")
     // Cmd+Space brings Spotlight up on the Home Screen only, and one way home may just close a sheet.
@@ -2658,6 +2670,7 @@ export class IPhone implements Device {
     await this.sendInput("type " + keysFor(app), signal)
     if (!this.locate) {
       await Bun.sleep(1800)
+      if (!(await goOn())) return
       return void (await this.sendInput("key enter", signal))
     }
     // No icon of the app in the results, looked for twice (they come in late at times): the phone has no such app.
@@ -2679,8 +2692,11 @@ export class IPhone implements Device {
     for (let was: [number, number] | undefined; ; was = listed) {
       results = await this.textOn(await this.frame(), signal)
       signal?.throwIfAborted()
+      // The keyboard not read before (still coming up): read on the results, where it stands.
+      if (keyboard === undefined && !english) english = keyboardLanguage(results) === "english"
       const tile = hit(results)
       if (tile) logLine(`open ${app}: Top Hit read after ${Date.now() - typed} ms, ${english ? "Return" : "tapped"}`)
+      if (tile && !(await goOn())) return
       if (tile && english) return void (await this.sendInput("key enter", signal))
       if (tile) return this.tapAt(Math.round(1000 * tile[0]), Math.round(1000 * tile[1]), signal)
       listed = place(results)
@@ -2688,6 +2704,7 @@ export class IPhone implements Device {
       if (Date.now() - typed >= 1800) break
       await Bun.sleep(150)
     }
+    if (!(await goOn())) return
     if (listed) return this.tapAt(Math.round(1000 * listed[0]), Math.round(1000 * listed[1]), signal)
     const called = label !== app ? `"${app}" (or "${label}")` : `"${app}"`
     const icon = /^(?:settings|设置)$/i.test(app.trim()) ? `the app icon of ${called} in the search results` : `the app icon of ${called} in the search results (not the one with a small gear on it, under "Settings")`
