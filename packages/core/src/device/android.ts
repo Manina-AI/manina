@@ -381,9 +381,21 @@ class Android implements Device {
   async frame(signal?: AbortSignal) {
     const link = await this.stream()
     const streamed = link ? await link.frame(3000, signal) : undefined
+    // No picture in 3 s is a stream that sends no video at all: the phone's video encoder can get stuck so that even
+    // its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited the 3 s again. It is
+    // let go and screenshots used, as when the stream does not start, until it is tried again in a minute.
+    if (link && !streamed && link.alive && !signal?.aborted) this.noVideo(link)
     const picture = streamed ?? (await this.screenshot(signal))
     this.size = pictureSize(picture) ?? this.size
     return picture
+  }
+
+  private noVideo(link: Link) {
+    this.failedAt = performance.now()
+    this.failure = "the phone sent no video in 3 s; if it stays so, restarting the phone frees its video encoder"
+    console.error(`android ${this.serial}: ${this.failure}; using screenshots`)
+    this.link = undefined
+    void link.close().catch(() => {})
   }
 
   private async screenshot(signal?: AbortSignal) {

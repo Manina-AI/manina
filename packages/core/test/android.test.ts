@@ -76,6 +76,20 @@ test("without a stream, taps, swipes, drags and ASCII text go through `input`", 
   ])
 })
 
+// On our Mi Note with its video encoder stuck, the stream sent nothing and every look waited 3 s before a screenshot.
+test("a stream that sends no picture is let go, and the next looks are screenshots at once", async () => {
+  const { connect } = link()
+  let asked = 0
+  const silent: Connect = async (serial) => ({ ...(await connect(serial))!, frame: async () => void asked++ })
+  const PNG_ONE = Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(16)])
+  const { run, calls } = fake(one, { screencap: PNG_ONE.toString("latin1") })
+  const phone = await openAndroid("", run, undefined, silent)
+  spyOn(console, "error").mockImplementation(() => {})
+  await phone.frame()
+  await phone.frame()
+  expect([asked, calls.filter((call) => call.includes("screencap")).length]).toEqual([1, 2])
+})
+
 test("without a stream, an app the table does not know is opened by its name in the phone's package names", async () => {
   const { run, calls } = fake(one, { "pm list packages": "package:com.android.settings\npackage:ai.test.feed\npackage:ai.test.feed.debug\n" })
   const phone = await openAndroid("", run)
