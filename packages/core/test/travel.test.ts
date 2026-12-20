@@ -275,6 +275,34 @@ test.each(["timeout", "cancel", "session", "resize", "motion"])("a failed stilln
   else expect(codeOf(error)?.code).toBe(cause === "session" ? "mirroring_lost" : "calibration_failed")
 })
 
+test.each(["cancel", "session"])("a late Home picture cannot teach a gesture or start another measurement (%s)", async (cause) => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X, "moving")
+  const stop = new AbortController()
+  const { gray } = fake as unknown as { gray(): Promise<Gray> }
+  let homePictures = 0
+  Object.assign(fake, {
+    home: IPhone.prototype.home,
+    pictureLag: 0,
+    gray: async () => {
+      const frame = await gray()
+      if (sent.includes("consumer 64")) {
+        frame.data.fill(0)
+        if (++homePictures === 2) {
+          if (cause === "cancel") stop.abort()
+          else Object.assign(fake, { session: 2, checked: "A|2" })
+        }
+      }
+      return frame
+    },
+  })
+  const error = await fake.calibrate(stop.signal).catch((e: unknown) => e)
+  expect(raw()).toEqual(MAIN)
+  expect(sent).toEqual(["home", "consumer 64"])
+  if (cause === "cancel") expect(error).toBe(stop.signal.reason)
+  else expect(codeOf(error)?.code).toBe("mirroring_lost")
+})
+
 test("before a task, the default travel is measured where the screen is, then once more from the Home Screen, and before every task; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   // A moving screen: measured on the Home Screen at the second try (it is still).

@@ -54,6 +54,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
   Object.assign(fake, {
     saved: { ...first, name: "main" },
     radio: { owners: () => {} },
+    mirroring: true,
     pictureLag: takes.stale ? 250 : 100,
     input: async (line: string) => {
       log.input.push(line)

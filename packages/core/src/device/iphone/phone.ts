@@ -1657,6 +1657,12 @@ export class IPhone implements Device {
     return Boolean(device && this.checked === `${device}|${this.session}` && this.mirroring)
   }
 
+  /** A later mirroring session may already have passed its own keyboard check. */
+  private checkSession(session: number, signal?: AbortSignal, measuring = this.calibrating) {
+    signal?.throwIfAborted()
+    if (this.session !== session || (measuring ? !this.measurable() : !this.mirroring)) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
+  }
+
   /** How long a measurement made by itself may take here (MEASURE_BUDGET, MEASURE_BUDGET_PC). */
   private get measureBudget(): number {
     return this.pc ? MEASURE_BUDGET_PC : MEASURE_BUDGET
@@ -1709,7 +1715,7 @@ export class IPhone implements Device {
     if (this.travelNow().from !== "default" || !this.measurable()) return
     try {
       // On a PC, on the Home Screen: in Settings, and back (`toSettings`); the task starts where it was.
-      await this.calibrated({ still: this.pc && (await this.onHomeScreen()), tries: 2, budget: this.measureBudget, signal, when: "run" })
+      await this.calibrated({ still: false, tries: 2, budget: this.measureBudget, signal, when: "run" })
     } catch (error) {
       if (!signal?.aborted) this.measureAgainAt = Date.now() + MEASURE_AGAIN
       throw error
@@ -1747,22 +1753,27 @@ export class IPhone implements Device {
    * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
    */
   private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: "run" | "command" }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+    const session = this.session
     const had = this.travelNow().from !== "default"
     this.calibrating = true
     let homed = false
     let opened = false
     const why: string[] = []
     try {
+      if (this.pc && !still) still = await this.onHomeScreen()
       for (let attempt = 0; attempt < tries; attempt++) {
-        signal?.throwIfAborted()
+        this.checkSession(session, signal)
         if (still || attempt > 0) {
-          if (this.pc) opened = (await this.toSettings(signal)) || opened
+          if (this.pc) {
+            opened = (await this.toSettings(signal)) || opened
+            this.checkSession(session, signal)
+          }
           // The Home Screen is the stillest screen there is (but on a PC, where Settings did not open); not reached (it
           // may be there already), it is measured anyway.
-          if (!opened)
-            await this.home(signal).catch((error) => {
-              if (signal?.aborted) throw error
-            })
+          if (!opened) {
+            await this.home(signal).catch(() => {})
+            this.checkSession(session, signal)
+          }
           homed = true
         }
         try {
@@ -1778,7 +1789,7 @@ export class IPhone implements Device {
       }
     } finally {
       this.calibrating = false
-      if (opened && !signal?.aborted && this.measurable()) await this.home(signal).catch(() => {})
+      if (opened && !signal?.aborted && this.session === session && this.measurable()) await this.home(signal).catch(() => {})
     }
     this.measureFailed = true
     this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
@@ -1839,8 +1850,7 @@ export class IPhone implements Device {
     const timeout = () => fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
     // A stillness check can exhaust the budget before the first aim. Later rounds can keep a fit already made.
     const guard = (beforeFirstMove = false) => {
-      signal?.throwIfAborted()
-      if (this.session !== session || !this.measurable()) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
+      this.checkSession(session, signal, true)
       if (beforeFirstMove && Date.now() - started >= budget) throw timeout()
     }
     let travel = [...this.travel()] as Travel
@@ -1854,6 +1864,7 @@ export class IPhone implements Device {
     let best: Travel | undefined
     const approximate = (travel: Travel, why: string) => {
       const seconds = Math.round((Date.now() - started) / 100) / 10
+      guard()
       this.save({ measured: travel, approximate: true })
       this.farAims = 0
       this.drifted = false
@@ -1905,6 +1916,7 @@ export class IPhone implements Device {
       })()
       if (round > 0 && (landed(off, AIM_UNITS * slack) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
+        guard()
         this.save({ measured: travel, approximate: undefined })
         this.farAims = 0
         this.drifted = false
@@ -2370,26 +2382,37 @@ export class IPhone implements Device {
    * Screen already when its Search button is read there; else nothing came of any way, and it says so (NoEffectError).
    */
   async home(signal?: AbortSignal): Promise<void> {
+    const session = this.session
+    const guard = () => this.checkSession(session, signal)
     const known = this.saved.ways?.home
     let before = (await this.look()).thumb
     for (const way of HOME_WAYS) {
       if (way === "flick" && known === "key") return
+      guard()
       signal?.throwIfAborted()
       if (way === "key") await this.sendInput(`consumer ${MENU_KEY}`, signal)
       else {
         await this.point(500, 1000, { correct: false, signal })
+        guard()
         await this.sendInput("move 0 120 10", signal) // into the bottom edge, where the bar takes the press
+        guard()
         await this.sendInput("flick 0 -1000 40", signal)
       }
       // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
       // and on the Home Screen already, before every app is opened, the key changes nothing.
       const seen = await this.changes(before, signal, way === "key" ? HOME_CHANGE_MS + this.pictureLag : CHANGE_MS)
+      guard()
       if (seen.changed) {
-        if (way !== known) this.remember({ home: way })
+        if (way !== known) {
+          this.remember({ home: way })
+          guard()
+        }
         this.homeSent = this.sent
         return
       }
-      if (homeScreen(await this.textOn(seen.frame, signal))) return void (this.homeSent = this.sent)
+      const words = await this.textOn(seen.frame, signal)
+      guard()
+      if (homeScreen(words)) return void (this.homeSent = this.sent)
       before = await this.gray(seen.frame, true)
     }
     throw coded(new NoEffectError(NO_HOME), "no_effect", "iphone.input")
