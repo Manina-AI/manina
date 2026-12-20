@@ -28,6 +28,18 @@ export class Session {
 
   constructor(private account: AccountCredential, private persist = true) {}
 
+  /** Verify a new sign-in without touching the current account or its cache until the exchange finishes. */
+  static async verify(account: AccountCredential, signal: AbortSignal): Promise<Session> {
+    signal.throwIfAborted()
+    const session = new Session(account, false)
+    const token = await session.fresh(signal, true)
+    signal.throwIfAborted()
+    saveCredential("manina", session.account)
+    session.persist = true
+    issued.set(session.key(), { token, expires: session.expires })
+    return session
+  }
+
   static load(): Session {
     const saved = savedAccount()
     if (!saved) throw new SignedOutError()
@@ -95,7 +107,7 @@ export class Session {
     return `${this.account.env.api}\n${this.account.refresh}`
   }
 
-  private async fresh(signal?: AbortSignal): Promise<string> {
+  private async fresh(signal?: AbortSignal, migrate = this.persist): Promise<string> {
     if (this.account.tokenKind === "manina") return this.maninaToken(signal)
     const res = await fetch(
       "https://securetoken.googleapis.com/v1/token?key=" + encodeURIComponent(this.account.firebaseApiKey),
@@ -121,7 +133,7 @@ export class Session {
       this.account = { ...this.account, refresh: out.refresh_token }
       if (this.persist) saveCredential("manina", this.account)
     }
-    return (await this.switchToManina(signal)) ?? this.idToken
+    return migrate ? (await this.switchToManina(signal)) ?? this.idToken : this.idToken
   }
 
   /**
@@ -130,7 +142,7 @@ export class Session {
    * as it is; the next renewal tries again.
    */
   private async switchToManina(signal?: AbortSignal): Promise<string | undefined> {
-    if (!this.persist || this.switchTried) return undefined
+    if (this.switchTried) return undefined
     this.switchTried = true
     try {
       const res = await fetch(`${this.account.env.site}/api/auth/cli/firebase`, {
@@ -143,7 +155,7 @@ export class Session {
       const out = (await res.json()) as { sessionToken?: unknown; accessToken?: unknown; expiresAt?: unknown }
       if (typeof out.sessionToken !== "string" || !out.sessionToken || typeof out.accessToken !== "string" || typeof out.expiresAt !== "number") return undefined
       this.account = { ...this.account, refresh: out.sessionToken, firebaseApiKey: "", tokenKind: "manina" }
-      saveCredential("manina", this.account)
+      if (this.persist) saveCredential("manina", this.account)
       this.idToken = out.accessToken
       this.expires = out.expiresAt * 1000
       return this.idToken
@@ -219,11 +231,10 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
         signal?.addEventListener("abort", () => reject(signal.reason ?? new Error("stopped")), { once: true })
       }),
     ])
-    const session = new Session(account)
     // The browser has handed over the session. Verification needs a separate, shorter deadline.
     const timeout = AbortSignal.timeout(20_000)
     try {
-      await session.token(signal ? AbortSignal.any([signal, timeout]) : timeout)
+      return await Session.verify(account, signal ? AbortSignal.any([signal, timeout]) : timeout)
     } catch (error) {
       if (signal?.aborted || error instanceof SignedOutError) throw error
       const failure = codeOf(error)
@@ -232,10 +243,6 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       const reason = timeout.aborted ? "no answer in 20 seconds" : status ? `HTTP ${status}` : "check this computer's connection"
       throw new Error(`could not verify sign-in (${reason}). Run \`manina login\` again`)
     }
-    signal?.throwIfAborted()
-    // As the session holds it now: a Firebase sign-in has just been switched to a Manina session.
-    saveCredential("manina", session.credential)
-    return session
   } finally {
     server.stop(true)
   }

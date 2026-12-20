@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,6 +7,9 @@ import { unreachable } from "../src/failure.ts"
 import { login, Session, SignedOutError } from "../src/manina/session.ts"
 
 const configBefore = process.env.MANINA_CONFIG_DIR
+beforeEach(() => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+})
 afterEach(() => {
   if (configBefore === undefined) delete process.env.MANINA_CONFIG_DIR
   else process.env.MANINA_CONFIG_DIR = configBefore
@@ -37,15 +40,14 @@ afterAll(() => site.stop(true))
 const env = { name: "test", site: `http://127.0.0.1:${site.port}`, api: "" }
 
 // Signs in through a fake /cli/login page that posts `fields` (plus the state) to the CLI's callback.
-async function signIn(fields: Record<string, string>) {
-  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+async function signIn(fields: Record<string, string>, signal?: AbortSignal) {
   let opened = ""
   const session = login(env, (url) => {
     opened = url
     const u = new URL(url)
     const body = new URLSearchParams({ state: u.searchParams.get("state")!, ...fields })
     void fetch(`http://127.0.0.1:${u.searchParams.get("port")}/callback`, { method: "POST", body })
-  })
+  }, signal)
   return { session: await session, opened: () => opened }
 }
 
@@ -59,14 +61,13 @@ test("email or GitHub sign-in: the site's session token is kept and buys the acc
 })
 
 test("the callback only acknowledges receipt when the site cannot verify the sign-in", async () => {
-  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
   let reply!: Promise<Response>
   const result = login(env, (url) => {
     const params = new URL(url).searchParams
     const body = new URLSearchParams({ state: params.get("state")!, token_kind: "manina", session_token: "offline" })
     reply = fetch(`http://127.0.0.1:${params.get("port")}/callback`, { method: "POST", body })
   })
-  await expect(result).rejects.toThrow()
+  await expect(result).rejects.toThrow(/503/)
   expect((await reply).status).toBe(202)
   expect(account()).toBeUndefined()
 })
@@ -124,8 +125,35 @@ test("if the switch is refused, the Google sign-in keeps working and is tried ag
   }
 })
 
+test("an interrupted migration keeps the previous sign-in and a retry can replace it", async () => {
+  await signIn({ token_kind: "manina", session_token: "good", email: "first@example.com" })
+  const previous = account()
+  const google = fakeGoogle("ok")
+  const fetchGoogle = globalThis.fetch
+  const timeout = AbortSignal.timeout
+  try {
+    for (const reason of ["stop", "timeout"]) {
+      const stop = new AbortController()
+      const deadline = new AbortController()
+      AbortSignal.timeout = () => deadline.signal
+      globalThis.fetch = (async (input, init) => {
+        const response = await fetchGoogle(input, init)
+        // The exchange answered just as the wait ended.
+        if (String(input).endsWith("/cli/firebase")) (reason === "stop" ? stop : deadline).abort()
+        return response
+      }) as typeof fetch
+      await expect(signIn({ refresh_token: "old", api_key: "test" }, stop.signal)).rejects.toThrow()
+      expect(account()).toEqual(previous)
+    }
+  } finally {
+    AbortSignal.timeout = timeout
+    google.restore()
+  }
+  await signIn({ token_kind: "manina", session_token: "good", email: "next@example.com" })
+  expect(account()?.email).toBe("next@example.com")
+})
+
 test("an older Google sign-in that cannot reach Google says to run manina login once", async () => {
-  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
   const google = fakeGoogle("unreachable")
   try {
     const session = new Session({ type: "oauth", refresh: "firebase-refresh", access: "", expires: 0, env, firebaseApiKey: "web-key" }, false)
@@ -140,7 +168,6 @@ test("an older Google sign-in that cannot reach Google says to run manina login 
 })
 
 test("each command's Session takes the access token the last one got: one refresh until it nears its end, a new one after sign-out", async () => {
-  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
   const credential = { type: "oauth" as const, refresh: "good", access: "", expires: 0, env: { ...env, api: "http://kept.test" }, firebaseApiKey: "", tokenKind: "manina" as const }
   const before = refreshes.length
   // As resolveBrain makes them: a new Session for each command.
