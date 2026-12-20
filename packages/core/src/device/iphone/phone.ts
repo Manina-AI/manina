@@ -616,7 +616,7 @@ export class IPhone implements Device {
       has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id, fresh) => this.offered(id, fresh),
     })
-    this.pointer = new Pointer((report, data, signal) => ((this.lastInput = Date.now()), this.radio.report(report, data, signal)))
+    this.pointer = new Pointer((report, data, guard) => ((this.lastInput = Date.now()), this.radio.report(report, data, guard)))
     this.airOptions = {
       program: receiver,
       name: this.receiver,
@@ -1014,10 +1014,10 @@ export class IPhone implements Device {
   private sendInput(line: string, signal?: AbortSignal): Promise<void> {
     if (!signal) return this.input(line)
     signal.throwIfAborted()
-    return this.enqueue(line, signal).then(() => signal.throwIfAborted())
+    return this.enqueue(line, () => signal.throwIfAborted()).then(() => signal.throwIfAborted())
   }
 
-  private enqueue(line: string, signal?: AbortSignal): Promise<void> {
+  private enqueue(line: string, guard?: () => void): Promise<void> {
     const start = line.trimStart()
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
@@ -1025,8 +1025,8 @@ export class IPhone implements Device {
     if (!STAYS.has(command)) this.moves++
     const moves = this.moves
     const next = this.busy.then(() => {
-      signal?.throwIfAborted()
-      return this.pointer.run(command, command === "type" ? rest : rest.trim(), signal)
+      guard?.()
+      return this.pointer.run(command, command === "type" ? rest : rest.trim(), guard)
     })
     this.busy = next.catch(() => {})
     if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
@@ -1250,17 +1250,20 @@ export class IPhone implements Device {
    * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
    * there before and nothing moved it since.
    */
-  private async bringHome(): Promise<void> {
+  private async bringHome(guard?: () => void): Promise<void> {
     const started = Date.now()
     try {
-      await this.goHome()
+      await this.goHome(guard)
     } finally {
       if (this.aimTimes) this.aimTimes.home += Date.now() - started
     }
   }
 
-  private async goHome(): Promise<void> {
-    if (!this.homedAt || this.homedAt.moves !== this.moves) await this.input("home")
+  private async goHome(guard?: () => void): Promise<void> {
+    if (!this.homedAt || this.homedAt.moves !== this.moves) {
+      if (guard) await this.enqueue("home", guard)
+      else await this.input("home")
+    }
     await Bun.sleep(Math.max(0, this.homeRest() - (Date.now() - (this.homedAt?.time ?? 0))))
     // Sent just now, here or by `back` (whose `home` goes while the page slides, and the next tap came at once): the
     // picture is waited on too.
@@ -1309,7 +1312,7 @@ export class IPhone implements Device {
    * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
    * between two steps.
    */
-  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     const started = Date.now()
     try {
       if (options.correct === false) return await this.steer(x, y, options)
@@ -1339,9 +1342,10 @@ export class IPhone implements Device {
       correct = true,
       confirm = false,
       signal,
+      guard,
       size,
       inside,
-    }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; size?: readonly [number, number]; inside?: Box } = {},
+    }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
@@ -1377,12 +1381,14 @@ export class IPhone implements Device {
     if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
     const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
-    if (!homed) await this.bringHome()
+    if (!homed) await this.bringHome(guard)
     const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
-    if (from) await this.input(`move ${off(from).join(" ")} 10`)
-    else await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+    const move = from ? off(from) : [x0 + Math.floor((x * width) / 1000), Math.floor((y * height) / 1000)]
+    const line = `move ${move.join(" ")} 10`
+    if (guard) await this.enqueue(line, guard)
+    else await this.input(line)
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -1975,7 +1981,7 @@ export class IPhone implements Device {
   private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
     const settle = this.settleMs ?? 300
     guard()
-    await this.input("home")
+    await this.enqueue("home", guard)
     const look = async () => {
       await Bun.sleep(settle)
       const frame = await this.gray(await this.frame())
@@ -2012,10 +2018,10 @@ export class IPhone implements Device {
     let movingStops = 0
     for (const [i, units] of stops.entries()) {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
-      if (i) await this.input("home")
+      if (i) await this.enqueue("home", guard)
       await Bun.sleep(this.homeRest())
       guard(still && i === 0)
-      await this.input(`move ${units[0]} ${units[1]} 10`)
+      await this.enqueue(`move ${units[0]} ${units[1]} 10`, guard)
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
       await Bun.sleep((settle * 7) / 6)
       const found = await settled()
@@ -2389,14 +2395,13 @@ export class IPhone implements Device {
     for (const way of HOME_WAYS) {
       if (way === "flick" && known === "key") return
       guard()
-      signal?.throwIfAborted()
-      if (way === "key") await this.sendInput(`consumer ${MENU_KEY}`, signal)
+      if (way === "key") await this.enqueue(`consumer ${MENU_KEY}`, guard)
       else {
-        await this.point(500, 1000, { correct: false, signal })
+        await this.point(500, 1000, { correct: false, signal, guard })
         guard()
-        await this.sendInput("move 0 120 10", signal) // into the bottom edge, where the bar takes the press
+        await this.enqueue("move 0 120 10", guard) // into the bottom edge, where the bar takes the press
         guard()
-        await this.sendInput("flick 0 -1000 40", signal)
+        await this.enqueue("flick 0 -1000 40", guard)
       }
       // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
       // and on the Home Screen already, before every app is opened, the key changes nothing.

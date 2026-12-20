@@ -425,3 +425,23 @@ test.each([false, true])("a failed write keeps the previous travel and lets the 
   expect(raw().phones).toEqual(phones)
   expect(notifications).toEqual([["A", "B"]])
 }, 30_000)
+
+test.each(["reset cancelled", "reset replaced", "Home replaced"])("queued calibration input stays in its session (%s)", async (cause) => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X)
+  const stop = new AbortController()
+  const home = cause === "Home replaced"
+  Object.assign(fake, {
+    busy: new Promise<void>((resolve) => setImmediate(() => {
+      if (cause === "reset cancelled") stop.abort()
+      else Object.assign(fake, { session: 2, checked: "A|2" })
+      resolve()
+    })),
+  })
+  const action = home ? IPhone.prototype.home.call(fake, stop.signal) : fake.calibrate(stop.signal)
+  const error = await action.catch((e: unknown) => e)
+  expect(sent).toEqual([])
+  expect(raw()).toEqual(MAIN)
+  if (stop.signal.aborted) expect(error).toBe(stop.signal.reason)
+  else expect(codeOf(error)?.code).toBe("mirroring_lost")
+})

@@ -56,7 +56,12 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
     radio: { owners: () => {} },
     mirroring: true,
     pictureLag: takes.stale ? 250 : 100,
-    input: async (line: string) => {
+    busy: Promise.resolve(),
+    moves: 0,
+    sent: 0,
+    homeSent: -1,
+    pointer: { run: async (command: string, args: string) => {
+      const line = (command + " " + args).trimEnd()
       log.input.push(line)
       if (line === "consumer 64" && takes.key) screen = homeFrom(screen)
       if (line === "flick 0 -1000 40" && takes.flick && screen !== "spotlight") screen = homeFrom(screen)
@@ -65,7 +70,7 @@ function phone(screen: Screen, takes: { key?: boolean; flick?: boolean; edge?: b
       if (line.startsWith("flick ") && line.endsWith(" 20") && takes.edge && screen === "icon") screen = "settings"
       if (line === "key cmd+[" && screen === "general") screen = "settings"
       if (line === "key cmd+space" && screen === "home" && takes.spotlight !== false) screen = "spotlight"
-    },
+    } },
     point: async () => {},
     tapAt: async (x: number, y: number) => {
       log.taps.push([x, y])

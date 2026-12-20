@@ -606,16 +606,16 @@ export class RadioView {
   }
 
   /** Send one input report to this phone; an InputError when it does not take it. */
-  async report(report: 1 | 2 | 3, data: Uint8Array, signal?: AbortSignal): Promise<void> {
+  async report(report: 1 | 2 | 3, data: Uint8Array, guard?: () => void): Promise<void> {
     const owner = this.phone.owner()
     let to = this.status.phone
     if (!to) {
       const started = Date.now()
-      to = await this.radio.back(owner, this.backMs, signal)
+      to = await this.radio.back(owner, this.backMs)
       this.waitedMs += Date.now() - started
     }
-    // The command can be stopped while waiting for the phone to reconnect.
-    signal?.throwIfAborted()
+    // A queued command can expire while the phone reconnects.
+    guard?.()
     return this.radio.report(to, report, data, owner)
   }
 
