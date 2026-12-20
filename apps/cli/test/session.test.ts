@@ -278,3 +278,42 @@ test("choosing email while waiting opens the same sign-in without starting a sec
   expect(starts).toBe(1)
   expect(opened).toEqual([url, url + "&method=email"])
 })
+
+test("stopping the welcome screen while choosing a login method never opens a late browser", async () => {
+  const opened: string[] = []
+  const api = {
+    post: async () => ({ state: "waiting", attempt: 7, url: "https://manina.ai/cli/login" }),
+    get: async () => ({ state: "waiting" }),
+  } as unknown as Connection
+  const session = new Session(api, {
+    version: "test", signInMs: 5, open: (url) => void opened.push(url),
+    preferEmail: async () => { await Bun.sleep(30); return true },
+  })
+  const job = session.signIn()
+  await Bun.sleep(5)
+  session.hideConnect()
+  await job
+  expect(opened).toEqual([])
+})
+
+test("email selected during a slow check takes over the original attempt", async () => {
+  const url = "https://manina.ai/cli/login?port=1234&state=test&kinds=firebase,manina&from=cli"
+  const opened: string[] = []
+  let starts = 0
+  const api = {
+    post: async () => ({ state: "waiting", attempt: ++starts, url }),
+    get: async () => ({ state: "waiting" }),
+  } as unknown as Connection
+  const session = new Session(api, {
+    version: "test", signInMs: 5, open: (page) => void opened.push(page),
+    preferEmail: (_, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve(false))),
+  })
+  const job = session.signIn()
+  await Bun.sleep(5)
+  await session.submit("/login --email")
+  await Bun.sleep(5)
+  session.hideConnect()
+  await job
+  expect(starts).toBe(1)
+  expect(opened).toEqual([url + "&method=email"])
+})

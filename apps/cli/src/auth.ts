@@ -1,6 +1,7 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import { credit, emailSignInUrl, type Connection } from "@manina/client"
 import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
+import { preferEmail } from "./login-route.ts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
@@ -91,23 +92,29 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (manina && a.flag("no-browser") && !process.stderr.isTTY) throw new UsageError("Run manina login --no-browser in a terminal on this computer to see the private link")
       const path = `/auth/${encodeURIComponent(provider.id)}/login`
       const started = await api.post<SignIn & { state: "waiting" }>(path, { env: a.value("env"), device })
-      const url = a.flag("email") ? emailSignInUrl(started.url) : started.url
-      if (started.code) out.need(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
-      else if (!manina) out.need(`Sign in at:\n  ${url}`)
-      else if (process.stderr.isTTY) out.need(`Open on the computer running Manina and choose Allow. Keep this link private.\n  ${url}`)
-      if (!a.flag("no-browser") && !device) openBrowser(url)
-      if (manina) {
-        out.say("Waiting up to 10 minutes for the browser. If the page fails, check your connection and reload it.")
-        if (!a.flag("email")) out.say("For email, press Ctrl-C and run manina login --email.")
-      } else out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
-      // Ctrl-C: the server stops waiting too, and lets go of the port the browser was to come back to.
-      let stopped = false
-      const stop = () => void (stopped = true)
+      const stopped = new AbortController()
+      const stop = () => stopped.abort()
       process.once("SIGINT", stop)
       try {
+        const automatic = manina && !a.flag("email") && await preferEmail(started.url, stopped.signal)
+        if (stopped.signal.aborted) {
+          await api.delete(`${path}?attempt=${started.attempt}`, AbortSignal.timeout(3000)).catch(() => {})
+          throw new Cancelled()
+        }
+        const email = automatic || a.flag("email")
+        const url = email ? emailSignInUrl(started.url) : started.url
+        if (automatic) out.say("Switched to email sign-in automatically. You can choose Google on the page.")
+        if (started.code) out.need(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
+        else if (!manina) out.need(`Sign in at:\n  ${url}`)
+        else if (process.stderr.isTTY) out.need(`Open on the computer running Manina and choose Allow. Keep this link private.\n  ${url}`)
+        if (!a.flag("no-browser") && !device) openBrowser(url)
+        if (manina) {
+          out.say("Waiting up to 10 minutes for the browser. If the page fails, check your connection and reload it.")
+          if (!email) out.say("For email, press Ctrl-C and run manina login --email.")
+        } else out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
         for (;;) {
           await Bun.sleep(1000)
-          if (stopped) {
+          if (stopped.signal.aborted) {
             await api.delete(`${path}?attempt=${started.attempt}`).catch(() => {})
             throw new Cancelled()
           }

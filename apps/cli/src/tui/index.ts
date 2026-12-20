@@ -10,6 +10,7 @@
 import { Container, ProcessTerminal, ScrollView, TuiAltScreen, truncateToWidth, visibleWidth, VStack, type Component } from "@earendil-works/pi-tui"
 import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { VERSION } from "@manina/core"
+import { preferEmail } from "../login-route.ts"
 import { auth, Cancelled } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
 import { systemWords } from "../feedback.ts"
@@ -73,9 +74,10 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
     const head = `    ${mark} ${dim(String(n))}  ${style(beside ? name.padEnd(22) : name)}`
     return !more ? [head.trimEnd()] : beside ? wrap(more, width, head, under) : [head, ...wrap(more, width, under, under)]
   }
-  const rows = [`  ${bold("Welcome to Manina")}${dim(`   step ${at} of 3 · ${signIn?.url ? "esc stops waiting" : "esc hides this"}`)}`, ""]
+  const rows = [`  ${bold("Welcome to Manina")}${dim(`   step ${at} of 3 · ${signIn?.url || signIn?.choosing ? "esc stops waiting" : "esc hides this"}`)}`, ""]
 
   if (!signIn) rows.push(...step(1, "Sign in", dim([view.guide?.email ?? "signed in", view.guide?.money].filter(Boolean).join(" · "))))
+  else if (signIn.choosing) rows.push(...step(1, "Sign in", dim("checking sign-in options…")))
   else if (signIn.url) rows.push(...step(1, "Sign in", dim("waiting for you in the browser: sign in and allow this computer")))
   else rows.push(...step(1, "Sign in", `press ${bold(inverse(" enter "))}${dim("  the sign-in page opens in your browser")}`))
   if (signIn?.url) {
@@ -275,6 +277,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   const session = new Session(api, {
     version: VERSION,
     os: systemWords(),
+    preferEmail,
     open,
     diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),
     // A provider's sign-in asks its own questions, in the terminal as the command does.

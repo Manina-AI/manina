@@ -52,6 +52,10 @@ would replace that server and end its task.
 
 ## Signing in by email
 
+For Manina sign-in, the terminal checks the site's preference and whether it can reach Google and Firebase.
+It sends no sign-in details with these checks. If the site prefers email or the providers do not respond
+within 1.5 seconds, the email form opens automatically. You can switch back to Google on the page.
+
 Run `manina login --email` to open the email form. In the welcome screen, type `/login --email` even while
 waiting for the browser. This reuses the same sign-in attempt. If the site shows its usual choices, select
 email there. Enter your details only on the site and choose Allow. Check the result in Manina.

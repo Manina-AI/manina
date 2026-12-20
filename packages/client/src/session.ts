@@ -97,6 +97,7 @@ export function emailSignInUrl(url: string): string {
 
 /** The step to sign in to Manina, while it is shown: when nothing is connected yet, or after /login. */
 export interface SigningIn {
+  choosing?: boolean
   /** The sign-in page, once it was asked for: from then on it is waited on. */
   url?: string
   /** The page was opened in the person's browser from here; when not, the address is theirs to open. */
@@ -153,6 +154,7 @@ export interface SessionOptions {
   diagnose?: (problem: string | undefined, note: (text: string) => void, phone?: string) => Promise<string>
   /** How often a sign-in that is waited on is asked about, in ms. */
   signInMs?: number
+  preferEmail?: (url: string, signal: AbortSignal) => Promise<boolean>
 }
 
 /** What /help says: what to type, and what it does. The rows marked `terminal` do nothing in a browser. */
@@ -222,6 +224,7 @@ export class Session {
   private opened = new Set<string>()
   /** The sign-in that is waited on: the server's number for it. */
   private signingIn?: number
+  private choosing?: AbortController
   /** How often the window to pair was opened again by itself since the steps were shown, and whether it is being now. */
   private reopened = 0
   private reopening = false
@@ -316,6 +319,10 @@ export class Session {
    * what comes next follows by itself (the steps to connect a phone).
    */
   async signIn(email = false): Promise<void> {
+    if (this.choosing) {
+      if (email) this.choosing.abort()
+      return
+    }
     const current = this.view.signIn?.url
     if (current) {
       // Choosing email while the browser is open keeps the same callback and poll.
@@ -323,9 +330,27 @@ export class Session {
       return
     }
     await this.attempt(async () => {
-      const started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
-      this.signingIn = started.attempt
-      this.openSignIn(email ? emailSignInUrl(started.url) : started.url)
+      const choice = new AbortController()
+      this.choosing = choice
+      this.set({ signIn: { choosing: true }, guide: this.view.guide ?? {} })
+      let started: Extract<SignIn, { state: "waiting" }>
+      try {
+        started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
+        if (choice !== this.choosing) {
+          void this.api.delete?.(`/auth/manina/login?attempt=${started.attempt}`).catch(() => {})
+          return
+        }
+        this.signingIn = started.attempt
+        const automatic = !email && !choice.signal.aborted && await this.options.preferEmail?.(started.url, choice.signal)
+        if (choice !== this.choosing) return
+        if (automatic && !choice.signal.aborted) this.say("info", "Switched to email sign-in automatically. You can choose Google on the page.")
+        this.openSignIn(email || automatic || choice.signal.aborted ? emailSignInUrl(started.url) : started.url)
+      } finally {
+        if (choice === this.choosing) {
+          this.choosing = undefined
+          if (this.view.signIn?.choosing) this.set({ signIn: {} })
+        }
+      }
       const path = `/auth/manina/login?attempt=${started.attempt}`
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
@@ -356,6 +381,8 @@ export class Session {
 
   /** Wait for the sign-in no longer: the server lets go of what it held for it. */
   private stopSignIn(): void {
+    this.choosing?.abort()
+    this.choosing = undefined
     const attempt = this.signingIn
     this.signingIn = undefined
     if (attempt !== undefined) void this.api.delete?.(`/auth/manina/login?attempt=${attempt}`).catch(() => {})
@@ -369,7 +396,7 @@ export class Session {
       this.phones(await this.api.get<DeviceList>("/devices"))
       // Signed in elsewhere meanwhile (`manina login`, the page): the step goes, and what comes next follows.
       // A sign-in waited on here says so itself.
-      const idle = () => this.view.signIn && !this.view.signIn.url
+      const idle = () => this.view.signIn && !this.choosing && !this.view.signIn.url
       if (idle() && canRun(await this.api.get<AuthState>("/auth")) && idle()) {
         this.set({ signIn: undefined })
         await this.refresh()
@@ -442,7 +469,7 @@ export class Session {
     if (this.view.signIn) {
       this.stopSignIn()
       // Waiting for the browser: Esc stops that, as the line says, and the steps stay; a second Esc hides them.
-      if (this.view.signIn.url) return this.set({ signIn: {} })
+      if (this.view.signIn.url || this.view.signIn.choosing) return this.set({ signIn: {} })
       return this.set({ signIn: undefined, guide: undefined })
     }
     if (!this.view.connect) return this.view.guide ? this.set({ guide: undefined }) : undefined

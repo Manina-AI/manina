@@ -14,6 +14,8 @@
 - If saving iPhone settings fails, the next task uses the last saved pointer travel and Home gesture.
 - The browser now sends you back to Manina to check the result of signing in. Verification waits up to 20 seconds.
 - Use `manina login --email` or type `/login --email` on the welcome screen to open the email form.
+- Manina sign-in opens the email form automatically when the site recommends it or Google is unreachable.
+  Use `manina login --email` or type `/login --email` on the welcome screen to open the email form.
   The private Manina sign-in link is shown only in a terminal.
 
 ## 0.2.29 · 2026-12-19
