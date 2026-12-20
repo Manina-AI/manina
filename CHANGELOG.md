@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.2.33 · 2026-12-21
+
+- On a Mac, an iPhone's pointer moves across in fewer, larger steps, and an aim takes about 0.2 s less. On our test
+  iPhone 13 Pro, a Calculator key took 0.54 s to aim at instead of 0.88 s, and a tap step about 1.0 s instead of 1.4 s.
+  What the mirrored screen shows is still corrected in small steps, as before.
+- An iPhone's pointer travel is no longer measured again (about 24 s) when taps land only a little off: three in a
+  row must be off by a tenth of their move too.
+
 ## 0.2.32 · 2026-12-21
 
 - An iPhone's pointer gets to the place to tap about 0.3 s sooner: each look at the mirrored screen while aiming
