@@ -1137,9 +1137,13 @@ export class IPhone implements Device {
     if (this.mirroring && this.session === session) return picture
   }
 
+  /**
+   * A picture's gray pixels. Through a PNG left uncompressed: the same pixels, and on our test 13 Pro's full picture 5 ms
+   * instead of 78 (four looks of an aim took 0.3 s of its 1 s).
+   */
   private async gray(picture: Uint8Array, thumb = false): Promise<Gray> {
     const image = new Bun.Image(picture)
-    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
+    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png({ compressionLevel: 0 }).bytes())
   }
 
   /**
@@ -1458,15 +1462,20 @@ export class IPhone implements Device {
       // sent it past the place by about as far. On a Mac too: on our test 13 Pro, a long move's last 0.3 to 0.6 s still
       // showed after it was sent, and a correction from there toward a tab at the bottom put the pointer half off the
       // screen's bottom edge, where it was not seen and the click went (Clock's Alarms tab, 6 hits in 10). Looked at
-      // again until two new pictures agree, or three in a row show no pointer, four new ones at most. The same picture
-      // again is no new look: once none came for longer than the lag, nothing moves (the pointer moving brings new
-      // ones). Asked every 100 ms, 12 times at most.
+      // again until two new pictures agree, or three in a row show no pointer for 0.2 s, four new ones and 0.4 s at
+      // most. The same picture again is no new look: once none came for longer than the lag, nothing moves (the pointer
+      // moving brings new ones). Asked every 100 ms, 12 times at most.
+      // In time as well as in pictures: once a look took 5 ms instead of 80 (`gray`), three pictures without the pointer
+      // came within 70 ms on our test 13 Pro, while it was still landing on a key that lights up under it, and four aims
+      // in 25 ended with the pointer not seen.
       const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
       // Not settled by then (the pictures still changing): nothing is clicked or corrected from what they show.
       // A pointer seen on the place, on a picture taken longer than the lag after the move, has stopped there: no
       // other picture is waited for (about 0.3 s). One seen elsewhere is looked at again before anything is corrected.
+      const looking = Date.now()
       let [since, looks, unseen, settled] = [Date.now(), 0, seen || anywhere ? 0 : 1, arrived(seen)]
-      for (let asked = 0; !settled && looks < 4 && asked * (frameMs / 2) < 1200; asked++) {
+      let unseenSince = unseen ? looking : 0
+      for (let asked = 0; !settled && (looks < 4 || Date.now() - looking < 400) && asked * (frameMs / 2) < 1200; asked++) {
         await Bun.sleep(frameMs / 2)
         signal?.throwIfAborted()
         const nextFrame = await this.frame()
@@ -1483,8 +1492,9 @@ export class IPhone implements Device {
         const [a, b] = [seen ?? anywhere, there.seen ?? there.anywhere]
         const agree = Boolean(a && b && Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2)
         unseen = b ? 0 : unseen + 1
+        unseenSince = b ? 0 : unseenSince || Date.now()
         ;[frame, after, seen, anywhere, elsewhere, since] = [nextFrame, next, there.seen, there.anywhere, there.elsewhere, Date.now()]
-        if (agree || unseen >= 3 || arrived(seen)) {
+        if (agree || (unseen >= 3 && Date.now() - unseenSince >= 200) || arrived(seen)) {
           settled = true
           break
         }

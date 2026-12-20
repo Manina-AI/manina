@@ -50,7 +50,7 @@ export function uploadSize(frameWidth: number, frameHeight: number): [width: num
 
 /** The small gray picture a Shot keeps, of a frame alone: for a second look a moment later, without the upload. */
 export async function frameThumb(frame: Uint8Array): Promise<Gray> {
-  return grayFromPng(await new Bun.Image(frame).resize(THUMB_W, THUMB_H, { fit: "fill" }).png().bytes())
+  return grayFromPng(await new Bun.Image(frame).resize(THUMB_W, THUMB_H, { fit: "fill" }).png({ compressionLevel: 0 }).bytes())
 }
 
 /** Map a point in the upload to device pixels. */

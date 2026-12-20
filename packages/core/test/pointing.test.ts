@@ -125,6 +125,7 @@ async function aimed(
   confirmed: { signal?: AbortSignal; check?: (frame: Uint8Array) => Promise<void>; onInput?: (line: string) => void } = {},
   pictureLag = 100,
   late = pictureLag > 100,
+  fps?: number,
 ) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
@@ -137,6 +138,7 @@ async function aimed(
       confirmed.onInput?.(line)
     },
     pictureLag,
+    ...(fps ? { fps } : {}),
     // a late picture is looked at again only when it is a new one
     frame: async () => (late ? Uint8Array.of(sent.length, looks.length) : blank),
     gray: async () => {
@@ -195,6 +197,13 @@ test("on a Mac, a pointer short of a place at the bottom is neither corrected fr
   // Stopped just outside the square searched near the place, its disc reaching into it: corrected onto the place.
   const short = await aimed([[240, 445], [240, 520]], true)
   expect([short.aim, short.sent.at(-1)]).toEqual([{ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
+}, 10_000)
+
+test("on a Mac's 30 pictures a second, three quick pictures without the pointer do not end the look while it lands", async () => {
+  // As on our test 13 Pro: the first pictures after the move show no pointer (it lands on a key that lights up under
+  // it), and the one 50 ms later shows it on the place. Found there and clicked, not "not seen".
+  const landing = await aimed([undefined, undefined, undefined, [240, 520], [240, 520]], false, screen([HOME]), {}, 100, true, 30)
+  expect([landing.aim, landing.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
 }, 10_000)
 
 test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {
