@@ -1565,7 +1565,8 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   let asked = 0
   device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), page++)
   const actor: Actor = { id: "a", act: async () => (++asked === 2 && page++, script.shift()!), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const result = await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 })
+  process.env.MANINA_EARLY_SETTLE = "1"
+  const result = await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 }).finally(() => delete process.env.MANINA_EARLY_SETTLE)
   expect(did).toEqual(["tap 100 800", "tap 200 600"])
   expect(early).toEqual([true, false, true])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])

@@ -1242,7 +1242,10 @@ class Loop {
           keypad = keypadKey(lines[tap.at] ?? "") && keypadKey(lines[ahead.next] ?? "")
         }
         // Taken as settled as soon as the screen changed and stood still: not again right after such a picture moved.
-        const early = !this.lateMove && process.env.MANINA_EARLY_SETTLE !== "0"
+        // On by default on Android (measured on our test Mi Note); on an iPhone only with MANINA_EARLY_SETTLE=1 until
+        // it is measured there.
+        const asked = process.env.MANINA_EARLY_SETTLE
+        const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
         this.lateMove = false
         this.earlyShot = (await this.device.settle(SETTLE_MS, this.o.signal, keypad, early)) === true
       } else await Bun.sleep(SETTLE_MS)

@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- After an action, the next step starts as soon as the screen has changed and held still: about 0.13 s later on an
-  iPhone mirrored to a Mac (it waited 0.5 s or more) and 0.15 s on Android with its video stream (0.25 s). If the screen
-  moves again before the model's answer is acted on, the answer is dropped and the screen is read again after the full
-  wait. `MANINA_EARLY_SETTLE=0` turns this off.
+- On Android with its video stream, the next step starts 0.15 s after the screen has changed and held still, instead
+  of 0.25 s. If the screen moves again before the model's answer is acted on, the answer is dropped and the screen is
+  read again after the full wait. `MANINA_EARLY_SETTLE=0` turns this off; `MANINA_EARLY_SETTLE=1` also turns it on for
+  an iPhone (about 0.13 s on a Mac instead of 0.5 s or more), which is not yet the default.
 
 ## 0.2.30 · 2026-12-20
 
