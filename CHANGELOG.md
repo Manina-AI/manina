@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.37 · 2026-12-21
+
 - Android with ADBKeyBoard: typing is faster. On our test Mi Note (Android 6), a text took 5.3 s with Sogou as the
   keyboard and now 1.7 s; with ADBKeyBoard as the keyboard, 2.6 s and now 0.17 s. The keyboard in use is read in a
   tenth of a second, ADBKeyBoard is chosen only when it is not already, the text goes as keys through it, and the
