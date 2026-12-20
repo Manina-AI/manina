@@ -206,6 +206,26 @@ test("on a Mac's 30 pictures a second, three quick pictures without the pointer 
   expect([landing.aim, landing.sent.at(-1)]).toEqual([{ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
 }, 10_000)
 
+test("the travel is measured again after first aims off by a fifth tap after tap, not after aims a few percent off", async () => {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  // Each tap aims at (240, 520) from home, about 500 pixels down: its first look shows the pointer at `at`, the
+  // correction's look on the place.
+  const drifted = async (landings: [number, number][]) => {
+    const phone = Object.create(IPhone.prototype) as Record<string, unknown> & { tapAt(x: number, y: number): Promise<void> }
+    const looks: Gray[] = []
+    Object.assign(phone, { aim: { corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 }, drifted: false, input: async () => {}, pictureLag: 100, frame: async () => blank, gray: async () => looks.shift()! })
+    for (const at of landings) {
+      looks.push(screen([HOME]), screen([[...at, 21]]), screen([[240, 520, 21]]))
+      phone.lastAt = undefined
+      await phone.tapAt(500, 500)
+    }
+    return phone.drifted
+  }
+  expect(await drifted([[240, 420], [240, 420], [240, 420]])).toBe(true)
+  // 25 pixels short: as many units as before counted as far, but a twentieth of the move.
+  expect(await drifted([[240, 495], [240, 495], [240, 495]])).toBe(false)
+}, 10_000)
+
 test("a tap that must land on its place clicks only once a look sees the pointer there", async () => {
   // The mirrored picture does not change at all (another device's pointer, or a frozen picture): no click.
   const frozen = await aimed([undefined], true, screen())

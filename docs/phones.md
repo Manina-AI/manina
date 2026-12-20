@@ -370,7 +370,8 @@ runs on two phones go at once and two on one phone do not.
   place, on a Mac and a PC alike, and else taps nothing (`pointer_unseen`, with the command to measure it). `manina iphone pointer
   NAME default` drops what was set and measured, so it is measured again; `manina iphone pointer NAME measure`
   measures now and says the first-aim error at the four places before and after. Three first aims in a row 20 units
-  or more off (the tracking speed changed) measure a measured or default travel again at the next command. A model
+  or more off, and a tenth of their move or more (the tracking speed changed), measure a measured or default travel
+  again at the next command; less is the pointer's own spread, which a correction takes up. A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
 - **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
   On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring

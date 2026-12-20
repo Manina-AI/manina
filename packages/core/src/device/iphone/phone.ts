@@ -189,8 +189,12 @@ const CALIBRATE_TRIES = 3
 const APPROXIMATE_UNITS = 3 * FIT_UNITS
 /** Rounds of four aims a measurement makes at most: the first with the travel in use, each next with the fit so far. */
 const MEASURE_ROUNDS = 4
-/** Units the first aim may land off before a tap counts as far off; this many far off in a row measure it again. */
+/**
+ * Units the first aim may land off before a tap counts as far off, and at least this share of the move; this many far
+ * off in a row measure it again.
+ */
 const FAR_UNITS = 20
+const FAR_SHARE = 0.1
 const FAR_IN_A_ROW = 3
 
 /** Whether three numbers can be a pointer's travel: x0 within the width, and the width and height a screen's. */
@@ -1502,9 +1506,11 @@ export class IPhone implements Device {
       if (!settled) [seen, anywhere] = [undefined, undefined]
       if (round === 0 && settled) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
-        // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`).
+        // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`). Far is a tenth of
+        // the move too: on our test 13 Pro a long move landed up to a tenth short or past by itself, and a measurement
+        // (24 s) every few dozen taps came out off by as much, while the correction this costs takes 0.15 s.
         const first = seen ?? anywhere ?? pointerAnywhere(before, after, from).at
-        const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= FAR_UNITS
+        const far = first && Math.max(Math.abs(((x - first[0]) * width) / 1000), Math.abs(((y - first[1]) * height) / 1000)) >= Math.max(FAR_UNITS, FAR_SHARE * Math.hypot(move[0]!, move[1]!))
         this.farAims = far ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
