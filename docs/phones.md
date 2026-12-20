@@ -128,10 +128,12 @@ How an Android phone is driven, on any computer:
 - **Touches.** Where `/dev/uhid` is writable by adb's shell (the Note 11 and the emulator; not the Mi Note), the phone gets a touch screen and a
   Home/Back key device of its own, through scrcpy's UHID messages: taps arrive from a touch screen, like a
   finger's, with no injected events. Otherwise scrcpy injects them; without a stream, `input`.
-- **Text.** With ADBKeyBoard on the phone, by its broadcast: it is made the keyboard for that moment (enabled first
-  only if it cannot be chosen as it is) and the phone's own keyboard put back in the same shell (*tried* on the Mi
-  Note with Sogou, whose candidate bar kept letters sent as keys and left the field empty; a text then takes about
-  5 s there, as each of `settings`, `ime` and `am` takes a second to start on Android 6). Without it, ASCII goes
+- **Text.** With ADBKeyBoard on the phone, through it: it is made the keyboard for that moment only when another
+  is in use (read with `dumpsys`, 0.1 s, where `settings` takes a second on Android 6), and enabled only if it cannot
+  be chosen as it is. ASCII then goes as keys over the stream, which ADBKeyBoard passes on; anything else is pasted
+  (Android 7+) or broadcast. The phone's own keyboard is put back afterwards without the step waiting for it, before
+  the next text or when the phone is let go (*tried* on the Mi Note with Sogou, whose candidate bar kept letters sent
+  as keys and left the field empty: a text takes 1.7 s there with Sogou in use, 0.17 s with ADBKeyBoard in use). Without it, ASCII goes
   through scrcpy's text message unless the keyboard is one that composes (Sogou, Baidu, Gboard, ...); anything else,
   or anything with such a keyboard, is pasted (Android 7+) and the clipboard put back (*read*, not tried with a
   pinyin keyboard on Android 7+). Android 6 and earlier without ADBKeyBoard type ASCII only, and refuse to with such

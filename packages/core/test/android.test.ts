@@ -70,7 +70,8 @@ test("without a stream, taps, swipes, drags and ASCII text go through `input`", 
     "-s abc123 shell input tap 10 20",
     "-s abc123 shell input swipe 10 20 10 20 800",
     "-s abc123 shell input swipe 500 1560 500 460 320",
-    "-s abc123 shell ime list -a -s",
+    "-s abc123 shell dumpsys package com.android.adbkeyboard | grep -m1 versionName",
+    "-s abc123 shell dumpsys input_method | grep -m1 mCurMethodId",
     "-s abc123 shell settings get secure default_input_method",
     "-s abc123 shell input text a%sb\\$c",
     // A drag is a swipe as slow as its hold and its move: what it presses comes along.
@@ -93,18 +94,19 @@ test("a stream that sends no picture is let go, and the next looks are screensho
 })
 
 // On our Mi Note with Sogou as its keyboard, typed letters stayed in the candidate bar and the field stayed empty.
-test("with a pinyin keyboard, text is committed by ADBKeyBoard and the keyboard put back, or pasted without it", async () => {
-  const sogou = "com.sohu.inputmethod.sogou.xiaomi/.SogouIME\n"
+test("with a pinyin keyboard, ADBKeyBoard takes the keys and the keyboard is put back after, or the text is pasted without it", async () => {
+  const sogou = "com.sohu.inputmethod.sogou.xiaomi/.SogouIME"
   const withIt = link()
-  const { run, calls } = fake(one, { "ime list": "com.android.adbkeyboard/.AdbIME\n", "sdk": "23\n" })
-  await (await openAndroid("", run, undefined, withIt.connect)).type("brightness")
-  const script = calls.find((call) => call.includes("ADB_INPUT_B64"))!
-  expect(script).toContain(Buffer.from("brightness").toString("base64"))
-  expect(script).toContain(`ime set "$b"`)
-  expect(withIt.types()).not.toContain(message.text("x")[0])
-  const without = link()
-  const phone = await openAndroid("", fake(one, { "default_input_method": sogou, "sdk": "30\n" }).run, undefined, without.connect)
+  const { run, calls } = fake(one, { "versionName": "    versionName=2.0\n", "mCurMethodId": `  mCurMethodId=${sogou}\n`, "ime set": "Input method com.android.adbkeyboard/.AdbIME selected\n", "sdk": "23\n" })
+  const phone = await openAndroid("", run, undefined, withIt.connect)
   await phone.type("brightness")
+  expect(withIt.types()).toContain(message.text("x")[0])
+  expect(calls.some((call) => call.includes("ime set com.android.adbkeyboard/.AdbIME"))).toBe(true)
+  await Bun.sleep(400)
+  expect(calls.at(-1)).toContain(`ime set ${sogou}`)
+  const without = link()
+  const other = await openAndroid("", fake(one, { "mCurMethodId": `  mCurMethodId=${sogou}\n`, "sdk": "30\n" }).run, undefined, without.connect)
+  await other.type("brightness")
   expect(without.sent.map(String)).toContain("\x09true:brightness")
 })
 

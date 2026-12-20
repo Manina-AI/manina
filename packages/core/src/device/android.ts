@@ -247,6 +247,8 @@ class Android implements Device {
   private size?: [number, number]
   private sdk?: number
   private adbIme?: Promise<boolean>
+  /** The person's keyboard being put back after a text typed with ADBKeyBoard. */
+  private restoring?: Promise<void>
 
   constructor(private serial: string, private model: string, private run: Adb, private connect?: Connect) {}
 
@@ -495,15 +497,17 @@ class Android implements Device {
 
   /**
    * A Chinese keyboard (pinyin and the like) takes typed letters into its candidate bar and leaves the field empty
-   * (reproduced on our Mi Note with Sogou as its keyboard). So text is typed by ADBKeyBoard when the phone has it,
+   * (reproduced on our Mi Note with Sogou as its keyboard). So text is typed with ADBKeyBoard when the phone has it,
    * which commits it straight into the field; without it, such a keyboard gets the text pasted (Android 7+).
    */
   async type(text: string, signal?: AbortSignal) {
     if (!text) return
-    if (await this.hasAdbKeyboard(signal)) return this.adbKeyboard(text)
+    // A keyboard still being put back from the text before is let finish first: it is read below.
+    await this.restoring
     const ascii = /^[\x20-\x7e]+$/.test(text)
     const link = await this.stream()
-    const composing = ascii && COMPOSING.test(await this.shell(["settings", "get", "secure", "default_input_method"], signal).catch(() => ""))
+    if (await this.hasAdbKeyboard(signal)) return this.withAdbKeyboard(text, ascii, link, signal)
+    const composing = ascii && COMPOSING.test(await this.keyboardNow(signal))
     if (link && ascii && !composing) {
       for (let at = 0; at < text.length; at += 300) link.send(message.text(text.slice(at, at + 300)))
       return this.refused(link)
@@ -518,9 +522,20 @@ class Android implements Device {
     throw coded(new Error(`typing non-ASCII text on Android 6 and earlier ${NEEDS_ADB_KEYBOARD}`), "helper_missing", "android.adb")
   }
 
+  /**
+   * The keyboard in use. `dumpsys` is a program of the phone's own, about 0.1 s on our Mi Note, where `settings`
+   * starts a Java process and takes a second.
+   */
+  private async keyboardNow(signal?: AbortSignal): Promise<string> {
+    const out = await this.shell(["dumpsys input_method | grep -m1 mCurMethodId"], signal).catch(() => "")
+    const id = /mCurMethodId=(\S+)/.exec(out)?.[1]
+    if (id && id !== "null") return id
+    return (await this.shell(["settings", "get", "secure", "default_input_method"], signal).catch(() => "")).trim()
+  }
+
   /** Whether ADBKeyBoard is on the phone, enabled or not; asked once. */
   private async hasAdbKeyboard(signal?: AbortSignal): Promise<boolean> {
-    this.adbIme ??= this.shell(["ime", "list", "-a", "-s"], signal).then((out) => out.includes(ADB_KEYBOARD), () => false)
+    this.adbIme ??= this.shell([`dumpsys package ${ADB_KEYBOARD.split("/")[0]} | grep -m1 versionName`], signal).then((out) => out.includes("versionName"), () => false)
     return this.adbIme
   }
 
@@ -535,27 +550,40 @@ class Android implements Device {
   }
 
   /**
-   * One shell for the whole of it: on old phones each of `settings`, `ime` and `am` takes about a second to start,
-   * so the keyboard the person had is read, ADBKeyBoard enabled and used, and that keyboard put back (and ADBKeyBoard
-   * disabled again if it was) in a single round trip. It is not cut short by a stop, so the person's keyboard is
-   * always put back.
+   * ADBKeyBoard is chosen only when another keyboard is in use (`ime` starts a Java process: a second on old phones),
+   * and enabled only if it cannot be chosen as it is. With it in use, ASCII goes over the stream as keys, which it
+   * passes on untouched (60 ms where its broadcast, `am`, took a second); anything else is pasted (Android 7+) or
+   * broadcast. The person's keyboard is put back afterwards without the step waiting for it, and before the next
+   * text is typed or the phone let go; a text that failed puts it back too.
    */
-  private async adbKeyboard(text: string) {
-    const script = [
-      `b=$(settings get secure default_input_method)`,
-      `e=`,
-      // Enabled only when it cannot be chosen as it is: each command is about a second on old phones.
-      `if [ "$b" != ${ADB_KEYBOARD} ]; then case "$(ime set ${ADB_KEYBOARD})" in *selected*) ;; *) e=$(ime enable ${ADB_KEYBOARD}); ime set ${ADB_KEYBOARD} >/dev/null ;; esac; sleep 0.3; fi`,
-      `am broadcast -a ADB_INPUT_B64 --es msg ${Buffer.from(text).toString("base64")} >/dev/null`,
-      `case "$b" in ""|null|${ADB_KEYBOARD}) ;; *) sleep 0.3; ime set "$b" >/dev/null ;; esac`,
-      `case "$e" in *"now enabled"*) ime disable ${ADB_KEYBOARD} >/dev/null ;; esac`,
-      `echo "$e"`,
-    ].join("; ")
-    const said = await this.shell([script])
-    if (/Unknown id|unknown input method/i.test(said)) {
-      this.adbIme = undefined
-      throw coded(new Error(`ADBKeyBoard was not there to type with: type again`), "helper_missing", "android.adb")
+  private async withAdbKeyboard(text: string, ascii: boolean, link: Link | undefined, signal?: AbortSignal) {
+    const before = await this.keyboardNow(signal)
+    let enabled = false
+    if (before !== ADB_KEYBOARD) {
+      // Not cut short by a stop: what it chose is put back below.
+      const said = await this.shell([`s=$(ime set ${ADB_KEYBOARD}); case "$s" in *selected*) ;; *) ime enable ${ADB_KEYBOARD}; ime set ${ADB_KEYBOARD} ;; esac; sleep 0.3`])
+      if (/Unknown id|unknown input method/i.test(said)) {
+        this.adbIme = undefined
+        throw coded(new Error(`ADBKeyBoard was not there to type with: type again`), "helper_missing", "android.adb")
+      }
+      enabled = said.includes("now enabled")
     }
+    try {
+      if (link && ascii) {
+        for (let at = 0; at < text.length; at += 300) link.send(message.text(text.slice(at, at + 300)))
+        await this.refused(link)
+      } else if (link && (await this.sdkLevel(signal)) >= 24) await this.throughClipboard(link, text)
+      else await this.shell([`am broadcast -a ADB_INPUT_B64 --es msg ${Buffer.from(text).toString("base64")} >/dev/null`])
+    } finally {
+      if (before && before !== "null" && before !== ADB_KEYBOARD) this.restoring = this.putBack(before, enabled)
+    }
+  }
+
+  /** The person's keyboard back, once the keys sent have been taken (they go through the keyboard in use). */
+  private async putBack(keyboard: string, disable: boolean) {
+    await Bun.sleep(300)
+    const back = [`ime set ${keyboard} >/dev/null`, ...(disable ? [`ime disable ${ADB_KEYBOARD} >/dev/null`] : [])].join("; ")
+    await this.shell([back]).catch((error: Error) => console.error(`android ${this.serial}: putting the keyboard back failed: ${error.message}`))
   }
 
   /**
@@ -640,6 +668,7 @@ class Android implements Device {
 
   async close() {
     clearTimeout(this.idle)
+    await this.restoring
     const link = this.link && (await this.link)
     this.link = undefined
     await link?.close()
