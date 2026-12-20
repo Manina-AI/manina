@@ -355,7 +355,8 @@ runs on two phones go at once and two on one phone do not.
   (*tried*). (*Tried*: four moves one after another from home, the first way written, failed three times on the 15
   Pro Max as "not on a line"; the single move from home is how the travel was measured by hand on both phones.)
   If the first two pictures differ by more than 1.5% at the same size, the pointer stays at home while Manina
-  checks a fresh pair once. A change in picture size still ends the attempt.
+  checks a fresh pair once. A change in picture size or running out of time before the first aim ends that
+  attempt. Cancellation or a change of mirroring session stops the measurement.
   Nothing is saved from a screen that moves by itself (two looks before must agree, and no look may change more
   than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
   still off. Before a task's first step (`calibrate`), a phone whose travel is still the default measures it on the

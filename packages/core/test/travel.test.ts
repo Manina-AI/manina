@@ -247,6 +247,33 @@ test("when an animation ends during the first look, a task measures the pointer 
   expect(close(raw().measured, X, 3)).toBe(true)
 })
 
+test.each(["timeout", "cancel", "session", "resize", "motion"])("a failed stillness recheck never aims or saves a travel (%s)", async (cause) => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent, state } = phone(X, "moving")
+  const stop = new AbortController()
+  const { gray } = fake as unknown as { gray(): Promise<Gray> }
+  let looks = 0
+  Object.assign(fake, {
+    home: async () => { looks = 0 },
+    gray: async () => {
+      state.screen = ++looks <= 2 || cause === "motion" ? "moving" : "still"
+      const frame = await gray()
+      if (looks === 4) {
+        if (cause === "timeout") await Bun.sleep(30_001)
+        if (cause === "cancel") stop.abort()
+        if (cause === "session") Object.assign(fake, { session: 2 })
+        if (cause === "resize") return { ...frame, height: frame.height - 1 }
+      }
+      return frame
+    },
+  })
+  const error = await fake.calibrate(stop.signal).catch((e: unknown) => e)
+  expect(sent.every((line) => line === "home")).toBe(true)
+  expect(raw().measured).toBeUndefined()
+  if (cause === "cancel") expect(error).toBe(stop.signal.reason)
+  else expect(codeOf(error)?.code).toBe(cause === "session" ? "mirroring_lost" : "calibration_failed")
+})
+
 test("before a task, the default travel is measured where the screen is, then once more from the Home Screen, and before every task; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   // A moving screen: measured on the Home Screen at the second try (it is still).

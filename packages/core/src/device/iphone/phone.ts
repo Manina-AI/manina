@@ -1278,7 +1278,7 @@ export class IPhone implements Device {
    * since (`back` sends it home after its swipe).
    */
   async homeFrame(signal?: AbortSignal): Promise<Uint8Array> {
-    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue(signal)
     signal?.throwIfAborted()
     const last = this.lastSeen()
     if (!last) await this.bringHome()
@@ -1332,7 +1332,7 @@ export class IPhone implements Device {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
     const measuring = Date.now()
-    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue(signal)
     if (this.aimTimes) this.aimTimes.measure = Date.now() - measuring
     const [x0, width, height] = this.travel()
     const look = async (frame: Uint8Array) => {
@@ -1658,7 +1658,7 @@ export class IPhone implements Device {
    * the measured or default one landing far off tap after tap (`drifted`). MEASURE_TRIES at most while the server
    * runs. What fails is noted (`manina iphone pointer`), and the command that brought it goes on with the travel it had.
    */
-  private async measureIfDue(): Promise<void> {
+  private async measureIfDue(signal?: AbortSignal): Promise<void> {
     if (this.typing || !this.measurable() || Date.now() < this.measureAgainAt) return
     const { from } = this.travelNow()
     this.measureTries ??= 0
@@ -1669,8 +1669,10 @@ export class IPhone implements Device {
     this.drifted = false
     this.farAims = 0
     try {
-      await this.measure(this.measureBudget)
+      await this.measure(this.measureBudget, signal)
     } catch (error) {
+      signal?.throwIfAborted()
+      if (codeOf(error)?.code === "mirroring_lost") throw error
       calibrationFailed("tap", error, 1, from !== "default")
       const left = MEASURE_TRIES - this.measureTries
       this.measureFailed = true
@@ -1750,7 +1752,7 @@ export class IPhone implements Device {
           homed = true
         }
         try {
-          return { ...(await this.measure(budget)), home: homed }
+          return { ...(await this.measure(budget, signal)), home: homed }
         } catch (error) {
           if (!(error instanceof InputError)) {
             if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had)
@@ -1762,7 +1764,7 @@ export class IPhone implements Device {
       }
     } finally {
       this.calibrating = false
-      if (opened) await this.home(signal).catch(() => {})
+      if (opened && !signal?.aborted && this.measurable()) await this.home(signal).catch(() => {})
     }
     this.measureFailed = true
     this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
@@ -1799,10 +1801,10 @@ export class IPhone implements Device {
    * a screen that moves by itself, looks off the line, a travel no iPhone has, or an aim still off; an InputError
    * says which.
    */
-  private async measure(budget?: number): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+  private async measure(budget?: number, signal?: AbortSignal): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     try {
-      const measured = await this.measureOnce(budget)
+      const measured = await this.measureOnce(budget, signal)
       const { travel, seconds, off, before } = measured
       logLine(`pointer travel measured: ${travel.join(" ")} in ${seconds} s, aims off ${off.join(" ")}${before ? ` (first round with ${before.travel.join(" ")}, off ${before.off.join(" ")})` : ""}`)
       return measured
@@ -1815,10 +1817,18 @@ export class IPhone implements Device {
   }
 
   /** `measure`, without its line in the log. */
-  private async measureOnce(budget = Infinity): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
+  private async measureOnce(budget = Infinity, signal?: AbortSignal): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
     const fail = (why: string, reason: CalibrationReason) => Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason })
+    const session = this.session
+    const timeout = () => fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
+    // A stillness check can exhaust the budget before the first aim. Later rounds can keep a fit already made.
+    const guard = (beforeFirstMove = false) => {
+      signal?.throwIfAborted()
+      if (this.session !== session || !this.measurable()) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
+      if (beforeFirstMove && Date.now() - started >= budget) throw timeout()
+    }
     let travel = [...this.travel()] as Travel
     const first = travel
     const samples: Sample[] = []
@@ -1850,15 +1860,15 @@ export class IPhone implements Device {
       // Made by itself, it does not hold the command up for long (`measureBudget`).
       if (Date.now() - started > budget) {
         if (best) return approximate(best, `stopped after ${Math.round(budget / 1000)} s`)
-        throw fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
+        throw timeout()
       }
-      let aimed = await this.sweep(places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
+      let aimed = await this.sweep(guard, places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
       if (aimed.moving) throw fail(aimed.moving, "screen_moving")
       // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
       // more places are looked at, between the icons, and the ones it shows at are measured with.
       if (round === 0 && places.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
         const more = AIM_MORE.map((_, i) => AIM.length + i)
-        const extra = await this.sweep(more.map((i) => unitsTo(travel, SPOTS[i]!)))
+        const extra = await this.sweep(guard, more.map((i) => unitsTo(travel, SPOTS[i]!)))
         if (extra.moving) throw fail(extra.moving, "screen_moving")
         places = [...places, ...more]
         aimed = { samples: [...aimed.samples, ...extra.samples] }
@@ -1936,12 +1946,15 @@ export class IPhone implements Device {
    * go on). `still`: the screen is first looked at twice with the pointer at home, and must not change between.
    * `moving` says why nothing seen is to be trusted.
    */
-  private async sweep(stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
+  private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
     const settle = this.settleMs ?? 300
+    guard()
     await this.input("home")
     const look = async () => {
       await Bun.sleep(settle)
-      return this.gray(await this.frame())
+      const frame = await this.gray(await this.frame())
+      guard(still)
+      return frame
     }
     let base = await look()
     if (base.width > base.height) return { samples: [], moving: "the screen is turned sideways" }
@@ -1975,10 +1988,12 @@ export class IPhone implements Device {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.input("home")
       await Bun.sleep(this.homeRest())
+      guard(still && i === 0)
       await this.input(`move ${units[0]} ${units[1]} 10`)
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
       await Bun.sleep((settle * 7) / 6)
       const found = await settled()
+      guard()
       // Hovering a large Home Screen widget (Weather, Calendar) highlights >2% of the screen even when the screen
       // itself is still: skip that single stop instead of aborting the whole sweep, and only report MOVING when
       // every stop sees the screen moving.
