@@ -1072,9 +1072,10 @@ class Loop {
       this.spentAtStart = { calibrate: this.device.calibrateMs ?? 0, link: this.device.linkWaitMs ?? 0 }
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       // The sign-in and the connection to the model made ready while the phone goes Home.
-      this.brain.actor.warm?.()
-      await this.fromHome()
-      const ready = await this.calibrated()
+      if (!this.stopped) this.brain.actor.warm?.()
+      const prepared = await this.fromHome()
+      if (prepared && this.stopped) this.end("stopped", "stopped")
+      const ready = prepared && !this.stopped && (await this.calibrated())
       for (let n = 1; ready; n++) {
         if (max > 0 && n - this.free > max) {
           this.end("max_steps", `stopped after ${max} steps without finishing (--max-steps)`)
@@ -1267,9 +1268,9 @@ class Loop {
    * the person's own steps, which may start where the phone is.
    */
 
-  private async fromHome(): Promise<void> {
+  private async fromHome(): Promise<boolean> {
     const app = this.result.planner === "own" ? "" : appFromGoal(this.o.goal)
-    if (!app || this.stopped || homeForbidden(this.o.goal)) return
+    if (!app || this.stopped || homeForbidden(this.o.goal)) return true
     this.note(`the goal opens ${app}: starting from the Home Screen, not from what was left on the screen`)
     try {
       await this.device.home(this.o.signal)
@@ -1278,8 +1279,16 @@ class Loop {
       await this.settle()
       this.opensFirst = app
     } catch (error) {
+      // Do not plan another attempt to open the app after Home recognition failed.
+      const failure = codeOf(error)
+      if (!this.stopped && failure?.code === "ocr_failed" && failure.stage === "iphone.ocr") {
+        this.end("error", (error as Error).message, describeFailure(error, failure))
+        this.o.onError?.(error)
+        return false
+      }
       if (!this.stopped) this.note("couldn't go to the Home Screen first: " + (error as Error).message)
     }
+    return true
   }
 
   /** What the planner said when it found that the run cannot go on (its `NEEDS:` answer). */

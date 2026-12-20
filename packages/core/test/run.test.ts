@@ -646,6 +646,40 @@ test("a goal that begins by opening an app starts from the Home Screen, unless t
   expect([did.filter((d) => d === "home"), asked.includes("replan")]).toEqual([[], true])
 })
 
+test.each(["failed", "cancelled", "pre-cancelled"])("no further actions after a %s Home read", async (mode) => {
+  const { device, did } = phone(false, "iphone")
+  device.frame = async () => png(54, 117)
+  const stop = new AbortController()
+  if (mode === "pre-cancelled") stop.abort()
+  const error = coded(new Error("could not read the picture"), "ocr_failed", "iphone.ocr")
+  device.home = async () => {
+    did.push("home")
+    if (mode === "cancelled") stop.abort()
+    throw error
+  }
+  device.calibrate = async () => void did.push("calibrate")
+  const actor: Actor = {
+    id: "a",
+    warm: () => void did.push("warm"),
+    act: async () => answer({ op: "OPEN", step_text: "Open Clock" }),
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "1. Open Clock" }
+  const errors: unknown[] = []
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, device, {
+    goal: "Open Clock", maxSteps: 1, signal: stop.signal, onError: (e) => errors.push(e), onStats: (s) => (stats = s),
+  })
+  expect(did).toEqual(mode === "pre-cancelled" ? [] : ["warm", "home"])
+  expect([result.calls?.act, result.calls?.plan, result.steps.length]).toEqual([0, 0, 0])
+  expect(result.status).toBe(mode === "failed" ? "error" : "stopped")
+  expect(errors).toHaveLength(mode === "failed" ? 1 : 0)
+  if (mode === "failed") {
+    expect(errors[0]).toBe(error)
+    expect(stats).toMatchObject({ failure_code: "ocr_failed", failure_stage: "iphone.ocr" })
+  }
+})
+
 test("a planned route to Battery opens Settings for that row even if the plan first suggests scrolling", async () => {
   const { device, did } = phone(true, "iphone")
   const planner: Planner = { id: "p", plan: async () => "1. 打开设置\n2. 向上滑\n3. 点电池" }
