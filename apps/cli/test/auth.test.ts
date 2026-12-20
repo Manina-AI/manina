@@ -1,8 +1,12 @@
-import { expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, test } from "bun:test"
 import type { Connection } from "@manina/client"
 import type { AuthState } from "@manina/contracts"
 import { auth, Cancelled } from "../src/auth.ts"
 import { Output } from "../src/output.ts"
+
+const tty = process.stderr.isTTY
+beforeEach(() => void (process.stderr.isTTY = true))
+afterEach(() => void (process.stderr.isTTY = tty))
 
 const state: AuthState = {
   providers: [
@@ -63,4 +67,22 @@ test("Ctrl-C while the browser sign-in is awaited stops the server's wait and en
     ;[console.log, console.error] = [log, error]
   }
   expect(deleted).toEqual(["/auth/manina/login?attempt=7"])
+})
+
+test("login --email takes no address and only selects the email form for Manina", async () => {
+  const url = "https://manina.ai/cli/login?port=1234&state=test&kinds=firebase,manina&from=cli"
+  const api = {
+    get: async (path: string) => path === "/auth" ? state : { state: "done" },
+    post: async () => ({ state: "waiting", attempt: 1, url }),
+  } as unknown as Connection
+  const pages: string[] = []
+  const out = new Output(false)
+  out.need = (text) => void pages.push(text)
+  out.print = out.say = () => {}
+  await expect(auth(api, out, ["login", "--email", "mine"])).rejects.toThrow()
+  await auth(api, out, ["login", "--email", "--no-browser"])
+  process.stderr.isTTY = false
+  await expect(auth(api, out, ["login", "--email", "--no-browser"])).rejects.toThrow()
+  expect(pages).toHaveLength(1)
+  expect(pages[0]).toContain(url + "&method=email")
 })

@@ -260,3 +260,21 @@ test("manina doctor --ask runs the checks the model names on this computer and e
   expect(sent[2]!.turns[1]).toEqual({ tool: "shell", result: "this version of Manina cannot run that check" })
   expect(notes[0]).toBe("reading the phones")
 })
+
+test("choosing email while waiting opens the same sign-in without starting a second attempt", async () => {
+  const url = "https://manina.ai/cli/login?port=1234&state=test&kinds=firebase,manina&from=cli"
+  let starts = 0
+  const api = {
+    post: async () => ({ state: "waiting", attempt: ++starts, url }),
+    get: async () => ({ state: "waiting" }),
+  } as unknown as Connection
+  const opened: string[] = []
+  const session = new Session(api, { version: "test", signInMs: 5, open: (page) => void opened.push(page) })
+  const waiting = session.signIn()
+  await Bun.sleep(10)
+  await session.submit("/login --email")
+  session.hideConnect()
+  await waiting
+  expect(starts).toBe(1)
+  expect(opened).toEqual([url, url + "&method=email"])
+})

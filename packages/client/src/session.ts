@@ -90,6 +90,11 @@ export interface Connecting {
   note?: string
 }
 
+/** Keep the server's callback parameters intact, including the order of supported session kinds. */
+export function emailSignInUrl(url: string): string {
+  return new URL(url).searchParams.get("method") === "email" ? url : url + (url.includes("?") ? "&" : "?") + "method=email"
+}
+
 /** The step to sign in to Manina, while it is shown: when nothing is connected yet, or after /login. */
 export interface SigningIn {
   /** The sign-in page, once it was asked for: from then on it is waited on. */
@@ -165,7 +170,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["/model [actor|planner MODEL]", "which model looks at the screen, and which plans"],
   ["/model list [PROVIDER]", "the models"],
   ["/auth", "what is connected, and the Manina account's balance"],
-  ["/login", "sign in to Manina: the page opens in your browser"],
+  ["/login [--email]", "sign in to Manina in your browser"],
   ["/login PROVIDER", "connect a model provider of your own", "terminal"],
   ["/intents", "the saved intents"],
   ["/run NAME", "run a saved intent"],
@@ -310,13 +315,17 @@ export class Session {
    * Sign in to the Manina account: its page opens in the browser, and this waits for it there. Once signed in,
    * what comes next follows by itself (the steps to connect a phone).
    */
-  async signIn(): Promise<void> {
-    if (this.view.signIn?.url) return
+  async signIn(email = false): Promise<void> {
+    const current = this.view.signIn?.url
+    if (current) {
+      // Choosing email while the browser is open keeps the same callback and poll.
+      if (email) this.openSignIn(emailSignInUrl(current))
+      return
+    }
     await this.attempt(async () => {
       const started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
-      const opened = this.options.open ? this.options.open(started.url) !== false : false
       this.signingIn = started.attempt
-      this.set({ signIn: { url: started.url, opened }, guide: this.view.guide ?? {} })
+      this.openSignIn(email ? emailSignInUrl(started.url) : started.url)
       const path = `/auth/manina/login?attempt=${started.attempt}`
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
@@ -338,6 +347,11 @@ export class Session {
         return this.lead()
       }
     })
+  }
+
+  private openSignIn(url: string): void {
+    const opened = this.options.open ? this.options.open(url) !== false : false
+    this.set({ signIn: { url, opened }, guide: this.view.guide ?? {} })
   }
 
   /** Wait for the sign-in no longer: the server lets go of what it held for it. */
@@ -493,7 +507,7 @@ export class Session {
     if (line.startsWith("/")) {
       // A command that answers is said first; one that only sets something says nothing, and the view shows the setting.
       const mine = this.commanding.then(() => {
-        this.echo = line
+        this.echo = /^\/login\b/.test(line) ? undefined : line
         return this.attempt(() => this.command(line)).finally(() => (this.echo = undefined))
       })
       this.commanding = mine
@@ -813,6 +827,7 @@ export class Session {
         // The Manina account asks nothing: it is signed in to from here, in a terminal and in a browser alike.
         // It is waited on beside the commands, not in their line: what is typed meanwhile is still answered.
         if (!args.length || args.join(" ") === "manina") return void this.signIn()
+        if (args.join(" ") === "--email") return void this.signIn(true)
         const login = this.options.login
         if (!login || !this.suspend) return this.say("problem", "run `manina login` in a terminal")
         if (this.view.run?.asking) return this.say("problem", "answer the task's question first")

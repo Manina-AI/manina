@@ -1,10 +1,10 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
-import { credit, type Connection } from "@manina/client"
+import { credit, emailSignInUrl, type Connection } from "@manina/client"
 import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
-const USAGE = `manina login [--env live|sandbox] [--no-browser]   the Manina account
+const USAGE = `manina login [--email] [--env live|sandbox] [--no-browser]   the Manina account (--email opens the email form)
 manina login PROVIDER [--key KEY] [--no-browser] [--device]   a model provider of your own (--other: choose one from a list)
     (openai-codex signs in with a ChatGPT account and runs on its Codex allowance; --device: type a code on any device)
 manina login NEW_ID --api URL --model MODEL [--vision] [--anthropic] [--key KEY]   an API of your own
@@ -62,10 +62,11 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
   }
 
   if (sub === "login") {
-    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", "no-browser": true, device: true, other: true }, USAGE)
+    const a = parse(rest, { key: "value", api: "value", model: "value", vision: true, anthropic: true, env: "value", email: true, "no-browser": true, device: true, other: true }, USAGE)
     // With no provider named it is the Manina account; --other, or a flag only other providers take, asks which one instead.
     const other = a.flag("other") || (["key", "api", "model"] as const).some((f) => a.value(f)) || a.flag("vision") || a.flag("anthropic") || a.flag("device")
     let id = a.rest[0]?.toLowerCase() ?? (other ? undefined : "manina")
+    if (a.flag("email") && (other || id !== "manina" || a.rest.length > 1)) throw new UsageError("--email takes no value and only works with the Manina account")
     if (!id) {
       if (!interactive()) throw new UsageError("Pass a provider when running without an interactive terminal:\n" + USAGE)
       const order = (p: Provider) => (POPULAR.indexOf(p.id) + 1 || POPULAR.length + 1)
@@ -87,12 +88,18 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       const manina = provider.id === "manina"
       // A code typed on another device is the provider's way; the Manina account has its own page only.
       const device = a.flag("device") && !manina
+      if (manina && a.flag("no-browser") && !process.stderr.isTTY) throw new UsageError("Run manina login --no-browser in a terminal on this computer to see the private link")
       const path = `/auth/${encodeURIComponent(provider.id)}/login`
       const started = await api.post<SignIn & { state: "waiting" }>(path, { env: a.value("env"), device })
+      const url = a.flag("email") ? emailSignInUrl(started.url) : started.url
       if (started.code) out.need(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
-      else out.need(`${manina ? "Sign in and allow this computer" : "Sign in"} at:\n  ${started.url}`)
-      if (!a.flag("no-browser") && !device) openBrowser(started.url)
-      out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
+      else if (!manina) out.need(`Sign in at:\n  ${url}`)
+      else if (process.stderr.isTTY) out.need(`Open on the computer running Manina and choose Allow. Keep this link private.\n  ${url}`)
+      if (!a.flag("no-browser") && !device) openBrowser(url)
+      if (manina) {
+        out.say("Waiting up to 10 minutes for the browser. If the page fails, check your connection and reload it.")
+        if (!a.flag("email")) out.say("For email, press Ctrl-C and run manina login --email.")
+      } else out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
       // Ctrl-C: the server stops waiting too, and lets go of the port the browser was to come back to.
       let stopped = false
       const stop = () => void (stopped = true)

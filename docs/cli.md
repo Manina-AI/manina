@@ -50,6 +50,18 @@ would replace that server and end its task.
 `manina help` lists the commands in your installed version. To run Manina from source, see
 [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+## Signing in by email
+
+Run `manina login --email` to open the email form. In the welcome screen, type `/login --email` even while
+waiting for the browser. This reuses the same sign-in attempt. If the site shows its usual choices, select
+email there. Enter your details only on the site and choose Allow. Check the result in Manina.
+
+If the browser stays closed, open the private link in a browser on the computer running the Manina server.
+`manina login --no-browser` shows it in a terminal without launching a browser. Never forward the link.
+A browser on another computer cannot reach the local callback. If the page is unavailable, check your
+connection and reload it. Email still needs the site, its verification checks and email delivery.
+After ten minutes without a callback, start again. Esc in the welcome screen or Ctrl-C in the command stops the wait.
+
 ## Pairing an iPhone
 
 On the Mac or the Windows PC, on the same Wi-Fi as the phone, open `manina`. While nothing can run a task (no Manina

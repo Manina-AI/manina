@@ -78,7 +78,11 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
   if (!signIn) rows.push(...step(1, "Sign in", dim([view.guide?.email ?? "signed in", view.guide?.money].filter(Boolean).join(" · "))))
   else if (signIn.url) rows.push(...step(1, "Sign in", dim("waiting for you in the browser: sign in and allow this computer")))
   else rows.push(...step(1, "Sign in", `press ${bold(inverse(" enter "))}${dim("  the sign-in page opens in your browser")}`))
-  if (signIn?.url) rows.push(...wrap(signIn.opened ? dim(signIn.url) : `${signal("turn")("Open this page on this computer:")} ${signIn.url}`, width, "         ", "         "))
+  if (signIn?.url) {
+    rows.push(...wrap("Use a browser on the computer running Manina. If the page fails, check your connection and reload. Keep this link private.", width, "         "))
+    rows.push(...wrap(dim(signIn.url), width, "         "))
+  }
+  if (signIn && !signIn.url?.includes("method=email")) rows.push(...wrap(dim("Use email instead: /login --email"), width, "         "))
   if (signIn?.error) rows.push(...wrap(`${signIn.error}: press enter to try again`, width, under, under, (row) => signal("bad")(row)))
 
   if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("advances automatically")), ...connectRows(connect, width, tick, "         "))

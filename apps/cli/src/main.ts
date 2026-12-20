@@ -41,7 +41,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
                                    not running and opens the page (--no-open only prints its address)
 
-  login                            sign in to the Manina account (opens the browser)
+  login [--email]                  sign in to Manina in your browser (--email opens the email form)
   login PROVIDER | --other         connect a model provider of your own: ChatGPT's Codex (the browser) or an API key
   logout [PROVIDER]                disconnect one
   auth                             what is connected on this computer
