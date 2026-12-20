@@ -17,6 +17,7 @@
 - Manina sign-in opens the email form automatically when the site recommends it or Google is unreachable.
   Use `manina login --email` or type `/login --email` on the welcome screen to open the email form.
   The private Manina sign-in link is shown only in a terminal.
+- Sign-in stops waiting and offers a way to check the account when the Manina server stops answering.
 
 ## 0.2.29 · 2026-12-19
 

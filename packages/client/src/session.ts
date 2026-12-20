@@ -352,17 +352,26 @@ export class Session {
         }
       }
       const path = `/auth/manina/login?attempt=${started.attempt}`
+      let missed = 0
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
         if (this.signingIn !== started.attempt) return
-        // The server is away for a moment: it is asked again.
-        const now = await this.api.get<SignIn>(path).catch(() => undefined)
+        // Allow time for a server restart, but do not wait forever on a broken connection.
+        const poll = new AbortController()
+        const timer = setTimeout(() => poll.abort(), 20_000)
+        const now = await this.api.get<SignIn>(path, poll.signal).catch(() => undefined).finally(() => clearTimeout(timer))
         if (this.signingIn !== started.attempt) return
-        if (now?.state === "error") {
+        if (!now) {
+          if (++missed < 3) continue
+          this.stopSignIn()
+          return this.set({ signIn: { error: "Lost contact with the Manina server. Check /auth before trying again" } })
+        }
+        missed = 0
+        if (now.state === "error") {
           this.signingIn = undefined
           return this.set({ signIn: { error: now.error } })
         }
-        if (now?.state !== "done") continue
+        if (now.state !== "done") continue
         this.signingIn = undefined
         this.set({ signIn: undefined, guide: { email: now.email } })
         await this.refresh()

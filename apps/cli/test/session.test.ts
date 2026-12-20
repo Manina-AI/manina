@@ -317,3 +317,24 @@ test("email selected during a slow check takes over the original attempt", async
   expect(starts).toBe(1)
   expect(opened).toEqual([url + "&method=email"])
 })
+
+test("a lost server ends the sign-in wait and leaves the welcome screen ready to retry", async () => {
+  const stopped: string[] = []
+  let offline = true
+  const api = {
+    post: async () => ({ state: "waiting", attempt: 3, url: "https://manina.ai/cli/login" }),
+    get: async () => {
+      if (offline) throw new Error("disconnected")
+      return { state: "error", error: "stopped" }
+    },
+    delete: async (path: string) => void stopped.push(path),
+  } as unknown as Connection
+  const session = new Session(api, { version: "test", signInMs: 1 })
+  const waiting = session.signIn()
+  await Promise.race([waiting, Bun.sleep(150)])
+  offline = false
+  await waiting
+  expect(stopped).toEqual(["/auth/manina/login?attempt=3"])
+  expect(session.view.signIn?.url).toBeUndefined()
+  expect(session.view.signIn?.error).toBeTruthy()
+})

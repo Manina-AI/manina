@@ -92,13 +92,15 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       if (manina && a.flag("no-browser") && !process.stderr.isTTY) throw new UsageError("Run manina login --no-browser in a terminal on this computer to see the private link")
       const path = `/auth/${encodeURIComponent(provider.id)}/login`
       const started = await api.post<SignIn & { state: "waiting" }>(path, { env: a.value("env"), device })
+      // Ctrl-C: the server stops waiting too, and lets go of the port the browser was to come back to.
+      const poll = `${path}?attempt=${started.attempt}`
       const stopped = new AbortController()
       const stop = () => stopped.abort()
       process.once("SIGINT", stop)
       try {
         const automatic = manina && !a.flag("email") && await preferEmail(started.url, stopped.signal)
         if (stopped.signal.aborted) {
-          await api.delete(`${path}?attempt=${started.attempt}`, AbortSignal.timeout(3000)).catch(() => {})
+          await api.delete(poll, AbortSignal.timeout(3000)).catch(() => {})
           throw new Cancelled()
         }
         const email = automatic || a.flag("email")
@@ -114,15 +116,21 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
         } else out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
         for (;;) {
           await Bun.sleep(1000)
-          if (stopped.signal.aborted) {
-            await api.delete(`${path}?attempt=${started.attempt}`).catch(() => {})
-            throw new Cancelled()
+          let now: SignIn
+          try {
+            stopped.signal.throwIfAborted()
+            const signal = manina ? AbortSignal.any([stopped.signal, AbortSignal.timeout(20_000)]) : stopped.signal
+            now = await api.get<SignIn>(poll, signal)
+          } catch (error) {
+            await api.delete(poll, AbortSignal.timeout(3000)).catch(() => {})
+            if (stopped.signal.aborted) throw new Cancelled()
+            if (!manina) throw error
+            throw new Error("Lost contact with the Manina server. Run manina auth before trying manina login again.")
           }
-          const now = await api.get<SignIn>(`${path}?attempt=${started.attempt}`)
           if (now.state === "error") throw new Error(now.error)
           if (now.state === "done") {
             if (!manina) break
-            const account = await api.get<Account>("/account").catch(() => undefined)
+            const account = await api.get<Account>("/account", AbortSignal.timeout(10_000)).catch(() => undefined)
             const balance = credit(account)
             out.print({ provider: provider.id, email: now.email, account, creditStatus: balance.status }, `Signed in as ${now.email ?? "your account"} · ${balance.summary}`)
             return
