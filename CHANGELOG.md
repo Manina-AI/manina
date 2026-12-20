@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.38 · 2026-12-21
+
 - Opening an app on an iPhone no longer stalls when Cmd+Space does nothing: on iOS 26 it is ignored for about 1.3 s
   after Spotlight was closed. A miss is now seen within 0.6 s and Cmd+Space pressed again, instead of a 1.2 s wait and
   a tap on the Search button (on our test iPhone 13 Pro, at most 1.7 s from the miss to Spotlight instead of up to
