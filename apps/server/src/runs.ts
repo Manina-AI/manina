@@ -570,9 +570,10 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
   } as const
 }
 
-/** Whether an iPhone's pointer travel was its own when the run ended, for the usage stats: a word, nothing else. */
-export function calibrated(phone: IPhone) {
-  const calibration = phone.calibration()
+/** Whether the iPhone uses its own pointer travel for a run or a direct command. */
+export function calibrated(phone: Pick<Device, "calibration">) {
+  const calibration = phone.calibration?.()
+  if (!calibration) return { calibrated: false } as const
   return { calibrated: calibration === "auto" || calibration === "manual", calibration } as const
 }
 

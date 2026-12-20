@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
-import { coded, IPhone, readAct, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
+import { coded, IPhone, readAct, setStatsSink, type Actor, type Answerer, type Device, type DirectDevice, type Gray, type Seen } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { ServerEvent } from "@manina/contracts"
 import { createApp, NotReadyError, runRecord } from "../src/index.ts"
@@ -335,19 +335,30 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
 
 test("a direct iPhone coordinate tap reports an unverified aim without repeating the click", async () => {
   using _ = { [Symbol.dispose]: fastClock() }
-  const tap = async (landing: [number, number]) => {
-    const { device, sent } = pointingIphone(undefined, { landing })
+  const warnings: unknown[] = []
+  setStatsSink((event, props) => {
+    if (event === "tap_unconfirmed") warnings.push(props)
+  })
+  using sink = { [Symbol.dispose]: () => setStatsSink(undefined) }
+  const tap = async (landing: [number, number], calibration: ReturnType<IPhone["calibration"]>) => {
+    const { device, sent, phone } = pointingIphone(undefined, { landing })
+    phone.calibration = () => calibration
     const { request } = readable([], undefined, undefined, device)
     const response = await request("POST", "/phones/act", { op: "tap", x: 240, y: 520 })
     expect(response.status).toBe(200)
     expect(sent.filter((line) => line === "click")).toHaveLength(1)
     return response.json()
   }
-  expect(await tap([240, 520])).toEqual({ ok: true, phone: "iphone" })
+  expect(await tap([240, 520], "auto")).toEqual({ ok: true, phone: "iphone" })
+  expect(warnings).toHaveLength(0)
   // Same frame after each move, then a pointer that never arrives despite corrections.
-  for (const where of [[62, 20], [268, 550]] as const) {
-    expect(await tap([...where])).toMatchObject({ ok: true, phone: "iphone", note: expect.any(String) })
+  for (const [where, calibration] of [[[62, 20], "manual"], [[268, 550], "approx"]] as const) {
+    expect(await tap([...where], calibration)).toMatchObject({ ok: true, phone: "iphone", note: expect.any(String) })
   }
+  expect(warnings).toMatchObject([
+    { calibrated: true, calibration: "manual" },
+    { calibrated: false, calibration: "approx" },
+  ])
 })
 
 test("on an iPhone a label the pointer covers is clicked when Windows misreads it, never when another word or a sheet is there", async () => {
