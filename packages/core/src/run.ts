@@ -21,6 +21,11 @@ import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type Failure
 
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
+/**
+ * The most a settle waits after a swipe, in ms: a list still coasting after a flick was read at 0.7 s and the tap
+ * after it landed a row off (our test 13 Pro, Settings). The settle ends as soon as the picture stands still.
+ */
+const SWIPE_SETTLE_MS = 2500
 /** How long a WAIT waits. */
 const WAIT_MS = 1000
 
@@ -1249,7 +1254,8 @@ class Loop {
         const asked = process.env.MANINA_EARLY_SETTLE
         const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
         this.lateMove = false
-        this.earlyShot = (await this.device.settle(SETTLE_MS, this.o.signal, keypad, early)) === true
+        const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : SETTLE_MS
+        this.earlyShot = (await this.device.settle(most, this.o.signal, keypad, early)) === true
       } else await Bun.sleep(SETTLE_MS)
     } finally {
       this.time("settle_ms", Date.now() - started)

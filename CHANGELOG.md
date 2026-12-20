@@ -12,6 +12,11 @@
   read, it is read again. With no focus seen, nothing is typed: `type` says `no_focus` where it used to send the
   keys and then read whether they landed.
 - The search results of an app being opened are read back to back, without a pause in between.
+- A tap right after a swipe lands where the screen shows it. After a flick, a list can still be moving 0.7 s later,
+  and the screen was read then: the next tap landed a row off and the run went back to try again. Now the run waits
+  up to 2.5 s for the screen to stop moving after a swipe, and goes on as soon as it does. On our test 13 Pro, in
+  Settings, the long swipes settled at 1.8-2.1 s, no tap after a swipe missed in 4 runs (2 of 4 missed before),
+  and a run took 10 steps in place of 11.5 (median).
 
 ## 0.2.37 · 2026-12-21
 
