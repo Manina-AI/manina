@@ -39,7 +39,8 @@ export function grayFromPng(png: Uint8Array): Gray {
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)]!
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1))
-    for (let i = 0; i < stride; i++) {
+    // Unfiltered scanlines already contain the pixels. Keep the row for any filter on the next line.
+    if (filter !== 0) for (let i = 0; i < stride; i++) {
       const a = i >= channels ? row[i - channels]! : 0
       const b = prev[i]!
       const c = i >= channels ? prev[i - channels]! : 0

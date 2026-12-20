@@ -18,12 +18,18 @@ function chunk(type: string, body: Uint8Array): Uint8Array {
 
 /** A gray PNG for tests: `level(x, y)` is each pixel's 0-255. */
 export function png(width: number, height: number, level: (x: number, y: number) => number = () => 0): Uint8Array {
+  const raw = new Uint8Array((width + 1) * height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw[y * (width + 1) + 1 + x] = level(x, y)
+  return scanlines(width, height, raw)
+}
+
+/** Each 8-bit scanline starts with its PNG filter byte. */
+export function scanlines(width: number, height: number, raw: Uint8Array, colorType = 0): Uint8Array {
   const header = new Uint8Array(13)
   const view = new DataView(header.buffer)
   view.setUint32(0, width)
   view.setUint32(4, height)
   header[8] = 8
-  const raw = new Uint8Array((width + 1) * height)
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw[y * (width + 1) + 1 + x] = level(x, y)
+  header[9] = colorType
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())])
 }
