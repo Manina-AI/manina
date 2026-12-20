@@ -1124,9 +1124,8 @@ export class IPhone implements Device {
   }
 
   private async gray(picture: Uint8Array, thumb = false): Promise<Gray> {
-    // This intermediate image goes straight to the pixel reader. No need to compress it between looks.
     const image = new Bun.Image(picture)
-    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png({ compressionLevel: 0 }).bytes())
+    return grayFromPng(await (thumb ? image.resize(90, 195, { fit: "fill" }) : image).png().bytes())
   }
 
   /**
