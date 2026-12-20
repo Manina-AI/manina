@@ -167,6 +167,8 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
       finish(() => reject(coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")))
       // A timeout says nothing about support for ocr-serve. Allow an immediate restart.
       if (serving.get(program) === one) serving.delete(program)
+      // Other pictures already sent to this helper must not fall back to a second read with a new deadline.
+      for (const reply of one.waiting.splice(0)) reply({ error: "the reader timed out" })
       one.child.kill()
     }, timeout)
     const aborted = () => {

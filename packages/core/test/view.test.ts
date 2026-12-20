@@ -92,3 +92,21 @@ echo '{"words":[]}'`)
   await Bun.sleep(1300)
   expect(await ocr(program, picture, { timeout: 1200 })).toEqual([])
 })
+
+test.skipIf(process.platform !== "darwin")("a reader timeout fails queued pictures without resending them", async () => {
+  const program = helper(`[ "$1" = ocr-serve ] || { touch "$0.resent"; echo "[]"; exit 0; }
+read -r first
+if [ ! -e "$0.started" ]; then
+  read -r second
+  touch "$0.started"
+  exec sleep 8
+fi
+echo '{"words":[]}'`)
+  const first = ocr(program, Uint8Array.of(1), { timeout: 1000 })
+  const queued = ocr(program, Uint8Array.of(2), { timeout: 15_000 })
+  const results = await Promise.allSettled([first, queued])
+  expect(existsSync(program + ".started")).toBe(true)
+  expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"])
+  expect(await ocr(program, Uint8Array.of(3))).toEqual([])
+  expect(existsSync(program + ".resent")).toBe(false)
+})
