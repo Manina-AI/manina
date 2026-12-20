@@ -28,6 +28,7 @@ const site = Bun.serve({
     if (new URL(req.url).pathname !== "/api/auth/cli/refresh") return new Response("not found", { status: 404 })
     const body = (await req.json()) as { sessionToken?: string }
     refreshes.push(body)
+    if (body.sessionToken === "offline") return new Response("unavailable", { status: 503 })
     if (body.sessionToken !== "good") return Response.json({ error: "session_invalid" }, { status: 401 })
     return Response.json({ accessToken: "access-1", expiresIn: 3600, expiresAt: Math.floor(Date.now() / 1000) + 3600, accountId: "a" })
   },
@@ -55,6 +56,19 @@ test("email or GitHub sign-in: the site's session token is kept and buys the acc
   expect(await session.token()).toBe("access-1")
   expect(refreshes.at(-1)).toEqual({ sessionToken: "good" })
   expect(account()).toMatchObject({ tokenKind: "manina", refresh: "good", firebaseApiKey: "", email: "person@example.com" })
+})
+
+test("the callback only acknowledges receipt when the site cannot verify the sign-in", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-session-"))
+  let reply!: Promise<Response>
+  const result = login(env, (url) => {
+    const params = new URL(url).searchParams
+    const body = new URLSearchParams({ state: params.get("state")!, token_kind: "manina", session_token: "offline" })
+    reply = fetch(`http://127.0.0.1:${params.get("port")}/callback`, { method: "POST", body })
+  })
+  await expect(result).rejects.toThrow()
+  expect((await reply).status).toBe(202)
+  expect(account()).toBeUndefined()
 })
 
 test("a session token the site no longer knows signs the CLI out", async () => {

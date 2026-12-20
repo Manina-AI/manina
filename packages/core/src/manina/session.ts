@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { unreachable } from "../failure.ts"
-import { coded } from "../stats.ts"
+import { coded, codeOf } from "../stats.ts"
 import { account as savedAccount, removeCredential, saveCredential, type AccountCredential, type Env } from "../auth.ts"
 
 export class SignedOutError extends Error {
@@ -201,8 +201,8 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       }
       got(account)
       return new Response(
-        `<!doctype html><meta charset="utf-8"><title>Manina</title><body style="font:16px system-ui;margin:15vh auto;max-width:28em;text-align:center"><h1>Signed in</h1><p>Manina is signed in as ${escape(account.email ?? "")}. You can close this tab.</p>`,
-        { headers: { "Content-Type": "text/html; charset=utf-8" } },
+        `<!doctype html><meta charset="utf-8"><title>Manina</title><body style="font:16px system-ui;margin:15vh auto;max-width:28em;text-align:center"><h1>Checking sign-in</h1><p>Return to Manina to see whether sign-in succeeded. You can close this tab.</p>`,
+        { status: 202, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
       )
     },
   })
@@ -220,7 +220,19 @@ export async function login(env: Env, open: (url: string) => void, signal?: Abor
       }),
     ])
     const session = new Session(account)
-    await session.token(signal)
+    // The browser has handed over the session. Verification needs a separate, shorter deadline.
+    const timeout = AbortSignal.timeout(20_000)
+    try {
+      await session.token(signal ? AbortSignal.any([signal, timeout]) : timeout)
+    } catch (error) {
+      if (signal?.aborted || error instanceof SignedOutError) throw error
+      const failure = codeOf(error)
+      if (failure && !failure.status && !timeout.aborted) throw error // The older sign-in already explains how to switch.
+      const status = failure?.status
+      const reason = timeout.aborted ? "no answer in 20 seconds" : status ? `HTTP ${status}` : "check this computer's connection"
+      throw new Error(`could not verify sign-in (${reason}). Run \`manina login\` again`)
+    }
+    signal?.throwIfAborted()
     // As the session holds it now: a Firebase sign-in has just been switched to a Manina session.
     saveCredential("manina", session.credential)
     return session
@@ -238,8 +250,4 @@ export function logout(): boolean {
 function same(a: string, b: string): boolean {
   const [x, y] = [Buffer.from(a), Buffer.from(b)]
   return x.length === y.length && timingSafeEqual(x, y)
-}
-
-function escape(text: string): string {
-  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
