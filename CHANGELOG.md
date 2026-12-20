@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.2.32 · 2026-12-21
+
+- An iPhone's pointer gets to the place to tap about 0.3 s sooner: each look at the mirrored screen while aiming
+  takes 5 ms instead of about 80. On our test iPhone 13 Pro over a Mac, an aim took 0.7 s instead of 1.0 s, just as
+  often on the place.
+
 ## 0.2.31 · 2026-12-20
 
 - On Android with its video stream, the next step starts 0.15 s after the screen has changed and held still, instead
