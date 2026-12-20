@@ -1939,12 +1939,22 @@ export class IPhone implements Device {
   private async sweep(stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
     const settle = this.settleMs ?? 300
     await this.input("home")
-    await Bun.sleep(settle)
-    const base = await this.gray(await this.frame())
+    const look = async () => {
+      await Bun.sleep(settle)
+      return this.gray(await this.frame())
+    }
+    let base = await look()
     if (base.width > base.height) return { samples: [], moving: "the screen is turned sideways" }
     if (still) {
-      await Bun.sleep(settle)
-      if (movedShare(base, await this.gray(await this.frame())) > 0.015) return { samples: [], moving: MOVING }
+      const sameSize = (frame: Gray) => frame.width === base.width && frame.height === base.height
+      const check = await look()
+      if (!sameSize(check)) return { samples: [], moving: MOVING }
+      if (movedShare(base, check) > 0.015) {
+        // An animation may have just ended. Discard both pictures and require a fresh still pair before aiming.
+        const fresh = await look()
+        if (!sameSize(fresh) || movedShare(fresh, await look()) > 0.015) return { samples: [], moving: MOVING }
+        base = fresh
+      }
     }
     // The picture comes a little after the pointer moved (at five frames a second, and late): a look is taken when
     // it shows the pointer where the look before did, four more at most.

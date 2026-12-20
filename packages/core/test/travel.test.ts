@@ -27,9 +27,10 @@ const X: Travel = [-50, 481, 1034] // the iPhone X's, measured by hand
 
 /**
  * The first phone as iphone.json has it, whose pointer really travels `real`. `screen`: what is under the pointer
- * at each look (`still`, `moving`: a video, `sheet`: something that hides the pointer). Its keyboard was checked.
+ * at each look (`still`, `moving` for a video, `settling` for a final animation frame, `sheet` to hide the pointer).
+ * Its keyboard was checked.
  */
-function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { hidden }: { hidden?: (at: [number, number]) => boolean } = {}) {
+function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden }: { hidden?: (at: [number, number]) => boolean } = {}) {
   const [w, h] = [240, 520]
   const sent: string[] = []
   let units: [number, number] = [0, 0]
@@ -42,7 +43,8 @@ function phone(real: Travel, screen: "still" | "moving" | "sheet" = "still", { h
   const picture = (): Gray => {
     const data = new Uint8Array(w * h)
     // A still screen with some rows of icons on it, or one that changes from look to look.
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = state.screen === "moving" ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
+    const moving = state.screen === "moving" || (state.screen === "settling" && looks === 0)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = moving ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
     looks++
     if (state.screen !== "sheet" && !hidden?.(at())) {
       const [cx, cy] = [(at()[0] * w) / 1000, (at()[1] * h) / 1000]
@@ -235,6 +237,15 @@ test("a tap whose travel cannot be measured goes on with the default travel, and
   expect(fake.calibration()).toBe("failed")
   expect(fake.status().pointer).toEqual({ travel: [-71, 543, 1177], from: "default", note: expect.stringContaining("manina iphone pointer main measure") })
 }, 20_000)
+
+test("when an animation ends during the first look, a task measures the pointer without leaving the app", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, state } = phone(X, "settling")
+  await fake.calibrate()
+  expect(state.homes).toBe(0)
+  expect(fake.calibration()).toBe("auto")
+  expect(close(raw().measured, X, 3)).toBe(true)
+})
 
 test("before a task, the default travel is measured where the screen is, then once more from the Home Screen, and before every task; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))

@@ -6,6 +6,8 @@
 - On a Mac, a mouse move or press waiting for room on the Bluetooth link is discarded when its iPhone suspends
   input. A queued release is kept.
 - When an iPhone Home Screen read fails before opening an app, Manina stops and reports the error.
+- iPhone pointer calibration checks once more for a still screen if an animation is ending. This can keep
+  a task in the current app instead of sending it to the Home Screen.
 
 ## 0.2.29 · 2026-12-19
 
