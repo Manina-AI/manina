@@ -672,16 +672,17 @@ export class IPhone implements Device {
    * This phone's entry in iphone.json changed; with `drop`, taken out of it. The radio learns who the owners are.
    */
   private save(change: Partial<Saved>, drop = false) {
-    this.saved = { ...this.saved, ...change }
+    const saved = { ...this.saved, ...change }
     const stored = readFile()
     const phones = stored.phones
-    const at = phones.findIndex((p) => p.name === this.saved.name)
+    const at = phones.findIndex((p) => p.name === saved.name)
     if (drop) phones.splice(at, at < 0 ? 0 : 1)
-    else if (at < 0) phones.push(this.saved)
-    else phones[at] = this.saved
+    else if (at < 0) phones.push(saved)
+    else phones[at] = saved
     // A device that pairs as this phone is no longer remembered as another's.
-    for (const device of [this.saved.owner, this.saved.pending]) if (device) delete stored.former[device]
+    for (const device of [saved.owner, saved.pending]) if (device) delete stored.former[device]
     writeFile(stored)
+    this.saved = saved
     this.radio.owners(phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))))
   }
 

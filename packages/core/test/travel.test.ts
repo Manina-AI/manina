@@ -33,6 +33,7 @@ const X: Travel = [-50, 481, 1034] // the iPhone X's, measured by hand
 function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden }: { hidden?: (at: [number, number]) => boolean } = {}) {
   const [w, h] = [240, 520]
   const sent: string[] = []
+  const notifications: string[][] = []
   let units: [number, number] = [0, 0]
   let looks = 0
   const state = { screen, homes: 0 }
@@ -73,7 +74,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
     measureNote: "",
     settleMs: 0,
     aim: { corrections: 0, notFound: 0, gaveUp: 0 },
-    radio: { status: { ready: true, phone: "A", radio: "powered on", advertising: true, stage: "" }, owners: () => {}, deny: () => {} },
+    radio: { status: { ready: true, phone: "A", radio: "powered on", advertising: true, stage: "" }, owners: (ids: string[]) => notifications.push(ids), deny: () => {} },
     moves: 0,
     busy: Promise.resolve(),
     pointer: {
@@ -95,7 +96,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
       if (state.screen === "moving") state.screen = "still"
     },
   })
-  return { fake, sent, state, at }
+  return { fake, sent, state, at, notifications }
 }
 
 const close = (travel: number[], to: Travel, within: number) => travel.every((n, i) => Math.abs(n - to[i]!) <= within)
@@ -372,4 +373,27 @@ test("a failed measurement requires a new look even at the last tap's coordinate
   const error = await fake.tap(500, 500).catch((e: unknown) => e)
   expect(sent.filter((s) => s === "click")).toHaveLength(1)
   expect(codeOf(error)?.code).toBe("pointer_unseen")
+}, 30_000)
+
+test.each([false, true])("a failed write keeps the previous travel and lets the same phone retry (measured before: %s)", async (existing) => {
+  const phones = [{ name: "second", identity: "other", owner: "B" }]
+  const saved = { ...MAIN, phones, ...(existing ? { measured: [-71, 543, 1177], approximate: true } : {}) }
+  writeFileSync(file(), JSON.stringify(saved))
+  const { fake, notifications } = phone(X)
+  const measure = () => (existing ? fake.remeasure() : fake.calibrate())
+  const dir = process.env.MANINA_CONFIG_DIR!
+  try {
+    process.env.MANINA_CONFIG_DIR = file() // A regular file cannot hold the new recording.
+    await expect(measure()).rejects.toThrow()
+  } finally {
+    process.env.MANINA_CONFIG_DIR = dir
+  }
+  expect(fake.calibration()).toBe(existing ? "approx" : "default")
+  expect(raw()).toEqual(saved)
+  expect(notifications).toEqual([])
+  await measure()
+  expect(fake.calibration()).toBe("auto")
+  expect(close(raw().measured, X, 3)).toBe(true)
+  expect(raw().phones).toEqual(phones)
+  expect(notifications).toEqual([["A", "B"]])
 }, 30_000)

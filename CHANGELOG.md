@@ -9,6 +9,7 @@
 - iPhone pointer calibration checks once more for a still screen if an animation is ending. This can keep
   a task in the current app instead of sending it to the Home Screen.
 - Stopping an iPhone app search prevents further Spotlight keystrokes from being queued or sent to the helper.
+- If saving iPhone settings fails, the next task uses the last saved pointer travel and Home gesture.
 
 ## 0.2.29 · 2026-12-19
 
