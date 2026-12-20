@@ -1162,8 +1162,10 @@ export class IPhone implements Device {
    * that, still means no picture changed by more than the pointer for as long as a new one would take to come with
    * the lag (`quiet`). For a still screen on a Mac that is 0.7 s at 5 pictures a second, as the fixed wait was, and
    * 0.53 s at 30.
+   * With `early`, a screen seen to change and then still for `quiet` is settled at once, before `least` (on a Mac,
+   * about 0.13 s after the change ends), and `true` says so: the run then looks again before it acts on that picture.
    */
-  async settle(most: number, signal?: AbortSignal, keypad = false): Promise<void> {
+  async settle(most: number, signal?: AbortSignal, keypad = false, early = false): Promise<boolean> {
     const start = Date.now()
     const least = REACT_MS + this.pictureLag + this.frameMs()
     const quiet = this.pictureLag + this.frameMs()
@@ -1176,12 +1178,14 @@ export class IPhone implements Device {
       let responded = false
       let lit = false
       let changed = start
+      let moved = false
       for (;;) {
         const now = Date.now()
-        if (now - start >= most || (now - start >= least && now - changed >= quiet)) return
-        if (responded && now - start >= 2 * quiet && now - changed >= quiet) return
+        if (now - start >= most || (now - start >= least && now - changed >= quiet)) return false
+        if (responded && now - start >= 2 * quiet && now - changed >= quiet) return false
+        if (early && !key && moved && now - changed >= quiet) return true
         await Bun.sleep(Math.min(this.frameMs() / 4, most - (now - start)))
-        if (signal?.aborted) return
+        if (signal?.aborted) return false
         const next = await this.frame()
         // The same picture again is no new one: no change, and the quiet goes on.
         if (bytes(next).equals(bytes(last))) continue
@@ -1198,11 +1202,12 @@ export class IPhone implements Device {
           lit = visible
           responded = visible && response <= 0.02
         }
-        if (movedShare(seen, look) > SETTLING) changed = Date.now()
+        if (movedShare(seen, look) > SETTLING) [changed, moved] = [Date.now(), true]
         ;[last, seen] = [next, look]
       }
     } catch {
       // No picture (the mirroring ended): the next step's look at the screen says so, as it did after the fixed wait.
+      return false
     }
   }
 

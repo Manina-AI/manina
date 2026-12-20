@@ -295,3 +295,30 @@ test("quiet time can include a fading key highlight only if a small response rem
   expect(await elapsed(160)).toBeLessThan(350)
   expect(await elapsed(260)).toBeGreaterThanOrEqual(530)
 })
+
+test("asked to, an iPhone's wait ends once the screen changed and then held still, and says so", async () => {
+  const { IPhone } = await import("../src/device/iphone/phone.ts")
+  // The screen changes from 50 to `until` ms after the action (never with undefined), then holds still.
+  const settle = async (until: number | undefined, early: boolean) => {
+    const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone>
+    const start = Date.now()
+    Object.assign(phone, {
+      mirroring: true, fps: 30, pictureLag: 100,
+      frame: async () => Uint8Array.of(Math.floor((Date.now() - start) / 20) % 256),
+      gray: async () => {
+        const t = Date.now() - start
+        const level = until === undefined || t < 50 ? 0 : Math.min(t, until)
+        return { width: 100, height: 100, data: new Uint8Array(10000).fill((level * 7) % 256, 1000, 3000) }
+      },
+    })
+    const said = await phone.settle(700, undefined, false, early)
+    return { said, ms: Date.now() - start }
+  }
+  const quick = await settle(150, true)
+  expect(quick.said).toBe(true)
+  expect(quick.ms).toBeLessThan(400)
+  // Not asked: the whole wait, as before. Nothing changed: no early end.
+  expect((await settle(150, false)).ms).toBeGreaterThanOrEqual(530)
+  const still = await settle(undefined, true)
+  expect([still.said, still.ms >= 530]).toEqual([false, true])
+})

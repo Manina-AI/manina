@@ -399,10 +399,11 @@ class Android implements Device {
   }
 
   /** Waits for the screen to stop changing after an action, at most `most` ms; without a stream, `most` ms. */
-  async settle(most: number, signal?: AbortSignal) {
+  async settle(most: number, signal?: AbortSignal, _keypad = false, early = false): Promise<boolean> {
     const link = this.link && (await this.link)
-    if (link?.alive) return link.settle(most, signal)
+    if (link?.alive) return link.settle(most, signal, undefined, undefined, early)
     await Bun.sleep(most)
+    return false
   }
 
   async tap(x: number, y: number, signal?: AbortSignal) {

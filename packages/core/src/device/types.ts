@@ -136,9 +136,11 @@ export interface Device {
   /**
    * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen has stopped changing
    * after an action, at most `most` ms. Without it the run waits `most` ms. The keypad hint applies only
-   * between two keys on a page that stayed put, with the next key already being located.
+   * between two keys on a page that stayed put, with the next key already being located. With `early`, a screen
+   * that changed and then stood still is taken as settled at once; `true` back says it was (`run.ts` then checks
+   * that the screen still shows the same before it acts on the model's answer).
    */
-  settle?(most: number, signal?: AbortSignal, keypad?: boolean): Promise<void>
+  settle?(most: number, signal?: AbortSignal, keypad?: boolean, early?: boolean): Promise<boolean | void>
   /**
    * Whether the pictures come from a live video stream now (an iPhone's AirPlay picture on a Mac, Android's scrcpy
    * stream), a new one within a tenth of a second or so of a change: a screen can then be looked at again sooner.

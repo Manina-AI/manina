@@ -70,6 +70,9 @@ export interface Packet {
  * Reads the video socket: a dummy byte, the device's name (64 bytes), the codec and the size (12), then packets of
  * a 12-byte header (pts and flags, size) and the payload. Exported for tests.
  */
+/** How long a screen that changed must send no new picture to be taken as settled early (`settle`), in ms. */
+const EARLY_QUIET_MS = 150
+
 export class VideoReader {
   private buffer = Buffer.alloc(0)
   private header?: { name: string; codec: string; width: number; height: number }
@@ -303,14 +306,18 @@ export class Scrcpy {
    * Waits until the screen has stopped changing: no frame bigger than a cursor's for `quiet` ms, at least `least` ms
    * after now and at most `most` ms. Never longer than the fixed wait it replaces.
    */
-  async settle(most: number, signal?: AbortSignal, least = 120, quiet = 250): Promise<void> {
+  async settle(most: number, signal?: AbortSignal, least = 120, quiet = 250, early = false): Promise<boolean> {
     const start = performance.now()
     await Bun.sleep(least)
     while (!this.closed && !signal?.aborted) {
       const now = performance.now()
-      if (now - start >= most || now - Math.max(this.lastBusy, start) >= quiet) return
+      if (now - start >= most || now - Math.max(this.lastBusy, start) >= quiet) return false
+      // With `early`, a screen that changed and then sent nothing for EARLY_QUIET_MS is taken as settled (run.ts
+      // looks again before it acts on that picture).
+      if (early && this.lastBusy > start && now - this.lastBusy >= EARLY_QUIET_MS) return true
       await Bun.sleep(30)
     }
+    return false
   }
 
   /** Waits until the screen starts changing (a frame bigger than a cursor's) after `since` (performance.now()), at most `ms`. */

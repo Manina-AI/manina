@@ -1546,3 +1546,27 @@ async function withoutModelPlans(f: () => Promise<void>) {
     delete process.env.MANINA_ACT_PLAN
   }
 }
+
+// On an iPhone the wait after an action ends as soon as the screen changed and held still: a page that went on moving
+// after that picture (still on its way in) must not have the answer about it acted on.
+test("iPhone: an answer about a picture taken early is not acted on when the screen moved since", async () => {
+  const { device, did } = phone(false, "iphone")
+  const early: boolean[] = []
+  device.settle = async (_most, _signal, _keypad, asked) => (early.push(Boolean(asked)), Boolean(asked))
+  // The page the second answer was asked about went on moving while it was asked: in place only after that answer.
+  let page = 0
+  device.frame = async () => png(540, 1170, (x, y) => (y < 300 * (page + 1) ? 255 : 0))
+  const script = [
+    answer({ step_text: "Tap A", point: { x: 100, y: 800 }, present_prob: 0.9 }),
+    answer({ step: "step 2", step_text: "Tap B", point: { x: 300, y: 500 }, present_prob: 0.9 }),
+    answer({ step: "step 2", step_text: "Tap B", point: { x: 200, y: 600 }, present_prob: 0.9 }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  let asked = 0
+  device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), page++)
+  const actor: Actor = { id: "a", act: async () => (++asked === 2 && page++, script.shift()!), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const result = await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 })
+  expect(did).toEqual(["tap 100 800", "tap 200 600"])
+  expect(early).toEqual([true, false, true])
+  expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
+})

@@ -948,6 +948,10 @@ class Loop {
   private backward = 0
   /** Turns of the loop that were no step: the ends of plans done in order that the run went on from. */
   private free = 0
+  /** The step's picture was taken as soon as the screen stood still after a change (`settle`, early). */
+  private earlyShot = false
+  /** Such a picture was found moved before its answer was acted on: the next settle waits the whole time. */
+  private lateMove = false
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
   private story: string[] = []
   private forLine = ""
@@ -1237,7 +1241,10 @@ class Loop {
           const lines = planLines(tap.shown.plan)
           keypad = keypadKey(lines[tap.at] ?? "") && keypadKey(lines[ahead.next] ?? "")
         }
-        await this.device.settle(SETTLE_MS, this.o.signal, keypad)
+        // Taken as settled as soon as the screen changed and stood still: not again right after such a picture moved.
+        const early = !this.lateMove && process.env.MANINA_EARLY_SETTLE !== "0"
+        this.lateMove = false
+        this.earlyShot = (await this.device.settle(SETTLE_MS, this.o.signal, keypad, early)) === true
       } else await Bun.sleep(SETTLE_MS)
     } finally {
       this.time("settle_ms", Date.now() - started)
@@ -1795,6 +1802,19 @@ class Loop {
       this.tally.answered(answer)
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
+    }
+    // A picture taken as soon as the screen stood still after a change (`settle`, early): before anything is done
+    // from the answer, a new picture must show the same screen (the status bar aside). One that moved since (a page
+    // still on its way in) is not acted on: the screen is read again after the whole wait, and that is no step.
+    if (this.earlyShot) {
+      this.earlyShot = false
+      const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
+      if (now && screenChanged(shot, { ...shot, thumb: now })) {
+        this.note(`the screen moved after it was read, before ${answer.op} was done: reading it again`)
+        this.lateMove = true
+        this.free++
+        return true
+      }
     }
     // The one step it was shown, by its number in the whole plan.
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
