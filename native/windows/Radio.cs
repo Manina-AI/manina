@@ -392,7 +392,10 @@ sealed class Radio
             if (read) Program.Log($"pairing {Short(id)} not asked again: asked {count} times");
             return Task.CompletedTask;
         }
-        asked[id] = (count + 1, DateTime.UtcNow);
+        // The spacing starts now; an attempt is counted only where `Pair` asks: a sweep over a phone seen before and no
+        // longer on a link (every second while the window is open) would else use up its ten tries in two minutes, and
+        // the phone tapped after that would be refused ("Connection Unsuccessful").
+        asked[id] = (count, DateTime.UtcNow);
         var task = Task.Run(async () =>
         {
             try { await Pair(id); }
@@ -424,6 +427,7 @@ sealed class Radio
             Program.Log($"not asked to pair: {Short(id)} is no phone (appearance 0x{appearance:X4})");
             return;
         }
+        lock (gate) asked[id] = (asked.GetValueOrDefault(id).count + 1, DateTime.UtcNow);
         Setup("requesting Bluetooth pairing");
         var custom = pairing.Custom;
         void accept(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs a)
