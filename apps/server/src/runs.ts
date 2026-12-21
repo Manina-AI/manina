@@ -1,7 +1,7 @@
 import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, OTHER_DEVICE, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -124,7 +124,7 @@ export class Runs {
     const release = () => { this.busy.delete(device.id) }
     try {
       // the keyboard may be on another device than the phone that mirrors: nothing is done before it is checked
-      if (device.verify && !(await device.verify())) throw new NotReadyError("other_device", OTHER_DEVICE)
+      if (device.verify && !(await device.verify())) throw new NotReadyError("other_device", otherDevice())
       return { [Symbol.dispose]: release }
     } catch (error) {
       release()

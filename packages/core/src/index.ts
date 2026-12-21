@@ -26,7 +26,7 @@ export * from "./intents.ts"
 // command needs. Only what says who is signed in, and the shapes, are here.
 export { codexSignIn, NO_CODEX_SIGN_IN, type CodexSignIn } from "./skydive/auth.ts"
 export type { Media as SkydiveMedia } from "./skydive/session.ts"
-export { firstIphone, IPhone, IPHONE_CHOICES, iphoneId, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, iphoneReceiver, loadIphone, MAIN_IPHONE, RECOMMENDED_IPHONES, OTHER_DEVICE, pairedIphones, restartRadio, type IPhoneStatus, type Locator, type PairingSeen } from "./device/iphone/phone.ts"
+export { firstIphone, IPhone, IPHONE_CHOICES, iphoneId, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, iphoneReceiver, loadIphone, MAIN_IPHONE, RECOMMENDED_IPHONES, otherDevice, pairedIphones, restartRadio, type IPhoneStatus, type Locator, type PairingSeen } from "./device/iphone/phone.ts"
 export { HELPER_OUTDATED, isOldBond, LINK_BACK_MS, stopResident } from "./device/iphone/radio.ts"
 export { BLUETOOTH_NAME, iphoneHost, listedName, macName, THIS_COMPUTER } from "./device/iphone/host.ts"
 export { InputError } from "./device/iphone/hid.ts"
