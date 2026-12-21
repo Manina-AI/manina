@@ -5,11 +5,11 @@ import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
-import { iphoneOf, NotReadyError, Phones } from "./phones.ts"
+import { iphoneOf, NotReadyError, Phones, SeveralError } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
@@ -86,6 +86,17 @@ class BadBody extends Error {}
 
 /** A remote-authenticated request targeting a phone outside the configured allowlist (403). */
 class ForbiddenPhoneError extends Error {}
+/** What a remote token limited to some phones is refused: it is about every phone, or this computer. */
+const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/pair/hold", "/iphone/forget", "/iphone/rename"]
+/**
+ * Also the owner's own: the saved tasks and their schedule (they name any phone, and run on it), and any change to
+ * this computer's sign-ins, models and settings (signing the owner out stops their runs on every phone). Reading
+ * what is signed in (GET /auth) stays open: a run asks it first.
+ */
+const ownerOnly = (method: string, path: string) =>
+  OWNER_ONLY.includes(path) ||
+  /^\/(intents|schedule)(\/|$)/.test(path) ||
+  (method !== "GET" && /^\/(auth|providers|config)(\/|$)/.test(path))
 
 /**
  * The JSON body of a request; with `empty`, none at all is `{}`. A body that is not JSON is refused (400): taken
@@ -168,12 +179,6 @@ export function createApp(options: AppOptions) {
   // A check an iPhone makes by itself while it pairs takes it as any use does.
   phones.holdFor = (device) => runs.hold(device)
   phones.holding = (id) => runs.holding(id)
-  /** The run a request names in its path. */
-  const liveRun = (id: string) => {
-    const live = runs.get(id)
-    if (!live) throw new NoRunError("no such run")
-    return live
-  }
   /** The sign-in under way for each provider, or how its last one ended. */
   const signIns = new Map<string, Going>()
   /** The start that is under way for each provider: the next one waits for it. */
@@ -197,11 +202,37 @@ export function createApp(options: AppOptions) {
   const resolvePhoneFor = (c: Context, requested?: string): string | undefined => {
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (!c.get("isRemote") || !allowed?.length) return requested
-    if (!requested) return allowed.length === 1 ? phoneSpec(allowed[0]!) : undefined
+    if (!requested) {
+      if (allowed.length === 1) return phoneSpec(allowed[0]!)
+      throw new SeveralError(allowed.map(phoneSpec))
+    }
+    // "iphone" or "android" alone, as GET /devices lists the first of each: the one of that kind the token allows.
+    if (requested === "iphone" || requested === "android") {
+      const mine = allowed.map(phoneSpec).filter((spec) => spec === requested || spec.startsWith(requested + ":"))
+      if (requested === "iphone" && mine.includes(`iphone:${firstIphone()}`)) return requested
+      if (mine.length === 1) return mine[0]!
+    }
     if (!matchesAllowedPhone(requested, allowed)) {
       throw new ForbiddenPhoneError(`phone "${requested}" is not allowed for this remote token (allowed: ${allowed.join(", ")})`)
     }
     return phoneSpec(requested)
+  }
+  /** Whether the caller may reach a session on `phone`: a remote token with a list of phones reaches those only. */
+  const maySee = (c: Context, phone: string) => {
+    const allowed = c.get("allowedPhones") as string[] | undefined
+    return !c.get("isRemote") || !allowed?.length || matchesAllowedPhone(phone, allowed)
+  }
+  /** Whether the caller may reach the run `live`, by the phone it holds ("iphone" is the first iPhone, "android-SERIAL" android:SERIAL). */
+  const maySeeRun = (c: Context, live: { device: string }) => {
+    const specs = live.device === "iphone" ? ["iphone", `iphone:${firstIphone()}`] : [live.device.replace(/^(android|simulator)-/, "$1:")]
+    return specs.some((phone) => maySee(c, phone))
+  }
+  /** The run a request names in its path, for a caller that may reach its phone (else 403). */
+  const liveRun = (c: Context) => {
+    const live = runs.get(c.req.param("id")!)
+    if (!live) throw new NoRunError("no such run")
+    if (!maySeeRun(c, live)) throw new ForbiddenPhoneError("this run is on a phone this remote token is not allowed")
+    return live
   }
 
   // Asked for by another name, the request came from a page that had that name pointed at this computer (the
@@ -249,7 +280,12 @@ export function createApp(options: AppOptions) {
     if (!isLocal && !isRemote) return c.json({ error: "unauthorized" }, 401)
     if (isRemote) {
       c.set("isRemote", true)
-      if (remote?.phones?.length) c.set("allowedPhones", remote.phones)
+      // A token limited to some phones reaches only them: not every phone's history, nor pairing, renaming or
+      // forgetting the iPhones, nor stopping the server.
+      if (remote?.phones?.length) {
+        if (ownerOnly(c.req.method, c.req.path)) return c.json({ error: "not allowed for a remote token limited to some phones" }, 403)
+        c.set("allowedPhones", remote.phones)
+      }
     }
     // A client whose stats are off by its environment: this server sends none from now on.
     if (c.req.header(STATS_HEADERS.off)) holdStatsOff()
@@ -439,7 +475,7 @@ export function createApp(options: AppOptions) {
   // The iPhones this Mac holds: their screens come over AirPlay, and this Mac is their Bluetooth keyboard and
   // pointer. Each request is for the one its `phone` names ("iphone:NAME", in the query or the body), else for the
   // only one.
-  const named = async (c: Context) => iphoneOf(c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone)
+  const named = async (c: Context) => iphoneOf(resolvePhoneFor(c, c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone))
   app.get("/iphone", async (c) => c.json(phones.iphone(await named(c)).status()))
   app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
   /**
@@ -490,9 +526,9 @@ export function createApp(options: AppOptions) {
   })
   app.post("/iphone/pointer", async (c) => {
     const { phone, travel } = pointerBody.parse(await jsonBody(c))
-    if (travel !== "measure") return c.json(phones.pointer(iphoneOf(phone), travel))
+    if (travel !== "measure") return c.json(phones.pointer(iphoneOf(resolvePhoneFor(c, phone)), travel))
     // Measured now: the pointer moves, so the phone is held as for any command (its keyboard is checked by it).
-    const name = phones.named(iphoneOf(phone))
+    const name = phones.named(iphoneOf(resolvePhoneFor(c, phone)))
     using held = await runs.hold({ id: iphoneId(name) })
     const iphone = phones.iphone(name)
     const measured = await iphone.remeasure()
@@ -508,7 +544,7 @@ export function createApp(options: AppOptions) {
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/input", async (c) => {
     const { line, phone } = inputBody.parse(await jsonBody(c))
-    const name = phones.named(iphoneOf(phone))
+    const name = phones.named(iphoneOf(resolvePhoneFor(c, phone)))
     using held = await runs.hold({ id: iphoneId(name) })
     // A line the keyboard and pointer do not take ("unknown command", a number out of range) is the caller's.
     await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line).catch((error) => {
@@ -539,7 +575,7 @@ export function createApp(options: AppOptions) {
   })
   // How an Android phone is driven: whether it takes input from here, and the stream or screenshots (`manina android`, doctor).
   app.get("/android", async (c) => {
-    const { device } = await pickOne(c.req.query("phone") ?? "android")
+    const { device } = await pickOne(resolvePhoneFor(c, c.req.query("phone")) ?? "android")
     if (!isAndroid(device)) throw coded(new InputError("not an Android phone: use --phone android[:SERIAL]"), "no_phone", "server")
     using held = await runs.hold(device)
     return c.json(await device.report(c.req.raw.signal))
@@ -761,11 +797,6 @@ export function createApp(options: AppOptions) {
       throw error
     }
   })
-  /** Whether the caller may reach a session on `phone`: a remote token with a list of phones reaches those only. */
-  const maySee = (c: Context, phone: string) => {
-    const allowed = c.get("allowedPhones") as string[] | undefined
-    return !c.get("isRemote") || !allowed?.length || matchesAllowedPhone(phone, allowed)
-  }
   /** The session a request names in its path, for a caller that may reach its phone (else 403). */
   const liveSkydive = (c: Context) => {
     const live = skydives.get(c.req.param("id")!)
@@ -810,12 +841,12 @@ export function createApp(options: AppOptions) {
     const chosen = live.chosen ?? live.local
     return c.json({ id: live.id, phone: live.phone, ...(chosen ? { chosen } : {}) })
   })
-  app.get("/runs", (c) => c.json({ runs: runs.going() }))
+  app.get("/runs", (c) => c.json({ runs: runs.going().filter((run) => maySeeRun(c, runs.get(run.id)!)) }))
   // A message changes the task from the run's next step on. It is never an answer to a question the run asked.
-  app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c.req.param("id")), messageBody.parse(await jsonBody(c)).text) }))
+  app.post("/runs/:id/message", async (c) => c.json({ waiting: runs.message(liveRun(c), messageBody.parse(await jsonBody(c)).text) }))
   // With ?include_screen=1, the last picture of the screen the run read (none once it has ended).
   app.get("/runs/:id", (c) => {
-    const live = liveRun(c.req.param("id"))
+    const live = liveRun(c)
     const progress = runs.progress(live)
     const screen = c.req.query("include_screen") && runs.screen(live)
     return c.json(screen ? { ...progress, screen } : progress)
@@ -823,14 +854,14 @@ export function createApp(options: AppOptions) {
   // A question about a run, answered by a model call of its own from what the run has done and last saw. The
   // run is not paused and gets nothing of it, and the phone is not read again: the actor may count its calls.
   app.post("/runs/:id/ask", async (c) => {
-    const told = await runs.ask(liveRun(c.req.param("id")), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
+    const told = await runs.ask(liveRun(c), questionBody.parse(await jsonBody(c)).question, c.req.raw.signal)
     if (!told) {
       return c.json({ error: "only a chat model of your own answers a question in words, and none is connected (the Manina account acts on the screen and answers none): `manina ask` alone, or ? alone while it runs, says how far it is; `manina login --other` connects a chat model" }, 422)
     }
     return c.json(told)
   })
   app.get("/runs/:id/events", (c) => {
-    const live = liveRun(c.req.param("id"))
+    const live = liveRun(c)
     return streamSSE(c, async (stream) => {
       await new Promise<void>((resolve) => {
         // Writes are queued so the last event is out before the stream closes.
@@ -847,13 +878,13 @@ export function createApp(options: AppOptions) {
     })
   })
   app.post("/runs/:id/answer", async (c) => {
-    const live = liveRun(c.req.param("id"))
+    const live = liveRun(c)
     const { id, yes } = answerBody.parse(await jsonBody(c))
     // An answer to an earlier question (a follower that joined late is shown them all) is not one to this.
     if (!runs.answer(live, id, yes)) return c.json({ error: "this run is not asking that" }, 409)
     return c.json({ ok: true })
   })
-  app.post("/runs/:id/stop", (c) => c.json(runs.stop(liveRun(c.req.param("id")))))
+  app.post("/runs/:id/stop", (c) => c.json(runs.stop(liveRun(c))))
 
   // Where one thing is on the phone's screen now (in the same picture pixels as `manina screen` and `manina tap`); with `tap`, it is tapped.
   app.post("/find", async (c) => {

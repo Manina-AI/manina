@@ -289,6 +289,22 @@ test("remote phone allowlist blocks disallowed phones with 403 and defaults to s
   expect(picked).toEqual(["iphone:15pro"])
 })
 
+test("a remote token limited to one iPhone cannot drive or watch another, nor read every phone's history", async () => {
+  const { app } = createApp({ token: "local-secret", iphoneInput: async () => {} })
+  writeRemoteConfig({
+    host: { enabled: true, token: "remote-secret", hosts: ["my-mac.tail1234.ts.net"], url: "https://my-mac.tail1234.ts.net", via: "tailscale", phones: ["iphone:work"] },
+  })
+  const headers = { Authorization: "Bearer remote-secret", "Content-Type": "application/json" }
+  const input = await app.request("http://my-mac.tail1234.ts.net/iphone/input", { method: "POST", headers, body: JSON.stringify({ phone: "iphone:personal", line: "key home" }) })
+  expect(input.status).toBe(403)
+  expect((await app.request("http://my-mac.tail1234.ts.net/iphone/screen?phone=iphone:personal", { headers })).status).toBe(403)
+  expect((await app.request("http://my-mac.tail1234.ts.net/history", { headers })).status).toBe(403)
+  // Nor have another phone driven by a saved task, nor sign the owner out.
+  const task = { title: "x", goal: "Open Settings", platform: "iphone:personal", schedule: { kind: "interval", minutes: 5 } }
+  expect((await app.request("http://my-mac.tail1234.ts.net/intents", { method: "PUT", headers, body: JSON.stringify(task) })).status).toBe(403)
+  expect((await app.request("http://my-mac.tail1234.ts.net/auth/manina", { method: "DELETE", headers })).status).toBe(403)
+})
+
 test("GET /devices for a remote token shows the only iPhone, listed as iphone, when it is allowed by its name", () => {
   const iphone = (name: string, id: string): DeviceInfo => ({ id, platform: "iphone", state: "device", iphone: { name } as NonNullable<DeviceInfo["iphone"]> })
   expect(deviceAllowed(iphone("thirteen", "iphone"), ["iphone:thirteen"])).toBe(true)
