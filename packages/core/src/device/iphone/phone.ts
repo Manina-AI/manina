@@ -13,7 +13,7 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
+import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
@@ -300,9 +300,10 @@ function pointerHidden(name: string, moving: boolean, still = false): string {
  */
 const STILL = 0.003
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
-export const OTHER_DEVICE =
+/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it (a Mac by its own name). */
+export const otherDevice = () =>
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
-  `run \`manina iphone pair\` and pair the mirroring iPhone with ${BLUETOOTH_NAME} under Settings > Bluetooth`
+  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName()} under Settings > Bluetooth`
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
@@ -1945,7 +1946,7 @@ export class IPhone implements Device {
    * how far off the first round aimed with the travel that was in use), or an InputError saying why nothing was saved.
    */
   async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
-    if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
+    if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
     const { home: _, ...measured } = await this.calibrated({ still: true, when: "command" })
     return measured
   }
