@@ -146,7 +146,7 @@ test("a run that ends on a locked iPhone tells the agent to wait for the person,
   const log = console.log
   console.log = (text: string) => void said.push(text)
   try {
-    report(new Output(false), { ...result, status: "needs", failure: "needs_person", text: "the iPhone is locked: unlock it on the phone, then give the task again" })
+    report(new Output(false), { ...result, status: "needs", failure: "person_only", text: "the iPhone is locked: unlock it on the phone, then give the task again" })
   } finally {
     console.log = log
   }

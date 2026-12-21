@@ -317,11 +317,11 @@ export const GO_ON = 'Go on through Manina\'s model: `manina run` again with ste
 export const PERSON_ONLY = "Only the person can do this, on the phone: tell them what the screen below shows and wait for them before going on."
 
 /**
- * Whether a run ended on what only the person can do: the iPhone locked, an iOS alert a finger must answer (both
- * end "…then give the task again", packages/core/src/run.ts), or the phone's screen no longer mirrored here.
+ * Whether a run ended on what only the person can do: the iPhone locked, an iOS alert a finger must answer
+ * (`person_only`), or the phone's screen no longer mirrored here.
  */
-export function onlyPerson(result: { failure?: string; text?: string }): boolean {
-  return result.failure === "mirroring_lost" || (result.failure === "needs_person" && /then give the task again/.test(result.text ?? ""))
+export function onlyPerson(result: { failure?: string }): boolean {
+  return result.failure === "mirroring_lost" || result.failure === "person_only"
 }
 
 /** How a followed run ended; `chosen` (iphone:any, or one of several iPhones): the --phone value of the iPhone it ran on. */

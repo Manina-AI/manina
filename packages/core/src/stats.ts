@@ -102,6 +102,8 @@ export const FAILURES = [
   "timeout",
   // how a task that is not done ended without an error
   "stopped", "max_steps", "stuck", "unsure", "offscreen", "lost", "final_step", "phone_couldnt", "needs_person",
+  // ... on what only the person can do on the phone (it is locked, an iOS alert only a finger answers)
+  "person_only",
   // ... and when a required visual check did not confirm completion
   "not_done",
   // a command: typed wrong, or the server could not be reached or refused it
