@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `manina remote`: `link` and `rotate` start the local server when it is not running (after a restart, a link
+  pointed at a server that was not there), and `status` says when it is not. `setup` no longer waits forever when
+  Serve is not enabled on the tailnet: after 15 s it prints the link that enables it. The remote agent's guide shows
+  the error a refused request answers (its examples hid it), says `POST /runs/:id/ask` needs a chat model of the
+  owner's, that an ended run stays readable for 10 minutes, and to wait for a busy phone rather than stop a run it
+  did not start. `setup` without `--phone` says the agent can do all the owner can here.
+
 - With an Android phone and an iPhone connected, `manina run` and `manina find "…" --tap` (or `tap --text`) without
   `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen` and the other direct
   commands already were. Before, they went to the Android phone without a word. `/phone auto` in the page or the
