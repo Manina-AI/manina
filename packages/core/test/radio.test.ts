@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Radio, stopResident } from "../src/device/iphone/radio.ts"
@@ -166,11 +166,17 @@ exit 1
   chmodSync(join(dir, "dying-helper"), 0o755)
   const radio = new Radio({ host: { helper: "dying-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
   const a = radio.view({ owner: () => "A", paired: () => {} })
-  // Started at once, then after 1 s and 2 s more: two in 2.5 s (restarted every second, it was three).
-  await Bun.sleep(2500)
+  // Started at once, then after 1 s and 2 s more (restarted every second, the third came 1 s after the second). When
+  // each start is seen here: a start comes later on a busy computer, never sooner.
+  const starts: number[] = []
+  for (const end = Date.now() + 15_000; starts.length < 3 && Date.now() < end; await Bun.sleep(10)) {
+    const seen = existsSync(join(dir, "dying-starts")) ? readFileSync(join(dir, "dying-starts"), "utf8").split("\n").length - 1 : 0
+    while (starts.length < seen) starts.push(Date.now())
+  }
   await a.stop()
-  expect(readFileSync(join(dir, "dying-starts"), "utf8").trim().split("\n")).toHaveLength(2)
-})
+  expect(starts).toHaveLength(3)
+  expect(starts[2]! - starts[1]!).toBeGreaterThan(1500)
+}, 30_000)
 
 test("removing the computer's own pairing is asked of a Windows helper only, and an old one it found is what status says", async () => {
   writeFileSync(join(dir, "bond-helper"), `#!/bin/sh
@@ -192,16 +198,21 @@ done
     const a = radio.view({ owner: () => undefined, paired: () => {} })
     a.unpair(["A"], "pair")
     a.unpair([], "forget")
-    for (let i = 0; i < 300 && unpairs && !a.status.stage.includes("old Bluetooth pairing"); i++) await Bun.sleep(10)
+    // Stopped only once the stand-in is reading: one still starting on a busy computer would be ended before it read.
+    for (const end = Date.now() + 10_000; Date.now() < end; await Bun.sleep(10)) {
+      const said = existsSync(join(dir, "bond-sent")) ? readFileSync(join(dir, "bond-sent"), "utf8") : ""
+      if (said.includes('"op":"init"') && (!unpairs || a.status.stage.includes("old Bluetooth pairing"))) break
+    }
     await Bun.sleep(300)
     if (unpairs) expect(a.status.stage).toContain("still held an old Bluetooth pairing with the iPhone")
     await a.stop()
     sent[String(unpairs)] = readFileSync(join(dir, "bond-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
     writeFileSync(join(dir, "bond-sent"), "")
   }
-  expect(sent.false!.map((m) => m.op)).toEqual(["init", "stop"])
+  // Besides the radio's state, asked every second while it runs.
+  expect(sent.false!.map((m) => m.op).filter((op) => op !== "state")).toEqual(["init", "stop"])
   expect(sent.true!.filter((m) => m.op === "unpair")).toEqual([{ op: "unpair", ids: ["A"], why: "pair" }])
-})
+}, 30_000)
 
 test("a helper that stays between servers (Windows) is reached again by the next server, with nothing published anew, and ends once no phone is paired", async () => {
   // As the Windows helper is with `radio --pipe`: it serves the pipe, says who listens once told the phones, and
