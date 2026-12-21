@@ -2,13 +2,21 @@ import type { Seen } from "@manina/core"
 
 /**
  * The label a description of something on the screen names: what it quotes, else its words that begin with a
- * capital ("the Privacy & Security row" → Privacy, Security), the first word of all not counted. None for a
- * description with neither ("the gear icon", "通用那一行"): nothing to read it by.
+ * capital ("the Privacy & Security row" → Privacy, Security), the first word of all not counted, but for a bare
+ * name ("Continue", "Screen Time"), all of it. None for a description with neither ("the gear icon", "Back button",
+ * "通用那一行", a key "1"): nothing to read it by.
  */
 export function labelWords(what: string): string[] {
   const quoted = /["“「'‘]([^"“”「」'’]+)["”」'’]/.exec(what)?.[1]
   if (quoted) return words(quoted)
-  return what.trim().split(/\s+/).slice(1).filter((word) => /^\p{Lu}/u.test(word)).flatMap(words)
+  const all = what.trim().split(/\s+/)
+  return (bare(what) ? all : all.slice(1)).filter((word) => /^\p{Lu}/u.test(word)).flatMap(words)
+}
+
+/** A name alone: no small word in it, and not "Tap General". */
+const bare = (what: string) => {
+  const all = what.trim().split(/\s+/)
+  return !/^(?:the|a|an|tap|click|press|touch|select|choose|open|hit)$/i.test(all[0]!) && !all.some((word) => /^\p{Ll}/u.test(word))
 }
 
 /** Letters and digits only, small, with the capital I that Windows reads for a small l taken for one ("CeIIuIar"). */
@@ -45,6 +53,9 @@ export function offScreen(what: string, seen: readonly Seen[], x: number, y: num
   const other = Boolean(at && words(at.text).some((word) => /\p{L}{3}/u.test(word)) && !words(at.text).some((word) => said.has(word)))
   // A row, tab, item, option or link always shows its label: read nowhere, it is not on the screen, wherever the
   // model put it (on our test phone, "the General row" on the empty space below Settings' search results).
+  const edge = !at && (y < margin || y > height - margin)
+  // A bare name may be in the phone's language ("Continue" on "Continuar"): only the edge counts.
+  if (bare(what)) return edge
   const labelled = /\b(?:rows?|tabs?|items?|options?|entr(?:y|ies)|links?|cells?)\b/i.test(what)
-  return labelled || other || (!at && (y < margin || y > height - margin))
+  return labelled || other || edge
 }

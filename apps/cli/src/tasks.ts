@@ -391,7 +391,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
-  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}) })
+  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
   stat("phone_used", { via: "phone", agent: codingAgent(), acted: hit.tapped === true })
   const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.

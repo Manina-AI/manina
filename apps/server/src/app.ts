@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -933,7 +933,17 @@ export function createApp(options: AppOptions) {
       // A failed look after a successful tap must never turn the tap into a failure that could be repeated.
       settled = await device.settle(800, c.req.raw.signal).then(() => true, () => false)
     }
-    return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped, ...(settled ? { settled: true } : {}) })
+    // A tap at the bottom edge that changed nothing: the thing may be under a bar floating over the page. The
+    // pointer and the clock are about 1% of the screen; a page that opened is far more.
+    let still = false
+    if (tapped && body.edge && y >= viewHeight * 0.85) {
+      // A still screen may still be loading the next page (a sign-up's button after a second): wait it out.
+      await Bun.sleep(1000)
+      // A failed look after a successful tap must not fail the tap.
+      const after = await device.frame().then(frameThumb).catch(() => undefined)
+      still = Boolean(after && screenMoved(shot, { ...shot, thumb: after }) < 0.02)
+    }
+    return c.json({ x, y, on_screen: onScreen, present_prob: missing ? 0 : hit.present_prob, tapped, ...(settled ? { settled: true } : {}), ...(still ? { still } : {}) })
   })
 
   // Whether the screen shows a page: the planner's check of a run's goal ("is it done on this screen?") with the goal
