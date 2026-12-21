@@ -280,13 +280,14 @@ Esc clears what is typed; with nothing typed, Esc twice stops the task (the line
 first). `/` at the start of the box lists the commands, and after a command's name, what it takes (`/mode `,
 `/phone `, `/model `, `/login `): Enter on such a command opens its choices, Tab or Enter puts a choice in, and Enter
 runs it. They are `/phone`,
-`/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
+`/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/auth`, `/stop`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
-goes on when you leave, and it follows an existing task automatically when exactly one is running. The line under
+goes on when you leave (the line under the box says so after the first Ctrl+C, and a line after the printout says `manina stop` stops it), and it follows an existing task automatically when exactly one is running. The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
-phone without a command typed. With no phone ready on a Mac or a Windows PC, the steps to connect an iPhone are shown under the box
-([Pairing an iPhone](#pairing-an-iphone)). A task that is waiting on a
+phone without a command typed. With no phone ready when it opens on a Mac or a Windows PC, the steps to connect an iPhone are shown under
+the box ([Pairing an iPhone](#pairing-an-iphone)), and close once any phone is ready; with an Android phone plugged
+in but not yet allowed, its step is said instead. A task that is waiting on a
 question when the last client following it leaves takes that as a no.
 
 Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside
