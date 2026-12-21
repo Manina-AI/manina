@@ -969,6 +969,8 @@ class Loop {
   private earlyShot = false
   /** Such a picture was found moved before its answer was acted on (a sliding banner): from then on every settle waits the whole time. */
   private lateMove = false
+  /** The last settle ended because the screen stood still (`settle`, "still"): nothing plays on it. */
+  private stood = false
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
   private story: string[] = []
   private forLine = ""
@@ -1246,6 +1248,7 @@ class Loop {
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream, an iPhone's picture), else SETTLE_MS. */
   private async settle(): Promise<void> {
     const started = Date.now()
+    this.stood = false
     try {
       if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
       else if (this.device.settle) {
@@ -1263,7 +1266,9 @@ class Loop {
         const asked = process.env.MANINA_EARLY_SETTLE
         const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
         const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : SETTLE_MS
-        this.earlyShot = (await this.device.settle(most, this.o.signal, keypad, early)) === true
+        const settled = await this.device.settle(most, this.o.signal, keypad, early)
+        this.earlyShot = settled === "early"
+        this.stood = settled === "still"
       } else await Bun.sleep(SETTLE_MS)
     } finally {
       this.time("settle_ms", Date.now() - started)
@@ -1645,14 +1650,25 @@ class Loop {
     // A tap that left the screen as it was: one more beat, then a look again before it counts as one that did
     // nothing. On our test Mi Note, Settings > Wallpaper opened only after the picture was read, the tap was taken
     // for one at the bottom edge that changed nothing, and a scroll up was made on the page it had opened.
+    // Where the phone can tell, the beat ends as soon as the screen starts to change, and it settles from there. A
+    // change that leaves the page as it was (a highlight fading) is watched past: the beat goes on to its end, and
+    // the last settle is always after a beat with no change, as the fixed one was.
     if (this.last && this.action?.action === "tap" && !screenChanged(this.last, shot)) {
-      if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
-      else if (this.device.settle) await Bun.sleep(SETTLE_MS).then(() => this.device.settle!(SETTLE_MS, this.o.signal))
-      else await Bun.sleep(SETTLE_MS)
-      const again = await this.device.frame(this.o.signal).then(makeShot).catch(() => undefined)
-      if (again && screenChanged(this.last, again)) {
-        shot = again
-        this.earlyShot = false
+      const until = Date.now() + SETTLE_MS
+      for (let moved = true; moved && !this.stopped; ) {
+        moved = false
+        if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
+        else if (this.device.settle) {
+          const left = until - Date.now()
+          if (left > 0) moved = this.device.change ? await this.device.change(left, this.o.signal) : (await Bun.sleep(left), false)
+          await this.device.settle(SETTLE_MS, this.o.signal)
+        } else await Bun.sleep(SETTLE_MS)
+        const again = await this.device.frame(this.o.signal).then(makeShot).catch(() => undefined)
+        if (again && screenChanged(this.last, again)) {
+          shot = again
+          this.earlyShot = false
+          break
+        }
       }
     }
     // The screen read alone: the first plan, and a message taken up, are planning (plan_ms).
@@ -1660,7 +1676,8 @@ class Loop {
     this.current = shot
     this.o.onShot?.(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
-    const nothing = this.changed && this.action?.action === "swipe" && (await this.swipedNothing(this.last!, shot))
+    // A settle that ended on a screen standing still says nothing plays there: no second look.
+    const nothing = this.changed && this.action?.action === "swipe" && !this.stood && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
     if (this.adding && this.changed) this.adds.set(this.adding, (this.adds.get(this.adding) ?? 0) + 1)
     this.adding = undefined

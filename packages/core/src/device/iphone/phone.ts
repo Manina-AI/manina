@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import { NoEffectError, type Box, type Device, type DirectDevice } from "../types.ts"
+import { NoEffectError, type Box, type Device, type DirectDevice, type Settled } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
 import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
@@ -478,6 +478,12 @@ const HOME_STILL_MS = 800
 const REACT_MS = 400
 /** The share of a thumbnail that must differ for the screen to be changing (`settle`): more than the pointer's disc. */
 const SETTLING = 0.005
+/**
+ * How long the screen must have stood still for `settle` to say `"still"` (nothing plays on it), in ms: as long as
+ * the run's own look after a swipe (`MOMENT_MS` in run.ts), which that answer spares. A small video changes less in
+ * `quiet` (about 0.13 s on a Mac) than in this; quiet for less, it is `"limit"` and the run looks itself.
+ */
+const STILL_MS = 300
 
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
@@ -1208,9 +1214,11 @@ export class IPhone implements Device {
    * the lag (`quiet`). For a still screen on a Mac that is 0.7 s at 5 pictures a second, as the fixed wait was, and
    * 0.53 s at 30.
    * With `early`, a screen seen to change and then still for `quiet` is settled at once, before `least` (on a Mac,
-   * about 0.13 s after the change ends), and `true` says so: the run then looks again before it acts on that picture.
+   * about 0.13 s after the change ends), and `"early"` says so: the run then looks again before it acts on that
+   * picture. `"still"`: it ended on a screen still for `quiet` and for STILL_MS at least, and no more changed since the last
+   * move than one picture may (a slow video drifts more); `"limit"` otherwise.
    */
-  async settle(most: number, signal?: AbortSignal, keypad = false, early = false): Promise<boolean> {
+  async settle(most: number, signal?: AbortSignal, keypad = false, early = false): Promise<Settled> {
     const start = Date.now()
     const least = REACT_MS + this.pictureLag + this.frameMs()
     const quiet = this.pictureLag + this.frameMs()
@@ -1224,13 +1232,16 @@ export class IPhone implements Device {
       let lit = false
       let changed = start
       let moved = false
+      // The picture when the screen last moved: what it is still is measured from.
+      let calm = seen
+      const ended = (now: number): Settled => (now - changed >= Math.max(quiet, STILL_MS) && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
       for (;;) {
         const now = Date.now()
-        if (now - start >= most || (now - start >= least && now - changed >= quiet)) return false
-        if (responded && now - start >= 2 * quiet && now - changed >= quiet) return false
-        if (early && !key && moved && now - changed >= quiet) return true
+        if (now - start >= most || (now - start >= least && now - changed >= quiet)) return ended(now)
+        if (responded && now - start >= 2 * quiet && now - changed >= quiet) return ended(now)
+        if (early && !key && moved && now - changed >= quiet) return "early"
         await Bun.sleep(Math.min(this.frameMs() / 4, most - (now - start)))
-        if (signal?.aborted) return false
+        if (signal?.aborted) return "limit"
         const next = await this.frame()
         // The same picture again is no new one: no change, and the quiet goes on.
         if (bytes(next).equals(bytes(last))) continue
@@ -1247,13 +1258,34 @@ export class IPhone implements Device {
           lit = visible
           responded = visible && response <= 0.02
         }
-        if (movedShare(seen, look) > SETTLING) [changed, moved] = [Date.now(), true]
+        if (movedShare(seen, look) > SETTLING) [changed, moved, calm] = [Date.now(), true, look]
         ;[last, seen] = [next, look]
       }
     } catch {
       // No picture (the mirroring ended): the next step's look at the screen says so, as it did after the fixed wait.
-      return false
+      return "limit"
     }
+  }
+
+  /** Until the mirrored picture differs from the one now by more than the pointer, `most` ms at most: whether it did. */
+  async change(most: number, signal?: AbortSignal): Promise<boolean> {
+    const start = Date.now()
+    try {
+      let last = await this.frame()
+      const initial = await this.gray(last, true)
+      while (Date.now() - start < most) {
+        await Bun.sleep(Math.min(this.frameMs() / 4, most - (Date.now() - start)))
+        if (signal?.aborted) return false
+        const next = await this.frame()
+        if (Buffer.from(next).equals(Buffer.from(last))) continue
+        last = next
+        if (movedShare(initial, await this.gray(next, true)) > SETTLING) return true
+      }
+    } catch {
+      // No picture (the mirroring ended): the rest of the wait, as the fixed one was, and the next look says so.
+      await Bun.sleep(Math.max(0, most - (Date.now() - start)))
+    }
+    return false
   }
 
   /** The text on the screen now, read by the helper with the computer's own text recognition. */

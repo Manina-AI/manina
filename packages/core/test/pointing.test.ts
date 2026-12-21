@@ -340,10 +340,12 @@ test("asked to, an iPhone's wait ends once the screen changed and then held stil
     return { said, ms: Date.now() - start }
   }
   const quick = await settle(150, true)
-  expect(quick.said).toBe(true)
+  expect(quick.said).toBe("early")
   expect(quick.ms).toBeLessThan(400)
   // Not asked: the whole wait, as before. Nothing changed: no early end.
   expect((await settle(150, false)).ms).toBeGreaterThanOrEqual(530)
+  // Still changing when the wait ran out (a video playing): not taken for a screen that stood still.
+  expect((await settle(1000, false)).said).toBe("limit")
   const still = await settle(undefined, true)
-  expect([still.said, still.ms >= 530]).toEqual([false, true])
+  expect([still.said, still.ms >= 530]).toEqual(["still", true])
 })

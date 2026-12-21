@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { Settled } from "../types.ts"
 import { adbProgram } from "./program.ts"
 import serverFile from "../../../../../native/android/scrcpy-server-v3.3.3" with { type: "file" }
 
@@ -306,18 +307,19 @@ export class Scrcpy {
    * Waits until the screen has stopped changing: no frame bigger than a cursor's for `quiet` ms, at least `least` ms
    * after now and at most `most` ms. Never longer than the fixed wait it replaces.
    */
-  async settle(most: number, signal?: AbortSignal, least = 120, quiet = 250, early = false): Promise<boolean> {
+  async settle(most: number, signal?: AbortSignal, least = 120, quiet = 250, early = false): Promise<Settled> {
     const start = performance.now()
     await Bun.sleep(least)
     while (!this.closed && !signal?.aborted) {
       const now = performance.now()
-      if (now - start >= most || now - Math.max(this.lastBusy, start) >= quiet) return false
+      if (now - Math.max(this.lastBusy, start) >= quiet) return "still"
+      if (now - start >= most) return "limit"
       // With `early`, a screen that changed and then sent nothing for EARLY_QUIET_MS is taken as settled (run.ts
       // looks again before it acts on that picture).
-      if (early && this.lastBusy > start && now - this.lastBusy >= EARLY_QUIET_MS) return true
+      if (early && this.lastBusy > start && now - this.lastBusy >= EARLY_QUIET_MS) return "early"
       await Bun.sleep(30)
     }
-    return false
+    return "limit"
   }
 
   /** Waits until the screen starts changing (a frame bigger than a cursor's) after `since` (performance.now()), at most `ms`. */
