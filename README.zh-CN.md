@@ -126,7 +126,7 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑也会弹出配对码，在电脑上点接受。手机和电脑要在同一个 Wi-Fi。
+配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑上：在 iPhone 上点配对即可，电脑上不用点任何东西。手机和电脑要在同一个 Wi-Fi。
 配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 

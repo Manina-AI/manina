@@ -51,6 +51,10 @@ const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth help
  */
 export const notAdvertised = (bluetooth: string) => /could not (?:publish|advertise)|advertising stopped/.test(bluetooth)
 
+/** A PC with no Bluetooth, or one that cannot act as a keyboard (the helper's words): nothing on the PC changes that. */
+export const noKeyboardRadio = (bluetooth: string) => /no Bluetooth adapter|cannot act as a keyboard/.test(bluetooth)
+export const NO_KEYBOARD_RADIO = "this PC's Bluetooth cannot be a keyboard for an iPhone. A USB Bluetooth adapter that supports it, with the built-in one turned off in Device Manager, may work (not tried)"
+
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
 
@@ -95,6 +99,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
           ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${app}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
           : pc && notAdvertised(bt)
             ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth off, then on again", mark: "now", aside: bt, stuck: "Still says so? Restart this PC." }
+          : pc && noKeyboardRadio(bt)
+            ? { key: "bluetooth", where, what: NO_KEYBOARD_RADIO, mark: "fail", aside: bt }
           : outdated(bt)
             ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
             : { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },
@@ -162,7 +168,7 @@ export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.m
 export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] {
   const now = currentStep(steps)
   if (now?.key === "pair" && now.mark === "now" && now.aside) {
-    if (mac?.windows) return [{ ...now, aside: "accept the pairing request on the PC too" }]
+    if (mac?.windows) return [{ ...now, aside: "Tap Pair on the iPhone; nothing to click on the PC." }]
     if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
   }
   return steps.filter((step) => step === now || (step.key === "assistive" && step.mark === "warn" && (!now || now.key === "mirroring")))
@@ -199,6 +205,7 @@ function lacks(s: IPhoneStatus): string {
   if (outdated(s.bluetooth)) return "helper out of date"
   if (s.bluetooth === "powered off") return "Bluetooth off"
   if (s.bluetooth === "permission denied") return "Bluetooth not allowed"
+  if (noKeyboardRadio(s.bluetooth)) return "Bluetooth can't be a keyboard"
   if (s.bluetooth !== "powered on") return "Bluetooth starting"
   if (turnedAway(s)) return "turned away"
   if (!s.paired) return s.pairingSeconds ? "pairing" : "not paired"

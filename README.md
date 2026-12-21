@@ -137,7 +137,7 @@ Connect your iPhone
 After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring.
 If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
 its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
-pick under Screen Mirroring. A Windows PC asks too: accept the code on the PC. The phone and the computer are on the
+pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the
 same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
 `iPhone ready`, or what it lacks and what to do next.
