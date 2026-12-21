@@ -55,8 +55,11 @@ export interface Device {
   readonly calibrateMs?: number
   /** iPhone, since the phone was started: the ms input waited for the phone to link again over Bluetooth after a drop. */
   readonly linkWaitMs?: number
-  /** PNG or JPEG of the screen now. */
-  frame(signal?: AbortSignal): Promise<Uint8Array>
+  /**
+   * PNG or JPEG of the screen now. Android: taken after `since` (Date.now()) and after the last action sent, never a
+   * picture the stream kept from before them.
+   */
+  frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored

@@ -8,6 +8,10 @@
   the error a refused request answers (its examples hid it), says `POST /runs/:id/ask` needs a chat model of the
   owner's, that an ended run stays readable for 10 minutes, and to wait for a busy phone rather than stop a run it
   did not start. `setup` without `--phone` says the agent can do all the owner can here.
+- Android with the video stream: a run's first look, and every look after an action, is now a picture taken after
+  the run started and after that action. When the stream sent none since (some phones send nothing while the screen
+  stands still), it is asked for one. Before, a run started a few seconds after another could be given the page that
+  one ended on, from before the Home key pressed in between, and end as done at once (reproduced on our test Mi Note).
 
 - With an Android phone and an iPhone connected, `manina run` and `manina find "…" --tap` (or `tap --text`) without
   `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen` and the other direct

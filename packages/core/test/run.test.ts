@@ -78,6 +78,22 @@ test("a done check is asked about the page once it holds still, not one still ch
   expect(checked[0]).toBeGreaterThan(0)
 })
 
+// On our test Mi Note, a run started 3 s after another ended on Settings > Wallpaper was given that page as its first
+// look (the stream's last picture, from before the run) and was taken as done at once.
+test("a run's first look is a picture taken after the run started, not one kept from before", async () => {
+  const kept = png(540, 1170, () => 0)
+  const now = png(540, 1170, (x, y) => (y > 200 ? 255 : 0))
+  const keptAt = Date.now()
+  await Bun.sleep(5)
+  const { device } = phone()
+  device.frame = async (_signal, since = 0) => (since > keptAt ? now : kept)
+  const seen: number[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ shot }) => (seen.push(shot.thumb.data.reduce((sum, v) => sum + v, 0)), "1. DONE") }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  await run({ actor, planner }, device, { goal: "Tell me what is on the screen", maxSteps: 2 })
+  expect(seen[0]).toBeGreaterThan(0)
+})
+
 // Without asking (once --yes), a target the actor says isn't on screen used to "continue" as if the person had done it, 13
 // times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
 test("no mode answers for the person", async () => {

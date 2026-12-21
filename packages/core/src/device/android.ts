@@ -31,6 +31,8 @@ const PNG = Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
  * and the next command starts it again.
  */
 export const IDLE_MS = 30 * 60_000
+/** How long a picture taken now is waited for from the stream (`frame`) before the stream is let go for screenshots. */
+const FRESH_MS = 1500
 /** After the stream failed to start, screenshots are used for this long before it is tried again. */
 const RETRY_MS = 60_000
 
@@ -119,7 +121,7 @@ export const adb: Adb = async (args, signal) => {
 }
 
 /** The live link to the phone (scrcpy.ts), as the phone uses it. */
-export type Link = Pick<Scrcpy, "send" | "frame" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "ended" | "log">
+export type Link = Pick<Scrcpy, "send" | "frame" | "fresh" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "ended" | "log">
 
 /** Starts the live link to a phone; undefined when this computer has nothing to decode its stream with. */
 export type Connect = (serial: string) => Promise<Link | undefined>
@@ -390,11 +392,15 @@ class Android implements Device {
     if (await link.nextLine((line) => REFUSED.test(line) || line.includes("Could not inject"), 60)) throw refusedError()
   }
 
-  async frame(signal?: AbortSignal) {
+  /**
+   * The screen, taken after `since` (Date.now()) and after the last action: a stream's picture from before them is
+   * not given (`Link.fresh`); a screenshot always is taken now.
+   */
+  async frame(signal?: AbortSignal, since = 0) {
     const link = await this.stream()
-    const streamed = link ? await link.frame(3000, signal) : undefined
-    // No picture in 3 s is a stream that sends no video at all: the phone's video encoder can get stuck so that even
-    // its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited the 3 s again. It is
+    const streamed = link && (await link.fresh(since, FRESH_MS, signal)) ? await link.frame(3000, signal) : undefined
+    // No picture when asked is a stream that sends no video at all: the phone's video encoder can get stuck so that
+    // even its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited again. It is
     // let go and screenshots used, as when the stream does not start, until it is tried again in a minute.
     if (link && !streamed && link.alive && !signal?.aborted) this.noVideo(link)
     const picture = streamed ?? (await this.screenshot(signal))
@@ -404,7 +410,7 @@ class Android implements Device {
 
   private noVideo(link: Link) {
     this.failedAt = performance.now()
-    this.failure = "the phone sent no video in 3 s; if it stays so, restarting the phone frees its video encoder"
+    this.failure = "the phone sent no picture when asked; if it stays so, restarting the phone frees its video encoder"
     console.error(`android ${this.serial}: ${this.failure}; using screenshots`)
     this.link = undefined
     void link.close().catch(() => {})

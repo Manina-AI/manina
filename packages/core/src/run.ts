@@ -1103,11 +1103,14 @@ class Loop {
     return Boolean(this.o.signal?.aborted)
   }
 
+  /** When the run started: no picture from before it is looked at (`Device.frame`). */
+  private startedAt = 0
+
   async run(): Promise<RunResult> {
     // The phone's lookups are this run's until it ends, however it ends: let go as the run's own end, with no step
     // of its own between the run's last line and the caller.
     try {
-      const started = Date.now()
+      const started = (this.startedAt = Date.now())
       this.spentAtStart = { calibrate: this.device.calibrateMs ?? 0, link: this.device.linkWaitMs ?? 0 }
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       // The sign-in and the connection to the model made ready while the phone goes Home.
@@ -1658,7 +1661,7 @@ class Loop {
     this.confidence = undefined
     let shot: Shot
     try {
-      shot = await makeShot(await this.device.frame(this.o.signal))
+      shot = await makeShot(await this.device.frame(this.o.signal, this.startedAt))
     } catch (error) {
       throw new Error("couldn't read the screen: " + (error as Error).message, { cause: error })
     } finally {

@@ -1,6 +1,6 @@
 import { expect, jest, spyOn, test } from "bun:test"
 import { adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
-import { message } from "../src/device/android/scrcpy.ts"
+import { message, Scrcpy, Taken, VideoReader, type Decoder } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
 import { adbCommand, codeOf, invalid } from "../src/stats.ts"
@@ -34,6 +34,7 @@ function link(lines: Record<number, string> = {}) {
       if (line && waiter?.(line)) waiter = undefined
     },
     frame: async () => JPEG,
+    fresh: async () => true,
     settle: async () => "limit" as const,
     changed: async () => true,
     setClipboard: async (text, paste) => void sent.push(Buffer.concat([Buffer.from([9]), Buffer.from(`${paste}:${text}`)])),
@@ -294,4 +295,47 @@ test("the stream is kept through a pause of minutes, and let go after half an ho
   } finally {
     jest.useRealTimers()
   }
+})
+
+test("a picture still on its way when an action was sent counts as taken before it", () => {
+  const taken = new Taken()
+  taken.saw(0, 10_000)
+  // Taken 100 ms later on the phone, 150 ms later here: on its way for 50 ms more than the quickest.
+  taken.saw(100_000, 10_150)
+  expect(taken.newest).toBe(10_100)
+  // The encoder started again: its PTS go back, and its clock is put on ours anew.
+  taken.saw(5_000, 12_000)
+  expect(taken.newest).toBe(12_000)
+})
+
+// On our test Mi Note, a run started 3 s after another ended on Settings > Wallpaper, with the Home key pressed in
+// between: its first look was the stream's last picture, of Wallpaper, and the run was taken as done at once.
+test("a still screen's picture from before the last action is not given: a keyframe is asked for and waited for", async () => {
+  const written: number[] = []
+  const decoder: Decoder = { push() {}, reset() {}, frame: async () => JPEG, stop: async () => {} }
+  const control = { write: (bytes: Uint8Array) => void written.push(bytes[0]!), destroy() {} }
+  const Session = Scrcpy as unknown as new (...args: unknown[]) => Scrcpy
+  const session = new Session("abc123", { kill() {} }, 0, { destroy() {} }, control, decoder, new VideoReader(() => {}))
+  const start = Date.now()
+  const picture = (key: boolean) => (session as unknown as { packet(p: object): void }).packet({ config: false, key, data: new Uint8Array(8), pts: (Date.now() - start) * 1000 })
+  picture(true)
+  expect(await session.fresh(start - 1, 100)).toBe(true)
+  await Bun.sleep(5)
+  session.send(message.key(0, 3))
+  session.send(message.key(1, 3))
+  let answered: boolean | undefined
+  const asked = session.fresh(0, 1000).then((fresh) => (answered = fresh))
+  await Bun.sleep(150)
+  // A newer picture is waited for first: a phone that repeats its picture sends one by itself.
+  expect(written.at(-1)).toBe(0)
+  await Bun.sleep(250)
+  expect(written.at(-1)).toBe(17)
+  expect(answered).toBeUndefined()
+  picture(true)
+  await asked
+  expect(answered).toBe(true)
+  // Nothing comes: not fresh (the phone is then let go for screenshots).
+  await Bun.sleep(5)
+  session.send(message.key(0, 4))
+  expect(await session.fresh(0, 400)).toBe(false)
 })

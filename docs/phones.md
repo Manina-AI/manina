@@ -128,7 +128,12 @@ How an Android phone is driven, on any computer:
 - **Screen.** scrcpy's server (`native/android`) is pushed to the phone and started with `app_process`; its H.264
   stream comes back over an `adb forward` and is decoded by the helper's `video`. A frame then takes about 40 ms
   where `screencap` took 400 to 1400 ms (Redmi Note 11, the same task four times, ABBA). Without a decoder, or
-  with `MANINA_ANDROID_STREAM=0`, it is `screencap`. A stream that gives no picture in 3 s is let go and `screencap`
+  with `MANINA_ANDROID_STREAM=0`, it is `screencap`. A look is always a picture taken after the last action sent and
+  after the run started, by its PTS put on this computer's clock (*tried*: on our Mi Note, a run started 3 s after
+  another was given that one's last page, from before the Home key, and was taken as done). The Mi Note repeats its
+  picture 10 times a second while the screen stands still, so a newer one comes by itself; when none comes in 0.3 s,
+  the stream is asked for a keyframe (scrcpy's reset video message; asked at once, the Mi Note's encoder stopped now
+  and then). A stream that gives no picture in 3 s, or none when asked in 1.5 s, is let go and `screencap`
   used for a minute (*tried*: our Mi Note's video encoder got stuck after days up, even its own `screenrecord` hung,
   and every look took 3.9 s; now 0.8 s, and a restart of the phone brought the stream back).
 - **Touches.** Where `/dev/uhid` is writable by adb's shell (the Note 11 and the emulator; not the Mi Note), the phone gets a touch screen and a
