@@ -200,9 +200,11 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       const id = answered(await select({ message: "Disconnect", options: saved.map((p) => ({ value: p.id, label: p.name })) }))
       provider = saved.find((p) => p.id === id)!
     }
-    const removed = await remove(provider.id)
+    const { removed, unset } = await api.delete<Removed>(`/auth/${encodeURIComponent(provider.id)}`)
     if (!removed && provider.connected) throw new Error(`${provider.name} comes ${describe(provider.detail)}: unset it there`)
-    out.print({ provider: provider.id, removed }, removed ? (provider.method === "browser" ? `Signed out of ${provider.name}.` : `Removed the saved key for ${provider.name}.`) : `${provider.name} was not connected.`)
+    const said = removed ? (provider.method === "browser" ? `Signed out of ${provider.name}.` : `Removed the saved key for ${provider.name}.`) : `${provider.name} was not connected.`
+    const back = unset?.length ? `\nIt was the ${unset.join(" and the ")}: ${unset.length > 1 ? "they are" : "it is"} back to the default (manina model).` : ""
+    out.print({ provider: provider.id, removed, ...(unset ? { unset } : {}) }, said + back)
     return
   }
 
