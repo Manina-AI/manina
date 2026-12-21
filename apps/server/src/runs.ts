@@ -66,10 +66,10 @@ export interface RunDeps {
   pauses?: RunOptions["pauses"]
 }
 
-/** Another run is driving this phone. Two at once fight over it. */
 /** What has a phone: a run, a Skydive session (held like a run, from its start to its end), or one command. */
-export type Owner = "run" | "skydive" | "command"
+type Owner = "run" | "skydive" | "command"
 
+/** Another run, session or command is driving this phone. Two at once fight over it. */
 export class BusyError extends Error {
   /** `owner`: what has the phone; `stage`: where the one refused was asking for it. */
   constructor(readonly owner: Owner = "run", stage: Stage = "run.start", said?: string) {
@@ -180,7 +180,7 @@ export class Runs {
       const owner = device && this.busy.get(device.id)
       if (!device || owner) {
         busy ||= Boolean(owner)
-        const running = owner === "run" && [...this.runs.values()].find((live) => !live.result && live.device === device!.id)
+        const running = owner === "run" && this.runOn(device!.id)
         why.push(`${phone} ${not ? "is " + not : running ? `is running "${running.goal}"` : `is in use by ${owner === "run" ? "a run" : owner === "skydive" ? "a Skydive session" : "another manina command"}`}`)
         continue
       }
@@ -331,8 +331,13 @@ export class Runs {
   holder(id: string): string | undefined {
     const owner = this.busy.get(id)
     if (!owner) return undefined
-    const live = owner === "run" ? [...this.runs.values()].find((run) => !run.result && run.device === id) : undefined
+    const live = owner === "run" ? this.runOn(id) : undefined
     return live ? `the run "${live.goal}" (${live.id.slice(0, 8)}) is using it: wait for it, or stop it with \`manina stop --run ${live.id.slice(0, 8)}\`` : owner === "run" ? "a run is using it: wait for it, or stop it" : owner === "skydive" ? "a Skydive session is using it: wait for it, or stop it with `manina skydive stop`" : "another manina command is using it: wait a few seconds, then try again"
+  }
+
+  /** The run, not over yet, that holds the phone `id`. */
+  private runOn(id: string): Live | undefined {
+    return [...this.runs.values()].find((live) => !live.result && live.device === id)
   }
 
   /** The runs that are going on, oldest first. */
@@ -340,7 +345,7 @@ export class Runs {
     return [...this.runs.values()]
       .filter((live) => !live.result)
       .map((live) => {
-        const asked = live.pending && live.events[live.pending.id]
+        const asked = asking(live)
         return {
           id: live.id,
           at: live.at,
@@ -348,7 +353,7 @@ export class Runs {
           phone: live.phone,
           ...(live.local ? { local: live.local } : {}),
           steps: live.events.filter((event) => event.type === "step").length,
-          ...(asked?.type === "ask" ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
+          ...(asked ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
         }
       })
   }
@@ -365,8 +370,8 @@ export class Runs {
       else if (event.type === "step") steps.push(event.step)
       else if (event.type === "message") messages.push(event.text)
     }
-    const asked = live.pending && live.events[live.pending.id]
     const result = live.result
+    const asked = result ? undefined : asking(live)
     return {
       id: live.id,
       at: live.at,
@@ -376,11 +381,11 @@ export class Runs {
       plan: result?.plan || plan,
       steps: steps.map((step) => ({ ...step, did: didWords(step) })),
       phase: result ? "ended" : asked ? "asking" : planning ? "planning" : "acting",
-      ...(asked?.type === "ask" && !result ? {
+      ...(asked ? {
         asking: { id: asked.id, question: asked.question, final: asked.final },
         question: { id: asked.id, prompt: asked.question, ...(asked.action ? { action: asked.action } : {}), ...(asked.final ? { final: true } : {}), ...(asked.onPhone ? { onPhone: true } : {}) },
       } : {}),
-      answerable: Boolean(asked?.type === "ask" && !result),
+      answerable: Boolean(asked),
       seconds: result?.seconds ?? (Date.now() - Date.parse(live.at)) / 1000,
       status: result?.status ?? "running",
       ...(result ? { text: result.text } : {}),
@@ -433,10 +438,7 @@ export class Runs {
   answer(live: Live, id: number, yes: boolean): boolean {
     const pending = live.pending
     if (id !== pending?.id) return false
-    if (!yes) {
-      const asked = live.events[id]
-      corrected(live, asked?.type === "ask" && asked.final ? "declined_final" : "declined")
-    }
+    if (!yes) corrected(live, asking(live)?.final ? "declined_final" : "declined")
     pending.answer(yes)
     return true
   }
@@ -483,6 +485,12 @@ export const SERVER_ERRORS: Parameters<typeof describeFailure>[2] = [
   [NotReadyError, "NotReadyError"],
   [BusyError, "BusyError"],
 ]
+
+/** The question a run waits on an answer to. */
+function asking(live: Live) {
+  const asked = live.pending && live.events[live.pending.id]
+  return asked?.type === "ask" ? asked : undefined
+}
 
 /** The person stepped in: which way, and at the step the run was at. */
 function corrected(live: Live, kind: "stop" | "message" | "declined_final" | "declined") {

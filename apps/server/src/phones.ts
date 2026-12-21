@@ -6,7 +6,7 @@ import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, cl
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
  * it told the shell; the program itself when nothing started it from a terminal (the login service).
  */
-export function startedFrom(env: Record<string, string | undefined> = process.env): string {
+function startedFrom(env: Record<string, string | undefined> = process.env): string {
   const app = env.TERM_PROGRAM
   if (!app) return "manina"
   return app === "Apple_Terminal" ? "Terminal" : app.replace(/\.app$/, "")
@@ -80,7 +80,7 @@ export function notPaired(pair = "manina iphone pair"): string {
 }
 
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
-export function notMirroring(receiver: string): string {
+function notMirroring(receiver: string): string {
   return `the iPhone is not mirroring: on the iPhone, open Control Centre > Screen Mirroring and choose “${receiver}” (the iPhone on the same Wi-Fi as ${THIS_COMPUTER}). Not listed there: \`manina doctor\` says why`
 }
 
@@ -114,7 +114,7 @@ export function missing(s: IPhoneStatus): Missing {
 }
 
 /** This computer's Bluetooth turned off or not allowed for Manina, as a code and the one thing that fixes it. */
-export function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
+function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
   const windows = process.platform === "win32"
   if (bluetooth === "powered off") return { code: "bluetooth_off", said: `${THIS_COMPUTER}'s Bluetooth is off, so the iPhone cannot connect: turn it on (${windows ? "Settings → Bluetooth & devices" : "Control Centre → Bluetooth"}), and the iPhone links again once it is unlocked near ${THIS_COMPUTER}` }
   if (bluetooth === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${THIS_COMPUTER}'s Bluetooth, so the iPhone cannot connect: in System Settings → Privacy & Security → Bluetooth, turn on the app Manina runs in, then run \`manina serve --stop\`` }
@@ -122,7 +122,7 @@ export function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "blue
 }
 
 /** What the helper said of this computer's Bluetooth, as one of RADIO_STATES: never its own words. */
-export function radioState(said: string): RadioState {
+function radioState(said: string): RadioState {
   if (["unknown", "resetting", "unsupported", "starting"].includes(said)) return said as RadioState
   if (said === "the Bluetooth helper stopped") return "helper_stopped"
   if (said === HELPER_OUTDATED) return "helper_outdated"
@@ -150,7 +150,7 @@ export const GONE_MS = 45_000
  * one failure per wait, and the phone may link meanwhile (the person unlocked it). The first one fails at once, and
  * each failure says how long the next call waits.
  */
-export const ASKED_AGAIN_MS = 60_000
+const ASKED_AGAIN_MS = 60_000
 const ASKED_AGAIN_MAX_TIMES = 4
 /**
  * How long after an iPhone is first held (the server started, or a command started it) its Bluetooth link is waited
@@ -367,7 +367,7 @@ export class Phones {
     phone.locate = locator(phone, () => this.resolveBrain())
     phone.exclusive = async (verify) => {
       if (!this.holdFor) return verify()
-      using held = await this.holdFor({ id: phone.id, verify })
+      using _ = await this.holdFor({ id: phone.id, verify })
     }
     phone.gone = () => void this.release(name, phone)
     // Looked at every second, whether a client is open or not (an agent's run, or the iPhone mirrored right after the
@@ -482,10 +482,6 @@ export class Phones {
   }
 
   /**
-   * `pair`, after letting an iPhone that was turned away for its pointer in again: it is forgotten, and the
-   * Bluetooth helper starts again without refusing its device (it was told to, and only a new helper forgets that).
-   */
-  /**
    * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
    * gone) is not counted: it is ended when that phone's receiver starts.
    */
@@ -494,6 +490,10 @@ export class Phones {
     return (await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
   }
 
+  /**
+   * `pair`, after letting an iPhone that was turned away for its pointer in again: it is forgotten, and the
+   * Bluetooth helper starts again without refusing its device (it was told to, and only a new helper forgets that).
+   */
   async openPairing(name: string): Promise<Pairing> {
     // Another Manina's radio holds the Bluetooth name: pairing would wait three minutes for nothing.
     // Listed without holding the event loop; the receiver that starts below uses the same listing.
@@ -535,8 +535,7 @@ export class Phones {
 
   /** Forget an iPhone: it is not let in until it pairs again. With several, the one named. */
   forget(name?: string): IPhoneStatus {
-    if (name === undefined && pairedIphones().length > 1) this.whichOne("forget")
-    const chosen = this.named(name)
+    const chosen = this.forgetTarget(name)
     const phone = this.hold(chosen)
     this.held.get(chosen)?.watch.forgotten()
     phone.forget()
@@ -654,13 +653,11 @@ export class Phones {
     devices.push(...(await simulators()))
     if (iphoneHost()) {
       // Each by what --phone takes for it: "iphone" for the one that means, "iphone:NAME" for the others.
-      let only: string | undefined
-      try {
-        only = this.named()
-      } catch {}
+      // Between several paired, none is "iphone" (`named` guesses none).
+      const only = pairedIphones().length > 1 ? undefined : this.named()
       const shown = this.shown()
       // None paired: the one being looked at already (`manina iphone status`), as before.
-      if (!shown.length && this.held.has(this.named())) shown.push(this.named())
+      if (!shown.length && only && this.held.has(only)) shown.push(only)
       const statuses: IPhoneStatus[] = []
       for (const name of shown) {
         const id = name === only ? "iphone" : `iphone:${name}`
