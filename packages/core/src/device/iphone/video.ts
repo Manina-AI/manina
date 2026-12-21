@@ -3,6 +3,15 @@ import { coded } from "../../stats.ts"
 
 type Helper = { child: Subprocess<"pipe", "pipe", "inherit">; chunks: AsyncIterator<Uint8Array> }
 
+/** As the receiver keeps for a server that takes it over: no more video than this since the last parameter sets. */
+const KEPT_MAX = 24 << 20
+
+/** Whether an Annex B access unit carries a sequence parameter set (NAL type 7): a decoder can start there. */
+const startsPicture = (p: Uint8Array) => {
+  for (let i = 0; i + 3 < p.length; i++) if (p[i] === 0 && p[i + 1] === 0 && p[i + 2] === 1 && (p[i + 3]! & 0x1f) === 7) return true
+  return false
+}
+
 const stopped = () => coded(new Error("the video helper stopped"), "video_helper_stopped", "iphone.video")
 
 /**
@@ -15,9 +24,12 @@ export class Video {
   private queue: Promise<unknown> = Promise.resolve()
   /**
    * A helper that ended by itself (it crashed, or security software or the user ended it) is started again at the
-   * next request, which has no picture until the stream's next keyframe: at once, then after 1, 2, 4 … up to 30 s
-   * while it keeps ending within a minute of its start.
+   * next request, and is first sent the units since the last one with parameter sets (`kept`, as the receiver keeps
+   * them for a takeover: the phone sends those only when mirroring starts, turns or resumes, not at each keyframe):
+   * at once, then after 1, 2, 4 … up to 30 s while it keeps ending within a minute of its start.
    */
+  private kept: Uint8Array[] | undefined
+  private keptBytes = 0
   private startedAt = 0
   private ended = 0
   private again?: number
@@ -34,6 +46,7 @@ export class Video {
     const child = Bun.spawn([this.program, "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
     const helper = (this.helper = { child, chunks: child.stdout[Symbol.asyncIterator]() })
     void child.exited.then(() => this.lost(helper))
+    for (const unit of this.kept ?? []) this.write("V", unit)
   }
 
   /** `helper` ended: when the next one may start. */
@@ -59,8 +72,11 @@ export class Video {
     return this.again === undefined
   }
 
-  private send(type: "V" | "F" | "R", payload: Uint8Array = new Uint8Array()) {
-    if (!this.running()) return
+  private send(type: "V" | "F" | "R", payload?: Uint8Array) {
+    if (this.running()) this.write(type, payload)
+  }
+
+  private write(type: "V" | "F" | "R", payload: Uint8Array = new Uint8Array()) {
     const head = Buffer.alloc(5)
     head.write(type, 0, "latin1")
     head.writeUInt32LE(payload.length, 1)
@@ -75,10 +91,16 @@ export class Video {
   /** One H.264 access unit, Annex B, with its parameter sets when it has them. */
   push(unit: Uint8Array): void {
     this.send("V", unit)
+    if (startsPicture(unit)) (this.kept = []), (this.keptBytes = 0)
+    if (!this.kept) return
+    this.keptBytes += unit.length
+    if (this.keptBytes > KEPT_MAX) this.kept = undefined
+    else this.kept.push(unit)
   }
 
   /** Forget the picture: mirroring started or stopped. */
   reset(): void {
+    this.kept = undefined
     this.send("R")
   }
 

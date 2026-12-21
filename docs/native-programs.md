@@ -136,8 +136,9 @@ pictures back for reordering unless the stream's SPS says there is none, which a
 rewrites each SPS to say so (`native/windows/H264.cs`): no frame of a mirrored screen is shown out of order.
 
 A `video` that ends while the server runs (a crash, security software, Task Manager) is started again at the next request,
-and has no picture until the stream's next keyframe: at once, then after 1 s, doubling to 30 s while it keeps ending
-within a minute of its start. Meanwhile asking for a picture fails with "the video helper stopped" (`video.ts`).
+and is first sent the video since the last unit with parameter sets, which the server keeps as the receiver does for
+a takeover (up to 24 MB; an iPhone sends them only when mirroring starts, turns or resumes): at once, then after 1 s,
+doubling to 30 s while it keeps ending within a minute of its start. Meanwhile asking for a picture fails with "the video helper stopped" (`video.ts`).
 
 ### `manina-helper sim UDID`
 
