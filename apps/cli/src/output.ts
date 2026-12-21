@@ -38,6 +38,8 @@ export class Output {
   aside = true
   /** MCP reads the screen itself after the last tap of find_tap. */
   waitAfterTap = false
+  /** MCP's find_tap asks whether a tap at the bottom edge changed the screen. */
+  askEdge = false
 
   constructor(readonly json: boolean) {}
 

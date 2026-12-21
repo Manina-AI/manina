@@ -2,14 +2,18 @@ import type { Seen } from "@manina/core"
 
 /**
  * The label a description of something on the screen names: what it quotes, else its words that begin with a
- * capital ("the Privacy & Security row" → Privacy, Security), the first word of all not counted. None for a
- * description with neither ("the gear icon", "通用那一行"): nothing to read it by.
+ * capital ("the Privacy & Security row" → Privacy, Security), but for a first word that is an article or a verb
+ * ("The", "Tap"). None for a description with neither ("the gear icon", "通用那一行", a key "1"): nothing to read it by.
  */
 export function labelWords(what: string): string[] {
   const quoted = /["“「'‘]([^"“”「」'’]+)["”」'’]/.exec(what)?.[1]
   if (quoted) return words(quoted)
-  return what.trim().split(/\s+/).slice(1).filter((word) => /^\p{Lu}/u.test(word)).flatMap(words)
+  const all = what.trim().split(/\s+/)
+  return (LEAD.test(all[0]!) ? all.slice(1) : all).filter((word) => /^\p{Lu}/u.test(word)).flatMap(words)
 }
+
+/** A first word that is not part of the label: "The Continue button", "Tap General". */
+const LEAD = /^(?:the|a|an|tap|click|press|touch|select|choose|open|hit)$/i
 
 /** Letters and digits only, small, with the capital I that Windows reads for a small l taken for one ("CeIIuIar"). */
 const words = (text: string) =>

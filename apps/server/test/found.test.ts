@@ -13,6 +13,9 @@ test("find: a row the model puts on another row or at the bottom edge is not on 
   expect(offScreen("the switch of the Bluetooth row", settings, 598, 1015, 1558)).toBe(false)
   expect(offScreen("the gear icon", settings, 360, 1534, 1558)).toBe(false)
   expect(offScreen("the General row", settings, 363, 1202, 1558)).toBe(true)
+  // A bare name is a label too: "Screen Time" at the bottom edge, read nowhere, is not on the screen.
+  expect(offScreen("Screen Time", settings, 360, 1534, 1558)).toBe(true)
+  expect(offScreen("Bluetooth", settings, 356, 1016, 1558)).toBe(false)
   const home = [piece("Clock", 276, 627), piece("Podcasts", 110, 808)]
   expect(offScreen("the Safari icon in the dock", home, 300, 1450, 1558)).toBe(false)
 })

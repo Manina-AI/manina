@@ -448,7 +448,7 @@ export interface Acted {
 }
 
 /** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */
-export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), settle: z.boolean().optional(), phone: z.string().optional() })
+export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
 export interface Found {
   x: number
   y: number
@@ -457,6 +457,8 @@ export interface Found {
   tapped: boolean
   /** The caller will read the screen next and the phone has already waited for it to settle. */
   settled?: boolean
+  /** Asked with `edge`: a tap at the bottom edge changed nothing on the screen a second later. */
+  still?: boolean
 }
 
 /**
