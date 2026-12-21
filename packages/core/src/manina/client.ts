@@ -398,12 +398,17 @@ export class Client {
     return JSON.parse(await this.call("GET", "/api/intents", undefined, 30_000, signal)).intents ?? []
   }
 
-  /** Create (no id) or replace an intent. */
-  async saveIntent(intent: Intent, signal?: AbortSignal): Promise<Intent> {
+  /**
+   * Create (no id) or replace an intent. A save with no answer in time, or lost on the way, is sent once more with
+   * the same id: the account replaces by id, so a first try it finished after all does not leave a second intent.
+   */
+  async saveIntent(intent: Intent, signal?: AbortSignal, timeoutMs = 15_000): Promise<Intent> {
     const id = intent.id || crypto.randomUUID().replaceAll("-", "")
     const { title, goal, steps, schedule, enabled } = intent
     const body = { title, goal, steps, platform: platformKind(intent.platform), schedule, enabled }
-    return JSON.parse(await this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, 30_000, signal)).intent
+    const put = () => this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, timeoutMs, signal)
+    const lost = (error: unknown) => !signal?.aborted && (error instanceof ApiError ? error.timedOut : !(error instanceof PlannerNeeds))
+    return JSON.parse(await put().catch((error) => (lost(error) ? put() : Promise.reject(error)))).intent
   }
 
   async deleteIntent(id: string, signal?: AbortSignal): Promise<void> {

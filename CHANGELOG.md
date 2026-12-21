@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Saving an intent to the account (`manina run … --save NAME`, `manina intents add`) now waits 15 s and, when no
+  answer comes or the connection is lost, tries once more with the same id. Before, a save that timed out after 30 s
+  and was tried again could leave two intents of that name, which `manina intents run NAME` then refused.
+
 - `manina feedback` no longer sends the text each step of the run typed, which its summary did not show; the
   account's History already left it out. A run synced to the account's History no longer sends this computer's name.
   On an iPhone, a typed text not read back in order is logged in `server.log` by its length, and a Latin word not
