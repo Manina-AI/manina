@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
-import { follow, report } from "../src/tasks.ts"
+import { follow, GO_ON, PERSON_ONLY, report } from "../src/tasks.ts"
 
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
 const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
@@ -139,6 +139,19 @@ test("? and a question is asked beside the run at any time, also while the run a
 test("only a run that ends as done exits 0: needs (a goal the planner did not confirm done) exits 1", () => {
   expect(report(new Output(true), result)).toBe(0)
   expect(report(new Output(true), { ...result, status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })).toBe(1)
+})
+
+test("a run that ends on a locked iPhone tells the agent to wait for the person, not to start another run", () => {
+  const said: string[] = []
+  const log = console.log
+  console.log = (text: string) => void said.push(text)
+  try {
+    report(new Output(false), { ...result, status: "needs", failure: "needs_person", text: "the iPhone is locked: unlock it on the phone, then give the task again" })
+  } finally {
+    console.log = log
+  }
+  expect(said.join("\n")).toContain(PERSON_ONLY)
+  expect(said.join("\n")).not.toContain(GO_ON)
 })
 
 // The error-recovery review of 2026-12-08: Ctrl-C was listened for only once the run had its id, and a stop that

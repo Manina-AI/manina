@@ -168,7 +168,7 @@ export function endingText(result: RunResult, flags = true): string {
         ? `The model gave no usable answer for step ${steps + 1}, so nothing was done for it. Look at the phone; \`manina history show ${result.id.slice(0, 8)}\` shows what the run did.`
         : text && (text.includes("`manina ") ? text : `${text} (\`manina doctor\` says what is in the way)`),
     stopped: "",
-    max_steps: `It took ${counted} without finishing. Look at the phone; if it was getting there, run it again${flags ? " with a higher --max-steps" : ""}.`,
+    max_steps: `It took ${counted} without finishing. Decide from the screen: go on step by step, or give a sharper goal or steps of your own; the same goal again goes the same way.`,
   }[result.status]
   return [head, next, feedbackHint(result, flags ? "manina feedback" : "/feedback")].filter(Boolean).join("\n")
 }
