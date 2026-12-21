@@ -177,7 +177,9 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
         `Remote access is on (${hostConfig.via}).`,
         `  URL:    ${hostConfig.url}`,
         `  Local:  http://127.0.0.1:${info.port}`,
-        ...(hostConfig.phones?.length ? [`  Phones: ${hostConfig.phones.join(", ")}`] : []),
+        ...(hostConfig.phones?.length
+          ? [`  Phones: ${hostConfig.phones.join(", ")}`]
+          : ["  Phones: all; the agent can do all you can here (settings, sign-out, stopping the server): --phone limits it"]),
         `  Link:   ${link} (expires in ${ttl} min)`,
         "",
         "Paste this message to your remote agent (no raw token in chat):",
@@ -212,6 +214,11 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       const existing = readRemoteConfig()
       if (!existing.host?.enabled) {
         throw new Error("remote access is not enabled: run `manina remote setup` first")
+      }
+      // A link to a server that is not running is a dead end for the agent: start it, as setup does.
+      const info = await ensureLocal()
+      if (existing.host.localPort && info.port !== existing.host.localPort) {
+        throw new Error(`the server is on port ${info.port} now, not ${existing.host.localPort}: run \`manina remote setup\` again`)
       }
       const token = rotate ? generateRemoteToken() : existing.host.token
       const onboard = generateOnboardLink(ttl)
@@ -295,11 +302,13 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       }
       const activeOnboard = host?.onboard && host.onboard.expiresAt > Date.now() ? host.onboard : undefined
       const link = host && activeOnboard ? onboardLinkUrl(host.url, activeOnboard.code) : undefined
+      const serverUp = host ? Boolean(await running()) : undefined
       const lines: string[] = []
       if (host) {
         lines.push(`Host (serving this computer's phones): ON (${host.via})`)
         lines.push(`  URL:    ${host.url}`)
         lines.push(`  Hosts:  ${host.hosts.join(", ")}`)
+        if (!serverUp) lines.push("  Server: not running, so remote agents get no answer (`manina remote link` starts it)")
         if (host.phones?.length) lines.push(`  Phones: ${host.phones.join(", ")}`)
         if (link && activeOnboard) {
           const minsLeft = Math.max(1, Math.ceil((activeOnboard.expiresAt - Date.now()) / 60_000))
@@ -326,6 +335,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
                 hosts: host.hosts,
                 phones: host.phones ?? null,
                 via: host.via,
+                serverRunning: serverUp,
                 onboardUrl: link ?? null,
                 onboardExpiresAt: activeOnboard ? new Date(activeOnboard.expiresAt).toISOString() : null,
               }

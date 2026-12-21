@@ -91,13 +91,13 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
   expect(calls[1]).toEqual(["/usr/bin/tailscale", "serve", "--bg", "http://127.0.0.1:43210"])
 
   // `remote link` mints a fresh link without rotating the bearer token
-  const relink = await runJson(["link", "--ttl", "5"], { shorten })
+  const relink = await runJson(["link", "--ttl", "5"], { ensureLocal: fakeLocal, shorten })
   expect(relink.code).toBe(0)
   expect(relink.data.onboardUrl).toBe("https://manina.ai/r/test0002")
   expect(readRemoteConfig().host?.token).toBe(setup.data.token)
 
   // Rotate changes token immediately and mints a fresh onboarding link
-  const rotated = await runJson(["rotate"], { shorten })
+  const rotated = await runJson(["rotate"], { ensureLocal: fakeLocal, shorten })
   expect(rotated.code).toBe(0)
   expect(rotated.data.token).not.toBe(setup.data.token)
   expect(rotated.data.onboardUrl).toBe("https://manina.ai/r/test0003")

@@ -240,6 +240,8 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 
 3. Agent 确认连上后，直接派任务即可（例如：“打开短信告诉我最新的 6 位验证码，完成后发一张截图给我”）。Agent 默认走 **Planner 模式（`POST /runs`）**，多步操作在本机高速执行，完成后自动回传终态截图。
 
+- Agent 必须跑在你 Tailscale 内网里的机器上（装了 Tailscale 的 VPS 或电脑）：Tailscale Serve 不对公网开放，浏览器里的聊天 Agent 从它服务商的服务器发请求，连不到。
+- 不加 `--phone` 时，Agent 能做你在这台电脑上能做的一切（改设置、退出登录、关掉服务）；`manina remote setup --phone NAME` 把它限制在那台手机上。
 - 常用命令：`manina remote link` 重新生成临时短链；`manina remote status` / `rotate` / `off` 管理状态、轮换密钥或关闭；`manina remote connect URL TOKEN` 让另一台电脑的 CLI 直接连过来。
 - **隐私与数据声明**：`manina remote` **不会**通过 Manina AI 的服务器中转你的任何远程流量、截图或 Bearer Token。临时短链 `manina.ai/r/<code>` 仅暂存几分钟过期的跳转地址（**从不存储你的 Token**），到期自动清除；加 `--direct` 可完全跳过短链跳转（[详见](docs/cli.md#remote-access-over-tailscale)）。
 
