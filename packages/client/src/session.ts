@@ -418,8 +418,9 @@ export class Session {
         this.say("info", "Signed in")
         await this.lead()
       }
-      // A task started elsewhere (`manina run`, an agent, a schedule, another page) is followed, as on opening.
-      if (!this.view.run) {
+      // A task started elsewhere (`manina run`, an agent, a schedule, another page) is followed, as on opening; not
+      // beside another phone, where the next goal typed here is for that one and not a message to someone's task.
+      if (!this.view.run && (this.view.devices?.devices.filter(isReady).length ?? 0) <= 1) {
         const { runs } = await this.api.get<LiveRuns>("/runs")
         const [only] = runs
         if (runs.length === 1 && !this.followed.has(only!.id) && !this.view.run && !this.view.quit) this.follow(only!)

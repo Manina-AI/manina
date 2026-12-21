@@ -284,7 +284,7 @@ runs it. They are `/phone`,
 `/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/auth`, `/stop`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
-goes on when you leave (the line under the box says so after the first Ctrl+C, and a line after the printout says `manina stop` stops it), and it follows a task started elsewhere automatically when exactly one is running, on opening or while it has none (one it already followed, as after `/stop`, is not followed again by itself). The line under
+goes on when you leave (the line under the box says so after the first Ctrl+C, and a line after the printout says `manina stop` stops it), and it follows a task started elsewhere automatically when exactly one is running, on opening or, with one phone ready, while it has none (one it already followed, as after `/stop`, is not followed again by itself). The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
 phone without a command typed. With no phone ready when it opens on a Mac or a Windows PC, the steps to connect an iPhone are shown under
 the box ([Pairing an iPhone](#pairing-an-iphone)), and close once any phone is ready; with an Android phone plugged
