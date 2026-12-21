@@ -371,9 +371,8 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
       const old = await savedAs(api, title)
       await api.put("/intents", { id: old?.id, title, goal, steps: steps || null, platform: a.value("phone") ?? old?.platform ?? "any", schedule: old?.schedule ?? null, enabled: old?.enabled ?? true })
     }
-    await save().catch((error) => {
-      throw new Error("saving the intent: " + (error as Error).message)
-    })
+    // A save that fails does not keep the task from running.
+    await save().catch((error) => out.need(`not saved as "${title}": ${(error as Error).message}; running it anyway`))
   }
   const result = await follow(api, out, { goal, steps, phone: a.value("phone"), maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.

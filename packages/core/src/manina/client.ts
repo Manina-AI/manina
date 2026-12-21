@@ -402,7 +402,7 @@ export class Client {
   async saveIntent(intent: Intent, signal?: AbortSignal): Promise<Intent> {
     const id = intent.id || crypto.randomUUID().replaceAll("-", "")
     const { title, goal, steps, schedule, enabled } = intent
-    const body = { title, goal, steps, platform: intent.platform || "any", schedule, enabled }
+    const body = { title, goal, steps, platform: platformKind(intent.platform), schedule, enabled }
     return JSON.parse(await this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, 30_000, signal)).intent
   }
 
@@ -420,6 +420,16 @@ export class Client {
   async saveRun(run: RunRecord, signal?: AbortSignal): Promise<void> {
     await this.call("PUT", "/api/runs/" + encodeURIComponent(run.id), run, 30_000, signal)
   }
+}
+
+/**
+ * The account keeps only a phone's kind (android, iphone or any), not which phone: `iphone:work`, `iphone:any` and a
+ * bare name ("work", the iPhone of that name) are iphone, `android:SERIAL` is android, anything else any.
+ */
+export function platformKind(phone = "any"): "android" | "iphone" | "any" {
+  const [kind = "", id] = phone.toLowerCase().split(":")
+  if (kind === "android" || kind === "iphone") return kind
+  return id === undefined && kind && !["any", "auto", "simulator"].includes(kind) ? "iphone" : "any"
 }
 
 export { Session, SignedOutError }

@@ -79,6 +79,11 @@ test("a new intent gets an id and a platform", async () => {
   expect(saved.platform).toBe("any")
 })
 
+test("an intent saved to the account for one iPhone is saved for iPhones", async () => {
+  const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "iphone:work", schedule: null, enabled: true })
+  expect(saved.platform).toBe("iphone")
+})
+
 test("credentials are kept per provider, and a 0.1 session is still read", () => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   writeFileSync(
