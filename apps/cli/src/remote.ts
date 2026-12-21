@@ -96,6 +96,17 @@ function parsePhones(value: string | undefined): string[] | undefined {
 }
 
 /**
+ * The link a remote agent is given for `onboard` (shortened unless `direct`), the message to paste to it, and the
+ * fields that say both in --json.
+ */
+async function shareLink(url: string, onboard: RemoteHostConfig["onboard"] & {}, ttl: number, direct: boolean, shorten: NonNullable<RemoteDeps["shorten"]>) {
+  const directLink = onboardLinkUrl(url, onboard.code)
+  const { url: link } = direct ? { url: directLink } : await shorten(directLink, ttl)
+  const prompt = agentOnboardingPrompt(link)
+  return { link, prompt, fields: { onboardUrl: link, directOnboardUrl: directLink, onboardExpiresAt: new Date(onboard.expiresAt).toISOString(), prompt } }
+}
+
+/**
  * `manina remote` — expose this computer's Manina server to a remote agent over Tailscale (`setup`, `link`,
  * `status`, `rotate`, `off`), or point this computer's CLI at a remote Manina server (`connect`, `disconnect`).
  */
@@ -184,15 +195,13 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       }
 
       writeRemoteConfig({ ...existing, host: hostConfig })
-      const directLink = onboardLinkUrl(hostConfig.url, onboard.code)
-      const { url: shareLink } = direct ? { url: directLink } : await shorten(directLink, ttl)
-      const prompt = agentOnboardingPrompt(shareLink)
+      const { link, prompt, fields } = await shareLink(hostConfig.url, onboard, ttl, direct, shorten)
       const lines = [
         `Remote access is on (${hostConfig.via}).`,
         `  URL:    ${hostConfig.url}`,
         `  Local:  http://127.0.0.1:${info.port}`,
         ...(hostConfig.phones?.length ? [`  Phones: ${hostConfig.phones.join(", ")}`] : []),
-        `  Link:   ${shareLink} (expires in ${ttl} min)`,
+        `  Link:   ${link} (expires in ${ttl} min)`,
         "",
         "Paste this message to your remote agent (no raw token in chat):",
         "",
@@ -207,18 +216,18 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
           phones: hostConfig.phones ?? null,
           via: hostConfig.via,
           localPort: info.port,
-          onboardUrl: shareLink,
-          directOnboardUrl: directLink,
-          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
-          prompt,
+          ...fields,
         },
         lines.join("\n"),
       )
       return 0
     }
 
-    case "link": {
-      const usage = "manina remote link [--ttl MINUTES] [--direct]"
+    case "link":
+    case "rotate": {
+      // `rotate` is `link` with a new token, which the running server takes at once.
+      const rotate = sub === "rotate"
+      const usage = `manina remote ${sub} [--ttl MINUTES] [--direct]`
       const a = parse(rest, { ttl: "value", direct: true }, usage)
       if (a.rest.length) throw new UsageError(usage)
       const ttl = parseTtl(a.value("ttl"))
@@ -227,23 +236,17 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       if (!existing.host?.enabled) {
         throw new Error("remote access is not enabled: run `manina remote setup` first")
       }
+      const token = rotate ? generateRemoteToken() : existing.host.token
       const onboard = generateOnboardLink(ttl)
-      const host: RemoteHostConfig = { ...existing.host, onboard }
+      const host: RemoteHostConfig = { ...existing.host, token, onboard }
       writeRemoteConfig({ ...existing, host })
-      const directLink = onboardLinkUrl(host.url, onboard.code)
-      const { url: shareLink } = direct ? { url: directLink } : await shorten(directLink, ttl)
-      const prompt = agentOnboardingPrompt(shareLink)
+      const { link, prompt, fields } = await shareLink(host.url, onboard, ttl, direct, shorten)
       out.print(
-        {
-          ok: true,
-          onboardUrl: shareLink,
-          directOnboardUrl: directLink,
-          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
-          prompt,
-        },
+        rotate ? { ok: true, url: host.url, token, ...fields } : { ok: true, ...fields },
         [
-          `Fresh temporary onboarding link created (expires in ${ttl} min):`,
-          `  ${shareLink}`,
+          ...(rotate
+            ? ["Remote token rotated (effective immediately on the running server).", `  URL:  ${host.url}`, `  Link: ${link} (expires in ${ttl} min)`]
+            : [`Fresh temporary onboarding link created (expires in ${ttl} min):`, `  ${link}`]),
           "",
           "Paste this message to your remote agent:",
           "",
@@ -268,46 +271,6 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
         hadHost
           ? `Remote access is off.${tailscaleStopped ? " Tailscale Serve mapping removed." : ""}`
           : "Remote access was already off.",
-      )
-      return 0
-    }
-
-    case "rotate": {
-      const usage = "manina remote rotate [--ttl MINUTES] [--direct]"
-      const a = parse(rest, { ttl: "value", direct: true }, usage)
-      if (a.rest.length) throw new UsageError(usage)
-      const ttl = parseTtl(a.value("ttl"))
-      const direct = a.flag("direct")
-      const existing = readRemoteConfig()
-      if (!existing.host?.enabled) {
-        throw new Error("remote access is not enabled: run `manina remote setup` first")
-      }
-      const token = generateRemoteToken()
-      const onboard = generateOnboardLink(ttl)
-      const host: RemoteHostConfig = { ...existing.host, token, onboard }
-      writeRemoteConfig({ ...existing, host })
-      const directLink = onboardLinkUrl(host.url, onboard.code)
-      const { url: shareLink } = direct ? { url: directLink } : await shorten(directLink, ttl)
-      const prompt = agentOnboardingPrompt(shareLink)
-      out.print(
-        {
-          ok: true,
-          url: host.url,
-          token,
-          onboardUrl: shareLink,
-          directOnboardUrl: directLink,
-          onboardExpiresAt: new Date(onboard.expiresAt).toISOString(),
-          prompt,
-        },
-        [
-          "Remote token rotated (effective immediately on the running server).",
-          `  URL:  ${host.url}`,
-          `  Link: ${shareLink} (expires in ${ttl} min)`,
-          "",
-          "Paste this message to your remote agent:",
-          "",
-          prompt,
-        ].join("\n"),
       )
       return 0
     }
