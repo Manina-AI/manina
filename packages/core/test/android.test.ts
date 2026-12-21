@@ -159,9 +159,10 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   const { run } = fake(one, { "/dev/uhid": "yes\n", "dumpsys input": TOUCHSCREEN_DUMP })
   const phone = await openAndroid("", run, undefined, connect)
   expect(pictureSize(await phone.frame())).toEqual([1080, 2400])
-  expect(types().slice(0, 2)).toEqual([12, 12])
-  sent.length = 0
+  // The picture is given while the touch screen is still being made; the first tap waits for it.
   await phone.tap(540, 1200)
+  expect(types().slice(0, 2)).toEqual([12, 12])
+  sent.splice(0, 2)
   expect(types()).toEqual([13, 13, 13])
   const down = sent[0]!.subarray(5)
   expect([down[0], down[1], Math.abs(down.readUInt16LE(3) - 16391) < 40, sent[2]!.subarray(5)[1]]).toEqual([1, 3, true, 0])
@@ -287,8 +288,7 @@ test("the stream is kept through a pause of minutes, and let go after half an ho
     await phone.frame()
     expect([starts, closed]).toEqual([1, 0])
     jest.advanceTimersByTime(IDLE_MS)
-    await Promise.resolve()
-    await Promise.resolve()
+    for (let i = 0; i < 100 && !closed; i++) await Promise.resolve()
     expect(closed).toBe(1)
     await phone.frame()
     expect(starts).toBe(2)

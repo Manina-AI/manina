@@ -6,6 +6,12 @@
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
 
+- The first look at an Android phone with the video stream (`manina screen`, a run's first step) no longer waits
+  for the phone's own touch screen to be made and for the phone to be asked whether it refuses input: the picture
+  comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
+  together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
+  older phones.
+
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
   `GET /runs` and `GET /iphones` leave them out. With several phones allowed and none named, the server asks which.
