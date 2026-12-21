@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.39 · 2026-12-21
 
 - `manina iphone forget` and `manina iphone pair` with several iPhones and no name now say what each one is doing
   (connected over Bluetooth, mirroring, its model) beside the command for it, so the iPhone in hand can be told from
