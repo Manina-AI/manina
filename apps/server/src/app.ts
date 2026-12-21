@@ -527,8 +527,10 @@ export function createApp(options: AppOptions) {
     const signal = c.req.raw.signal
     signal.throwIfAborted()
     // Only a look: it moves nothing, so it never waits for a run or a command on the phone, and reads the latest
-    // frame under them. A phone nothing has is held while it is read, and checked first as any use of it is.
-    using held = runs.holding(device.id) ? undefined : await runs.hold(device)
+    // frame under them. An iPhone nothing has is held while it is read, and checked first as any use of it is (its
+    // keyboard may be on another device); a phone with nothing to check is not held, so a look never makes a run,
+    // a command or a Skydive session that starts meanwhile refused as busy.
+    using held = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal, device) : undefined
