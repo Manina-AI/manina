@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.41 · 2026-12-22
 
 - If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the
   next command checks for a fresh frame and can reconnect through Control Centre. If several receivers are
