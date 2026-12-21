@@ -113,8 +113,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
                                    write, or one changed since, is left as it is, unless --force
-  mcp                              the same commands as an MCP server on stdin and stdout, for agents that take one
-                                   (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md)
+  mcp [--phone P]                  the same commands as an MCP server on stdin and stdout, for agents that take one
+                                   (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md). --phone P (or
+                                   MANINA_PHONE=P): this agent drives only P, every call without a phone goes to it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents add NAME --flow FILE     an intent as steps, kept on this computer (docs/cli.md#intents-as-steps)
@@ -292,10 +293,14 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         skillCommand(out, args)
         return 0
       case "mcp": {
-        if (args.length) throw new UsageError("manina mcp   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)")
+        const usage = "manina mcp [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)\n  --phone P (or MANINA_PHONE=P): every call goes to P, and a call naming another phone is refused"
+        const a = parse(args, { phone: "value" }, usage)
+        // One agent, one phone: a session held to it never drifts to another agent's phone.
+        const pinned = a.value("phone") ?? (process.env.MANINA_PHONE?.trim() || undefined)
+        if (a.rest.length || (pinned !== undefined && !/^(iphone(:.+)?|android(:.+)?|simulator(:.+)?)$/.test(pinned))) throw new UsageError(usage)
         // Each tool call is one of the commands here, run as this function runs it, and counted as one.
         const { mcp, counted } = await import("./mcp.ts")
-        await mcp(counted((line, kept) => main(line, connectTo, kept)))
+        await mcp(counted((line, kept) => main(line, connectTo, kept)), pinned)
         return 0
       }
       case "feedback":
