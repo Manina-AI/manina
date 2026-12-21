@@ -41,8 +41,8 @@ const MENU = "consumer 64"
 export const MIRROR_WAIT_MS = 12_000
 
 /**
- * Control Centre opened by the pointer: pressed at the top right corner and drawn down, as `mt cc13` on our test bed
- * does. The same from an app, the Home Screen and the Lock Screen.
+ * Control Centre opened by the pointer: pressed at the top right corner and drawn down. The same from an app, the
+ * Home Screen and the Lock Screen.
  */
 export async function openControlCentre(hands: Pick<Hands, "input" | "aim" | "sleep">): Promise<void> {
   await hands.aim(940, 4)
@@ -67,7 +67,7 @@ const plain = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, ""
 
 /**
  * This receiver's row in the Screen Mirroring list read off the screen, in thousandths: the text that is its name
- * (`Manina thirteen`), below the top fifth (not the status bar). Undefined when it is not there, or there twice.
+ * (`Manina thirteen`), below the top tenth (not the status bar). Undefined when it is not there, or there twice.
  */
 export function rowOf(tokens: Token[], receiver: string): [number, number] | undefined {
   const want = plain(receiver)
