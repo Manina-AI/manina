@@ -153,6 +153,11 @@ const chatgptToken = (account: string, tag: string) => `h.${Buffer.from(JSON.str
 /** ChatGPT's addresses, answered here: renewals (counted, and as slow as asked) and one model answer. */
 function chatgpt(renewalMs = 0) {
   const real = globalThis.fetch
+  // pi-ai tries ChatGPT's WebSocket first, then the stream over fetch answered here: sent to a proxy at a port
+  // nothing listens on, the WebSocket fails at once instead of reaching out to chatgpt.com.
+  const proxy = { https_proxy: process.env.https_proxy, HTTPS_PROXY: process.env.HTTPS_PROXY, no_proxy: process.env.no_proxy, NO_PROXY: process.env.NO_PROXY }
+  for (const name of Object.keys(proxy)) delete process.env[name]
+  process.env.https_proxy = "http://127.0.0.1:9"
   const calls: { url: string; auth: string | null; body: string }[] = []
   let renewals = 0
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -173,7 +178,14 @@ function chatgpt(renewalMs = 0) {
     ]
     return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } })
   }) as typeof fetch
-  return { calls, renewals: () => renewals, [Symbol.dispose]: () => void (globalThis.fetch = real) }
+  const restore = () => {
+    globalThis.fetch = real
+    for (const [name, value] of Object.entries(proxy)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+  return { calls, renewals: () => renewals, [Symbol.dispose]: restore }
 }
 
 const expired = () => saveCredential("openai-codex", { type: "oauth", access: chatgptToken("acct", "old"), refresh: "refresh-1", expires: Date.now() - 60_000, accountId: "acct" })
