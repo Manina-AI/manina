@@ -258,7 +258,7 @@ none. Each step says what was done on the phone (`tapped`, `swiped up`, `opened 
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
-its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
+its own turns on the steps. This way runs on the [Manina account](../README.md#start). It is the way the skill and
 `manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; eligible new accounts
 get $0.10 signup credit) and waits for sign-in or your choice to continue without the account. Signed in, it plans
 the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
@@ -465,9 +465,10 @@ for one step.
 On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
-  With a planner that sees the screen, it asks the planner to check completion up to three times per run,
-  including the checks for repeated steps below, with automatic planning and with your own steps (`--steps`)
-  alike. The Manina account planner receives the screenshot. A chat planner receives the screenshot for a check
+  With a planner that sees the screen, it asks the planner to check completion when the actor says `done` (up to 30
+  times per run, so a task of many pages gets a plan for each, and never twice with nothing done in between), and
+  for the repeated steps below (up to three times per run), with automatic planning and with your own steps
+  (`--steps`) alike. The Manina account planner receives the screenshot. A chat planner receives the screenshot for a check
   only when it is the actor's own model and takes pictures. With no planner (`manina model planner none`), or a different or
   text-only chat planner, the actor's `done` stands. When the planner returns remaining steps, the actor starts
   those steps with fresh history. The planner can still see the five most recent actions across that reset. Your
@@ -477,7 +478,7 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   line under `done`, and `text` with `--json`. A run configured to check completion ends as `done`
   in one of two ways: the planner's check confirms it, or, when no check can (the planner becomes unavailable,
   including a quota error before the first check; a check fails or times out; or the actor reports completion
-  again after three negative checks), you say so. Only in mode `ask` with someone following the run: it asks you
+  again after the checks are used up), you say so. Only in mode `ask` with someone following the run: it asks you
   whether the goal is done; yes ends it as `done`, no asks you to do it on the phone and continue. In mode `auto`
   or `always`, or with nobody to ask, it ends as `needs` with failure code `not_done`.
   Reporting completion again without acting on a disputed result leads to a hand-back.
@@ -489,7 +490,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   start where the phone is.
 - With automatic planning, if the next action would open the same app again or press Home for a third
   time in a row, Manina checks the current screen against the goal first. It follows the remaining plan
-  or hands back when no check is left. This leaves your own steps (`--steps`) alone.
+  or hands back when no check is left. With your own steps (`--steps`), an app asked for again just after it was
+  opened is checked once, then the run is handed back.
 - Where two taps at the same place changed nothing, or the actor is guessing twice on a screen that stays the
   same, the run does not go on repeating: when the step goes back it goes back the phone's own way (on an iPhone,
   `back` as above), else it plans again from the screen, else it asks you (with nobody to ask it ends as

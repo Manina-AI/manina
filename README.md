@@ -92,8 +92,8 @@ irm https://manina.ai/install.ps1 | iex
 
 Windows then asks once for an administrator, to let the iPhone's screen in through the firewall.
 
-Or from npm, on any system with Node.js 18 or later: `npm i -g manina`. `manina update` brings it to the newest
-release later.
+Or from npm, on any system with Node.js 18 or later: `npm i -g manina`, and later
+`npm i -g manina@latest` to update it.
 
 ## Start
 
@@ -187,8 +187,8 @@ Only the Skydive command uses this connection. The defaults for `run`, `find`, `
 1. For [Android](#android), enable USB debugging and connect the phone. For iPhone,
    run `manina iphone pair` once and follow the [iPhone setup](#iphone). Turn on AssistiveTouch and choose the
    Manina receiver in Control Center → Screen Mirroring. Check the connection with `manina devices`.
-2. Run `codex login` and sign in with ChatGPT if you haven't already. Run `manina skydive check` to see which
-   sign-in Manina will use. An existing `manina login openai-codex` sign-in takes precedence over Codex.
+2. Run `manina login openai-codex` and sign in with ChatGPT, if you haven't already (a Codex CLI sign-in on this
+   computer works too). Run `manina skydive check` to see which sign-in Manina will use.
 3. Run `manina skydive`. On the local page at `127.0.0.1`, select your phone if prompted. Type **Open Settings**
    and press Enter. Watch the actions beside the screen. You can also run `manina skydive "Open Settings" --phone iphone`.
 4. For voice, click **Voice**, allow microphone access and wait for **Listening**. Speak a request. Use **Mute**
@@ -198,7 +198,7 @@ Only the Skydive command uses this connection. The defaults for `run`, `find`, `
 Skydive acts without asking for confirmation. Keep sensitive information off the screen and supervise it.
 
 If the screen is missing, reconnect Bluetooth and reselect the receiver on the same Wi-Fi. Run `manina doctor` for
-help. For an expired Codex sign-in, run `codex login` again. A successful check cannot guarantee access. HTTP 403
+help. For an expired Codex CLI sign-in, run `codex` once to renew it. A successful check cannot guarantee access. HTTP 403
 or 404 at startup can mean Skydive is unavailable for your account or region. If audio fails, check microphone
 permissions and whether the network allows WebRTC over UDP. [More about Skydive](docs/skydive.md).
 
@@ -258,7 +258,7 @@ Let a remote personal agent — such as **Grok, Muse, OpenClaw, Claude Code, Cod
 1. On the computer connected to your phone, run:
 
 ```sh
-manina remote setup --phone iphone:15pro   # exposes this server over Tailscale Serve and prints a short-lived link
+manina remote setup   # exposes this server over Tailscale Serve and prints a short-lived link
 ```
 
 2. Paste the one-line link it prints into your remote agent:
@@ -284,7 +284,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 - Something wrong, or missing? `manina feedback ["what went wrong"]` sends it to the developers with the last run
   (`manina feedback RUN_ID` for another), Manina's version and your OS, once you have seen what goes and pressed
   Enter; no account is needed (`--github` opens a GitHub issue instead). Or [open an issue](https://github.com/Manina-AI/manina/issues) yourself with
-  `manina version`, the failing check from `manina doctor`, what you expected and what happened.
+  `manina version`, the failing check from `manina doctor`, what you expected and what happened. Remove account and device details before posting.
 
 ## Manina family
 
