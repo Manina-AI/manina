@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The record of runs (`runs.jsonl`) no longer grows for good: past 4 MB it keeps the last 1,000 runs. The page,
+  `manina history` and `history show latest` ask the server for the few runs they show, not the whole record;
+  `history --json` lists the last 30, and `history export` still writes all that are kept. docs/data.md says how
+  long runs are kept, where the file is to delete it, and where the program's versions and adb take room.
+
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
   `GET /runs` and `GET /iphones` leave them out. With several phones allowed and none named, the server asks which.

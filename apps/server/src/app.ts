@@ -956,7 +956,11 @@ export function createApp(options: AppOptions) {
     return c.json({ yes: isDonePlan(answer), why: answer.trim().slice(0, 300) })
   })
 
-  app.get("/history", (c) => c.json({ runs: listRuns() }))
+  // `?limit=N`: only the last N runs (the page and `history list` show a few of a record of up to a thousand).
+  app.get("/history", (c) => {
+    const limit = Number(c.req.query("limit"))
+    return c.json({ runs: listRuns(Number.isInteger(limit) && limit > 0 ? limit : undefined) })
+  })
   // Feedback about a run: what it holds, and, with `send`, sent to the developers (the interface's /feedback).
   app.post("/feedback", async (c) => {
     const body = feedbackBody.parse(await jsonBody(c))

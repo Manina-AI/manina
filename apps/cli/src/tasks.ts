@@ -437,10 +437,12 @@ export type Seen = { screen: string[]; picture: string }
 export const screenParagraph = (seen: Seen | undefined) => (seen ? `\n\nThe screen now (read just now: no \`manina screen\` is needed; its picture: ${seen.picture}), top to bottom: ${seen.screen.join(" · ")}` : "")
 
 export async function history(api: Connection, out: Output, args: string[]): Promise<void> {
-  const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
+  // As many as are shown: the record keeps up to a thousand runs.
+  const limit = sub === "list" || sub === "ls" ? 30 : sub === "show" && rest[0] === "latest" ? 1 : 0
+  const { runs } = await api.get<History>(limit ? `/history?limit=${limit}` : "/history")
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map(historyLine)
+    const lines = runs.map(historyLine)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")

@@ -20,7 +20,7 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
       if (path === "/runs") return { runs: live }
       if (path === "/runs/run-1") return { id: "run-1", at: "", goal: "g", messages: [], phone: "Pixel", plan: "1. Tap", steps: [], phase: "acting", seconds: 3 }
       if (path === "/intents") return { kind: "local", intents: [{ id: "i1", title: "Wi-Fi check", goal: "Open Wi-Fi", steps: "Open Settings", platform: "android", schedule: null, enabled: true }] }
-      if (path === "/history") return { runs: [result()] }
+      if (path.startsWith("/history")) return { runs: [result()] }
       if (path.startsWith("/models")) return { models: [{ id: "mine/seer", name: "Seer", vision: true, chat: true }] }
       throw new ServerError("no such thing: " + path, 404)
     },

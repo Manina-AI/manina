@@ -26,6 +26,14 @@ themselves are in [cli.md](cli.md).
   (`settle_ms`), the planner checking the screen or writing the plan again (`check_ms`, `replan_ms`), and of the
   planner's time what its server says it spent itself, when it says so (`planner_server_ms`). A part not measured,
   or that took no time, is left out.
+- **How long runs are kept:** once `runs.jsonl` passes 4 MB it keeps the last 1,000 runs (fewer, when they take
+  more than 2 MB), and nothing older. Deleting the file deletes them all: it is
+  `~/Library/Application Support/manina/runs.jsonl` on a Mac, `%AppData%\manina\runs.jsonl` on Windows and
+  `~/.config/manina/runs.jsonl` on Linux (or in `MANINA_CONFIG_DIR`). `manina history export` copies them first.
+- **The program itself** is kept in `~/.manina/versions` (`%USERPROFILE%\.manina` on Windows), about 70 MB a
+  version: `manina update` keeps the new one and those still running, and removes the rest; the npm package keeps
+  every version it ran (delete the folders yourself). `manina android setup` puts Google's `platform-tools` (adb) in the
+  config dir, beside `runs.jsonl`; delete the folder to remove it.
 - **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
   run's short id, and a run that ends in an error writes the error there. It says each step (op, what it was for,
   where it went; a typed text only by its length, except its Chinese on an iPhone: each part, the candidates read
