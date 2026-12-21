@@ -33,7 +33,7 @@ export function phoneFor(intent: Intent, flag = ""): string {
 
 /** A desktop notification (macOS: Notification Center; Linux: notify-send when present). */
 export function notify(title: string, body: string | undefined): void {
-  if (!body) return
+  if (!body || process.env.NODE_ENV === "test") return // bun test: no banner on the desktop of whoever runs the tests
   const heading = "Manina AI · " + title
   const command =
     process.platform === "darwin"
