@@ -117,7 +117,7 @@ export const TOOLS: Tool[] = [
       text: { type: "boolean", description: "true: list the x y of each piece of text, for tap x, y (default false)." },
     }),
     annotations: reading,
-    argv: (input) => ["screen", "--text", ...phone(input)],
+    argv: (input) => (get(input, "picture", "boolean"), get(input, "text", "boolean"), ["screen", "--text", ...phone(input)]),
   },
   {
     name: "type",

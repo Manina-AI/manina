@@ -57,6 +57,16 @@ export class Output {
     console.error(text)
   }
 
+  /**
+   * The result of a command that did not get what was asked, which ends with 1: the text as `print` gives it, and
+   * with --json a failure that carries `data`, so that `status` agrees with the exit code.
+   */
+  printFailed(data: unknown, text: string): number {
+    if (this.json) return this.fail(new Error(text), data)
+    this.print(data, text)
+    return 1
+  }
+
   fail(error: unknown, data?: unknown): number {
     const message = error instanceof Error ? error.message : String(error)
     // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.

@@ -58,7 +58,7 @@ is the one written for that version's commands.
 
 | `manina skill install` | writes to |
 |---|---|
-| `claude` | `$CLAUDE_CONFIG_DIR/skills/phone/` when that is set, else `~/.claude/skills/phone/` |
+| `claude` | `$CLAUDE_CONFIG_DIR/skills/phone/` when that is set, else `~/.claude/skills/phone/` and the same in each other Claude Code profile folder `~/.claude-*` (`~/.claude-work/skills/phone/`, ...) |
 | `codex` | `$CODEX_HOME/skills/phone/` when that is set, else `~/.agents/skills/phone/` |
 | neither named | both |
 | `--to DIR` | `DIR/phone/` (a project's `.claude/skills` or `.agents/skills`) |

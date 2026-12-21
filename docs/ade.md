@@ -27,7 +27,7 @@ account that is not signed in, not the way to work: it misses more often and cos
 
    | | Where it goes |
    |---|---|
-   | Skill for Claude Code | `manina skill install claude` → `~/.claude/skills/phone/` |
+   | Skill for Claude Code | `manina skill install claude` → `~/.claude/skills/phone/`, and the same in each `~/.claude-*` profile folder |
    | Skill for Codex, Cursor and others that read `~/.agents/skills` | `manina skill install codex` → `~/.agents/skills/phone/` |
    | Skill anywhere else | `manina skill install --to DIR` → `DIR/phone/` (a project's `.claude/skills`, `.cline/skills`, ...) |
    | MCP server | the command `manina` with the argument `mcp`, in the ADE's MCP settings ([mcp.md](mcp.md)) |

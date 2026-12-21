@@ -47,8 +47,9 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
   if (sub === "status") {
     if (rest.length) throw new UsageError(USAGE)
     const status = await (await api()).get<AndroidStatus>(`/android${phone ? `?phone=${encodeURIComponent(phone)}` : ""}`)
+    if (!status.input) return out.printFailed(status, describeAndroid(status))
     out.print(status, describeAndroid(status))
-    return status.input ? 0 : 1
+    return 0
   }
   if (sub === "pair" || sub === "connect") {
     const [address, code] = rest

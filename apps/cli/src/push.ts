@@ -5,6 +5,7 @@ import { basename, resolve } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, Screen } from "@manina/contracts"
 import { ADB_NOT_FOUND, adbCommand, adbProgram, adbSaid, codingAgent, coded, stat } from "@manina/core"
+import { remoteEndpoint } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { pushPage } from "./push-page.ts"
@@ -70,6 +71,8 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
   if (a.rest.length !== 1 || a.value("phone") === "") throw new UsageError(PUSH_USAGE)
   const file = resolve(a.rest[0]!)
   if (!existsSync(file) || !statSync(file).isFile()) throw new UsageError(`no file at ${file}\n${PUSH_USAGE}`)
+  // The file goes from this computer, by its adb or its network: a remote server's phone is not attached to it.
+  if (remoteEndpoint()) throw coded(new Error("push moves a file from this computer, and the phone is attached to the remote Manina server's: run `manina push` on that computer"), "other", "cli")
   // Which phone: the one asked for, or the one commands go to now (a picture of its screen says which).
   const query = a.value("phone") ? "?" + new URLSearchParams({ phone: a.value("phone")! }) : ""
   const phone = (await api.get<Screen>("/phones/screen" + query)).phone

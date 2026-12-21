@@ -155,19 +155,17 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       } else {
         const status = await tailscaleStatus(exec, findTailscale)
         if (!status.ok) {
-          out.print(
+          return out.printFailed(
             { ok: false, reason: status.reason, detail: status.detail, next: status.next },
             `Tailscale is not ready: ${status.detail}\nNext: ${status.next}`,
           )
-          return 1
         }
         const served = await tailscaleServeOn(status.bin, status.dnsName, info.port, httpsPort, exec)
         if (!served.ok) {
-          out.print(
+          return out.printFailed(
             { ok: false, detail: served.detail, next: served.next, ...(served.needsEnableUrl ? { enableUrl: served.needsEnableUrl } : {}) },
             `Could not start Tailscale Serve: ${served.detail}\nNext: ${served.next}`,
           )
-          return 1
         }
         const hosts = [...new Set([normalizeHost(status.dnsName), ...status.ips.map(normalizeHost)])]
         hostConfig = {
