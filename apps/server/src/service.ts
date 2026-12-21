@@ -30,15 +30,17 @@ export function serviceEnv(from: Record<string, string | undefined> = process.en
 
 /**
  * What the service starts. In an install made by install.sh, this program is one of its versions, which a later
- * `manina update` removes: the service starts the install's command (bin/manina) instead, which runs the version
- * current-version names. Anything else is started as it is.
+ * `manina update` removes (it may be gone already): the service starts the install's command (bin/manina) instead,
+ * which runs the version current-version names. Anything else is started as it is.
  */
 export function serviceProgram(command: string[], env: Record<string, string | undefined> = process.env, program: string = process.execPath): string[] {
   const root = env.MANINA_MANAGED_INSTALL_ROOT
   if (!root || command[0] !== program) return command
   const launcher = join(root, "bin", "manina")
+  // A removed version's path is taken as it is: the launcher ran it by its real path.
+  const real = (path: string) => (existsSync(path) ? realpathSync(path) : path)
   try {
-    if (existsSync(launcher) && realpathSync(program).startsWith(realpathSync(join(root, "versions")) + sep)) return [launcher, ...command.slice(1)]
+    if (existsSync(launcher) && real(program).startsWith(real(join(root, "versions")) + sep)) return [launcher, ...command.slice(1)]
   } catch {}
   return command
 }

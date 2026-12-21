@@ -1,10 +1,11 @@
 // `connect` against a stand-in server of this or another version (connect-worker.ts), each in a config dir and HOME
 // of the test's own: no real server is started, and none of this computer's is reached.
 import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@manina/core"
+import { serviceProgram } from "../src/service.ts"
 
 const WORKER = join(import.meta.dir, "connect-worker.ts")
 
@@ -73,4 +74,13 @@ test("a server of the version a Windows scheduled task was seen to start is used
   // Noted by another version of the command: this one replaces it as before.
   const other = await connectTo("0.0.1", false, { client: "0.0.2", task: "\\ManinaServe", server: "0.0.1" })
   expect(other).toMatchObject({ oldEnded: true, server: VERSION })
+})
+
+test("an agent's manina whose version an update removed starts the server through the install's command", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "manina-install-")))
+  mkdirSync(join(root, "bin"))
+  mkdirSync(join(root, "versions"))
+  writeFileSync(join(root, "bin", "manina"), "")
+  const gone = join(root, "versions", "0.0.1", "manina-darwin-arm64", "manina")
+  expect(serviceProgram([gone, "serve", "--background"], { MANINA_MANAGED_INSTALL_ROOT: root }, gone)).toEqual([join(root, "bin", "manina"), "serve", "--background"])
 })
