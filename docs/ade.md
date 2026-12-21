@@ -187,8 +187,9 @@ The phone is the one thing the worktrees do not copy. **One phone is driven by o
   ```
 
   in a JSON config, `"args": ["mcp", "--phone", "android:R58N..."]`; or `MANINA_PHONE=android:R58N...` in the
-  server's environment. Every call without `phone` then goes to that phone, and a call naming another phone is
-  refused, so the agent cannot drift to a phone another agent is using, even while it is the only one connected.
+  server's environment. Every call without `phone` then goes to that phone, a call naming another phone is
+  refused, and its `stop` stops only a run on that phone, so the agent cannot drift to a phone another agent is
+  using, even while it is the only one connected. Pin one phone: `iphone:any` is refused there.
 - With several phones connected and none named, a command is refused: on MCP the result starts with
   `several_phones:` and lists each phone, and the CLI says `several phones: say which with --phone`. Over MCP, a
   call without `phone` goes to the phone that agent's session named last; with one phone connected it goes to that

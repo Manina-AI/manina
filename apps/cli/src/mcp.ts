@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { CREDIT_HELP, MODES, type DeviceList } from "@manina/contracts"
+import { CREDIT_HELP, MODES, type DeviceList, type LiveRun } from "@manina/contracts"
 import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
@@ -319,6 +319,18 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   if (typeof given !== "object" || Array.isArray(given)) return failed("the arguments must be an object")
   const unknown = Object.keys(given).filter((key) => !Object.hasOwn(tool.inputSchema.properties, key))
   if (unknown.length) return failed(`${tool.name} does not take ${unknown.join(", ")}`)
+  // A session held to one phone stops only the run on it, never another agent's on another phone.
+  if (tool.name === "stop" && session.pinned) {
+    const listed = new Kept()
+    listed.uncounted = true
+    const going = (await command(["runs"], listed).catch(() => 1)) === 0 ? (listed.data as LiveRun[] | undefined) : undefined
+    if (Array.isArray(going) && going.every((r) => r.phones)) {
+      const named = typeof given.run === "string" ? given.run : undefined
+      const mine = going.filter((r) => onPin(r.phones!, session.pinned!) && (named === undefined || r.id.startsWith(named)))
+      if (mine.length !== 1) return failed(`pinned: no run${named ? ` whose id starts with "${named}"` : ""} is going on ${session.pinned}, the only phone this session drives: nothing was stopped.`)
+      given = { ...given, run: mine[0]!.id }
+    }
+  }
   if (Object.hasOwn(tool.inputSchema.properties, "phone")) {
     // A session started with --phone drives that phone only: a call naming another is refused before anything runs.
     const named = typeof given.phone === "string" ? given.phone : undefined
@@ -358,6 +370,8 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
     const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code), out.error ?? out.text)
     if (ok || status !== undefined) remember(given, session)
+    // The phones may have changed (one connected, one gone): the next call lists them again.
+    if (!ok) session.seen = undefined
     const short = status === "needs" || status === "error" || status === "max_steps"
     // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
     // error (Claude Code does), so only such an answer can carry the screen's picture.
@@ -394,7 +408,10 @@ export function accountStop(code: string | undefined, message = ""): string {
 }
 
 /** One MCP session (one `manina mcp` process): the phone its calls went to, and the one it is held to (--phone). */
-export type Session = { phone?: string; pinned?: string }
+export type Session = { phone?: string; pinned?: string; seen?: { at: number; phones: DeviceList["devices"] } }
+
+/** Whether a run on the phone `phones` names is on the pinned phone (`android` alone: any Android phone). */
+const onPin = (phones: string[], pin: string) => phones.some((p) => p.toLowerCase() === pin.toLowerCase() || (/^(android|simulator)$/i.test(pin) && p.toLowerCase().startsWith(pin.toLowerCase() + ":")))
 
 /** A phone as --phone takes it, the way the server tells them apart when it refuses several. */
 const phoneOf = (d: DeviceList["devices"][number]) => d.phone ?? (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`)
@@ -410,12 +427,17 @@ async function choosePhone(given: Input, command: Command, session: Session): Pr
   if (given.phone !== undefined && given.phone !== null) return undefined
   if (session.pinned) return session.pinned
   if (session.phone) return session.phone
-  const out = new Kept()
-  out.uncounted = true
-  if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
-  const list = (out.data as DeviceList | undefined)?.devices
-  if (!Array.isArray(list)) return undefined
-  const phones = list.filter((d) => d.platform !== "android" || d.state === "device")
+  // The list is kept a few seconds: each tap of a one-phone agent would otherwise ask adb and simctl again.
+  let phones = session.seen && Date.now() - session.seen.at < 5000 ? session.seen.phones : undefined
+  if (!phones) {
+    const out = new Kept()
+    out.uncounted = true
+    if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
+    const list = (out.data as DeviceList | undefined)?.devices
+    if (!Array.isArray(list)) return undefined
+    phones = list.filter((d) => d.platform !== "android" || d.state === "device")
+    if (phones.length < 2) session.seen = { at: Date.now(), phones }
+  }
   if (phones.length < 2) return undefined
   const listed = phones.map((d) => ({ phone: phoneOf(d), platform: d.platform, ...(d.name ? { name: d.name } : {}) }))
   const text = [

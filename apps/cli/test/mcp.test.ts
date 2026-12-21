@@ -214,6 +214,18 @@ test("a session started with --phone sends every call to that phone and refuses 
   expect(ran).toHaveLength(1)
 })
 
+test("a session held to one phone does not stop a run on another phone", async () => {
+  const ran: string[][] = []
+  const command = async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    ran.push(argv)
+    if (argv[0] === "runs") return out.print([{ id: "b0b0b0b0-1", goal: "Open Maps", phone: "iPhone", phones: ["iphone:15pro"], steps: 2 }], ""), 0
+    return out.print({}, "Stopped"), 0
+  }
+  const result = await callTool("stop", {}, command, undefined, undefined, { pinned: "android:R58N" })
+  expect((result.content[0] as { text: string }).text).toStartWith("pinned:")
+  expect(ran.some((argv) => argv[0] === "stop")).toBe(false)
+})
+
 test("find_tap out of credit tells the agent to stop and tell the person, not to tap at x, y on its own", async () => {
   const { ServerError } = await import("@manina/client")
   const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {

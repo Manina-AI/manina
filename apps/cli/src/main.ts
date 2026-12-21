@@ -298,6 +298,7 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
         // One agent, one phone: a session held to it never drifts to another agent's phone.
         const pinned = a.value("phone") ?? (process.env.MANINA_PHONE?.trim() || undefined)
         if (a.rest.length || (pinned !== undefined && !/^(iphone(:.+)?|android(:.+)?|simulator(:.+)?)$/.test(pinned))) throw new UsageError(usage)
+        if (pinned && /^iphone:(any|all)$/i.test(pinned)) throw new UsageError(`manina mcp --phone ${pinned}: pin one phone, e.g. iphone:NAME (manina devices lists them): iphone:any and iphone:all choose among iPhones, which a session's taps cannot\n${usage}`)
         // Each tool call is one of the commands here, run as this function runs it, and counted as one.
         const { mcp, counted } = await import("./mcp.ts")
         await mcp(counted((line, kept) => main(line, connectTo, kept)), pinned)

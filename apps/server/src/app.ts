@@ -11,7 +11,7 @@ import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, NotReadyError, Phones, SeveralError } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
-import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, calibrated, EndedError, phoneSpecsOf, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { NoSkydiveError, Skydives, type SkydiveDeps } from "./skydive.ts"
 import { webFile } from "./web.ts"
@@ -230,10 +230,7 @@ export function createApp(options: AppOptions) {
     return !allowed || matchesAllowedPhone(phone, allowed)
   }
   /** Whether the caller may reach the run `live`, by the phone it holds ("iphone" is the first iPhone, "android-SERIAL" android:SERIAL). */
-  const maySeeRun = (c: Ctx, live: { device: string }) => {
-    const specs = live.device === "iphone" ? ["iphone", `iphone:${firstIphone()}`] : [live.device.replace(/^(android|simulator)-/, "$1:")]
-    return specs.some((phone) => maySee(c, phone))
-  }
+  const maySeeRun = (c: Ctx, live: { device: string }) => phoneSpecsOf(live.device).some((phone) => maySee(c, phone))
   /** The run a request names in its path, for a caller that may reach its phone (else 403). */
   const liveRun = (c: Ctx) => {
     const live = runs.get(c.req.param("id")!)

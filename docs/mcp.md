@@ -98,9 +98,11 @@ connected, the next such call is asked which. An argument a tool does not take, 
 before anything reaches the phone.
 
 To hold a session to one phone, start the server with it: `manina mcp --phone P` (`"args": ["mcp", "--phone", "P"]`;
-or `MANINA_PHONE=P` in its environment). Every call without `phone` goes to P, and a call naming another phone is
-refused with a text starting `pinned:`. This is how agents side by side ([ade.md](ade.md)) each keep to their own
-phone.
+or `MANINA_PHONE=P` in its environment; one phone, not `iphone:any` or `iphone:all`). Every call without `phone`
+goes to P, a call naming another phone is refused with a text starting `pinned:`, and `stop` stops only a run on P
+(one on another phone, named or not, is refused the same way). This is how agents side by side ([ade.md](ade.md))
+each keep to their own phone. Without a pin, the session keeps the list of phones for a few seconds, so a one-phone
+agent's taps do not each ask for it again.
 
 A result is the text the command prints; a refusal is an error result with the command's message, and nothing was
 done on the phone. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can
