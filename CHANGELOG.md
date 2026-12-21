@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
+  (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
+  was, so such a file was not indexed, and a name made for it could run a command on the phone.
+
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
   `GET /runs` and `GET /iphones` leave them out. With several phones allowed and none named, the server asks which.

@@ -86,8 +86,9 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     const serial = phone.includes(":") ? phone.slice(phone.indexOf(":") + 1) : undefined
     const target = `/sdcard/Download/${name}`
     await adb([...(serial ? ["-s", serial] : []), "push", file, target])
-    // The phone's gallery and file apps see it without a restart.
-    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${target}`]).catch(() => {})
+    // The phone's gallery and file apps see it without a restart. adb hands the words to the phone's shell joined by
+    // spaces, so the address is one quoted word there: a space, a bracket or a `;` in the name stays part of it.
+    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", shellWord(`file://${target}`)]).catch(() => {})
     phoneUsed(true)
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
@@ -101,6 +102,11 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
   }
   if (!phone.startsWith("iphone")) throw coded(new Error(`push takes an Android phone, an iPhone, or a photo or video for a Simulator, not ${name} on ${phone}: on a Simulator, drag the file onto its window`), "other", "cli")
   await toIphone(api, out, phone, file, name)
+}
+
+/** `text` as one word for a POSIX shell, such as the phone's under `adb shell`: in single quotes, a `'` as `'\''`. */
+export function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`
 }
 
 async function adb(args: string[]): Promise<void> {

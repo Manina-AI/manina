@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NetworkInterfaceInfo } from "node:os"
-import { lanAddress } from "../src/push.ts"
+import { lanAddress, shellWord } from "../src/push.ts"
 import { formatSize, pushPage } from "../src/push-page.ts"
 
 test("the push page names the file escaped, shows its size and one Download button that links to the file", () => {
@@ -31,4 +31,10 @@ test("the LAN address is a private IPv4 one, 192.168. before 10. before 172.16-3
   expect(lanAddress({ a: [v4("172.20.0.5")], b: [v4("10.0.0.7")] })).toBe("10.0.0.7")
   expect(lanAddress({ a: [v4("172.32.0.1")], b: [v4("172.31.0.1")] })).toBe("172.31.0.1")
   expect(lanAddress({ lo: [v4("127.0.0.1", true)], pub: [v4("203.0.113.4")], v6: [{ ...v4("fe80::1"), family: "IPv6", scopeid: 1 } as NetworkInterfaceInfo] })).toBeUndefined()
+})
+
+test.skipIf(process.platform === "win32")("a file name for the phone's shell is one word, whatever it holds", () => {
+  const name = "file:///sdcard/Download/IMG 1 (1) it's $(id); `id` \"x\".jpg"
+  const said = Bun.spawnSync(["sh", "-c", `printf '%s|' ${shellWord(name)}`]).stdout.toString()
+  expect(said).toBe(name + "|")
 })
