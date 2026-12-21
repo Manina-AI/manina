@@ -75,6 +75,10 @@ test("an Android phone and an iPhone: a run or a find that names no phone is ref
   const devices = [{ platform: "android", id: "R5", state: "device" }, { platform: "iphone", id: "iphone", state: "ready" }]
   Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }) })
   await expect(phones.pick("")).rejects.toThrow("several phones: say which with --phone (android:R5, iphone)")
+  // An iPhone paired but away (no Bluetooth) is not one of several: the Android phone plugged in is the one.
+  devices[1]!.state = "not connected"
+  const went = await phones.one().catch((error: Error) => error.message) // the Android phone is absent in this test
+  expect(String(went)).not.toContain("several phones")
 })
 
 test("two iPhones are held apart: one command on each at once, never two on the same one", async () => {
