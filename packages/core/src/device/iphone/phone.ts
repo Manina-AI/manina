@@ -478,6 +478,12 @@ const HOME_STILL_MS = 800
 const REACT_MS = 400
 /** The share of a thumbnail that must differ for the screen to be changing (`settle`): more than the pointer's disc. */
 const SETTLING = 0.005
+/**
+ * How long the screen must have stood still for `settle` to say `"still"` (nothing plays on it), in ms: as long as
+ * the run's own look after a swipe (`MOMENT_MS` in run.ts), which that answer spares. A small video changes less in
+ * `quiet` (about 0.13 s on a Mac) than in this; quiet for less, it is `"limit"` and the run looks itself.
+ */
+const STILL_MS = 300
 
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
@@ -1209,8 +1215,8 @@ export class IPhone implements Device {
    * 0.53 s at 30.
    * With `early`, a screen seen to change and then still for `quiet` is settled at once, before `least` (on a Mac,
    * about 0.13 s after the change ends), and `"early"` says so: the run then looks again before it acts on that
-   * picture. `"still"`: it ended on a screen still for `quiet`, and no more changed since the last move than one picture
-   * may (a slow video drifts more); `"limit"` otherwise.
+   * picture. `"still"`: it ended on a screen still for `quiet` and for STILL_MS at least, and no more changed since the last
+   * move than one picture may (a slow video drifts more); `"limit"` otherwise.
    */
   async settle(most: number, signal?: AbortSignal, keypad = false, early = false): Promise<Settled> {
     const start = Date.now()
@@ -1228,7 +1234,7 @@ export class IPhone implements Device {
       let moved = false
       // The picture when the screen last moved: what it is still is measured from.
       let calm = seen
-      const ended = (now: number): Settled => (now - changed >= quiet && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
+      const ended = (now: number): Settled => (now - changed >= Math.max(quiet, STILL_MS) && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
       for (;;) {
         const now = Date.now()
         if (now - start >= most || (now - start >= least && now - changed >= quiet)) return ended(now)
