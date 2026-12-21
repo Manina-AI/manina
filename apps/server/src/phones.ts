@@ -890,10 +890,12 @@ export class Phones {
       throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }
     if (status.mirroring) this.remirrors.delete(named)
-    else {
+    // Not while it pairs (the person is choosing it), nor with another phone's picture here (that one has to choose its own).
+    else if (!status.pairingSeconds && !status.otherPicture) {
       const back = await this.mirrorBack(named, phone)
       if (back) throw new NotReadyError("not_mirroring", `${notMirroring(status.receiver)}. ${back.said}`, back.wait)
     }
+    if (!phone.status().mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone
