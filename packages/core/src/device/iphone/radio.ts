@@ -408,12 +408,20 @@ export class Radio {
     // alone was stopped). Its phones reconnect by themselves, as after `restart`.
     if (this.stopped) return
     if (Date.now() - this.spawnedAt >= HELPER_SETTLED_MS) this.ended = 0
-    const wait = Math.min(30_000, 1000 * 2 ** this.ended++)
-    setTimeout(() => {
-      if (this.stopped || child !== this.child) return
-      this.status.radio = "starting"
-      this.spawn(this.denied)
-    }, wait)
+    // One that cannot be started (security software took its program away) is said in the radio's status, with what
+    // brings it back, and tried again later: else the server would end with it, and every phone with the server.
+    const again = () =>
+      setTimeout(() => {
+        if (this.stopped || child !== this.child) return
+        this.status.radio = "starting"
+        try {
+          this.spawn(this.denied)
+        } catch (error) {
+          this.status.radio = error instanceof Error ? error.message : String(error)
+          again()
+        }
+      }, Math.min(30_000, 1000 * 2 ** this.ended++))
+    again()
   }
 
   /**

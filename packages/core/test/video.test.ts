@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test"
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { grayFromPng } from "../src/pixels.ts"
 import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
 import { Video } from "../src/device/iphone/video.ts"
@@ -71,3 +74,35 @@ test.skipIf(!helper || !hasNative(helper) || !ffmpeg)("the helper decodes the st
     await video.stop()
   }
 }, 30_000)
+
+test.skipIf(process.platform === "win32")("a video helper that ended is started again, and the screen is asked for again", async () => {
+  // A helper that answers "no picture" and ends when told to forget the picture.
+  const dir = mkdtempSync(join(tmpdir(), "video-"))
+  const fake = join(dir, "helper")
+  writeFileSync(
+    fake,
+    `#!${process.execPath}
+let buf = Buffer.alloc(0)
+for await (const chunk of Bun.stdin.stream()) {
+  buf = Buffer.concat([buf, chunk])
+  while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32LE(1)) {
+    const type = String.fromCharCode(buf[0])
+    buf = buf.subarray(5 + buf.readUInt32LE(1))
+    if (type === "R") process.exit(0)
+    if (type === "F") process.stdout.write(Buffer.alloc(4))
+  }
+}
+`,
+  )
+  chmodSync(fake, 0o755)
+  const video = new Video(fake)
+  try {
+    expect(await video.frame()).toBeUndefined()
+    video.reset()
+    await Bun.sleep(500)
+    expect(await video.frame()).toBeUndefined()
+  } finally {
+    await video.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
