@@ -224,7 +224,7 @@ export class Scrcpy {
     await adbOut(serial, ["push", localServer(), REMOTE])
     const scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, "0")
     const port = Number(await adbOut(serial, ["forward", "tcp:0", `localabstract:scrcpy_${scid}`]))
-    const args = [`scid=${scid}`, "log_level=info", "audio=false", "tunnel_forward=true", "video_codec=h264", "max_fps=60", "cleanup=true", "clipboard_autosync=false"]
+    const args = [`scid=${scid}`, "log_level=info", "audio=false", "tunnel_forward=true", "video_codec=h264", "max_fps=60", "stay_awake=true", "cleanup=true", "clipboard_autosync=false"]
     const server = Bun.spawn([adbProgram() ?? "adb", "-s", serial, "shell", `CLASSPATH=${REMOTE} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`], { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
     const lines: string[] = []
     const pending: Packet[] = []

@@ -670,6 +670,19 @@ class Android implements Device {
     return parseDump(out)
   }
 
+  /**
+   * Whether the lock screen shows, which only the person gets past; a screen asleep (or dozing) is woken first. Asked
+   * only where the run is stuck or checks the screen. Anything adb cannot say counts as not locked.
+   */
+  async locked(signal?: AbortSignal): Promise<boolean> {
+    try {
+      if (/mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
+      return /\b(isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen)=true\b/.test(await this.shell(["dumpsys", "window"], signal))
+    } catch {
+      return false
+    }
+  }
+
   /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)

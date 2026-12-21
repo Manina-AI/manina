@@ -1248,7 +1248,7 @@ test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. A\n2. B") }
   const result = await run({ actor, planner }, { ...device, locked: async () => true }, { goal: "g", maxSteps: 20, mode: "auto" })
   expect(result.status).toBe("needs")
-  expect(result.text).toBe("the iPhone is locked: unlock it on the phone, then give the task again")
+  expect(result.text).toBe("the phone is locked: unlock it, then give the task again")
   expect(did).toHaveLength(4)
   expect(asked).toEqual(["plan"])
 })

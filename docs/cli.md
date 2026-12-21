@@ -210,7 +210,9 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   of planning again.
 - **The Lock Screen or its passcode** is for the person only: where a run is stuck or checks the screen, it reads it,
   and on "Enter Passcode" or the Lock Screen's swipe-up line it ends as `needs` with failure code `person_only` ("the
-  iPhone is locked: unlock it on the phone, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.
+  phone is locked: unlock it, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.
+  An Android phone is asked the same there (`dumpsys window`), after one asleep is woken; while its screen is streamed
+  it stays awake as long as it is plugged in or charging, and goes back to its own setting after.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
   candidate taken. If a Mac misses the candidates on the whole screen, it reads the bar alone at a larger size

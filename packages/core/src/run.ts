@@ -722,7 +722,7 @@ const WHY: Record<string, string> = {
   again: "Manina did the plan's last step, the page it opened asks for the same step again, and the screen does not show the goal done",
   reopening: "Manina keeps opening the same thing, and the page it opens is not the goal",
   unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
-  locked: "the iPhone is locked: unlock it on the phone, then give the task again",
+  locked: "the phone is locked: unlock it, then give the task again",
 }
 
 /** Why the planner checks the screen against the goal where the run repeats itself (`checkRepeat`). */
