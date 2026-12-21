@@ -2201,7 +2201,7 @@ export class IPhone implements Device {
       tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),
       homeFrame: (signal) => this.homeFrame(signal),
       press: (x, y, ms) => this.press(x, y, ms),
-      drag: (x, y, toX, toY, hold, signal, dwell) => this.drag(x, y, toX, toY, hold, signal, dwell),
+      drag: (x, y, toX, toY, hold, signal, dwell, slider) => this.drag(x, y, toX, toY, hold, signal, dwell, slider),
       swipe: (direction) => this.swipe(direction),
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
@@ -2314,14 +2314,16 @@ export class IPhone implements Device {
    * row above the Dock icon it was meant for. Once it is seen that nothing came along (a press on an icon whose
    * long-press menu was open closes the menu, and the icon stays), the drag is made once more from the start.
    */
-  async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell = 150): Promise<void> {
+  async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell = 150, slider = false): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
     const from: [number, number] = [Math.round((x * 1000) / width), Math.round((y * 1000) / height)]
     const to: [number, number] = [Math.round((toX * 1000) / width), Math.round((toY * 1000) / height)]
     for (let attempt = 0; ; attempt++) {
       const there = await this.point(...from)
       const patch = patchAt(await this.gray(there?.frame ?? (await this.frame())), ...from)
-      if (!(await this.dragOnce(from, to, patch, hold, dwell, signal, attempt === 0))) return
+      // A slider's knob is never seen where it went (the track behind it changes colour), and going back undid every
+      // slide (on our test iPhone 15, Idle Opacity in AssistiveTouch): told it is one, the drag lets go where it went.
+      if (!(await this.dragOnce(from, to, slider ? undefined : patch, hold, dwell, signal, attempt === 0))) return
       logLine(`drag: nothing came along from ${from.join(",")}: pressed again`)
       await Bun.sleep(DRAG_AGAIN_MS)
     }

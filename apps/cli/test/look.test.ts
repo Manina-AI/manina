@@ -183,17 +183,21 @@ test("wait looks until the text is there, or gone, and says what to do when time
   }
 })
 
-test("drag sends both places and the hold; anything but four places is refused", async () => {
+// A system slider's knob is never seen to come along, and a drag that sees nothing come along goes back before it lets
+// go (on our test iPhone 15, every slide of Idle Opacity was undone): --slider says it is one.
+test("drag sends both places, the hold and whether it moves a slider; anything but four places is refused", async () => {
   expect((await manina("drag", "660", "216", "660", "900")).code).toBe(0)
   expect((await manina("drag", "1", "2", "3", "4", "--hold", "800")).code).toBe(0)
+  expect((await manina("drag", "1", "2", "3", "4", "--slider")).code).toBe(0)
   expect(acted).toEqual([
     { op: "drag", x: 660, y: 216, toX: 660, toY: 900 },
     { op: "drag", x: 1, y: 2, toX: 3, toY: 4, hold: 800 },
+    { op: "drag", x: 1, y: 2, toX: 3, toY: 4, slider: true },
   ])
   for (const wrong of [["drag", "1", "2", "3"], ["drag", "1", "2", "3", "4", "5"], ["drag", "1", "2", "3", "-4"], ["drag", "1", "2", "3", "4", "--for", "800"]]) {
     expect((await manina(...wrong)).code).toBe(1)
   }
-  expect(acted).toHaveLength(2)
+  expect(acted).toHaveLength(3)
 })
 
 test("doctor says each check, and the next step for each that fails", async () => {

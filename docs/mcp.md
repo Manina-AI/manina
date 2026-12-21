@@ -80,7 +80,7 @@ They are listed in this order, the model first.
 | `screen` | `manina screen FILE --text` | `picture` (boolean): also the picture, with each piece of text's place; `text` (boolean): each piece of text's place without the picture. By default the result is a line with the width, height and phone and the text on the screen, top to bottom; the picture comes too when no text could be read. The file is deleted once read |
 | `tap` | `manina tap X Y`, or `tap --text LABEL` | `x`, `y` (whole numbers, pixels of the last picture), or `text` |
 | `press` | `manina press X Y [--for MS]` | `x`, `y`, `ms` |
-| `drag` | `manina drag X Y TO_X TO_Y [--hold MS]` | `x`, `y`, `to_x`, `to_y`, `hold` |
+| `drag` | `manina drag X Y TO_X TO_Y [--hold MS] [--slider]` | `x`, `y`, `to_x`, `to_y`, `hold`, `slider` |
 | `swipe` | `manina swipe DIRECTION` | `direction`: `up`, `down`, `left` or `right` |
 | `type` | `manina type -- TEXT` | `text` |
 | `back`, `home` | `manina back`, `manina home` | none |

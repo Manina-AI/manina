@@ -92,8 +92,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    when find cannot be used
   tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
                                    when signed in, else by the text read on this computer
-  drag X Y TO_X TO_Y [--hold MS]   on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
-                                   floating button, where swipe moves the content
+  drag X Y TO_X TO_Y [--hold MS] [--slider]
+                                   on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
+                                   floating button, where swipe moves the content. Drag a system slider with --slider
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard

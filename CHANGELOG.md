@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina drag --slider` (and `slider` on the MCP `drag` tool) moves a system slider on an iPhone. A drag that does
+  not see what it pressed come along goes back before it lets go, so it never lets go over a long-press menu's
+  button; a slider's knob is never seen to come along, so every slide was undone. On our test iPhone 15, Idle
+  Opacity in AssistiveTouch moved 0 of 10 times, and 10 of 10 with `--slider`. Without it, drag does as before.
+
 ## 0.2.38 · 2026-12-21
 
 - Opening an app on an iPhone no longer stalls when Cmd+Space does nothing: on iOS 26 it is ignored for about 1.3 s

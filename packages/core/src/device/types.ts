@@ -87,7 +87,7 @@ export interface Device {
    * stays under the finger (a slider, a floating button) rather than the content. `dwell`: how long it stays at
    * (toX, toY) before it lets go (an app icon dropped on another makes a folder only after a moment there).
    */
-  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell?: number): Promise<void>
+  drag?(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell?: number, slider?: boolean): Promise<void>
   /** "up" moves the content up. */
   swipe(direction: Direction, width: number, height: number, signal?: AbortSignal): Promise<void>
   /**
