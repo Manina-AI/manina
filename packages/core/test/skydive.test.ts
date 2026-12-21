@@ -253,6 +253,32 @@ test("a voice session goes on after Skydive says it is done, and leaves out what
   expect((await running).reason).toBe("stopped")
 })
 
+test("a task's session leaves out a text it cannot type, tells Skydive why, and goes on", async () => {
+  const { device, did } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const running = control({ device, media, text: "Write a note", notify: (event) => events.push(event), signal: new AbortController().signal })
+  await Bun.sleep(20)
+  media.command("type", { text: "two\nlines" })
+  await Bun.sleep(30)
+  media.command("click", { button: "left", x: 100, y: 200 })
+  await Bun.sleep(60)
+  media.command("finish")
+  expect((await running).reason).toBe("finished")
+  expect(did).toEqual(["tap 100 200"])
+  expect(media.texts.at(-1)).toBe("Use a single line of up to 256 characters.")
+  expect(events.some((e) => e.type === "notice" && e.text.includes("was told"))).toBe(true)
+})
+
+test("a voice session left open with nothing from Skydive ends by itself", async () => {
+  const { device } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const events: SkydiveEvent[] = []
+  const end = await control({ device, media, text: "", live: true, idle: 150, notify: (event) => events.push(event), signal: new AbortController().signal })
+  expect(end.reason).toBe("nothing")
+  expect(events.some((e) => e.type === "notice" && e.text.includes("voice session ended"))).toBe(true)
+})
+
 test("on a phone that shows a tap a moment later, what was decided before the new page came is not done on it", async () => {
   const did: string[] = []
   const pages = { home: png(240, 520, () => 0), sheet: png(240, 520, (_, y) => (y < 260 ? 255 : 0)) }

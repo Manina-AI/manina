@@ -90,7 +90,7 @@ export function publicAddress(ip: string): boolean {
 }
 
 /** The offer sent with the sign-in, and the answer; an error that says what the service refused. */
-async function post(offer: string, signIn: CodexSignIn, log: (line: string) => void = () => {}): Promise<Answer> {
+async function post(offer: string, signIn: CodexSignIn, log: (line: string) => void = () => {}, stop?: AbortSignal): Promise<Answer> {
   let response: Response | undefined
   // Asked again once when no answer came: on our test Mac, one request in a row of five got none in 15 s, and the
   // next was answered in a second. A request that did arrive leaves a session there that nobody joins, which ends.
@@ -99,12 +99,13 @@ async function post(offer: string, signIn: CodexSignIn, log: (line: string) => v
       response = await fetch(URL, {
         method: "POST",
         redirect: "manual",
-        signal: AbortSignal.timeout(wait),
+        signal: AbortSignal.any([AbortSignal.timeout(wait), ...(stop ? [stop] : [])]),
         headers: { Authorization: "Bearer " + signIn.token, "ChatGPT-Account-ID": signIn.account, Accept: "application/json", "Content-Type": "application/json", "User-Agent": `manina/${VERSION}` },
         body: JSON.stringify({ session: CONFIG, transport: { type: "webrtc", sdp: offer } }),
       })
       break
     } catch (error) {
+      if (stop?.aborted) break
       log(`no answer from chatgpt.com in ${wait / 1000} s (${error instanceof Error ? error.name : "error"})`)
     }
   }
@@ -140,7 +141,7 @@ export interface SessionOptions {
   /** How long a voice session goes on with no sound from a page, in ms: once one was there and went, and when none ever came (tests give their own). */
   patience?: { gone: number; none: number }
   /** Tests give their own in place of the service, which may then be on this computer (`local`). */
-  post?: (offer: string, signIn: CodexSignIn, log?: (line: string) => void) => Promise<Answer>
+  post?: (offer: string, signIn: CodexSignIn, log?: (line: string) => void, stop?: AbortSignal) => Promise<Answer>
   local?: boolean
 }
 
@@ -156,6 +157,8 @@ export class Session implements Media {
   private expected?: string
   private isReady = false
   private sent = false
+  /** Aborted when the session fails: a request to open it still on its way is let go. */
+  private stopped = new AbortController()
   /** Called when the session is ready, a first frame was sent, something came down, or it ended. */
   private wake: (() => void)[] = []
   private queue: SessionEvent[] = []
@@ -242,6 +245,7 @@ export class Session implements Media {
     if (this.over) return
     this.error = why
     this.over = true
+    this.stopped.abort()
     this.woke()
   }
 
@@ -333,7 +337,7 @@ export class Session implements Media {
     if (offer.sdp.includes("a=candidate:")) throw new Halt("Local media check failed.")
     await this.pc.setLocalDescription(offer)
     this.log(`offer sent, with the ${this.options.signIn.from === "manina" ? "sign-in of Manina's" : "Codex CLI's sign-in"}`)
-    const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn, this.log)
+    const answer = await (this.options.post ?? post)(offer.sdp, this.options.signIn, this.log, this.stopped.signal)
     this.expected = answer.id
     this.log(`answered, ${answer.sdp.split("a=candidate:").length - 1} addresses`)
     for (const line of answer.sdp.split(/\r?\n/)) {

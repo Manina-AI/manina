@@ -37,7 +37,7 @@ manina skydive stop                                     # or Ctrl-C where it run
   `failed` (with the error; when Skydive ended the session itself, the code it gave, such as `limit_exceeded` for
   one of its limits, after which a new session starts again). The command exits 0 for `finished` and `idle`, 1
   otherwise.
-- `--most N` ends the session after N actions. The task is 600 characters at most.
+- `--most N` ends the session after N actions, as `idle`, with a notice that says so. The task is 600 characters at most.
 - The phone is the session's until it ends: a run or a direct command on it meanwhile is refused as busy, and
   told that `manina skydive stop` ends the session. With sessions on several phones, `send` and `stop` take
   `--phone` to say which.
@@ -66,8 +66,8 @@ command says so then.
 - The phone's screen goes to OpenAI (chatgpt.com) as video, 12 pictures a second, for as long as the session
   lasts, with the task and what `skydive send` says. Whatever is on the screen in that time is in it. A
   [voice](#voice) session sends what its microphone hears as well.
-- Nothing of a session goes to Manina's service, and none is kept in the history of runs. `server.log` gets one
-  line per action (what it was and where, a typed text included), and how the connection went: its states, the
+- Nothing of a session goes to Manina's service, and none is kept in the history of runs. `server.log` gets the
+  task, one line per action (what it was and where, a typed text included), and how the connection went: its states, the
   kinds of message that came, the video's size. Never a sign-in, a picture or what Skydive said.
 - The session is opened by one HTTPS request to chatgpt.com, which carries the sign-in. The video and the commands
   then go over WebRTC (UDP), straight to the address that request was answered with, which must be a public one. A
@@ -146,7 +146,8 @@ before it was over, or before (then the frame did not show what that action did 
 
 A session started with `voice: true` listens. It needs no task: Skydive waits for what is said, does it, and goes on
 to the next thing said until the session is stopped (it may say `listening` when it is done, and often does not).
-What it cannot do on a phone it leaves out with a notice, where a task's session stops. A text can still be sent to
+What it cannot do on a phone it leaves out with a notice; a task's session does too, and tells Skydive why (a
+typed text of more than one line or 256 characters, a command a phone has no way to do). A text can still be sent to
 it. Skydive answers in words it draws on the screen: `drawing` events with a label (`text`), which a page shows. It
 does not speak: asked to, it said "I can't speak aloud in this session", and no sound came down. The line for its
 voice is kept, so that sound would be played if it came.
@@ -175,7 +176,8 @@ The voice goes to OpenAI with the screen, for as long as the session lasts.
 
 A voice session nobody speaks to ends by itself, so the screen is not sent on and the phone is not kept: 10 s
 after the last sound from its page (a page that is there sends sound all the time, silence too; one loaded again
-is back well within that), and after a minute when no page ever connected. So the page keeps its microphone's
+is back well within that), after a minute when no page ever connected, and after 5 minutes in which Skydive did
+nothing (no action, no drawing, no `listening`) when the page is left open. So the page keeps its microphone's
 track going while the session lasts: to mute, it turns the track off (`track.enabled = false`), and does not stop it.
 
 ## Tried, and not
