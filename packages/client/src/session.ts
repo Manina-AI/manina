@@ -218,8 +218,6 @@ export class Session {
   private polling = false
   /** The iPhone the steps follow (--phone value), when one was named. */
   private connectFor?: string
-  /** The steps were hidden (Esc): they do not come back by themselves in this session. */
-  private hidden = false
   /** The step waited on, and since when. */
   private waited?: { key: string; since: number }
   /** System Settings panes opened in this session: each once. */
@@ -280,10 +278,7 @@ export class Session {
 
   /** Change the mode from a button: the button shows it, so nothing is said in the lines. */
   setMode(mode: Mode): Promise<void> {
-    return this.attempt(async () => {
-      await this.api.put("/config", { mode })
-      await this.refresh()
-    })
+    return this.attempt(() => this.configure({ mode }))
   }
 
   /** What is connected and which task is going on, when the interface opens. */
@@ -310,7 +305,7 @@ export class Session {
    */
   private async lead(): Promise<void> {
     if (this.view.run) return
-    if (this.view.setup && !this.view.setup.connected) return this.set({ signIn: {}, guide: this.view.guide ?? {} })
+    if (this.view.setup && !this.view.setup.connected) return this.showSignIn({})
     const list = this.view.devices
     if (!list || list.devices.some(isReady)) return
     // An Android phone plugged in but not let in yet: its step, not the iPhone's (the list of first steps says it).
@@ -338,14 +333,11 @@ export class Session {
     await this.attempt(async () => {
       const choice = new AbortController()
       this.choosing = choice
-      this.set({ signIn: { choosing: true }, guide: this.view.guide ?? {} })
+      this.showSignIn({ choosing: true })
       let started: Extract<SignIn, { state: "waiting" }>
       try {
         started = await this.api.post<Extract<SignIn, { state: "waiting" }>>("/auth/manina/login", {})
-        if (choice !== this.choosing) {
-          void this.api.delete?.(`/auth/manina/login?attempt=${started.attempt}`).catch(() => {})
-          return
-        }
+        if (choice !== this.choosing) return this.letGo(started.attempt)
         this.signingIn = started.attempt
         const automatic = !email && !choice.signal.aborted && await this.options.preferEmail?.(started.url, choice.signal)
         if (choice !== this.choosing) return
@@ -357,7 +349,6 @@ export class Session {
           if (this.view.signIn?.choosing) this.set({ signIn: {} })
         }
       }
-      const path = `/auth/manina/login?attempt=${started.attempt}`
       let missed = 0
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, this.options.signInMs ?? 1000))
@@ -365,7 +356,7 @@ export class Session {
         // Allow time for a server restart, but do not wait forever on a broken connection.
         const poll = new AbortController()
         const timer = setTimeout(() => poll.abort(), 20_000)
-        const now = await this.api.get<SignIn>(path, poll.signal).catch(() => undefined).finally(() => clearTimeout(timer))
+        const now = await this.api.get<SignIn>(`/auth/manina/login?attempt=${started.attempt}`, poll.signal).catch(() => undefined).finally(() => clearTimeout(timer))
         if (this.signingIn !== started.attempt) return
         if (!now) {
           if (++missed < 3) continue
@@ -390,8 +381,17 @@ export class Session {
   }
 
   private openSignIn(url: string): void {
-    const opened = this.options.open ? this.options.open(url) !== false : false
-    this.set({ signIn: { url, opened }, guide: this.view.guide ?? {} })
+    this.showSignIn({ url, opened: this.opens(url) })
+  }
+
+  /** The step to sign in, in the list of first steps. */
+  private showSignIn(signIn: SigningIn): void {
+    this.set({ signIn, guide: this.view.guide ?? {} })
+  }
+
+  /** Open an address in the person's browser: whether it was. */
+  private opens(url: string): boolean {
+    return this.options.open ? this.options.open(url) !== false : false
   }
 
   /** Wait for the sign-in no longer: the server lets go of what it held for it. */
@@ -400,7 +400,12 @@ export class Session {
     this.choosing = undefined
     const attempt = this.signingIn
     this.signingIn = undefined
-    if (attempt !== undefined) void this.api.delete?.(`/auth/manina/login?attempt=${attempt}`).catch(() => {})
+    if (attempt !== undefined) this.letGo(attempt)
+  }
+
+  /** The server lets go of what it held for a sign-in. */
+  private letGo(attempt: number): void {
+    void this.api.delete?.(`/auth/manina/login?attempt=${attempt}`).catch(() => {})
   }
 
   /** The phones again: the line under the box, and the steps while they are shown, follow them without a word typed. */
@@ -432,29 +437,26 @@ export class Session {
     }
   }
 
-  /** The phones as read: the line under the box and the steps follow them. */
-  private phones(devices: DeviceList): void {
+  /** The phones as read: the line under the box (with `setup`, once the server has said it) and the steps follow them. */
+  private phones(devices: DeviceList, setup = this.view.setup): void {
     const summary = phoneSummary(devices, this.phone)
-    const setup = this.view.setup ? { ...this.view.setup, phone: summary.text, phoneReady: summary.ready } : undefined
-    this.set({ devices, ...(setup ? { setup, status: this.statusOf(setup) } : {}) })
+    const now = setup && { ...setup, phone: summary.text, phoneReady: summary.ready }
+    const status = now && (now.connected ? `${now.phone} · actor ${now.actor} · planner ${now.planner} · mode ${now.mode}` : `${now.phone} · not signed in: /login`)
+    this.set({ devices, ...(now ? { setup: now, status } : {}) })
     if (this.view.connect) this.followSteps()
-  }
-
-  private statusOf(setup: Setup): string {
-    return setup.connected ? `${setup.phone} · actor ${setup.actor} · planner ${setup.planner} · mode ${setup.mode}` : `${setup.phone} · not signed in: /login`
   }
 
   /** The line under the input box. */
   private async refresh(): Promise<void> {
     const [auth, devices] = await Promise.all([this.api.get<AuthState>("/auth"), this.api.get<DeviceList>("/devices").catch(() => ({ devices: [], problems: [] }) as DeviceList)])
-    const summary = phoneSummary(devices, this.phone)
-    const connected = canRun(auth)
-    const actor = auth.config.actor ?? "default"
-    const planner = auth.config.planner ?? "default"
-    const mode = auth.config.mode ?? "ask"
-    const setup = { phone: summary.text, phoneReady: summary.ready, actor, planner, mode, connected }
-    this.set({ devices, setup, status: this.statusOf(setup) })
-    if (this.view.connect) this.followSteps()
+    const { actor, planner, mode } = auth.config
+    this.phones(devices, { phone: "", phoneReady: false, actor: actor ?? "default", planner: planner ?? "default", mode: mode ?? "ask", connected: canRun(auth) })
+  }
+
+  /** Change the settings: only what is named is sent, the rest stays whatever it is now. */
+  private async configure(change: object): Promise<void> {
+    await this.api.put("/config", change)
+    await this.refresh()
   }
 
   /**
@@ -479,7 +481,6 @@ export class Session {
     }
     this.connectFor = spec ?? device?.id
     this.itself = itself
-    this.hidden = false
     this.waited = undefined
     this.reopened = 0
     this.set({ connect: { steps: [], note } })
@@ -496,7 +497,6 @@ export class Session {
       return this.set({ signIn: undefined, guide: undefined })
     }
     if (!this.view.connect) return this.view.guide ? this.set({ guide: undefined }) : undefined
-    this.hidden = true
     this.set({ connect: undefined, guide: undefined })
   }
 
@@ -542,10 +542,7 @@ export class Session {
     const line = text.trim()
     // What /feedback showed is sent by Enter alone; anything else typed lets it go.
     if (this.draft && !line && !this.view.run) return this.attempt(() => this.command("/feedback send"))
-    if (this.draft && line && !/^\/feedback\b/.test(line)) {
-      this.draft = undefined
-      this.set({ feedback: undefined })
-    }
+    if (this.draft && line && !/^\/feedback\b/.test(line)) this.dropDraft()
     // Enter alone, while the step to sign in is shown, signs in.
     if (!line) {
       if (this.view.signIn) return this.view.signIn.url ? undefined : this.signIn()
@@ -657,7 +654,7 @@ export class Session {
     this.say("goal", task.goal)
     if (this.view.guide) this.set({ guide: undefined })
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
-    this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "", queued: [] } })
+    this.following("", task.goal, "", this.now())
     try {
       const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || "auto"), attended: true })
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
@@ -669,8 +666,8 @@ export class Session {
 
   /** Follow a task to its end: its events become lines, and its questions wait in `view.run.asking`. */
   private follow(run: LiveRun, started = false, suppliedSteps = false): void {
-    // Leaving a task that waits on a question, as its last follower, answers it no: the one that is followed is
-    // not left to be followed again.
+    // Leaving a task that waits on a question, as its last follower, can answer it no (when nobody follows it again
+    // within seconds): the one that is followed is not left to be followed again.
     if (this.view.run?.id === run.id) return this.say("info", "that task is the one followed here")
     this.followed.add(run.id)
     this.unfollow?.abort()
@@ -681,7 +678,7 @@ export class Session {
     const start = Date.parse(run.at)
     const since = started ? this.view.run?.since : undefined
     const elapsed = Number.isFinite(start) ? Math.max(0, Date.now() - start) : 0
-    this.set({ ended: undefined, run: { id: run.id, goal: printable(run.goal), phone: printable(run.phone), phase: "starting", steps: 0, since: since ?? this.now() - elapsed, plan: "", queued: [] } })
+    this.following(run.id, run.goal, run.phone, since ?? this.now() - elapsed)
     // A supplied plan never produces a plan event. Read the snapshot beside the replay, without delaying
     // subscription to a waiting question or overwriting a newer plan, another run, or its ending.
     if (!started || suppliedSteps) {
@@ -708,6 +705,11 @@ export class Session {
       if (!ended) this.say("problem", "lost the task: the server stopped answering (`manina runs` in a terminal says whether it still goes on)")
       if (this.view.run?.id === run.id) this.set({ run: undefined })
     })()
+  }
+
+  /** A task followed from its start: nothing of it known yet but its goal, and its id and phone once named. */
+  private following(id: string, goal: string, phone: string, since: number): void {
+    this.set({ ended: undefined, run: { id, goal: printable(goal), phone: printable(phone), phase: "starting", steps: 0, since, plan: "", queued: [] } })
   }
 
   private take(event: ServerEvent): void {
@@ -770,8 +772,18 @@ export class Session {
   async sendFeedback(run: string | undefined, words: string): Promise<{ said: string; url?: string }> {
     const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...(run ? { run } : {}), words, send: true })
     if (sent && sent.via !== "github") return { said: "Sent to the developers. Thank you." }
+    return { said: `${sent?.why ?? "Not sent"}: open the GitHub issue, filled in, and submit it there.`, url: this.feedbackUrl(await this.pastRun(run), words) }
+  }
+
+  /** A past run, from the history: the one with this id. */
+  private async pastRun(id: string | undefined): Promise<RunResult | undefined> {
     const { runs } = await this.api.get<History>("/history")
-    return { said: `${sent?.why ?? "Not sent"}: open the GitHub issue, filled in, and submit it there.`, url: this.feedbackUrl(runs.find((r) => r.id === run), words) }
+    return runs.find((r) => r.id === id)
+  }
+
+  private dropDraft(): void {
+    this.draft = undefined
+    this.set({ feedback: undefined })
   }
 
   private feedbackUrl(run: RunResult | undefined, words?: string): string {
@@ -842,10 +854,7 @@ export class Session {
         return this.connect(rest || undefined)
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")
-        if (rest) {
-          await this.api.put("/config", { mode: rest })
-          return this.refresh()
-        }
+        if (rest) return this.configure({ mode: rest })
         this.say("info", `mode: ${(await this.api.get<AuthState>("/auth")).config.mode ?? "ask"}`)
         return this.refresh()
       }
@@ -860,11 +869,7 @@ export class Session {
           return rows.length ? this.sayTable(rows) : this.say("info", "No models: /login connects a provider")
         }
         if (sub !== undefined && ((sub !== "actor" && sub !== "planner") || !name)) return this.say("problem", "/model actor PROVIDER/MODEL | /model planner PROVIDER/MODEL|none | /model list [PROVIDER]")
-        // Only what is chosen here is sent: the rest of the settings is whatever it is now, changed elsewhere or not.
-        if (sub) {
-          await this.api.put("/config", { [sub]: name })
-          return this.refresh()
-        }
+        if (sub) return this.configure({ [sub]: name })
         const { config } = await this.api.get<AuthState>("/auth")
         this.say("info", `actor: ${config.actor ?? "default"} · planner: ${config.planner ?? "default"}`)
         return this.refresh()
@@ -941,15 +946,13 @@ export class Session {
           this.set({ feedback: true })
           return this.say("info", `This goes to the developers:\n${draftLines(draft)}\nEnter sends it.`)
         }
-        this.draft = undefined
-        this.set({ feedback: undefined })
+        this.dropDraft()
         const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...ask, send: true })
         if (sent?.via !== "github") return this.say("info", `Sent to the developers: ${sent?.id}. Thank you.` + (sent?.via === "feedback" ? `\n\`manina feedback --delete ${sent.id}\` deletes it.` : ""))
-        const { runs } = await this.api.get<History>("/history")
-        const run = runs.find((r) => r.id === ask.run)
+        const run = await this.pastRun(ask.run)
         const url = this.feedbackUrl(run, ask.words)
         const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
-        if (!this.options.open || this.options.open(url) === false) return this.say("info", `${sent.why}: a new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
+        if (!this.opens(url)) return this.say("info", `${sent.why}: a new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
         return this.say("info", `${sent.why}: opened in your browser a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
       }
     }

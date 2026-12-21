@@ -43,21 +43,6 @@ const DID: Record<string, string> = {
   OPEN: "opened an app",
 }
 
-/**
- * What a step did, in plain words, and the plan line it was for. The plan line is what the step was meant to bring
- * about, not what happened: a swipe made for "tap Like" is a swipe, and says so first.
- */
-export function stepWords(step: Step): { did: string; for: string } {
-  const value = step.value && printable(step.value)
-  const text = step.text ? printable(step.text) : ""
-  let did = DID[step.op] ?? printable(step.op.toLowerCase().replaceAll("_", " "))
-  // A value is the text typed or the app opened: for a step that was not a TYPE, an app when its line opens one.
-  if (value) did = step.op === "TYPE" || (step.op !== "OPEN" && !/打开|启动|\bopen|\blaunch|\bstart/i.test(text)) ? `typed "${value}"` : `opened ${value}`
-  if (step.failed) did = did.replace(/^typed/, "could not type").replace(/^opened/, "could not open")
-  if (step.by === "you") did = "you did it"
-  return { did, for: text }
-}
-
 /** What each operation is called in a plan line that asks for it, so that saying it again says nothing. */
 const ASKED: Record<string, RegExp> = {
   TAP: /tap|click|press|select|choose|pick|open|go to|turn|点|按|选|轻触|打开|进入|开启|关闭/i,
@@ -74,14 +59,20 @@ const ASKED: Record<string, RegExp> = {
 }
 
 /**
- * A step as one line: the plan line it was for, and what was done only when the plan line does not already say it (a
- * swipe made for "tap Like", a step that failed, one you did yourself). With no plan line, what was done.
+ * A step as one line: the plan line it was for (what it was meant to bring about, not what happened), and what was
+ * done only when that line does not already say it (a swipe made for "tap Like", a step that failed, one you did
+ * yourself). With no plan line, what was done.
  */
-export function stepSaid(step: Step): { text: string; aside: string } {
-  const { did, for: line } = stepWords(step)
+function stepSaid(step: Step): { text: string; aside: string } {
+  const value = step.value && printable(step.value)
+  const line = step.text ? printable(step.text) : ""
+  let did = DID[step.op] ?? printable(step.op.toLowerCase().replaceAll("_", " "))
+  // A value is the text typed or the app opened: for a step that was not a TYPE, an app when its line opens one.
+  if (value) did = step.op === "TYPE" || (step.op !== "OPEN" && !/打开|启动|\bopen|\blaunch|\bstart/i.test(line)) ? `typed "${value}"` : `opened ${value}`
+  if (step.failed) did = did.replace(/^typed/, "could not type").replace(/^opened/, "could not open")
+  if (step.by === "you") did = "you did it"
   if (!line) return { text: did, aside: "" }
   if (step.by === "you" || step.failed) return { text: line, aside: did }
-  const value = step.value && printable(step.value)
   const said = value && /^(typed|opened) /.test(did) ? line.includes(value) : (ASKED[step.op]?.test(line) ?? false)
   return { text: line, aside: said ? "" : did }
 }

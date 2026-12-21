@@ -37,26 +37,26 @@ export const confirmCode = () => String(crypto.getRandomValues(new Uint16Array(1
 /** A line that comes sooner than this after a question was shown was typed before it: nobody reads that fast. */
 export const TYPED_BEFORE_MS = 400
 
+/** Text cut to at most `most` characters, with … where it was cut. */
+export const clip = (text: string, most: number) => (text.length > most ? text.slice(0, most - 1) + "…" : text)
+
 /** Text set in under the line before it, each of its lines. */
 export const indent = (text: string) => "   " + text.replaceAll("\n", "\n   ")
-
-const stepLine = (s: Progress["steps"][number]) => stepText(s)
 
 /** How far a run is, for a person. */
 export function describeProgress(p: Progress): string {
   const now = { planning: "planning", acting: "looking at the screen and acting", asking: "waiting for your answer: " + (p.asking?.question ?? ""), ended: `${p.status}${p.text && p.text !== p.status ? " · " + p.text : ""}` }[p.phase]
   return [
-      `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
-      ...p.messages.map((text) => indent("you: " + text)),
-      ...(p.plan ? ["plan:", indent(p.plan)] : []),
-      ...p.steps.map(stepLine),
-      `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
+    `${p.id.slice(0, 8)} · ${p.phone} · ${p.goal}`,
+    ...p.messages.map((text) => indent("you: " + text)),
+    ...(p.plan ? ["plan:", indent(p.plan)] : []),
+    ...p.steps.map(stepText),
+    `${p.phase === "ended" ? "ended" : "now"}: ${now} · ${p.steps.length} steps · ${p.seconds.toFixed(0)}s`,
   ].join("\n")
 }
 
-
 /** When a run started, on this computer's clock: "2026-12-08 15:16". */
-export function localTime(at: string): string {
+function localTime(at: string): string {
   const d = new Date(at)
   if (Number.isNaN(d.getTime())) return at.slice(0, 16)
   const two = (n: number) => String(n).padStart(2, "0")
@@ -74,7 +74,7 @@ export function runEnding(r: RunResult): { word: string; reason?: string } {
 /** One run in the list of past runs: the start of its id, when, how it ended, and the goal, with why it stopped short. */
 export function historyLine(r: RunResult): string {
   const { word, reason } = runEnding(r)
-  const short = reason && reason.length > 80 ? reason.slice(0, 79) + "…" : reason
+  const short = reason && clip(reason, 80)
   return `${r.id.slice(0, 8)}  ${localTime(r.at)}  ${word.padEnd(11)} ${String(r.steps.length).padStart(2)} steps ${r.seconds.toFixed(0).padStart(4)}s  ${r.local ? `[${r.local}] ` : ""}${printable(r.goal)}${short ? `  · ${short}` : ""}`
 }
 
@@ -86,7 +86,7 @@ export function describeRun(r: RunResult): string {
     `goal: ${printable(r.goal)}`,
     ...(r.messages ?? []).map((text) => indent("you: " + printable(text))),
     ...(r.plan ? ["plan:", indent(printable(r.plan))] : []),
-    ...r.steps.map((s) => printable(stepLine(s))),
+    ...r.steps.map((s) => printable(stepText(s))),
     `ended: ${word} · ${r.steps.length} steps · ${r.seconds.toFixed(0)}s${reason ? " · " + reason : ""}`,
   ].join("\n")
 }

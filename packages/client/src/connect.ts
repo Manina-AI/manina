@@ -70,6 +70,9 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
       ? "Windows Firewall keeps the screen out: run `manina iphone pair` and choose Yes on Windows' administrator prompt"
       : undefined
 
+/** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
+const listedAs = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
+
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
   const app = mac?.app ?? "your terminal"
@@ -77,8 +80,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const pc = mac?.windows
   const where = pc ? "PC" : "Mac"
   const here = pc ? "this PC" : "this Mac"
-  // The name the iPhone shows under Bluetooth: the PC's, or the Mac's computer name.
-  const name = pc?.name ?? mac?.bluetoothName ?? "Manina"
+  const name = listedAs(mac)
   const steps: ConnectStep[] = []
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
@@ -178,7 +180,7 @@ export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
   if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
   let next: string
   if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
-  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"} → Pair`
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${listedAs(mac)} → Pair`
   else {
     const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
     next = step ? doNext(step) : "wait a moment"
@@ -225,16 +227,13 @@ export const isReady = (device: DeviceInfo) => device.state === "device"
 export const specOf = (device: DeviceInfo) => (device.platform === "iphone" ? device.id : `${device.platform}:${device.id}`)
 
 /** One phone in a few words: its name and "ready", or what it lacks. */
-export function summarize(device: DeviceInfo): PhoneSummary {
+function summarize(device: DeviceInfo): PhoneSummary {
   const ready = isReady(device)
-  if (device.platform === "iphone") {
-    const label = iphoneLabel(device)
-    if (ready) return { text: `${label} ready`, ready, any: true }
-    return { text: `${label}: ${device.iphone ? lacks(device.iphone) : device.state ?? "not ready"}`, ready, any: true }
-  }
-  const label = device.name ?? (device.platform === "android" ? "Android" : "Simulator")
+  const iphone = device.platform === "iphone"
+  const label = iphone ? iphoneLabel(device) : device.name ?? (device.platform === "android" ? "Android" : "Simulator")
   if (ready) return { text: `${label} ready`, ready, any: true }
-  return { text: `${label}: ${device.state === "unauthorized" ? "allow USB debugging on it" : device.state ?? "not ready"}`, ready, any: true }
+  const lack = iphone && device.iphone ? lacks(device.iphone) : !iphone && device.state === "unauthorized" ? "allow USB debugging on it" : device.state ?? "not ready"
+  return { text: `${label}: ${lack}`, ready, any: true }
 }
 
 /**
