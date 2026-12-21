@@ -1183,22 +1183,19 @@ class Loop {
    * that a swipe brought in changes the screen with its text the same.
    */
   private async swipedNothing(before: Shot, now: Shot): Promise<boolean> {
-    const reader = textReader()
-    if (!reader) return false
+    if (!textReader()) return false
     const started = Date.now()
     try {
       await sleep(MOMENT_MS, this.o.signal)
       const asked = Date.now()
       const frame = await this.device.frame(this.o.signal)
       if (Date.now() - asked > MOMENT_MS || !playing(now.thumb, await frameThumb(frame))) return false
-      const read = (shot: Shot) => ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
-      const [a, b] = await Promise.all([read(before), read(now)])
-      return sameText(a, b)
     } catch {
       return false
     } finally {
       this.counts.screen_ms += Date.now() - started
     }
+    return this.sameWords(before, now)
   }
 
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
@@ -1344,6 +1341,20 @@ class Loop {
       return undefined
     }
   }
+
+  /**
+   * The planner writes the plan again from this screen. A plan it gives (that `takes`, when said) is the run's plan from
+   * here, said with `why`, and the count of the same step starts over. Whether it was taken.
+   */
+  private async replanned(shot: Shot, why: string, takes: (plan: string) => boolean = () => true): Promise<boolean> {
+    const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+    if (!next || !takes(next.plan)) return false
+    this.plan = next
+    this.same = 0
+    this.emit({ type: "plan", plan: next.plan, why })
+    return true
+  }
+
   /** A plan from the planner, with its lines as written and its tags; undefined when none came. It replaces nothing. */
   private async planner(shot: Shot, ask: Ask & { kind: "plan" | "replan" | "check" }): Promise<Tagged | undefined> {
     // Any plan asked for meanwhile (an unsure open replanned) is the plan: none is written again for the app.
@@ -1803,6 +1814,11 @@ class Loop {
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
     const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
+    // One ask of the actor about this screenshot, counted as one.
+    const ask = () => {
+      this.tally.count("act")
+      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
+    }
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (found) answer = found
@@ -1812,15 +1828,7 @@ class Loop {
       if (openFirst && this.device.opensHeld) this.openAhead(openFirst)
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
-      this.tally.count("act")
-      answer = await this.brain.actor.act({
-        goal: this.goal,
-        shot,
-        plan: left,
-        history: historyText(this.history, this.actorFrom),
-        runId: this.result.id,
-        signal: this.o.signal,
-      })
+      answer = await ask()
       this.tally.answered(answer)
     } catch (error) {
       // An answer that cannot be read (on the real phone, three runs in Notes ended on one): asked once more, about
@@ -1828,9 +1836,8 @@ class Loop {
       if (error instanceof InvalidAnswerError && !this.stopped) {
         this.note(`the model's answer could not be read${error.why ? ` (${error.why})` : ""}: asking once more`)
         this.tally.answered(error)
-        this.tally.count("act")
         try {
-          answer = await this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
+          answer = await ask()
         } catch (last) {
           this.tally.answered(last)
           throw last
@@ -1842,17 +1849,7 @@ class Loop {
       // Manina's model was busy: ask again about the same screenshot (afterBusy), each ask counted; only the answer
       // finally given back, or the error finally thrown, is recorded.
       try {
-        answer = await this.afterBusy(error, shot, () => {
-          this.tally.count("act")
-          return this.brain.actor.act({
-            goal: this.goal,
-            shot,
-            plan: left,
-            history: historyText(this.history, this.actorFrom),
-            runId: this.result.id,
-            signal: this.o.signal,
-          })
-        })
+        answer = await this.afterBusy(error, shot, ask)
       } catch (last) {
         this.tally.answered(last)
         throw last
@@ -2128,24 +2125,16 @@ class Loop {
       else if (unsure && this.auto) {
         // Unsure taps in a row: the planner looks at the screen and writes the rest of the plan from it, at once.
         // With no new plan, the tap is made as it was chosen.
-        const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-        if (next) {
-          this.plan = next
-          this.same = 0
+        if (await this.replanned(shot, `replanned (Manina was unsure of ${LOW_TAPS} taps in a row)`)) {
           this.tried.replan = true
-          this.emit({ type: "plan", plan: next.plan, why: `replanned (Manina was unsure of ${LOW_TAPS} taps in a row)` })
           step.op = "CHECK"
           more = true
         } else more = await this.act(decision, answer, shot, step, line, tag)
       }
       else {
         if (this.auto && shouldReplan(decision, this.same)) {
-          const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-          if (next) {
-            this.plan = next
-            this.same = 0
+          if (await this.replanned(shot, "replanned")) {
             this.tried.replan = true
-            this.emit({ type: "plan", plan: next.plan, why: "replanned" })
             more = decision.kind === "handback"
           }
         }
@@ -2398,11 +2387,7 @@ class Loop {
       this.story.push(said)
       this.stillTaps = 0
       this.stillBack = false
-      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-      if (next) {
-        this.plan = next
-        this.same = 0
-        this.emit({ type: "plan", plan: next.plan, why: `replanned (${why})` })
+      if (await this.replanned(shot, `replanned (${why})`)) {
         step.op = "CHECK"
         return true
       }
@@ -2446,13 +2431,7 @@ class Loop {
     }
     if (this.auto && !this.tried.replan) {
       this.tried.replan = true
-      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-      if (next) {
-        this.plan = next
-        this.same = 0
-        this.emit({ type: "plan", plan: next.plan, why: `replanned (${why})` })
-        return true
-      }
+      if (await this.replanned(shot, `replanned (${why})`)) return true
     }
     this.retried = true
     return this.handBack("repeating", step, { code: "stuck", stage: "run.decide" })
@@ -2470,20 +2449,13 @@ class Loop {
       this.note(`${what} opened a page that is not the goal last time: asking the planner for another way`)
       this.story.push(`Tapping ${what} on this screen opened a page that is not the goal. Do not tap it again: take another result or entry, or another way to it.`)
       if (!this.gone.includes(this.plan.plan)) this.gone.push(this.plan.plan)
-      const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-      if (next && !isDonePlan(next.plan)) {
-        this.plan = next
-        this.same = 0
-        this.emit({ type: "plan", plan: next.plan, why: `replanned (${what} opened a page that is not the goal)` })
-        return true
-      }
+      if (await this.replanned(shot, `replanned (${what} opened a page that is not the goal)`, (plan) => !isDonePlan(plan))) return true
     }
     this.counts.stalls++
     this.retried = true
     return this.handBack("reopening", step, { code: "stuck", stage: "run.decide" })
   }
 
-  /** Resolve a detected cycle before repeating the phone action, including when no planner can check it. */
   /**
    * The last step, tapped and chosen again on the page it opened: the screen is checked against the
    * goal. Found not done, it is looked at once more, after a moment, and checked again: the page the tap opened may
@@ -2633,10 +2605,7 @@ class Loop {
     const stays = ": it stays, and the message goes to each step with the goal"
     if (this.result.planner === "own") return this.note("your own steps are kept as you wrote them" + stays.replace("it stays", "they stay"))
     if (!this.brain.planner) return this.note("there is no planner to write the plan again" + stays)
-    const next = await this.planner(shot, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
-    if (!next) return this.note("the plan could not be written again for the message" + stays)
-    this.plan = next
-    this.emit({ type: "plan", plan: next.plan, why: "replanned for your message" })
+    if (!(await this.replanned(shot, "replanned for your message"))) this.note("the plan could not be written again for the message" + stays)
   }
 
   /**
@@ -2654,7 +2623,6 @@ class Loop {
     return "changed"
   }
 
-  /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
   /** Whether the model, asked to find a step's target on this shot, finds it at the place `at` (pixels). */
   private async foundAt(at: { x: number; y: number }, what: string, shot: Shot): Promise<boolean> {
     if (!what.trim()) return false
@@ -2669,6 +2637,7 @@ class Loop {
     }
   }
 
+  /** Ask the person to do the step on the phone; unattended, the run ends as "needs". */
   private async handBack(reason: string, step: Step, failure: Failure = { code: WHY_KIND[reason] ?? "needs_person", stage: "run.decide" }): Promise<boolean> {
     if (this.plannerNeeds) {
       this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
@@ -2679,19 +2648,16 @@ class Loop {
     // Unattended: before giving up, plan again once from this screen (e.g. the app opened on a sub-page).
     if (!ask && this.auto && !this.retried && this.current) {
       this.retried = true
-      const next = await this.planner(this.current, { kind: "replan", plan: this.plan.plan, history: historyText(this.history) })
+      // A plan written is taken: the planner said nothing of why the run cannot go on (it gives no plan when it does).
+      if (await this.replanned(this.current, `replanned (${message})`)) {
+        this.tried.replan = true
+        return true
+      }
       // The planner said why the run cannot go on: that is what the run ends with, not the step it was unsure of (on
       // our test phone, Safari's page for an address that does not exist ended as "Manina isn't sure about this step").
       if (this.plannerNeeds) {
         this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
         return false
-      }
-      if (next) {
-        this.plan = next
-        this.same = 0
-        this.tried.replan = true
-        this.emit({ type: "plan", plan: next.plan, why: `replanned (${message})` })
-        return true
       }
     }
     // Asked again for what the person said they did, on a screen that has not changed since: it was not done, and
