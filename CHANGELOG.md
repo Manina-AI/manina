@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina doctor` with an iPhone paired but not connected over Bluetooth no longer says to run it again in ten
+  seconds. The link comes back by itself once the iPhone is unlocked near the computer, so it now says to ask the
+  person to unlock it and then run `manina doctor` once more. A script or agent that followed the old advice ran
+  the check every ten seconds, too far apart for the slowdown of repeated checks to apply, and nothing changed.
+
 - `manina drag --slider` (and `slider` on the MCP `drag` tool) moves a system slider on an iPhone. A drag that does
   not see what it pressed come along goes back before it lets go, so it never lets go over a long-press menu's
   button; a slider's knob is never seen to come along, so every slide was undone. On our test iPhone 15, Idle
