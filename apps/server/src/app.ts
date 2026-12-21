@@ -51,6 +51,8 @@ export interface AppOptions extends Partial<RunDeps> {
   skydive?: SkydiveDeps
   /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
   update?: () => UpdateHint | undefined
+  /** Called when an intent is saved or deleted (the scheduler reads them again). */
+  intentsChanged?: () => void
   /**
    * Optional remote access configuration (extra allowed Host headers, persistent bearer token, optional phone
    * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
@@ -964,9 +966,14 @@ export function createApp(options: AppOptions) {
     const store = intentStore()
     return c.json({ kind: store.kind, intents: await store.list() })
   })
-  app.put("/intents", async (c) => c.json({ intent: await intentStore().save(intentBody.parse(await jsonBody(c))) }))
+  app.put("/intents", async (c) => {
+    const intent = await intentStore().save(intentBody.parse(await jsonBody(c)))
+    options.intentsChanged?.()
+    return c.json({ intent })
+  })
   app.delete("/intents/:id", async (c) => {
     await intentStore().remove(c.req.param("id"))
+    options.intentsChanged?.()
     return c.json({ ok: true })
   })
   app.get("/schedule", async (c) => {

@@ -115,7 +115,8 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
-  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update })
+  let scheduler: Scheduler | undefined
+  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update, intentsChanged: () => scheduler?.refresh() })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {
@@ -148,7 +149,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   // The model's socket is kept by this server, opened now and kept ready with a fresh token while it runs: the first
   // find or run, and the first one after a pause, does not wait for a connection.
   const stopWarm = keepModelWarm()
-  const scheduler = schedules ? new Scheduler(runs) : undefined
+  scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   const watch = setInterval(() => {
     const minutes = effectiveIdle()

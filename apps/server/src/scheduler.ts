@@ -1,9 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, intentStore, nextRun, type Intent } from "@manina/core"
+import { codeOf, configDir, intentStore, nextRun, type Intent } from "@manina/core"
 import type { Runs } from "./runs.ts"
 
 const file = () => join(configDir(), "schedule-last.json")
+
+/**
+ * What the last run is kept under: the intent and its schedule, so a schedule given a new time, or turned off and on
+ * again, counts from when it is next seen, as a new one does, not from a run days ago.
+ */
+const keyOf = (intent: Intent) => `${intent.id} ${JSON.stringify(intent.schedule)}`
 
 /** When each scheduled intent last ran from this computer (or was first seen); one that is no date was not seen. */
 export function lastRuns(): Record<string, string> {
@@ -20,7 +26,8 @@ export function nextRuns(intents: Intent[]): Record<string, Date> {
   const last = lastRuns()
   const out: Record<string, Date> = {}
   for (const intent of intents) {
-    const next = intent.schedule && intent.enabled && intent.id && last[intent.id] ? nextRun(intent.schedule, new Date(last[intent.id]!)) : null
+    const at = intent.id ? last[keyOf(intent)] : undefined
+    const next = intent.schedule && intent.enabled && at ? nextRun(intent.schedule, new Date(at)) : null
     if (next) out[intent.id!] = next
   }
   return out
@@ -57,6 +64,8 @@ export class Scheduler {
   private working = false
   /** Intents already logged as never running. */
   private incomplete = new Set<string>()
+  /** Schedules whose phone was busy or missing at their time: when that was first met, and the next try. */
+  private waiting = new Map<string, { since: number; next: number }>()
 
   constructor(private runs: Runs, private log: (line: string) => void = (line) => console.error(new Date().toLocaleString("sv") + " " + line)) {}
 
@@ -68,6 +77,11 @@ export class Scheduler {
 
   stop(): void {
     clearInterval(this.timer)
+  }
+
+  /** Intents were saved or deleted: they are read again at the next check. */
+  refresh(): void {
+    this.fetched = 0
   }
 
   /** One look at what is due. */
@@ -84,35 +98,59 @@ export class Scheduler {
         }
       }
       const last = lastRuns()
-      const mark = (id: string) => {
-        last[id] = now.toISOString()
+      // One record per intent: a schedule changed and changed back counts from now, not from its old record.
+      const mark = (id: string, key?: string) => {
+        for (const k of Object.keys(last)) if (k.startsWith(id + " ")) delete last[k]
+        if (key) last[key] = now.toISOString()
         writeFileSync(file(), JSON.stringify(last), { mode: 0o600 })
       }
       for (const intent of this.intents) {
-        if (!intent.schedule || !intent.enabled || !intent.id) continue
-        if (!last[intent.id]) {
-          mark(intent.id)
+        if (!intent.schedule || !intent.id) continue
+        const key = keyOf(intent)
+        if (!intent.enabled) {
+          this.waiting.delete(key)
+          if (Object.keys(last).some((k) => k.startsWith(intent.id + " "))) mark(intent.id)
           continue
         }
-        const next = nextRun(intent.schedule, new Date(last[intent.id]!))
+        if (!last[key]) {
+          this.waiting.delete(key)
+          mark(intent.id, key)
+          continue
+        }
+        const next = nextRun(intent.schedule, new Date(last[key]!))
         if (!next) {
           if (!this.incomplete.has(intent.id)) this.log(`"${intent.title}" has an incomplete schedule and does not run`)
           this.incomplete.add(intent.id)
           continue
         }
-        if (next > now) continue
-        mark(intent.id)
+        // A retry lives only in memory and only for the hour: after a restart or a long sleep it is dropped, not caught up.
+        const waited = this.waiting.get(key)
+        const retrying = waited && now.getTime() - waited.since < 60 * 60_000 ? waited : undefined
+        this.waiting.delete(key)
+        if (retrying ? retrying.next > now.getTime() : next > now) {
+          if (retrying) this.waiting.set(key, retrying)
+          continue
+        }
+        if (!retrying) mark(intent.id, key)
         this.log(`running "${intent.title}"`)
-        notify(intent.title, "Running")
         let status = "error"
         let text = ""
         try {
           const live = await this.runs.start({ goal: intent.goal, steps: intent.steps ?? undefined, phone: phoneFor(intent), intentId: intent.id }, { way: "schedule", agent: "none" })
+          notify(intent.title, "Running")
           const result = await live.finished
           status = result.status
           text = result.text ?? ""
         } catch (error) {
           text = (error as Error).message
+          // The phone busy or not there at its time: tried again every 3 minutes for an hour, said once.
+          const since = retrying?.since ?? now.getTime()
+          if (["busy", "no_phone"].includes(codeOf(error)?.code ?? "") && now.getTime() - since < 60 * 60_000) {
+            this.waiting.set(key, { since, next: now.getTime() + 3 * 60_000 })
+            this.log(`"${intent.title}" waits for the phone: ${text}`)
+            if (!retrying) notify(intent.title, "Waiting for the phone: " + text)
+            break
+          }
         }
         this.log(`"${intent.title}" ended: ${status} ${text}`)
         notify(intent.title, status === "done" ? "Done" : status === "needs" ? "Needs you: " + text : "Stopped: " + text)
