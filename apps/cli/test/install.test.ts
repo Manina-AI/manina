@@ -22,8 +22,8 @@ async function install(o: { home?: string; env?: Record<string, string>; shell?:
   const locale = o.locale ?? "en_US.UTF-8"
   const child = Bun.spawn([o.shell ?? "sh"], {
     // A UTF-8 locale by default, as people have: macOS's sh reads letters of other alphabets as part of a variable's
-    // name there.
-    env: { PATH: process.env.PATH ?? "", HOME: home, SHELL: "/bin/zsh", LANG: locale, LC_ALL: locale, MANINA_RELEASE_URL: `${releases.url}/latest/download`, ...o.env },
+    // name there. DO_NOT_TRACK: the stats notice after the install is not run (no test here looks at it).
+    env: { PATH: process.env.PATH ?? "", HOME: home, SHELL: "/bin/zsh", LANG: locale, LC_ALL: locale, DO_NOT_TRACK: "1", MANINA_RELEASE_URL: `${releases.url}/latest/download`, ...o.env },
     stdin: new TextEncoder().encode(o.text ?? readFileSync(script, "utf8")),
     stdout: "pipe",
     stderr: "pipe",

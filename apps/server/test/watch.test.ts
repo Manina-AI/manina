@@ -99,7 +99,7 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   const watch = new IPhoneWatch(() => s, () => Date.now())
   watch.check()
   const phones = oneStandIn(() => s, watch)
-  phones.linkBackMs = 2000
+  phones.linkBackMs = 800
   s = status({ keyboard: false })
   setTimeout(() => (s = status()), 300)
   const started = Date.now()

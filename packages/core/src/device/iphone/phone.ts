@@ -3991,7 +3991,7 @@ export function timeWords(t: AimTimes, start: number, end: number): string {
   return `in ${end - start} ms${parts.some(Boolean) ? ": " + parts.filter(Boolean).join(", ") : ""}`
 }
 
-export function aimWords(place: readonly [number, number], travel: readonly number[], from: string, looks: { corrections: number; notFound: boolean; gaveUp: boolean }, at?: readonly [number, number]): string {
+function aimWords(place: readonly [number, number], travel: readonly number[], from: string, looks: { corrections: number; notFound: boolean; gaveUp: boolean }, at?: readonly [number, number]): string {
   const fixed = looks.corrections ? `${looks.corrections} correction${looks.corrections === 1 ? "" : "s"}` : "no correction"
   const end = at ? `on it at ${at[0]},${at[1]}` : looks.notFound ? "pointer not seen" : looks.gaveUp ? "still off after the last correction" : "not seen there"
   return `aim ${place.map(Math.round).join(",")} with travel ${travel.join(" ")} (${from}): ${fixed}, ${end}`
