@@ -161,6 +161,23 @@ test("a done the screen does not show is the check that was made, not a DONE ste
   expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
 })
 
+test("a step that only asked the planner is not followed by a wait for the screen to settle; a tap is", async () => {
+  const script = [
+    answer({ op: "DONE", step: "done" }),
+    answer({ step_text: "Tap Dark", point: { x: 270, y: 585 }, present_prob: 0.9 }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  let checks = 0
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? (checks++ === 0 ? "1. Tap Dark" : "DONE") : "1. Tap Dark") }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const { device } = phone(true)
+  let settles = 0
+  device.settle = async () => void settles++
+  const result = await runTask({ actor, planner }, device, { goal: "Turn on Dark Mode" })
+  expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
+  expect(settles).toBe(1)
+})
+
 test("a NEEDS answer to the plan written again after an unsure step ends the run with what it says", async () => {
   const unsure = () => answer({ op_prob: 0.2, step_text: "Tap Reload", point: { x: 270, y: 585 }, present_prob: 0.4 })
   const script = [unsure(), unsure()]

@@ -802,6 +802,13 @@ class Loop {
   private idle = 0
   /** How many actions were done on the phone, by Manina or the person. */
   private acted = 0
+  /**
+   * In this step something was sent to the phone (an action, one that failed, an app looked for ahead), a person was
+   * asked (they may have touched the phone), or the screen was seen moving after it was read: the wait after the
+   * step lets it settle. A step that only asked the planner (a CHECK, a new plan) waits for nothing: its screen stood
+   * still before it was read, and nothing has moved it since.
+   */
+  private stirred = false
   /** This step's screen differs from the last one's. */
   private changed = false
   /** Swipes in a row that moved nothing on a screen where something plays (`swipedNothing`). */
@@ -877,6 +884,7 @@ class Loop {
    */
   private fail(step: Step) {
     step.failed = true
+    this.stirred = true
     this.shown = step
     this.emit({ type: "step", step: { ...step } })
   }
@@ -1096,8 +1104,9 @@ class Loop {
         }
         let more = false
         const stepStarted = Date.now()
+        const before = this.acted
+        this.stirred = false
         try {
-          const before = this.acted
           more = await this.step(n).finally(() => this.dropOpening())
           if (more && this.plannerNeeds) {
             this.end("needs", this.plannerNeeds, { code: "not_done", stage: "run.decide" })
@@ -1136,7 +1145,7 @@ class Loop {
           break
         }
         if (!more) break
-        await this.settle()
+        if (this.stirred || this.acted !== before) await this.settle()
         if (this.stopped) {
           this.end("stopped", "stopped")
           break
@@ -1592,6 +1601,7 @@ class Loop {
     const held = new Promise<{ next?: string } | false>((resolve) => (go = resolve))
     const done = this.device.open(app, this.o.signal, undefined, held)
     done.catch(() => {})
+    this.stirred = true
     this.opening = { app, go, done }
   }
 
@@ -1868,6 +1878,7 @@ class Loop {
       if (now && screenChanged(shot, { ...shot, thumb: now })) {
         this.note(`the screen moved after it was read, before ${answer.op} was done: reading it again`)
         this.lateMove = true
+        this.stirred = true
         this.free++
         return true
       }
@@ -2615,6 +2626,7 @@ class Loop {
    */
   private async ask(question: string, final?: boolean, action?: string, onPhone?: boolean): Promise<boolean | "changed"> {
     this.ownTextOff = true
+    this.stirred = true
     const yes = await this.o.ask!(question, final, action, onPhone)
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
@@ -2683,6 +2695,7 @@ class Loop {
   /** What was done on the phone, for the history; `byPerson`: the person did it when asked, and it was counted as theirs. */
   private record(action: Action, byPerson = false) {
     this.action = action
+    this.stirred = true
     this.consecutiveHomes = action.action === "home" ? this.consecutiveHomes + 1 : 0
     this.retried = false
     if (byPerson) return
@@ -3026,6 +3039,7 @@ class Loop {
    * Failed on any rejection, whatever it rejects with (`false` and `""` too), as main's `catch {}` took it.
    */
   private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined): Promise<{ failed: false } | { failed: true; error: unknown }> {
+    this.stirred = true
     try {
       const said = await this.device.type(text, signal)
       if (said) this.note(said)
