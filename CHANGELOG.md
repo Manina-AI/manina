@@ -121,7 +121,7 @@
 - `manina type` on an iPhone reads the screen once before the keys, not twice: the keyboard's language is taken from
   the picture the field's focus was just seen on.
 
-- A tap near the bottom edge whose page opens a moment late (on our test Mi Note, Settings > Wallpaper) is no longer
+- A tap near the bottom edge whose page opens a moment late (on a test phone, Settings > Wallpaper) is no longer
   taken for one that changed nothing: a tap that left the screen as it was gets one more look about a second later,
   and the page is not scrolled up when the model says done on a screen that has changed since. Before, such a run
   made one extra scroll on the page it had already reached.
