@@ -79,7 +79,7 @@ test("the phone is the flag's, else the intent's platform", () => {
   const intent = { title: "t", goal: "g", steps: null, schedule: null, enabled: true }
   expect(phoneFor({ ...intent, platform: "iphone" })).toBe("iphone")
   expect(phoneFor({ ...intent, platform: "iphone" }, "android:x")).toBe("android:x")
-  expect(phoneFor({ ...intent, platform: "any" })).toBe("")
+  expect(phoneFor({ ...intent, platform: "any" })).toBe("auto")
 })
 
 test("a server of another version that ran schedules is replaced by one that runs them", async () => {
