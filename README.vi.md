@@ -141,9 +141,9 @@ manina android connect HOST:PORT
 
 ### Trình mô phỏng iOS
 
-Trên Mac có Xcode, một trình mô phỏng đã khởi động cũng là một điện thoại: thêm `--phone simulator` vào lệnh.
+Trên Mac có Xcode, một trình mô phỏng đã khởi động cũng là một điện thoại: thêm `--phone simulator` vào lệnh. Khi nó là điện thoại duy nhất ở đây, một lệnh hoặc một lượt chạy không có `--phone` sẽ dùng nó. Xcode trong /Applications vẫn được dùng ngay cả khi `xcode-select` trỏ tới Command Line Tools.
 
-`manina push FILE` đưa một tệp từ máy tính này lên điện thoại: trên Android vào thư mục Download, trên iPhone vào ứng dụng Tệp qua trình duyệt mặc định của nó (Safari: mục Tải về; Chrome: Trên iPhone của tôi → Chrome) (điện thoại và máy tính cùng một mạng Wi-Fi). Không dùng được trên trình mô phỏng: hãy kéo tệp vào cửa sổ của nó.
+`manina push FILE` đưa một tệp từ máy tính này lên điện thoại: trên Android vào thư mục Download, trên iPhone vào ứng dụng Tệp qua trình duyệt mặc định của nó (Safari: mục Tải về; Chrome: Trên iPhone của tôi → Chrome) (điện thoại và máy tính cùng một mạng Wi-Fi). Trên trình mô phỏng, ảnh hoặc video được đưa vào Ảnh (Photos); với tệp khác, hãy kéo tệp vào cửa sổ của nó.
 
 `manina devices` liệt kê các điện thoại máy tính này kết nối được, và `manina doctor` cho biết điều gì đang cản trở, kèm bước tiếp theo cho từng mục.
 
@@ -165,6 +165,9 @@ manina skill install      # cho Claude Code và Codex; chỉ một ứng dụng 
 
 Rồi mở một phiên Claude Code hoặc Codex mới và hỏi: "Mở Cài đặt trên iPhone của tôi và cho tôi biết phiên bản iOS."
 
+Codex chạy lệnh trong sandbox không có mạng, còn `manina` cần nói chuyện với máy chủ cục bộ của nó: thêm
+`network_access = true` dưới `[sandbox_workspace_write]` trong `~/.codex/config.toml`, hoặc dùng máy chủ MCP bên dưới.
+
 Một agent khác đọc được skill (Cursor, Gemini CLI, OpenClaw và các ứng dụng khác) sẽ nhận cùng skill đó bằng `npx skills add Manina-AI/manina`.
 
 <details>
@@ -183,11 +186,19 @@ Trên Claude Code bản cũ hơn: `/plugin marketplace add Manina-AI/manina`, r�
 <details>
 <summary>Hoặc thêm dưới dạng máy chủ MCP (Claude Code, Codex, Cursor và các ứng dụng khác)</summary>
 
-`manina mcp` cung cấp cùng các lệnh dưới dạng công cụ MCP, mô hình của Manina đi đầu: `run` một tác vụ, `find_tap` một thứ được mô tả bằng lời, đọc `screen` dưới dạng văn bản, rồi gõ phím, vuốt, quay lại, về màn hình chính, chờ, đưa tệp lên điện thoại và liệt kê các điện thoại. Dùng MCP hoặc skill, không dùng cả hai.
+`manina mcp` cung cấp cùng các lệnh dưới dạng công cụ MCP, mô hình của Manina đi đầu: `run` một tác vụ, `find_tap` một thứ được mô tả bằng lời, đọc `screen` dưới dạng văn bản, rồi gõ phím, vuốt, quay lại, về màn hình chính, chờ, đưa tệp lên điện thoại và liệt kê các điện thoại. Dùng MCP hoặc skill; dùng cả hai cũng được, chỉ là cùng một hướng dẫn được nói hai lần.
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
-codex mcp add manina -- manina mcp       # Codex
+```
+
+Codex, trong `~/.codex/config.toml` (một tác vụ có thể mất vài phút, còn Codex mặc định chỉ chờ một công cụ 60 giây):
+
+```toml
+[mcp_servers.manina]
+command = "manina"
+args = ["mcp"]
+tool_timeout_sec = 600
 ```
 
 Cursor và các ứng dụng khách khác: `{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`. Hãy ghép nối điện thoại và đăng nhập từ terminal trước. Xem thêm, với mọi công cụ: [docs/mcp.md](docs/mcp.md) (tiếng Anh).
