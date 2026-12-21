@@ -319,6 +319,20 @@ export interface MacState {
 export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility"]) })
 export type SettingsPane = z.infer<typeof settingsBody>["pane"]
 
+/** How to turn USB debugging on, on most Android phones. */
+export const USB_DEBUGGING =
+  "on the phone, Settings → About phone → tap Build number seven times (Samsung: under Software information; Xiaomi: MIUI version or OS version), then Settings → Developer options (on some phones under System or Additional settings) → USB debugging on"
+
+/** A phone used over Wi-Fi before, not seen now: its address and port are new each time Wireless debugging is turned on. */
+export const WIFI_AGAIN =
+  "over Wi-Fi: turn Wireless debugging on again and run `manina android connect IP:PORT` with the IP address and port it shows now (they change after a restart or on another network; no need to pair again)"
+
+/** A serial adb gives a phone it reaches over Wi-Fi: IP:PORT, or the name it found it under (adb-…._adb-tls-connect._tcp). */
+export const overWifi = (serial: string) => serial.includes(":") || serial.includes("_adb-tls-connect")
+
+/** On Windows, a phone adb does not see may need its maker's USB driver. */
+export const WINDOWS_DRIVER = "on Windows, still not seen: install the phone maker's USB driver"
+
 /** GET /android?phone=android[:SERIAL]: how this server drives an Android phone. */
 export interface AndroidStatus {
   /** Which phone, as --phone takes it. */

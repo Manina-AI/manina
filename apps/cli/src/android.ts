@@ -1,9 +1,9 @@
 import type { Connection } from "@manina/client"
-import type { AndroidStatus } from "@manina/contracts"
+import { USB_DEBUGGING, WIFI_AGAIN, type AndroidStatus } from "@manina/contracts"
 import { createHash } from "node:crypto"
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ADB_NOT_FOUND, adbProgram, adbSaid, coded, configDir, ownPlatformTools, PLATFORM_TOOLS, USB_DEBUGGING } from "@manina/core"
+import { ADB_NOT_FOUND, adbProgram, adbSaid, coded, configDir, ownPlatformTools, PLATFORM_TOOLS } from "@manina/core"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -60,10 +60,11 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
     if (!address || !/^[^:\s]+:\d+$/.test(address) || (sub === "pair" ? !code || rest.length !== 2 : rest.length !== 1)) throw new UsageError(USAGE)
     const done = await adbHere(sub === "pair" ? ["pair", address, code!] : ["connect", address])
     if (!done.ok) {
-      const authHint = sub === "connect" && /failed to authenticate|unauthorized/i.test(done.said)
-        ? ` — unlock the phone, allow USB debugging on its prompt, and run \`manina android connect ${address}\` again`
-        : ""
-      throw coded(new Error(`adb ${sub} ${address}: ${done.said}${authHint}`), adbSaid(done.said) ?? "adb_failed", "android.adb", { adb: sub })
+      const hint =
+        sub === "pair" ? " — on the phone, tap Pair device with pairing code again and use the new code and port it shows (both change each time it opens)"
+        : /failed to authenticate|unauthorized/i.test(done.said) ? ` — unlock the phone, allow USB debugging on its prompt, and run \`manina android connect ${address}\` again`
+        : ` — ${WIFI_AGAIN}`
+      throw coded(new Error(`adb ${sub} ${address}: ${done.said}${hint}`), adbSaid(done.said) ?? "adb_failed", "android.adb", { adb: sub })
     }
     const next = sub === "pair" ? "Paired. Now `manina android connect IP:PORT` with the address and port shown on the Wireless debugging page (not the pairing port)." : `Connected: use it with --phone android:${address}.`
     out.print({ ok: true, said: done.said }, next)

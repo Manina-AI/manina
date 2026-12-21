@@ -2,7 +2,7 @@
 // keyboard and pointer, mirroring) with the one thing to do next, the steps to connect one from a Mac, and the few
 // words for the phone under the input box. The terminal interface, the page and `manina iphone pair` draw these.
 
-import type { DeviceInfo, DeviceList, IPhoneStatus, MacState, SettingsPane } from "@manina/contracts"
+import { overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER, type DeviceInfo, type DeviceList, type IPhoneStatus, type MacState, type SettingsPane } from "@manina/contracts"
 
 /** A step done, the one being waited on now, one still to come, one to see to beside the others, or one that failed. */
 export type Mark = "done" | "now" | "todo" | "warn" | "fail"
@@ -214,8 +214,9 @@ export function androidStep(list?: DeviceList): string {
   if (list?.problems.some((p) => p.startsWith("android: adb not found"))) return "Android: run `manina android setup` to get adb, then turn on USB debugging and plug the phone in"
   if (android.some((d) => d.state === "unauthorized")) return "Android: unlock the phone and tap Allow on “Allow USB debugging?”"
   if (android.some((d) => d.state === "no permissions")) return "Android: this computer may not open the phone's USB port: add the udev rules for Android phones"
-  if (android.some((d) => d.state === "offline")) return "Android: unplug the phone and plug it in again"
-  return "Android: turn on USB debugging (Settings → About phone → tap Build number seven times, then Developer options → USB debugging) and plug the phone in"
+  const offline = android.filter((d) => d.state === "offline")
+  if (offline.length) return `Android: ${offline.every((d) => overWifi(d.id)) ? WIFI_AGAIN : "unplug the phone and plug it in again"}`
+  return `Android: ${USB_DEBUGGING}, and plug the phone in${list?.mac?.windows ? ` (${WINDOWS_DRIVER})` : ""}; or ${WIFI_AGAIN}`
 }
 
 /** Whether a phone listed can be used now. */

@@ -5,8 +5,8 @@ import { parseDump } from "./android/texts.ts"
 import { BACK, HOME, keyReport, KEYS_DESCRIPTOR, KEYS_NAME, moveSteps, pressSteps, swipeSteps, tapSteps, TOUCH_DESCRIPTOR, TOUCH_NAME, touchReport, type Step } from "./android/touch.ts"
 import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { Video } from "./iphone/video.ts"
-import { ADB_NOT_FOUND, adbProgram, USB_DEBUGGING } from "./android/program.ts"
-import type { AndroidStatus } from "@manina/contracts"
+import { ADB_NOT_FOUND, adbProgram } from "./android/program.ts"
+import { overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER, type AndroidStatus } from "@manina/contracts"
 import { swipePath, UnsupportedError, type Device, type DeviceInfo, type Settled } from "./types.ts"
 import { adbCommand, coded, type FailureCode } from "../stats.ts"
 import type { Token } from "./view.ts"
@@ -45,7 +45,7 @@ const refusedError = () => coded(new Error(REFUSED_HELP), "inject_refused", "and
 /** Runs adb with these arguments and returns its output; throws with what adb said when it fails. */
 export type Adb = (args: string[], signal?: AbortSignal) => Promise<Uint8Array>
 
-export { ADB_NOT_FOUND, adbProgram, ownPlatformTools, PLATFORM_TOOLS, USB_DEBUGGING } from "./android/program.ts"
+export { ADB_NOT_FOUND, adbProgram, ownPlatformTools, PLATFORM_TOOLS } from "./android/program.ts"
 
 /** adb could not start or reach its own server on this computer. */
 export const ADB_SERVER_FAILED =
@@ -167,12 +167,14 @@ export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSig
       throw coded(new Error("this computer may not open the phone's USB port (adb: no permissions): add the udev rules for Android phones (the android-udev-rules package), then plug the phone in again"), "unauthorized", "android.adb", { adb: "devices" })
     }
     if (state("offline")) {
-      throw coded(new Error(`Android phone ${serial || meant.find((p) => p.state === "offline")!.id} is offline: unplug it and plug it in again, or for Wi-Fi \`manina android connect\` again`), "offline", "android.adb", { adb: "devices" })
+      const id = serial || meant.find((p) => p.state === "offline")!.id
+      throw coded(new Error(`Android phone ${id} is offline: ${overWifi(id) ? WIFI_AGAIN : "unplug it and plug it in again"}`), "offline", "android.adb", { adb: "devices" })
     }
     if (serial) throw coded(new Error(`no Android phone ${serial}`), "no_phone", "android.adb", { adb: "devices" })
-    throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks`), "no_phone", "android.adb", { adb: "devices" })
+    const driver = process.platform === "win32" ? `; ${WINDOWS_DRIVER}` : ""
+    throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks${driver}; or ${WIFI_AGAIN}`), "no_phone", "android.adb", { adb: "devices" })
   }
-  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (see `manina devices`)"), "several_phones", "android.adb", { adb: "devices" })
+  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (in `manina`: /phone android:SERIAL; see `manina devices`)"), "several_phones", "android.adb", { adb: "devices" })
   const { id, name = "" } = ready[0]!
   if (run !== adb || connect) return new Android(id, name, run, connect)
   let phone = held.get(id)

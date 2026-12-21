@@ -41,6 +41,3 @@ export function adbInstall(platform: NodeJS.Platform = process.platform): string
 /** adb is neither on the PATH nor Manina's own: the two ways to get it on this computer. */
 export const ADB_NOT_FOUND = `adb not found: run \`manina android setup\` to download Google's platform-tools for Manina, or ${adbInstall()}`
 
-/** How to turn USB debugging on, on most Android phones. */
-export const USB_DEBUGGING =
-  "on the phone, Settings → About phone → tap Build number seven times, then Settings → Developer options (on some phones under System or Additional settings) → USB debugging on"
