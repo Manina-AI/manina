@@ -85,6 +85,13 @@
             New-Item -ItemType Directory "$stage\version" | Out-Null
             Move-Item "$stage\$name" "$stage\version"
             Move-Item "$stage\version" $target
+        } else {
+            # Installed again: the files it lacks (a helper removed by security software, say) are put back, none of its own written over.
+            $from = (Get-Item "$stage\$name").FullName
+            Get-ChildItem -Recurse -File $from | ForEach-Object {
+                $to = Join-Path "$target\$name" $_.FullName.Substring($from.Length)
+                if (-not (Test-Path -LiteralPath $to)) { New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Copy-Item -LiteralPath $_.FullName $to }
+            }
         }
         Set-Content "$stage\current-version" $version -Encoding ascii -NoNewline
         Move-Item -Force "$stage\current-version" (Join-Path $home_ 'current-version')

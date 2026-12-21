@@ -1,7 +1,7 @@
 // install.sh, run by sh as `curl … | sh` runs it, against releases served from this process (fake-releases.ts).
 // HOME is a folder of the test's own: this computer's ~/.manina and ~/.local/bin are never touched.
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fakeReleases, NAME } from "./fake-releases.ts"
@@ -65,13 +65,16 @@ test.skipIf(skip || !existsSync("/bin/zsh"))("~/.local/bin is put on the PATH in
   expect(zsh.stdout.toString().trim()).toBe(join(first.home, ".local", "bin", "manina"))
 })
 
-test.skipIf(skip)("run again, it keeps a version that is there and whole, and moves to a newer one", async () => {
+test.skipIf(skip)("run again, it keeps a version that is there, puts back a helper gone from it, and moves to a newer one", async () => {
   releases.how.latest = "9.9.8"
   const first = await install()
+  const helper = join(first.root, "versions", "9.9.8", NAME, "native", "helper")
   writeFileSync(join(first.root, "versions", "9.9.8", "kept"), "")
+  rmSync(helper)
   const again = await install({ home: first.home })
   expect(again.code).toBe(0)
   expect(existsSync(join(first.root, "versions", "9.9.8", "kept"))).toBe(true)
+  expect(readFileSync(helper, "utf8")).toBe("9.9.8")
   releases.how.latest = "9.9.9"
   const newer = await install({ home: first.home })
   expect(newer.code).toBe(0)

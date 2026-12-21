@@ -14,7 +14,7 @@
 
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
@@ -164,7 +164,7 @@ export const realDeps = (): UpdateDeps => ({
   installer: (version) =>
     new Promise((done) => {
       const argv = WINDOWS ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", INSTALLER] : ["sh", "-c", INSTALLER]
-      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", ...(version && { MANINA_VERSION: version }) } })
+      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", MANINA_NO_START: "1", ...(version && { MANINA_VERSION: version }) } })
       child.once("error", () => done(127))
       child.once("close", (code) => done(code ?? 1))
     }),
@@ -185,38 +185,60 @@ async function tryIt(program: string, version: string): Promise<void> {
   }
 }
 
-async function download(url: string): Promise<Buffer> {
-  let res: Response
+/** No byte for this long: the download stalled. */
+const STALL_MS = 60_000
+
+/** A file of a release; with `say`, how much has come, each tenth of it (each 10 MB when its size is not known). */
+async function download(url: string, say?: (line: string) => void): Promise<Buffer> {
+  const stall = new AbortController()
+  let timer = setTimeout(() => stall.abort(), STALL_MS)
   try {
-    res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" } })
+    const res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" }, signal: stall.signal })
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    const size = Number(res.headers.get("content-length")) || 0
+    const step = size ? size / 10 : 10 * 2 ** 20
+    const chunks: Uint8Array[] = []
+    let got = 0
+    let next = step
+    for await (const chunk of res.body) {
+      clearTimeout(timer)
+      timer = setTimeout(() => stall.abort(), STALL_MS)
+      chunks.push(chunk)
+      got += chunk.length
+      if (got < next || (size && got >= size)) continue
+      say?.(size ? `  ${Math.floor((got * 100) / size)}% of ${Math.round(size / 2 ** 20)} MB` : `  ${Math.floor(got / 2 ** 20)} MB`)
+      while (next <= got) next += step
+    }
+    return Buffer.concat(chunks)
   } catch (error) {
-    throw new Error(`could not download ${url}: ${(error as Error).message}`)
+    throw new Error(`could not download ${url}: ${stall.signal.aborted ? "the connection stalled" : (error as Error).message}`)
+  } finally {
+    clearTimeout(timer)
   }
-  if (!res.ok) throw new Error(`could not download ${url}: HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
 }
 
 /**
- * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there is
- * only tried: one that is not whole is said, never filled in or written over. Its program.
+ * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there gets
+ * the files it lacks (a helper removed since by security software, say), none of its own written over, and is tried.
+ * Its program.
  */
 async function put(root: string, version: string, env: Env, say: (line: string) => void): Promise<string> {
   const dir = join(root, "versions", version)
   const program = programOf(root, version)
-  if (existsSync(dir)) {
-    await tryIt(program, version).catch((error) => {
-      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
-    })
-    return program
-  }
   const release = releaseOf(version, env)
   say(`Downloading manina ${version}…`)
-  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`)])
+  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`, say)])
   const wanted = sums.toString().split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === ARCHIVE)?.[0]
   if (!wanted) throw new Error(`the release's SHA256SUMS (${release}) does not list ${ARCHIVE}`)
   if (createHash("sha256").update(bytes).digest("hex") !== wanted) throw new Error(`${ARCHIVE} does not match the release's SHA256SUMS`)
   mkdirSync(join(root, "staging"), { recursive: true })
   const stage = mkdtempSync(join(root, "staging", "update-"))
+  const fill = async () => {
+    cpSync(stage, dir, { recursive: true, force: false })
+    await tryIt(program, version).catch((error) => {
+      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
+    })
+  }
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
     const unpacked = await exec([TAR, WINDOWS ? "-xf" : "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
@@ -224,14 +246,15 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
     await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
-    // The installer may have put it there meanwhile: then Windows refuses the rename, and waiting does not help.
-    if (existsSync(dir)) await tryIt(program, version)
+    // There already (kept from before, or put there by the installer meanwhile, when Windows refuses the rename and
+    // waiting does not help): only what it lacks goes in.
+    if (existsSync(dir)) await fill()
     else
       try {
         rename(stage, dir)
       } catch (error) {
         if (!existsSync(dir)) throw error
-        await tryIt(program, version) // the installer put it there at the same moment
+        await fill() // the installer put it there at the same moment
       }
   } finally {
     rmSync(stage, { recursive: true, force: true })
@@ -260,7 +283,12 @@ export function lock(root: string): () => void {
       writeFileSync(join(at, "pid"), String(process.pid))
       return () => rmSync(at, { recursive: true, force: true })
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "EACCES" || code === "EPERM") {
+        const fix = WINDOWS ? `give your account Full control of it (its Properties → Security)` : `\`sudo chown -R "$(id -un)" "${root}"\``
+        throw new Error(`${root} is not yours to write (made with sudo, or by another user): ${fix}, then \`manina update\` again`)
+      }
+      if (code !== "EEXIST") throw error
       let pid = 0
       try {
         pid = Number(readFileSync(join(at, "pid"), "utf8"))
@@ -372,15 +400,19 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
 
   const notes: string[] = []
   if (WINDOWS) notes.push(...(await allowReceiver(deps, install.root, target, removed, (line) => out.say(line))))
-  // The skill text is in each version: where Manina installed it before, the new version installs its own, for
-  // each agent on its own, so that one changed by someone does not hold back another.
-  const skills: { agent: string; ok: boolean; said?: string }[] = []
-  for (const agent of Object.keys(AGENTS).filter((agent) => existsSync(join(AGENTS[agent]!.skills(), SKILL, MARK)))) {
-    const result = parsed((await deps.capture([program, "skill", "install", agent, "--json"])).stdout)
-    const ok = result?.status === "ok"
-    skills.push({ agent, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
-    notes.push(ok ? `The phone skill for ${AGENTS[agent]!.name} is now ${target}'s.` : `The phone skill for ${AGENTS[agent]!.name} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
-  }
+  // The skill text is in each version: in each folder where Manina installed it before (an agent's, a Claude Code
+  // profile's), and only there, the new version installs its own, each on its own, so that one changed by someone,
+  // or someone else's skill in another folder, does not hold back another.
+  const skills: { agent: string; dir: string; ok: boolean; said?: string }[] = []
+  for (const [agent, entry] of Object.entries(AGENTS))
+    for (const root of entry.allSkills?.() ?? [entry.skills()]) {
+      if (!existsSync(join(root, SKILL, MARK))) continue
+      const result = parsed((await deps.capture([program, "skill", "install", "--to", root, "--json"])).stdout)
+      const ok = result?.status === "ok"
+      const dir = join(root, SKILL)
+      skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
+      notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
+    }
   out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
