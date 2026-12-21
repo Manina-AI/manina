@@ -17,7 +17,7 @@ import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
-import { changedNear, changedShare, chevronLeft, clearOf, differs, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
+import { changedNear, changedShare, chevronLeft, clearOf, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -2825,11 +2825,12 @@ export class IPhone implements Device {
   /**
    * The keyboard's language on a PC, whose text recognition misses most key labels: a keyboard with letter keys is
    * asked whichever is wanted, two letters keyed and 你 new over the keys being pinyin's, then taken out again. Not
-   * asked: one whose space bar says which it is (space, 空格), or one with no letter keys (the emoji one).
+   * asked: one whose space bar says which it is (space, 空格), or one with no letter keys (the emoji one). `seen`: the
+   * text already read on the screen as it is now, not read again.
    */
-  private async pcLook(signal?: AbortSignal): Promise<"pinyin" | "english" | "other" | undefined> {
+  private async pcLook(signal?: AbortSignal, seen?: Token[]): Promise<"pinyin" | "english" | "other" | undefined> {
     const shown = await this.frame()
-    const before = await this.textOn(shown, signal)
+    const before = seen ?? (await this.textOn(shown, signal))
     const read = keyboardLanguage(before)
     const said = read === "pinyin" ? pinyinKeys(before) : read === "english" && before.some((t) => t.top > 0.6 && /^space$/i.test(t.text.trim()))
     if (read === undefined || said || (read === "other" && letterKeys(before) < 5)) return read
@@ -2875,9 +2876,10 @@ export class IPhone implements Device {
    * On a pinyin keyboard the letters of an English sentence are taken for syllables and every space picks a
    * candidate. Ctrl+Space goes to the next input source, and the space bar says which one is in use. The list
    * of sources stays up for two seconds after a press; presses within it move on through the list, so a known
-   * distance is one wait.
+   * distance is one wait. `onScreen`: the text already read on the screen as it is now (the focus seen before typing), taken
+   * for the first look instead of reading the same screen again.
    */
-  private async setKeyboard(want: "english" | "pinyin", confirm = false, signal?: AbortSignal): Promise<boolean> {
+  private async setKeyboard(want: "english" | "pinyin", confirm = false, signal?: AbortSignal, onScreen?: Token[]): Promise<boolean> {
     signal?.throwIfAborted()
     if (this.keyboardNow === want) return true
     logLine(`keyboard ${want} wanted, now ${this.keyboardNow ?? "unknown"}${confirm ? ", to be read" : ""}`)
@@ -2903,9 +2905,9 @@ export class IPhone implements Device {
     // labels just above the English keyboard), and pinyin would be typed as letters.
     // On a PC, whose text recognition misses most key labels, a keyboard with letter keys is asked whichever is wanted
     // (`pcLook`): ASCII went into a pinyin keyboard read as English, and its candidates took the letters.
-    const look = async () => {
-      if (this.pc) return this.pcLook(signal)
-      const before = await this.read(signal)
+    const look = async (seen?: Token[]) => {
+      if (this.pc) return this.pcLook(signal, seen)
+      const before = seen ?? (await this.read(signal))
       const read = keyboardLanguage(before)
       if (want !== "pinyin" || !(read === "english" || (read === "pinyin" && !pinyinKeys(before)))) return read
       // The 拼 mark in the space bar's corner says pinyin without typing: in an empty search field the probe's letters
@@ -2938,7 +2940,7 @@ export class IPhone implements Device {
       logLine(`keyboard asked with ni: ${kana ? "other" : pinyin ? "pinyin" : "english"} (bar ${bar(tokens) || "none"})`)
       return kana ? "other" : pinyin ? "pinyin" : "english"
     }
-    const start = await look()
+    const start = await look(onScreen)
     let now = start
     const seen: string[] = []
     // One press goes to the source used before this one, and one more after the list has gone comes back: with
@@ -3172,9 +3174,11 @@ export class IPhone implements Device {
     this.unsure = new Set()
     // The keyboard up is the field's focus, seen right before the keys (`focusSeen`): with none seen nothing is typed,
     // so keys never go to whatever the screen changed to.
-    if (!(await this.focusSeen(keyboardUp))) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+    // What it was seen on is the keyboard's first look: the screen has not changed since.
+    const focus = await this.focusSeen(keyboardUp)
+    if (!focus) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
     if (/^[\x00-\x7f]*$/.test(text)) {
-      if (!(await this.setKeyboard("english"))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+      if (!(await this.setKeyboard("english", false, undefined, focus))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       await this.keys(text)
       // Read back as Chinese is, twice: keys lost on the way, or sent with no field to take them, would still say ok.
       for (let look = 0; look < 2; look++) {
@@ -3214,11 +3218,11 @@ export class IPhone implements Device {
         // For a leading space, wait for the candidate and check the keyboard after its menu closes.
         // With the shortcut learnt on a previous run, Notes took the letters but dropped their space.
         if (separator) await Bun.sleep(600)
-        if (!(await this.setKeyboard("english", separator))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
+        if (!(await this.setKeyboard("english", separator, undefined, i === 0 ? focus : undefined))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
         await keyed(i, piece)
         continue
       }
-      if (!(await this.setKeyboard("pinyin"))) {
+      if (!(await this.setKeyboard("pinyin", false, undefined, i === 0 ? focus : undefined))) {
         if (!keyboardUp(await this.read())) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
         throw coded(new InputError(NOT_PINYIN), "keyboard_not_pinyin", "iphone.keyboard")
       }

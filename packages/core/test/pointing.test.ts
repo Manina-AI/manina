@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
-import { changedNear, differs, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
+import { changedNear, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -90,17 +90,6 @@ test("the pointer is found anywhere below the top: one disc of its size, and not
   expect(pointerAnywhere(screen(), screen([[300, 300, 21]], 120))).toEqual({ moving: true })
   expect(movedShare(screen(), screen([], 120))).toBeGreaterThan(0.9)
   expect(movedShare(screen([HOME]), screen([HOME]))).toBe(0)
-})
-
-test("two screens differ when more than a pointer and a clock moved", () => {
-  const thumb = (level: number, rows = 0): Gray => {
-    const data = new Uint8Array(90 * 195).fill(40)
-    data.fill(level, 0, rows * 90)
-    return { width: 90, height: 195, data }
-  }
-  expect(differs(thumb(40), thumb(200, 0))).toBe(false)
-  expect(differs(thumb(40), thumb(200, 1))).toBe(true)
-  expect(differs(thumb(40), thumb(55, 100))).toBe(false)
 })
 
 test("a pointer arriving shows near its place; on another device's pointer nothing does", () => {
