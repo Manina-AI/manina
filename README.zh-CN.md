@@ -144,9 +144,9 @@ manina android connect HOST:PORT
 
 ### iOS 模拟器
 
-在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。
+在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。它是这里唯一的手机时，不加 `--phone` 的命令和任务都会用它。`xcode-select` 指向 Command Line Tools 时，也会用 /Applications 里的 Xcode。
 
-`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器不支持：把文件拖到模拟器窗口上。
+`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器上，照片或视频会放进“照片”；其他文件请拖到模拟器窗口上。
 
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
