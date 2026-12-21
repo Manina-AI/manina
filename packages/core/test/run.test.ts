@@ -952,11 +952,12 @@ test("a busy model's step asks again about its own screenshot, and is one step: 
     }
     const plain = await runOf([() => tapAt(270, 100), finished])
     const busier = await runOf([busy("1"), busy("1"), () => tapAt(270, 100), busy(), finished])
-    expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 4, did: ["tap 270 100"] })
+    expect(plain).toMatchObject({ status: "done", steps: [[1, "TAP"], [2, "DONE"]], plans: 2, acts: 2, waits: [], asked: [], frames: 5, did: ["tap 270 100"] })
     const same = (r: typeof plain) => ({ ...r, acts: 0, waits: [], frames: 0, bodies: [], live: [], stats: undefined, events: JSON.parse(r.events).map((e: RunEvent) => e.type) })
     expect(same(busier)).toEqual(same(plain))
-    // Two of the frames are the looks that the page holds still before the done check.
-    expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 7 })
+    // Two of the frames are the looks that the page holds still before the done check, one the look again after the
+    // tap that left the screen as it was.
+    expect(busier).toMatchObject({ acts: 5, waits: [1000, 1000, 1000], frames: 8 })
     // Each ask again is the same request, byte for byte, about the step's own screenshot.
     expect(new Set(busier.bodies.slice(0, 3)).size).toBe(1)
     expect(new Set(busier.bodies.slice(3)).size).toBe(1)
@@ -1299,6 +1300,43 @@ test("a tap at the bottom edge that changes nothing is followed by a scroll up, 
   const { device, did } = phone()
   await run({ actor }, device, { goal: "Open General", steps: "Tap General", maxSteps: 3 })
   expect(did).toEqual(["tap 270 1100", "swipe up", "tap 270 1100"])
+})
+
+// On our test Mi Note: Settings > Wallpaper opened a moment after the tap; the picture read right after it still showed
+// Settings, and the page was scrolled up though the actor said done on Wallpaper.
+test("a tap at the bottom edge whose page opens a beat late is no tap that changed nothing", async () => {
+  let tapped = 0
+  let looks = 0
+  const { device, did } = phone()
+  device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), tapped++)
+  // The first picture after the tap still shows the page before it; the next one, Wallpaper.
+  device.frame = async () => {
+    const open = tapped > 0 && ++looks > 1
+    return png(540, 1170, (x, y) => ((open ? y > 600 : y < 300) ? 255 : 0))
+  }
+  let n = 0
+  const actor: Actor = { id: "a", act: async () => (++n === 2 ? answer({ op: "DONE", step: "done" }) : answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 })), locate: nowhere }
+  const result = await run({ actor }, device, { goal: "In Settings, open Wallpaper", steps: 'Tap "Wallpaper"', maxSteps: 3 })
+  expect(did).toEqual(["tap 270 1100"])
+  expect(result.status).toBe("done")
+  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
+})
+
+test("the actor's done on a screen that changed since the tap at the bottom edge was judged is no scroll up", async () => {
+  // Taken as settled early, the pictures after the tap still show the page before it; by the time the answer about
+  // them is acted on (the screen looked at again first), Wallpaper is open.
+  let asked = 0
+  const { device, did } = phone()
+  device.settle = async () => true
+  device.frame = async () => {
+    const open = asked >= 2
+    return png(540, 1170, (x, y) => ((open ? y > 600 : y < 300) ? 255 : 0))
+  }
+  const script = [answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ op: "DONE", step: "done", op_prob: 0.99 })]
+  const actor: Actor = { id: "a", act: async () => (asked++, script.shift()!), locate: nowhere }
+  const result = await runTask({ actor }, device, { goal: "In Settings, open Wallpaper", steps: 'Tap "Wallpaper"', maxSteps: 3 })
+  expect(did).toEqual(["tap 270 1100"])
+  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
 })
 
 // On our test 13 Pro: Settings opened scrolled, General under the Search bar; a whole swipe up sent it past the top, and

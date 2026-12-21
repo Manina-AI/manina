@@ -839,6 +839,8 @@ class Loop {
   private spot?: { x: number; y: number }
   /** The last tap was at the bottom edge and left the page as it was: the next action scrolls the page up. */
   private covered = false
+  /** The screen on which that tap was seen to change nothing. */
+  private coveredOn?: Shot
   /** That scroll is the one about to be made: a short one (COVERED_SCROLL) where the phone can make it. */
   private nudging = false
   /** The steps of the plan the page was scrolled up for, after a tap at the bottom edge that changed nothing. */
@@ -1619,6 +1621,19 @@ class Loop {
     // phone, Calendar showed the week it was left on, a plan was written for it ("Tap 20 in the week row"), and then
     // it went to today's week, where nothing in that plan was.
     if (this.action?.action === "open") shot = await this.stillShot(shot)
+    // A tap that left the screen as it was: one more beat, then a look again before it counts as one that did
+    // nothing. On our test Mi Note, Settings > Wallpaper opened only after the picture was read, the tap was taken
+    // for one at the bottom edge that changed nothing, and a scroll up was made on the page it had opened.
+    if (this.last && this.action?.action === "tap" && !screenChanged(this.last, shot)) {
+      if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
+      else if (this.device.settle) await Bun.sleep(SETTLE_MS).then(() => this.device.settle!(SETTLE_MS, this.o.signal))
+      else await Bun.sleep(SETTLE_MS)
+      const again = await this.device.frame(this.o.signal).then(makeShot).catch(() => undefined)
+      if (again && screenChanged(this.last, again)) {
+        shot = again
+        this.earlyShot = false
+      }
+    }
     // The screen read alone: the first plan, and a message taken up, are planning (plan_ms).
     const captureMs = Date.now() - captureStart
     this.current = shot
@@ -1677,6 +1692,7 @@ class Loop {
       // Search can be a tab or the keyboard button. Neither moves when the page scrolls.
       const fixed = keypadKey(this.forLine) || keyLine(this.forLine) || /^(?:tap |click |点击?\s*)["“「']?(?:search|搜索)["”」']?[.。]?$/i.test(this.forLine)
       this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !fixed && !this.coveredFor.has(this.forLine))
+      this.coveredOn = this.covered ? shot : undefined
       this.previous = this.action.action
       this.action = undefined
     }
@@ -1924,6 +1940,15 @@ class Loop {
     }
     this.ownAhead = this.ownPlan(shown) && no - 1 > this.ownAt
     this.nudging = false
+    // Not where the actor says done on a screen that has changed since that tap was seen to do nothing: the tap did
+    // something after all (on our test Mi Note, the picture it was judged on was read again as the page still moved,
+    // and Wallpaper, open by then, was scrolled up). On the screen the tap left as it was, a done is still scrolled
+    // for (iOS Settings' General under the floating Search bar).
+    const opened = decision.kind === "done" && Boolean(this.coveredOn) && screenChanged(this.coveredOn!, shot)
+    if (this.covered && opened) {
+      this.covered = false
+      this.note("the tap at the bottom edge did change the screen after all: no scroll up")
+    }
     if (this.covered) {
       this.covered = false
       this.nudging = true

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A tap near the bottom edge whose page opens a moment late (on our test Mi Note, Settings > Wallpaper) is no longer
+  taken for one that changed nothing: a tap that left the screen as it was gets one more look about a second later,
+  and the page is not scrolled up when the model says done on a screen that has changed since. Before, such a run
+  made one extra scroll on the page it had already reached.
+
 ## 0.2.39 · 2026-12-21
 
 - `manina iphone forget` and `manina iphone pair` with several iPhones and no name now say what each one is doing
