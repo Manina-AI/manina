@@ -937,7 +937,8 @@ export function createApp(options: AppOptions) {
     // pointer and the clock are about 1% of the screen; a page that opened is far more.
     let still = false
     if (tapped && body.edge && y >= viewHeight * 0.85) {
-      if (!settled) await Bun.sleep(1000)
+      // A still screen may still be loading the next page (a sign-up's button after a second): wait it out.
+      await Bun.sleep(1000)
       // A failed look after a successful tap must not fail the tap.
       const after = await device.frame().then(frameThumb).catch(() => undefined)
       still = Boolean(after && screenMoved(shot, { ...shot, thumb: after }) < 0.02)
