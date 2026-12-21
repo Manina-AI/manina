@@ -728,10 +728,16 @@ export class Phones {
     return this.ready()
   }
 
-  /** The phones here by their --phone values (an Android phone only when it can be used), and what kept one out. */
+  /**
+   * The phones here by their --phone values (an Android phone only when it can be used), and what kept one out. A
+   * paired iPhone away from this computer (no Bluetooth) is not counted beside a phone that can be used: else an
+   * Android phone plugged in would be refused as one of several. Alone, it is the one meant, and says what it needs.
+   */
   private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
     const { list: { devices, problems }, android } = await this.listed()
-    const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
+    const here = devices.filter((d) => d.platform !== "android" || d.state === "device")
+    const usable = here.filter((d) => !(d.platform === "iphone" && d.state === "not connected"))
+    const names = (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
     return { names, problems, android }
   }
 
