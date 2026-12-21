@@ -195,6 +195,8 @@ export class Session {
   private phone = ""
   /** Stops following the run that is followed (not the run). */
   private unfollow?: AbortController
+  /** The tasks followed here: one left (stopped, ended, lost) is not followed again by itself. */
+  private followed = new Set<string>()
   private now: () => number
   /** Every code shown for a final step: one typed after its question closed is not a message to the task. */
   private codes = new Set<string>()
@@ -415,6 +417,12 @@ export class Session {
         await this.refresh()
         this.say("info", "Signed in")
         await this.lead()
+      }
+      // A task started elsewhere (`manina run`, an agent, a schedule, another page) is followed, as on opening.
+      if (!this.view.run) {
+        const { runs } = await this.api.get<LiveRuns>("/runs")
+        const [only] = runs
+        if (runs.length === 1 && !this.followed.has(only!.id) && !this.view.run && !this.view.quit) this.follow(only!)
       }
     } catch {
       // The server is away for a moment: what was read last stays until it answers.
@@ -663,6 +671,7 @@ export class Session {
     // Leaving a task that waits on a question, as its last follower, answers it no: the one that is followed is
     // not left to be followed again.
     if (this.view.run?.id === run.id) return this.say("info", "that task is the one followed here")
+    this.followed.add(run.id)
     this.unfollow?.abort()
     const unfollow = (this.unfollow = new AbortController())
     // Codes are for one task's questions.

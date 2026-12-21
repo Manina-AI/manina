@@ -284,12 +284,13 @@ runs it. They are `/phone`,
 `/connect`, `/diagnose`, `/mode`, `/model`, `/login`, `/auth`, `/stop`, `/intents`, `/run NAME`, `/schedule`, `/runs`, `/follow ID`, `/history`, `/feedback`, `/help`,
 `/quit`. Shift+Enter or Ctrl+J starts a new line, Up brings back what was entered before, Ctrl+C clears the box,
 and on an empty box Ctrl+C twice (within a second and a half) or Ctrl+D leaves. It is one more client of the same server: a task started in it
-goes on when you leave (the line under the box says so after the first Ctrl+C, and a line after the printout says `manina stop` stops it), and it follows an existing task automatically when exactly one is running. The line under
+goes on when you leave (the line under the box says so after the first Ctrl+C, and a line after the printout says `manina stop` stops it), and it follows a task started elsewhere automatically when exactly one is running, on opening or while it has none (one it already followed, as after `/stop`, is not followed again by itself). The line under
 the box says the phone is ready in green, or in yellow what it lacks (`iPhone: not mirroring`), and follows the
 phone without a command typed. With no phone ready when it opens on a Mac or a Windows PC, the steps to connect an iPhone are shown under
 the box ([Pairing an iPhone](#pairing-an-iphone)), and close once any phone is ready; with an Android phone plugged
 in but not yet allowed, its step is said instead. A task that is waiting on a
-question when the last client following it leaves takes that as a no.
+question when the last client following it leaves takes that as a no, unless one follows it again within 10 seconds (a page
+reloaded still shows the question).
 
 Or in a browser: `manina web` opens a page with the same task set out in a window, and the phone's screen beside
 it while a task runs on an iPhone. Nothing more is installed for it: the page is part of `manina`, and the server

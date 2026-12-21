@@ -172,6 +172,18 @@ test("an attended run asks, and the answer decides", async () => {
   expect(events.at(-1)).toMatchObject({ result: { status: "needs" } })
 })
 
+test("a follower that leaves while a question waits, and comes back (a page reloaded), can still answer it", async () => {
+  script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true })
+  const leave = new AbortController()
+  for await (const event of api.events(id, leave.signal)) if (event.type === "ask") break
+  leave.abort()
+  await Bun.sleep(50)
+  const events = await follow(id, async (ask) => void (await api.post(`/runs/${id}/answer`, { id: ask.id, yes: true })))
+  expect(events.filter((e) => e.type === "answered")).toEqual([expect.objectContaining({ yes: true })])
+  expect(events.at(-1)).toMatchObject({ result: { status: "done" } })
+})
+
 test("one run at a time per phone, and a run can be stopped", async () => {
   script = Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))
   const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })

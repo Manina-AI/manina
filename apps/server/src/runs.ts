@@ -52,6 +52,8 @@ interface Live {
   waitingAtStop?: boolean
   /** The question that waits for an answer. */
   pending?: { id: number; answer: (yes: boolean) => void }
+  /** Set while nobody follows after the last follower left: when it fires, the question that waits is a no. */
+  left?: ReturnType<typeof setTimeout>
   result?: RunResult
   finished: Promise<RunResult>
   way: Way
@@ -83,6 +85,8 @@ export class BusyError extends Error {
  * or an agent that polls (seconds to a few minutes); an agent that went away does not keep the phone for good.
  */
 export const QUESTION_WAIT_MS = 30 * 60_000
+/** How long a question waits for a follower to come back (a page reloaded) after the last one left. */
+export const REJOIN_MS = 10_000
 
 /** Messages that may wait for a run's next step, and that one run takes in all. */
 const MAX_WAITING = 10
@@ -445,11 +449,16 @@ export class Runs {
 
   /** Every event so far, then each new one; the returned function stops following. */
   follow(live: Live, listener: (event: ServerEvent) => void): () => void {
+    clearTimeout(live.left)
     for (const event of live.events) listener(event)
     live.listeners.add(listener)
     return () => {
       live.listeners.delete(listener)
-      if (live.listeners.size === 0) live.pending?.answer(false)
+      if (live.listeners.size > 0 || !live.pending) return
+      // The last follower left: a no, unless one comes back soon (a page reloaded, a terminal that lost its line).
+      clearTimeout(live.left)
+      live.left = setTimeout(() => live.listeners.size === 0 && live.pending?.answer(false), REJOIN_MS)
+      live.left.unref?.()
     }
   }
 
