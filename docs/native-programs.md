@@ -61,7 +61,8 @@ The helper keeps the link to each owner itself: one that ends while the phone li
 idle phone's Bluetooth may pause); one that ends before the phone listened (most likely it no longer has this
 computer's bond) is made again 1 s later, doubling to 30 s, until the phone listens. A helper that ends by itself
 is started again by the server 1 s later, doubling to 30 s; one that ran a minute first counts as working, and the
-next wait is 1 s again.
+next wait is 1 s again. One whose program is gone (security software took it away) is said in the radio's status,
+with what brings it back, and tried again on the same waits.
 
 `ID` is whatever string names a Bluetooth device stably on this system (macOS: CoreBluetooth's UUID; Windows: the
 device's `BluetoothLE#BluetoothLE…` id). The server only stores and compares it.
@@ -133,6 +134,11 @@ access unit the decoder is told to give out what it holds; without that the pict
 Windows' own (Media Foundation's H.264 decoder, in low-latency mode, in the helper's process). That decoder holds
 pictures back for reordering unless the stream's SPS says there is none, which an iPhone's does not, so the helper
 rewrites each SPS to say so (`native/windows/H264.cs`): no frame of a mirrored screen is shown out of order.
+
+A `video` that ends while the server runs (a crash, security software, Task Manager) is started again at the next request,
+and is first sent the video since the last unit with parameter sets, which the server keeps as the receiver does for
+a takeover (up to 24 MB; an iPhone sends them only when mirroring starts, turns or resumes): at once, then after 1 s,
+doubling to 30 s while it keeps ending within a minute of its start. Meanwhile asking for a picture fails with "the video helper stopped" (`video.ts`).
 
 ### `manina-helper sim UDID`
 

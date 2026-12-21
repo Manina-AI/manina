@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { grayFromPng } from "../src/pixels.ts"
 import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
 import { Video } from "../src/device/iphone/video.ts"
@@ -71,3 +74,45 @@ test.skipIf(!helper || !hasNative(helper) || !ffmpeg)("the helper decodes the st
     await video.stop()
   }
 }, 30_000)
+
+test.skipIf(process.platform === "win32")("a video helper that ended is started again, sent the video since the last parameter sets", async () => {
+  // A helper that writes down what it is sent, answers "no picture", and the first one ends after its first answer.
+  const dir = mkdtempSync(join(tmpdir(), "video-"))
+  const fake = join(dir, "helper")
+  writeFileSync(
+    fake,
+    `#!${process.execPath}
+import { appendFileSync, existsSync, writeFileSync } from "node:fs"
+const dir = import.meta.dir
+const first = !existsSync(dir + "/ran")
+writeFileSync(dir + "/ran", "")
+appendFileSync(dir + "/log", "start\\n")
+let buf = Buffer.alloc(0)
+for await (const chunk of Bun.stdin.stream()) {
+  buf = Buffer.concat([buf, chunk])
+  while (buf.length >= 5 && buf.length >= 5 + buf.readUInt32LE(1)) {
+    const type = String.fromCharCode(buf[0])
+    appendFileSync(dir + "/log", type + " " + buf.subarray(5, 5 + buf.readUInt32LE(1)).toString("hex") + "\\n")
+    buf = buf.subarray(5 + buf.readUInt32LE(1))
+    if (type === "F") process.stdout.write(Buffer.alloc(4))
+    if (type === "F" && first) process.exit(0)
+  }
+}
+`,
+  )
+  chmodSync(fake, 0o755)
+  const video = new Video(fake)
+  try {
+    video.push(new Uint8Array([0, 0, 0, 1, 0x41])) // before any parameter sets: not kept
+    video.push(new Uint8Array([0, 0, 0, 1, 0x67, 0, 0, 0, 1, 0x65]))
+    video.push(new Uint8Array([0, 0, 0, 1, 0x41]))
+    expect(await video.frame()).toBeUndefined()
+    await Bun.sleep(500)
+    expect(await video.frame()).toBeUndefined()
+    const second = readFileSync(join(dir, "log"), "utf8").split("start\n")[2]
+    expect(second).toBe("V 00000001670000000165\nV 0000000141\nF \n")
+  } finally {
+    await video.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
