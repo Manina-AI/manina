@@ -1,0 +1,67 @@
+import { expect, test } from "bun:test"
+import { mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
+
+const ME = "02:aa:bb:cc:dd:ee"
+const WAY: WayBack = { tile: [300, 470], row: [500, 610], others: ["Living Room", "Office Mac"] }
+const listed = [{ name: "Manina thirteen", deviceId: ME }, { name: "Office Mac", deviceId: "11:22:33:44:55:66" }, { name: "Living Room", deviceId: "aa:bb:cc:dd:ee:ff" }]
+
+/** Hands on a phone that starts mirroring `after` ms after the row is tapped (never, when undefined), the receiver contacted or not. */
+function phone({ after, contacted = false, receivers = listed }: { after?: number; contacted?: boolean; receivers?: typeof listed } = {}) {
+  const sent: string[] = []
+  let clock = 0
+  let tappedAt: number | undefined
+  const hands: Hands = {
+    input: async (line) => void sent.push(line),
+    aim: async (x, y) => {
+      sent.push(`aim ${x},${y}`)
+      if (x === WAY.row[0] && y === WAY.row[1]) tappedAt = clock
+    },
+    mirroring: () => after !== undefined && tappedAt !== undefined && clock - tappedAt >= after,
+    contactedSince: () => contacted,
+    receivers: async () => receivers,
+    sleep: async (ms) => void (clock += ms),
+    now: () => clock,
+  }
+  return { hands, sent }
+}
+
+test("mirroring chosen again blind: wake, Control Centre from the top right, Screen Mirroring, then this receiver's row", async () => {
+  const { hands, sent } = phone({ after: 3000 })
+  const done = await mirrorBack(WAY, ME, hands)
+  expect(done).toMatchObject({ ok: true })
+  expect(sent).toEqual([
+    "consumer 64",
+    "aim 940,4", "press", ...Array(6).fill("move 0 40 4"), "release",
+    "aim 300,470", "click",
+    "aim 500,610", "click",
+  ])
+})
+
+test("nothing is tapped on the phone unless the receivers listed are the ones the row was read with", async () => {
+  for (const [receivers, step] of [
+    [listed.slice(1), "receiver_unlisted"],
+    [[...listed, { name: "Bedroom TV", deviceId: "01:02:03:04:05:06" }], "list_changed"],
+    [listed.slice(0, 2), "list_changed"],
+  ] as const) {
+    const { hands, sent } = phone({ after: 0, receivers: [...receivers] })
+    expect(await mirrorBack(WAY, ME, hands)).toMatchObject({ ok: false, step })
+    expect(sent).toEqual([])
+  }
+  const { hands, sent } = phone({ after: 0 })
+  expect(await mirrorBack(undefined, ME, hands)).toMatchObject({ ok: false, step: "not_learned" })
+  expect(sent).toEqual([])
+})
+
+test("no mirroring after the tap: Control Centre is closed, and it says whether the receiver was reached", async () => {
+  const chose = phone()
+  expect(await mirrorBack(WAY, ME, chose.hands)).toMatchObject({ ok: false, step: "not_chosen" })
+  expect(chose.sent.at(-1)).toBe("consumer 64")
+  expect(await mirrorBack(WAY, ME, phone({ contacted: true }).hands)).toMatchObject({ ok: false, step: "not_let_in" })
+})
+
+test("the receiver's row is read by its whole name, once, below the status bar", () => {
+  const t = (text: string, top: number) => ({ text, left: 0.3, right: 0.7, top, bottom: top + 0.03 })
+  expect(rowOf([t("Screen Mirroring", 0.4), t("Manina thirteen", 0.6), t("Manina", 0.65)], "Manina thirteen")).toEqual([500, 615])
+  expect(rowOf([t("Manina", 0.6)], "Manina thirteen")).toBeUndefined()
+  expect(rowOf([t("Manina", 0.6), t("Manina", 0.7)], "Manina")).toBeUndefined()
+})

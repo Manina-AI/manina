@@ -10,6 +10,7 @@
 import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
+import { REMIRROR_STEPS } from "./device/iphone/remirror.ts"
 
 type Words = readonly string[]
 type Spec = { kind: "word"; words: Words } | { kind: "number" } | { kind: "boolean" }
@@ -457,6 +458,17 @@ export const EVENTS = {
    * then (`reason`), and whether no input had been sent for a minute before (`idle`: the phone may have slept).
    */
   iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
+  /**
+   * A link to the iPhone came back after it dropped. `way`: Manina chose the receiver again on the phone itself
+   * ("manina", mirroring only), or it came back without Manina (the phone linked Bluetooth again, or the person chose
+   * the receiver: "itself"). `result` "failed": Manina tried and the link stayed down, `failed_step` says where.
+   * `seconds`: how long Manina's try took, or how long the link was down; `attempt`: Manina's tries in a row so far.
+   * `reconnects`: how often Bluetooth came back since the server started.
+   */
+  iphone_recovered: {
+    link, way: word(["manina", "itself"]), result: word(["succeeded", "failed"]), failed_step: word(["none", ...REMIRROR_STEPS]),
+    seconds: number, attempt: number, reconnects: number,
+  },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
   funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean, installed_by: word(INSTALLS) },
   /** Who comes back: the first event of each day, with the days since the first run. */

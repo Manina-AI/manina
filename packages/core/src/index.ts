@@ -31,6 +31,7 @@ export { HELPER_OUTDATED, isOldBond, LINK_BACK_MS, stopResident } from "./device
 export { BLUETOOTH_NAME, iphoneHost, listedName, macName, THIS_COMPUTER } from "./device/iphone/host.ts"
 export { InputError } from "./device/iphone/hid.ts"
 export { browseAirPlay } from "./device/iphone/bonjour.ts"
+export { REMIRROR_STEPS, type Remirrored, type WayBack } from "./device/iphone/remirror.ts"
 export { allowReceiverRule, receiverProgram, receiverRule, receiverRuleCommand, type ReceiverFirewall } from "./device/iphone/firewall.ts"
 export { describeOthers, maninasNow, runningManinas, stopCommand, versionsRunning, type OtherManina } from "./device/iphone/others.ts"
 export { keptPids } from "./device/iphone/keep.ts"

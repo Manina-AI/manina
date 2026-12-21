@@ -14,6 +14,13 @@
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
+- iPhone: when mirroring stops while Bluetooth stays connected (the phone locked, the computer slept, the Wi-Fi
+  dropped), the next command chooses it again on the phone by itself: the pointer opens Control Centre → Screen
+  Mirroring and taps this phone's receiver. Manina reads where those are once while the phone mirrors, and taps only
+  while the same receivers are on the network, so it never picks another computer or TV. With several iPhones,
+  each goes back to its own receiver. A try that fails says which step did not work and when the next is (30 s,
+  doubling, at most every ten minutes). Each drop, return and try is in `server.log`, and the usage stats count how
+  links come back (#PR).
 
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and

@@ -13,6 +13,7 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
+import { mirrorBack, openControlCentre, othersOf, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
@@ -66,6 +67,8 @@ interface Saved {
   approximate?: boolean
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
   ways?: { home?: HomeWay; back?: BackWay }
+  /** Where Screen Mirroring and this phone's receiver are in Control Centre, read while it mirrored (`learnWayBack`). */
+  wayBack?: WayBack
 }
 
 /**
@@ -1089,6 +1092,110 @@ export class IPhone implements Device {
     return next
   }
 
+  /** When an AirPlay sender last reached the receiver (ms since the epoch). */
+  private heardAt = 0
+  /** The mirroring session the way back was last read in, or tried (`learnWayBack`): once a session. */
+  private wayBackTried = -1
+
+  /**
+   * The hands `mirrorBack` uses: input, and an aim made from the pointer's corner with its travel alone, as `steer`
+   * makes its first move, with nothing looked at (there is no picture).
+   */
+  private hands(): Hands {
+    return {
+      input: (line) => this.input(line),
+      aim: async (x, y) => {
+        const [x0, width, height] = this.travel()
+        await this.input("home")
+        await Bun.sleep(150)
+        await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+        await Bun.sleep(150)
+      },
+      mirroring: () => this.mirroring,
+      contactedSince: (since) => this.heardAt >= since,
+      receivers: () => receiversNow(() => browseAirPlay(1500, this.lanAddress)),
+      sleep: (ms) => Bun.sleep(ms),
+      now: () => Date.now(),
+    }
+  }
+
+  /**
+   * Choose this phone's receiver again on the phone, where mirroring stopped and Bluetooth is connected (`mirrorBack`).
+   * Mirroring again, what Control Centre left open is closed. Whoever calls this holds the phone.
+   */
+  async mirrorBack(): Promise<Remirrored> {
+    const done = await mirrorBack(this.saved.wayBack, this.saved.identity, this.hands())
+    // The list stays open over the screen once mirroring started: closed, looking at the picture now.
+    if (done.ok && done.ms) await this.closeList().catch(() => {})
+    return done
+  }
+
+  /**
+   * The way back kept may no longer be right (the list changed, or its taps chose nothing): it is still tried, and
+   * read again the next time the phone mirrors.
+   */
+  doubtWayBack(): void {
+    this.wayBackDoubted = true
+  }
+
+  private wayBackDoubted = false
+
+  /**
+   * Whether the way back is still to be read: none kept or doubted, mirroring with the pointer checked and its travel
+   * not the default, something to find an icon with (`locate`), once a session.
+   */
+  wayBackDue(): boolean {
+    return (!this.saved.wayBack || this.wayBackDoubted) && Boolean(this.locate) && !this.pairingUntil && this.measurable() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
+  }
+
+  /**
+   * Read where Screen Mirroring and this phone's receiver are, while it mirrors: Control Centre opened as `mirrorBack`
+   * opens it, Screen Mirroring found by its label or by `locate` (an icon alone), tapped, and the receiver's row read
+   * in its list; the other receivers the network lists now are kept with it. Its own row is never tapped (that
+   * would stop the mirroring), and what was opened is closed. Once a mirroring session, whatever it found.
+   */
+  async learnWayBack(signal?: AbortSignal): Promise<boolean> {
+    this.wayBackTried = this.session
+    const session = this.session
+    const before = await this.look()
+    const hands = this.hands()
+    try {
+      await openControlCentre(hands)
+      this.checkSession(session, signal)
+      const opened = await this.frame()
+      const tile = tileOf(await this.textOn(opened, signal)) ?? (await this.locate?.(opened, "the Screen Mirroring button in Control Centre (two overlapping rectangles)"))
+      if (!tile) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: Screen Mirroring not found in Control Centre`), false
+      await hands.aim(...tile)
+      await this.input("click")
+      await Bun.sleep(1500)
+      this.checkSession(session, signal)
+      const row = rowOf(await this.textOn(await this.frame(), signal), this.listed)
+      if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
+      const others = othersOf(await hands.receivers(), this.saved.identity)
+      this.save({ wayBack: { tile, row, others } })
+      this.wayBackDoubted = false
+      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${others.length} other receiver${others.length === 1 ? "" : "s"} listed`)
+      return true
+    } finally {
+      await this.closeOver(before.thumb).catch(() => {})
+    }
+  }
+
+  /** Control Centre closed over what was on the screen (`before`): Menu, twice at most, while the screen still differs. */
+  private async closeOver(before: Gray): Promise<void> {
+    for (let i = 0; i < 2; i++) {
+      await Bun.sleep(400)
+      if (changedShare(before, await this.gray(await this.frame(), true)) < 0.15) return
+      await this.input("consumer 64")
+    }
+  }
+
+  /** The Screen Mirroring list closed once mirroring started: Menu once, when the list is still read on the screen. */
+  private async closeList(): Promise<void> {
+    await Bun.sleep(800)
+    if (rowOf(await this.textOn(await this.frame()), this.listed)) await this.input("consumer 64")
+  }
+
   /** Keyboard and pointer commands sent since the phone was started, pointer moves aside (they change no page). */
   private sent = 0
   /** `sent` when `home` last ended on the Home Screen: nothing sent since, the phone is still there. */
@@ -1096,6 +1203,7 @@ export class IPhone implements Device {
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
+    if (event.type === "connected" || event.type === "owner" || event.type === "sender") this.heardAt = Date.now()
     if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
@@ -1680,8 +1788,12 @@ export class IPhone implements Device {
    * Nothing is measured here: a command that only looks (`screen`, `wait`) is as quick as before. The pointer's
    * travel is measured, when due, before the first move that aims with it (`point`).
    */
-  verify(timed = false): Promise<boolean> {
-    return this.confirmed(timed)
+  async verify(timed = false): Promise<boolean> {
+    const ok = await this.confirmed(timed)
+    // The first command of a mirroring session that may use the phone, held for it: the way back to mirroring is read
+    // now when it is due (once per phone, a few seconds), so that a later drop of the mirroring is mended without the person.
+    if (ok && !timed && this.wayBackDue()) await this.learnWayBack().catch((error) => logLine(`iphone:${this.saved.name}: way back to mirroring not learned: ${(error as Error).message}`))
+    return ok
   }
 
   /**

@@ -127,6 +127,15 @@ and Manina confirms the pairing on the PC by itself.
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
+
+When mirroring stops while Bluetooth stays connected (the phone locked, this computer slept, the Wi-Fi dropped), the
+next command that needs the screen has Manina choose it again on the phone: its pointer opens Control Centre →
+Screen Mirroring and taps this phone's receiver, in about ten seconds. To know where those are without a picture,
+Manina reads them once while the phone mirrors (the first command after you choose it by hand opens Control Centre
+for a few seconds and closes it). It taps the row only while the receivers on the network are the ones listed then,
+so it never chooses another computer or TV. A phone that is locked then shows its Lock Screen, and the task asks you
+to unlock it. When the try fails, the error says which step did not work and when Manina tries again (30 s, then
+twice as long each time, ten minutes at most); `server.log` has each drop, each return and each try.
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.
 
