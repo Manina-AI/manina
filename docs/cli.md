@@ -98,9 +98,10 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you. It is clicked only while a pairing window is open, or just
-   after an iPhone paired before asks to pair again; a prompt at any other time (another device asking to pair with
-   the Mac) is left for you. Without it, click Connect on the prompt: `manina iphone pair`
+   own prompt when the phone pairs is clicked for you. It is clicked only while a pairing window is open and nothing
+   has paired in it yet, or once within 30 s after an iPhone paired before asks to pair again (until a prompt is
+   clicked, or that pairing completes or fails); a prompt at any other time (another device asking to pair with the
+   Mac) is left for you. Without it, click Connect on the prompt: `manina iphone pair`
    says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
    can miss (it knows only the buttons of a Mac in English or Chinese). Only the standalone

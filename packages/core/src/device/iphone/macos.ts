@@ -159,6 +159,7 @@ async function confirm(pairing: Pairing, tries = 10): Promise<boolean> {
     const done = Bun.spawn(["/usr/bin/osascript", "-e", CONFIRM_PAIRING_SCRIPT], { stdout: "ignore", stderr: "ignore" })
     if ((await done.exited) === 0) {
       pairing.note("confirmed the pairing request on this Mac")
+      pairing.clicked()
       return true
     }
   }

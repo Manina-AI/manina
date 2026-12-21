@@ -131,6 +131,9 @@ done
   pairing!.identity("A")
   for (let i = 0; i < 500 && !pairing!.wanted(); i++) await Bun.sleep(10)
   expect(pairing!.wanted()).toBe(true)
+  // Its prompt clicked, the next one (a stranger's keyboard still asking) is not.
+  pairing!.clicked()
+  expect(pairing!.wanted()).toBe(false)
   await a.stop()
 })
 

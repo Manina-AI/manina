@@ -275,8 +275,10 @@ export class Radio {
   private spawnedAt = 0
   /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
   private contactAt = 0
-  /** When a paired phone last asked to pair again with no window open (the helper let it through). */
+  /** When a paired phone last asked to pair again with no window open (the helper let it through); 0 once answered. */
   private rebondAt = 0
+  /** A pairing completed since the window opened: its prompt is no longer answered (a stranger's would be next). */
+  private windowPaired = false
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -289,7 +291,9 @@ export class Radio {
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
       // Never merely because a phone is paired: the prompt answered is whatever device asks, a stranger's keyboard too.
-      wanted: () => Boolean(this.accepting) || Date.now() - this.rebondAt < REBOND_MS,
+      wanted: () => Boolean(this.accepting && !this.windowPaired) || Date.now() - this.rebondAt < REBOND_MS,
+      // One prompt per request: the next one may be anyone's.
+      clicked: () => (this.rebondAt = 0),
       note: (stage) => {
         this.status.stage = stage
         if (CONTACT.test(stage)) this.contactAt = Date.now()
@@ -372,6 +376,10 @@ export class Radio {
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
           if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
+          else if (m.stage === "Bluetooth pairing complete" || FAILED.test(String(m.stage))) {
+            this.rebondAt = 0
+            if (m.stage === "Bluetooth pairing complete" && this.accepting) this.windowPaired = true
+          }
           if (typeof m.id === "string") this.stages.set(m.id, m.stage)
           else this.status.stage = m.stage
         }
@@ -497,6 +505,7 @@ export class Radio {
     if (on) {
       if (this.accepting !== view) this.offered = []
       this.accepting = view
+      this.windowPaired = false
     } else if (this.accepting === view) this.accepting = undefined
     else return
     this.send({ op: "accept", on })
