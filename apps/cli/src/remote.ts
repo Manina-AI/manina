@@ -148,21 +148,10 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       const onboard = generateOnboardLink(ttl)
 
       let hostConfig: RemoteHostConfig
+      const common = { enabled: true, token, localPort: info.port, ...(phones ? { phones } : {}), onboard }
       if (manualHost && manualUrl) {
         const url = normalizeUrl(manualUrl)
-        const host = normalizeHost(manualHost)
-        const urlHost = normalizeHost(new URL(url).hostname)
-        const hosts = [...new Set([host, urlHost])]
-        hostConfig = {
-          enabled: true,
-          token,
-          hosts,
-          url,
-          via: "manual",
-          localPort: info.port,
-          ...(phones ? { phones } : {}),
-          onboard,
-        }
+        hostConfig = { ...common, hosts: [...new Set([normalizeHost(manualHost), normalizeHost(new URL(url).hostname)])], url, via: "manual" }
       } else {
         const status = await tailscaleStatus(exec, findTailscale)
         if (!status.ok) {
@@ -179,17 +168,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
           )
         }
         const hosts = [...new Set([normalizeHost(status.dnsName), ...status.ips.map(normalizeHost)])]
-        hostConfig = {
-          enabled: true,
-          token,
-          hosts,
-          url: normalizeUrl(served.url),
-          via: "tailscale",
-          httpsPort,
-          localPort: info.port,
-          ...(phones ? { phones } : {}),
-          onboard,
-        }
+        hostConfig = { ...common, hosts, url: normalizeUrl(served.url), via: "tailscale", httpsPort }
       }
 
       writeRemoteConfig({ ...existing, host: hostConfig })

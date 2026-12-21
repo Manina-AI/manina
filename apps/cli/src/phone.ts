@@ -1,11 +1,9 @@
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, ActRequest, Found, Screen } from "@manina/contracts"
-import { coded, codingAgent, stat, writePrivate } from "@manina/core"
+import { coded, writePrivate } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
-import { screenNow, screenParagraph } from "./tasks.ts"
+import { phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
 import type { Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
@@ -69,11 +67,11 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     if (a.flag("text")) query.set("text", "1")
     const { picture, ...screen } = await api.get<Screen>("/phones/screen" + (query.size ? "?" + query : ""))
     // A picture of someone's phone: theirs to read only.
-    const file = a.rest[0] ?? join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
+    const file = a.rest[0] ?? screenFile()
     writePrivate(file, Buffer.from(picture, "base64"))
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
     for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
-    stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
+    phoneUsed(false)
     out.print({ file, ...screen }, lines.join("\n"))
     // The places are for reading the screen: a tap at one read off a picture is often a little off.
     if (screen.text?.length && out.aside) out.say(TAP_HINT)
@@ -111,7 +109,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = { op: command === "paste" ? "paste" : "type", text: a.rest.join(" "), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
-  stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
+  phoneUsed(true)
   // Typed but not read back as the text in the field: not said as ok.
   // After typing, the screen's text comes with the answer: what landed in the field, without another look.
   const after = (command === "type" || command === "paste") && out.aside ? (await Bun.sleep(500), await screenNow(api, chosen)) : undefined
@@ -140,10 +138,10 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
     if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) return undefined
     throw error
   })
-  stat("phone_used", { via: "phone", agent: codingAgent(), acted: found?.tapped === true })
+  phoneUsed(found?.tapped === true)
   if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
   const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone: a.value("phone") })
-  stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
+  phoneUsed(true)
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }
 
@@ -181,7 +179,7 @@ export async function wait(api: Connection, out: Output, args: string[], poll = 
     const hits = lookUp(screen.text, label)
     const waited = Math.round((performance.now() - started) / 100) / 10
     if (gone ? hits.length === 0 : hits.length > 0) {
-      stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
+      phoneUsed(false)
       const hit = hits[0]
       out.print(
         { phone: screen.phone, seconds: waited, ...(hit ? { text: hit.text, x: hit.x, y: hit.y } : {}) },

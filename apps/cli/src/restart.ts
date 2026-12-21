@@ -53,7 +53,5 @@ export async function restart(out: Output): Promise<number> {
   const said = old ? "The server started again." : "The server was not running: it started."
   const data = { restarted: Boolean(old), phones }
   const text = [said, ...phones.map(remirroredLine)].join("\n")
-  if (!phones.every((p) => p.seconds !== undefined)) return out.printFailed(data, text)
-  out.print(data, text)
-  return 0
+  return phones.every((p) => p.seconds !== undefined) ? (out.print(data, text), 0) : out.printFailed(data, text)
 }

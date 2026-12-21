@@ -22,8 +22,8 @@ export function describeAndroid(s: AndroidStatus): string {
   ].join("\n")
 }
 
-/** Runs adb here (pairing needs no server); what it said, and whether it worked by its own words. */
-async function adbHere(args: string[]): Promise<{ ok: boolean; said: string }> {
+/** Runs this computer's adb (no server is asked): what it wrote out and on its errors, and its exit code. */
+export async function adbRun(args: string[]): Promise<{ out: string; err: string; code: number }> {
   const program = adbProgram()
   if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   let child
@@ -33,6 +33,12 @@ async function adbHere(args: string[]): Promise<{ ok: boolean; said: string }> {
     throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
   }
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  return { out, err, code }
+}
+
+/** Runs adb here (pairing needs no server); what it said, and whether it worked by its own words. */
+async function adbHere(args: string[]): Promise<{ ok: boolean; said: string }> {
+  const { out, err, code } = await adbRun(args)
   const said = (out + err).trim()
   // adb says "failed" or "cannot" with exit code 0 for pair and connect.
   return { ok: code === 0 && !/fail|cannot|unable|error/i.test(said), said }
@@ -47,9 +53,7 @@ export async function android(api: () => Promise<Connection>, out: Output, args:
   if (sub === "status") {
     if (rest.length) throw new UsageError(USAGE)
     const status = await (await api()).get<AndroidStatus>(`/android${phone ? `?phone=${encodeURIComponent(phone)}` : ""}`)
-    if (!status.input) return out.printFailed(status, describeAndroid(status))
-    out.print(status, describeAndroid(status))
-    return 0
+    return status.input ? (out.print(status, describeAndroid(status)), 0) : out.printFailed(status, describeAndroid(status))
   }
   if (sub === "pair" || sub === "connect") {
     const [address, code] = rest

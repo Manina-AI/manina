@@ -58,9 +58,7 @@ export async function skydive(api: Connection, out: Output, args: string[]): Pro
     if (more.length === 0) throw new UsageError(USAGE)
     const live = await going(api, a.value("phone"))
     const { taken } = await api.post<{ taken: boolean }>(`/skydive/${live.id}/message`, { text: more.join(" ") })
-    if (!taken) return out.printFailed({ id: live.id, taken }, "It had ended already.")
-    out.print({ id: live.id, taken }, "Sent.")
-    return 0
+    return taken ? (out.print({ id: live.id, taken }, "Sent."), 0) : out.printFailed({ id: live.id, taken }, "It had ended already.")
   }
   const text = a.rest.join(" ").trim()
   if (!text) throw new UsageError(USAGE)
