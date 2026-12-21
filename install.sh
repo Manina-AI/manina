@@ -191,9 +191,13 @@ main() {
   failure=install
   take_lock "$home/update.lock"
 
-  # A version's folder is made once, whole, and only tried after that.
+  # A version's folder is made once, whole. Installed again, it gets back the files it lacks (a helper removed since,
+  # say), none of its own written over, and is tried.
   target="$home/versions/$version"
   if [ -d "$target" ]; then
+    (cd "$stage/version" && find . -type f) | while IFS= read -r file; do
+      [ -e "$target/$file" ] || { mkdir -p "$(dirname "$target/$file")" && cp -p "$stage/version/$file" "$target/$file"; } || exit 1
+    done || fail "could not put back the files missing from $target"
     { version_of "$target/$name/manina" && [ "$said" = "$version" ]; } ||
       fail "$target is there, but its program does not run as $version: remove that folder and run the installer again"
   else

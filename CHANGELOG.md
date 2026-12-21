@@ -37,6 +37,12 @@
   Search or Return on the keyboard presses it, where it was handed back. Skydive on a simulator is told it drives an
   iPhone (Spotlight, Back from the left edge), not an Android phone (#625).
 
+- Installing again (install.sh, install.ps1) or `manina update` to a version already there puts back the files missing
+  from it, such as a helper removed by security software; before, it said "Installed" and left them missing. The
+  update refreshes the phone skill only in the skill folders where Manina installed it, so someone else's `phone`
+  skill in another Claude Code profile no longer holds it back. An install folder this account cannot write says
+  the command that fixes it; `manina update --install` no longer asks to start Manina in the middle; the download
+  shows how far it has come and stops with "the connection stalled" after a minute with nothing received (#631).
 - iOS Simulator: `manina push` of a photo or a video puts it in the simulator's Photos (`simctl addmedia`), where it
   was refused (#626).
 
