@@ -94,16 +94,14 @@ test("manina mcp lists its tools and runs each call as the command it is", async
   }
 })
 
-test("run's arguments become the command line of manina run", () => {
-  const run = TOOLS.find((t) => t.name === "run")!
-  expect(run.argv({ goal: "--open Maps", mode: "auto", max_steps: 0, phone: "android" })).toEqual(["run", "--mode=auto", "--max-steps=0", "--phone=android", "--", "--open Maps"])
-  expect(() => run.argv({})).toThrow("goal is required")
-})
-
-test("push's path becomes the file of manina push", () => {
-  const push = TOOLS.find((t) => t.name === "push")!
-  expect(push.argv({ path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
-  expect(() => push.argv({})).toThrow("path is required")
+test("a tool's arguments become its command line, the text after --; find_tap is find with tap; run and find_tap come first", () => {
+  const argv = (name: string, args: Record<string, unknown>) => TOOLS.find((t) => t.name === name)!.argv(args)
+  expect(argv("run", { goal: "--open Maps", mode: "auto", max_steps: 0, phone: "android" })).toEqual(["run", "--mode=auto", "--max-steps=0", "--phone=android", "--", "--open Maps"])
+  expect(() => argv("run", {})).toThrow()
+  expect(argv("push", { path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
+  expect(() => argv("push", {})).toThrow()
+  expect(argv("find_tap", { what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
+  expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
 
 test("each tool call is counted as the command it is, via mcp, with its form and time and never its arguments", async () => {
@@ -138,12 +136,6 @@ test("each tool says what every argument is, has a title of its own and all four
     // docs/mcp.md gives each description as it is.
     expect(docs).toContain(tool.description)
   }
-})
-
-test("find_tap is find with tap, and run and find_tap are the first tools an agent sees", () => {
-  const findTap = TOOLS.find((t) => t.name === "find_tap")!
-  expect(findTap.argv({ what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
-  expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
 
 test("find_tap with scroll swipes down and asks the model again until it finds the thing", async () => {

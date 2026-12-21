@@ -133,7 +133,7 @@ const PANES = {
  * AppleScript that clicks Connect / Pair on BluetoothUIServer's pairing sheet. Explicit loop avoids the `-1700`
  * type-specifier error newer System Events throws on `whose name is in {...}`.
  */
-export const CONFIRM_PAIRING_SCRIPT = [
+const CONFIRM_PAIRING_SCRIPT = [
   'tell application "System Events"',
   '  if not (exists process "BluetoothUIServer") then error "no prompt"',
   '  tell process "BluetoothUIServer"',

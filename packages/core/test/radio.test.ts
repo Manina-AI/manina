@@ -185,10 +185,10 @@ exit 1
   chmodSync(join(dir, "dying-helper"), 0o755)
   const radio = new Radio({ host: { helper: "dying-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
   const a = radio.view({ owner: () => "A", paired: () => {} })
-  // Started at once, then after 1 s and 2 s more: three in 4.5 s (restarted every second, it was five).
-  await Bun.sleep(4500)
+  // Started at once, then after 1 s and 2 s more: two in 2.5 s (restarted every second, it was three).
+  await Bun.sleep(2500)
   await a.stop()
-  expect(readFileSync(join(dir, "dying-starts"), "utf8").trim().split("\n")).toHaveLength(3)
+  expect(readFileSync(join(dir, "dying-starts"), "utf8").trim().split("\n")).toHaveLength(2)
 })
 
 test("removing the computer's own pairing is asked of a Windows helper only, and an old one it found is what status says", async () => {

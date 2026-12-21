@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
 import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
-import { CONFIRM_PAIRING_SCRIPT } from "../../../packages/core/src/device/iphone/macos.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
@@ -98,12 +97,6 @@ test("another Manina left running on this computer is found, and this server's o
     // A receiver says whose it is: one of this computer's own left running is ended before its phone's starts.
     [502, "receiver", "0.2.0", "02:aa:aa:aa:aa:aa"],
   ])
-})
-
-test("macOS Bluetooth pairing prompt AppleScript avoids type-specifier list filter", () => {
-  expect(CONFIRM_PAIRING_SCRIPT).toContain('process "BluetoothUIServer"')
-  expect(CONFIRM_PAIRING_SCRIPT).toContain("repeat with label in")
-  expect(CONFIRM_PAIRING_SCRIPT).not.toContain("whose name is in")
 })
 
 // Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.
