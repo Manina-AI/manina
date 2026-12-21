@@ -206,7 +206,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     checks.push(
       chosen.startsWith("android") && adbMissing
         ? NO_ADB
-        : { name: "phone", ok: false, saw: `${chosen} was not found`, next: chosen.startsWith("android") ? ANDROID_STEPS : "check the phone name and connection with `manina devices`" },
+        : { name: "phone", ok: false, saw: `${chosen} was not found`, next: chosen.startsWith("android") ? ANDROID_STEPS : chosen.startsWith("simulator") ? simulatorStep(list.problems) : "check the phone name and connection with `manina devices`" },
     )
   } else if (devices.length === 0) {
     // Where no iPhone can be driven, an Android phone is the only way: its steps, from adb on.
@@ -320,6 +320,11 @@ export function adbProblem(problems: string[]): Check | undefined {
 }
 
 /** An Android phone adb lists, not ready: what it lacks and what gives it. */
+/** A simulator asked for and not listed: why simctl did not run, when the server said so; else boot one. */
+function simulatorStep(problems: string[]): string {
+  return problems.find((p) => p.startsWith("simulator: "))?.slice("simulator: ".length) ?? "boot one in Xcode or with `xcrun simctl boot NAME`, then see `manina devices`"
+}
+
 function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
   if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }

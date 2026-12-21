@@ -1,5 +1,5 @@
 import type { Subprocess } from "bun"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Direction } from "../act.ts"
@@ -35,8 +35,27 @@ export function keyFor(char: string): [usage: number, shift: boolean] | undefine
   return undefined
 }
 
+/** The Xcode in /Applications ("Xcode.app" first), when there is one. */
+function xcodeApp(): string | undefined {
+  const apps = (() => {
+    try {
+      return readdirSync("/Applications").filter((app) => /^Xcode.*\.app$/.test(app)).sort()
+    } catch {
+      return []
+    }
+  })()
+  const app = apps.includes("Xcode.app") ? "Xcode.app" : apps[0]
+  return app && `/Applications/${app}`
+}
+
+/** Set when `xcode-select` points at the Command Line Tools (no simctl) but Xcode is in /Applications: it is used. */
+let developerDir: string | undefined
+/** Why the last listing of simulators failed, when it did. */
+let simctlProblem: string | undefined
+const withXcode = () => (developerDir ? { ...process.env, DEVELOPER_DIR: developerDir } : undefined)
+
 async function xcrun(args: string[], input?: string): Promise<string> {
-  const child = Bun.spawn(["xcrun", "simctl", ...args], { stdout: "pipe", stderr: "pipe", stdin: input === undefined ? "ignore" : "pipe" })
+  const child = Bun.spawn(["xcrun", "simctl", ...args], { stdout: "pipe", stderr: "pipe", stdin: input === undefined ? "ignore" : "pipe", env: withXcode() })
   if (input !== undefined) {
     child.stdin!.write(input)
     child.stdin!.end()
@@ -49,7 +68,21 @@ async function xcrun(args: string[], input?: string): Promise<string> {
 /** The booted iOS Simulators; none where there is no Xcode. */
 export async function simulators(): Promise<DeviceInfo[]> {
   if (process.platform !== "darwin") return []
-  const out = await xcrun(["list", "devices", "booted", "-j"]).catch(() => "")
+  const booted = () => xcrun(["list", "devices", "booted", "-j"])
+  const out = await booted().catch(async (error: Error) => {
+    // simctl is Xcode's: with the Command Line Tools selected, the Xcode in /Applications is used.
+    const xcode = xcodeApp()
+    if (developerDir || process.env.DEVELOPER_DIR || !xcode || !existsSync(`${xcode}/Contents/Developer`)) throw error
+    developerDir = `${xcode}/Contents/Developer`
+    return booted().catch((again: Error) => {
+      developerDir = undefined
+      throw again
+    })
+  }).catch((error: Error) => {
+    simctlProblem = `simctl did not run (${error.message.replace(/^xcrun simctl list: /, "")}): install Xcode, or select it with \`sudo xcode-select -s ${xcodeApp() ?? "/Applications/Xcode.app"}\``
+    return ""
+  })
+  if (out) simctlProblem = undefined
   if (!out) return []
   const list: DeviceInfo[] = []
   for (const [runtime, devices] of Object.entries(JSON.parse(out).devices as Record<string, { udid: string; name: string; state: string }[]>)) {
@@ -59,13 +92,18 @@ export async function simulators(): Promise<DeviceInfo[]> {
   return list
 }
 
+/** Why booted simulators could not be listed, said where Xcode is installed (else most Macs would hear of it). */
+export function simulatorProblem(): string | undefined {
+  return xcodeApp() ? simctlProblem : undefined
+}
+
 const held = new Map<string, Simulator>()
 
 /** The booted simulator with this UDID, or the only one. */
 export async function openSimulator(udid = ""): Promise<Device> {
   const booted = await simulators()
   const ready = booted.filter((d) => !udid || d.id.toUpperCase() === udid.toUpperCase())
-  if (ready.length === 0) throw new Error(udid ? `no booted simulator ${udid} (\`xcrun simctl list devices booted\`)` : "no booted iOS Simulator: boot one in Xcode or with `xcrun simctl boot NAME`")
+  if (ready.length === 0) throw new Error(simctlProblem ?? (udid ? `no booted simulator ${udid} (\`xcrun simctl list devices booted\`)` : "no booted iOS Simulator: boot one in Xcode or with `xcrun simctl boot NAME`"))
   if (ready.length > 1) throw new Error("several booted simulators: pick one with --phone simulator:UDID (see `manina devices`)")
   const { id, name = "" } = ready[0]!
   let simulator = held.get(id)
@@ -100,7 +138,7 @@ class Simulator implements Device {
     if (this.helper && this.helper.child.exitCode === null) return this.helper
     const host = iphoneHost()
     if (!host || !hasNative(host.helper)) throw new Error("driving a simulator needs the Mac helper (./native/build.sh, or a release for macOS)")
-    const child = Bun.spawn([nativePath(host.helper), "sim", this.udid], { stdin: "pipe", stdout: "pipe", stderr: "inherit" })
+    const child = Bun.spawn([nativePath(host.helper), "sim", this.udid], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env: withXcode() })
     const lines = (async function* () {
       let rest = ""
       for await (const chunk of child.stdout) {
@@ -221,6 +259,11 @@ class Simulator implements Device {
     await this.command({ op: "key", usage, down: false })
     if (shift) await this.command({ op: "key", usage: SHIFT, down: false })
     if (command) await this.command({ op: "key", usage: COMMAND, down: false })
+  }
+
+  /** Return (a field's own key: search, go, send) or delete, on the simulator's keyboard. */
+  pressKey(key: "enter" | "backspace") {
+    return this.key(key === "enter" ? 40 : 42)
   }
 
   /** ASCII is typed on the keyboard; other text is put on the simulator's pasteboard and pasted (Command-V). */

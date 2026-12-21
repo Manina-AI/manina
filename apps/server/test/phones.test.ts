@@ -1,7 +1,8 @@
-import { afterAll, beforeEach, expect, test } from "bun:test"
+import { afterAll, beforeEach, expect, mock, test } from "bun:test"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import * as core from "@manina/core"
 import { coded, firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
 import { androidKept, Phones } from "../src/phones.ts"
@@ -79,6 +80,23 @@ test("an Android phone and an iPhone: a run or a find that names no phone is ref
   devices[1]!.state = "not connected"
   const went = await phones.one().catch((error: Error) => error.message) // the Android phone is absent in this test
   expect(String(went)).not.toContain("several phones")
+})
+
+test("a paired iPhone away and a booted simulator: a run that names no phone goes to the simulator, as `tap` does", async () => {
+  const real = { ...core }
+  // A stand-in simulator: a real one would start xcrun.
+  mock.module("@manina/core", () => ({ ...real, openSimulator: async (udid: string) => ({ id: `simulator-${udid}` }) }))
+  try {
+    // A fresh copy of phones.ts, which takes the stand-in.
+    const fresh = "../src/phones.ts?simulator-test"
+    const { Phones: Fresh } = (await import(fresh)) as typeof import("../src/phones.ts")
+    const phones = new Fresh(() => { throw new Error("no brain") })
+    const devices = [{ platform: "simulator", id: "U1", state: "device" }, { platform: "iphone", id: "iphone", state: "not connected" }]
+    Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }), ready: async () => { throw new Error("went to the iPhone") } })
+    expect((await phones.pick("")).id).toBe("simulator-U1")
+  } finally {
+    mock.module("@manina/core", () => real)
+  }
 })
 
 test("two iPhones are held apart: one command on each at once, never two on the same one", async () => {
