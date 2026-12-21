@@ -8,11 +8,11 @@
 
 Điều khiển một điện thoại thật hoặc nhiều điện thoại bằng mô hình điều khiển điện thoại của chính Manina — đăng nhập và tự dùng, hoặc giao cho các coding agent và agent cá nhân (`manina skill install`).
 
-**[Thử Manina-4B trên trình duyệt → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina)**
+**[API lưu trữ sẵn & bảng giá → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-vi-top-api)**: gửi một ảnh chụp màn hình điện thoại và một câu mô tả, nhận vị trí cần chạm trong 100~300 ms. $0.30 cho mỗi 1.000 lượt gọi, $0.10 tín dụng đăng ký nếu đủ điều kiện. [Thử trên trình duyệt](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-vi-intro).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
-  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina"><img src="https://img.shields.io/badge/Th%E1%BB%AD%20tr%C3%AAn%20tr%C3%ACnh%20duy%E1%BB%87t-manina.ai%2Fllm-111111?style=flat-square" alt="Thử Manina-4B trên trình duyệt"></a>
+  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-vi-badge"><img src="https://img.shields.io/badge/Th%E1%BB%AD%20tr%C3%AAn%20tr%C3%ACnh%20duy%E1%BB%87t-manina.ai%2Fllm-111111?style=flat-square" alt="Thử Manina-4B trên trình duyệt"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
   <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
@@ -32,7 +32,7 @@
 
 ## Bắt đầu nhanh: định vị một phần tử trong 5 dòng
 
-Lấy một khóa API tại [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina), rồi gửi một ảnh chụp màn hình và một mục tiêu mô tả bằng ngôn ngữ tự nhiên tới `POST /v1/locate`:
+Lấy một khóa API tại [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-vi-quickstart), rồi gửi một ảnh chụp màn hình và một mục tiêu mô tả bằng ngôn ngữ tự nhiên tới `POST /v1/locate`:
 
 ```python
 import base64, requests

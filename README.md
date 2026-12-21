@@ -8,7 +8,7 @@
 
 Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
-**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro)**
+**[Hosted API & pricing → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-top-api)**: send a phone screenshot and a sentence, get where to tap in 100~300 ms. $0.30 per 1,000 calls, $0.10 signup credit if eligible. [Try it in your browser](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
