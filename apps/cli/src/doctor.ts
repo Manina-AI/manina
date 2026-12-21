@@ -1,8 +1,8 @@
 import { credit, ServerError, turnedAway, usd, type Connection } from "@manina/client"
-import { CREDIT_HELP } from "@manina/contracts"
+import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, USB_DEBUGGING, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -300,7 +300,7 @@ async function busyCheck(api: Connection, phone: string, said: string): Promise<
 }
 
 /** The steps that make an Android phone seen by adb. */
-const ANDROID_STEPS = `${USB_DEBUGGING}; plug it in with a USB cable that carries data, unlock it and tap Allow on "Allow USB debugging?"${process.platform === "win32" ? "; still not seen: install the phone maker's USB driver" : ""}`
+const ANDROID_STEPS = `${USB_DEBUGGING}; plug it in with a USB cable that carries data, unlock it and tap Allow on "Allow USB debugging?"${process.platform === "win32" ? `; ${WINDOWS_DRIVER}` : ""}; or ${WIFI_AGAIN}`
 
 const NO_ADB: Check = {
   name: "phone",
@@ -324,7 +324,7 @@ function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
   if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }
   if (d.state === "no permissions") return { name: "phone", ok: false, saw, next: "this computer may not open the phone's USB port: add the udev rules for Android phones (the android-udev-rules package), then plug it in again" }
-  return { name: "phone", ok: false, saw, next: "unplug the phone and plug it in again, with USB debugging on" }
+  return { name: "phone", ok: false, saw, next: overWifi(d.id) ? WIFI_AGAIN : "unplug the phone and plug it in again, with USB debugging on" }
 }
 
 /** An Android phone: input from this computer, and the stream. */
