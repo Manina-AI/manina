@@ -255,8 +255,9 @@ runs on two phones go at once and two on one phone do not.
   and a `RadioView` for each phone. What a phone reads back of a report is what was sent to it, never another's.
 - **Old and new side by side**, for while an update leaves one of them behind: a server from before (it sends
   `owner`, no `owners`) gets from the new helper what it knew, one phone, and its reports, which name none, go to
-  that phone. The new server with a helper from before drives one iPhone as before; with a second, the helper is
-  said to be out of date (rebuild it, restart the server) and no report goes through it.
+  that phone. The new server meets a helper from before only in a checkout built before it (each installed
+  version has its own `native/`): that helper drives no phone and is said to be out of date (rebuild it, restart
+  the server).
 - **Names**: 1 to 20 letters, digits and `-`, beginning with a letter or a digit (never taken for an option, and
   one `MANINA_POINTER_NAME` each: `_` is not taken), kept in lower case. Up to four iPhones on one computer
   is what is recommended (`RECOMMENDED_IPHONES`), not a limit: pairing a fifth or more goes on, and the pairing says

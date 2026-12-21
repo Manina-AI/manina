@@ -49,43 +49,24 @@ test("one radio for several phones: each report goes to its own phone, and a new
   await Promise.all([a.stop(), b.stop(), c.stop()])
 
   const sent = readFileSync(join(dir, "sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
-  // `owner` too, for a helper from before there could be several: with two owners, none.
-  expect(sent.find((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
+  expect(sent.find((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], accepting: false, denied: [] })
   expect(sent.filter((m) => m.op === "hid").map((m) => [m.to, m.report])).toEqual([["A", 2], ["B", 1]])
   expect(sent.filter((m) => m.op === "accept")).toEqual([{ op: "accept", on: true }, { op: "accept", on: false }])
   expect(sent.at(-1)).toEqual({ op: "stop" })
 })
 
-test("a helper from before there could be several phones drives the one phone as before; beside a second, it is out of date and gets no report", async () => {
-  // As that helper is: `owner` alone, `ready` as true or false with its one device, and every report to that device.
+test("a stale helper that says `ready` as true or false is not used: the phone is told to build it again", async () => {
   writeFileSync(join(dir, "old-helper"), `#!/bin/sh
-echo '{"event":"hid","ready":true,"id":"A","detail":"the iPhone is listening to the keyboard and pointer"}'
-while IFS= read -r line; do
-  echo "$line" >> "${dir}/old-sent"
-  case "$line" in
-    *'"op":"hid"'*) echo "{\\"event\\":\\"ack\\",\\"ticket\\":$(echo "$line" | sed 's/.*"ticket":\\([0-9]*\\).*/\\1/'),\\"ok\\":true}" ;;
-    *'"op":"stop"'*) exit 0 ;;
-  esac
-done
+echo '{"event":"hid","ready":true,"id":"A"}'
+while IFS= read -r line; do case "$line" in *'"op":"stop"'*) exit 0 ;; esac; done
 `)
   chmodSync(join(dir, "old-helper"), 0o755)
   const radio = new Radio({ host: { helper: "old-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
   const a = radio.view({ owner: () => "A", paired: () => {} })
-  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
-  expect(a.status).toMatchObject({ ready: true, phone: "A" })
-  await a.report(2, new Uint8Array(5))
-  const sent = readFileSync(join(dir, "old-sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
-  expect(sent[0]).toMatchObject({ op: "init", owner: "A" })
-  expect(sent.filter((m) => m.op === "hid")).toHaveLength(1)
-
-  // A second phone: that helper would send its reports to the first one's device. Neither gets any.
-  const b = radio.view({ owner: () => "B", paired: () => {} })
-  expect([a.status, b.status]).toMatchObject([
-    { radio: expect.stringContaining("the Bluetooth helper is older than this Manina and drives one iPhone only: build it again (./native/build.sh)"), ready: false },
-    { ready: false },
-  ])
-  await expect(a.report(2, new Uint8Array(5))).rejects.toThrow("restart the server (`manina serve --stop`)")
-  await Promise.all([a.stop(), b.stop()])
+  for (let i = 0; i < 500 && a.status.radio === "starting"; i++) await Bun.sleep(10)
+  expect(a.status).toMatchObject({ radio: expect.stringContaining("./native/build.sh"), ready: false })
+  await expect(a.report(2, new Uint8Array(5))).rejects.toThrow("./native/build.sh")
+  await a.stop()
 })
 
 test("started again, the helper is told the phones and refusals there are now, and says again who listens", async () => {
@@ -100,7 +81,7 @@ test("started again, the helper is told the phones and refusals there are now, a
   await a.stop()
   const sent = readFileSync(join(dir, "sent"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
   // The last init: the first helper may write its own after the file was emptied, if it reads it late.
-  expect(sent.findLast((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], owner: null, accepting: false, denied: [] })
+  expect(sent.findLast((m) => m.op === "init")).toEqual({ op: "init", name: "Manina", owners: ["A", "B"], accepting: false, denied: [] })
 })
 
 test("a stage said for one phone is that phone's alone: another phone keeps the radio's own, and it ends once the phone listens", async () => {
