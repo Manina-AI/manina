@@ -18,8 +18,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { compareVersions, configDir, VERSION, writePrivate } from "@manina/core"
-import { compiled } from "@manina/server"
+import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
+import { compiled, readServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -150,6 +150,8 @@ export interface UpdateDeps {
   /** What the last check found, for the line after a command. */
   checkFile: string
   now: () => number
+  /** The versions something on this computer runs from now (a server, an agent's `manina mcp`): kept by an update. */
+  running: () => Promise<string[]>
 }
 
 export const realDeps = (): UpdateDeps => ({
@@ -168,6 +170,7 @@ export const realDeps = (): UpdateDeps => ({
     }),
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
+  running: async () => [...(await versionsRunning()), readServerInfo()?.version ?? ""],
 })
 
 /** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
@@ -305,7 +308,11 @@ function activate(root: string, version: string): void {
   }
 }
 
-/** Remove the versions other than `keep`: only folders named as versions; one that cannot go stays till the next update. */
+/**
+ * Remove the versions other than `keep`: only folders named as versions; one that cannot go stays till the next
+ * update. On Windows a program running cannot be removed: its version's program goes first, and while it cannot, the
+ * folder stays whole rather than half removed.
+ */
 function prune(root: string, keep: string[]): string[] {
   const removed: string[] = []
   let entries: string[] = []
@@ -315,6 +322,7 @@ function prune(root: string, keep: string[]): string[] {
   for (const entry of entries) {
     if (!VERSION_NAME.test(entry) || keep.includes(entry)) continue
     try {
+      if (WINDOWS) rmSync(programOf(root, entry), { force: true })
       rmSync(join(root, "versions", entry), { recursive: true, force: true })
       removed.push(entry)
     } catch {}
@@ -353,8 +361,8 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       cleanStaging(install.root)
       program = await put(install.root, target, deps.env, (line) => out.say(line))
       activate(install.root, target)
-      // The one that ran this update stays too: other terminals may be using it.
-      removed = prune(install.root, [target, current])
+      // The one that ran this update stays too, and any other still running (a server, an agent's `manina mcp`).
+      removed = prune(install.root, [target, current, ...(await deps.running().catch(() => []))])
     } finally {
       release()
     }
@@ -570,7 +578,11 @@ export function serverUpdate(o: Parameters<typeof newerRelease>[0] = {}): Update
 }
 
 function askInBackground(): void {
-  spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true }).unref()
+  // This program's version may have been removed since it started (one still running is kept, but not always):
+  // spawning it then fails, and an error no one listens for would end this process.
+  const child = spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true })
+  child.on("error", () => {})
+  child.unref()
 }
 
 /** Ask GitHub for the newest release now, and note it; with none, no release is announced. Whether GitHub answered. */
