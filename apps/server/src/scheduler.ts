@@ -98,20 +98,23 @@ export class Scheduler {
         }
       }
       const last = lastRuns()
-      const mark = (key: string, at: string | null = now.toISOString()) => {
-        if (at) last[key] = at
-        else delete last[key]
+      // One record per intent: a schedule changed and changed back counts from now, not from its old record.
+      const mark = (id: string, key?: string) => {
+        for (const k of Object.keys(last)) if (k.startsWith(id + " ")) delete last[k]
+        if (key) last[key] = now.toISOString()
         writeFileSync(file(), JSON.stringify(last), { mode: 0o600 })
       }
       for (const intent of this.intents) {
         if (!intent.schedule || !intent.id) continue
         const key = keyOf(intent)
         if (!intent.enabled) {
-          if (last[key]) mark(key, null)
+          this.waiting.delete(key)
+          if (Object.keys(last).some((k) => k.startsWith(intent.id + " "))) mark(intent.id)
           continue
         }
         if (!last[key]) {
-          mark(key)
+          this.waiting.delete(key)
+          mark(intent.id, key)
           continue
         }
         const next = nextRun(intent.schedule, new Date(last[key]!))
@@ -120,11 +123,15 @@ export class Scheduler {
           this.incomplete.add(intent.id)
           continue
         }
-        if (next > now || (this.waiting.get(key)?.next ?? 0) > now.getTime()) continue
-        const previous = last[key]!
-        mark(key)
+        // A retry lives only in memory and only for the hour: after a restart or a long sleep it is dropped, not caught up.
         const waited = this.waiting.get(key)
+        const retrying = waited && now.getTime() - waited.since < 60 * 60_000 ? waited : undefined
         this.waiting.delete(key)
+        if (retrying ? retrying.next > now.getTime() : next > now) {
+          if (retrying) this.waiting.set(key, retrying)
+          continue
+        }
+        if (!retrying) mark(intent.id, key)
         this.log(`running "${intent.title}"`)
         let status = "error"
         let text = ""
@@ -137,12 +144,11 @@ export class Scheduler {
         } catch (error) {
           text = (error as Error).message
           // The phone busy or not there at its time: tried again every 3 minutes for an hour, said once.
-          const since = waited?.since ?? now.getTime()
+          const since = retrying?.since ?? now.getTime()
           if (["busy", "no_phone"].includes(codeOf(error)?.code ?? "") && now.getTime() - since < 60 * 60_000) {
-            mark(key, previous)
             this.waiting.set(key, { since, next: now.getTime() + 3 * 60_000 })
             this.log(`"${intent.title}" waits for the phone: ${text}`)
-            if (!waited) notify(intent.title, "Waiting for the phone: " + text)
+            if (!retrying) notify(intent.title, "Waiting for the phone: " + text)
             break
           }
         }

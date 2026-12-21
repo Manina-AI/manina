@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { localIntents, VERSION } from "@manina/core"
+import { coded, localIntents, VERSION } from "@manina/core"
 import { createApp, lastRuns, nextRuns, phoneFor, Scheduler } from "../src/index.ts"
 
 beforeAll(() => {
@@ -51,6 +51,24 @@ test("a schedule turned on again waits for its time", async () => {
   expect(started.length).toBe(1)
   await at(131)
   expect(started.length).toBe(2)
+})
+
+// A run that waited for the phone, then the computer slept until evening: the morning's run went out at 19:00.
+test("a run waiting for the phone is dropped after the hour, not caught up after a sleep", async () => {
+  process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
+  await localIntents.save({ title: "A", goal: "do a", steps: null, platform: "android", enabled: true, schedule: { kind: "daily", time: "08:30" } })
+  let phone = false
+  const started: object[] = []
+  const runs = { start: async (request: object) => {
+    if (!phone) throw coded(new Error("no phone"), "no_phone", "run.start")
+    return started.push(request), { finished: Promise.resolve({ status: "done", text: "done" }) }
+  } }
+  const scheduler = new Scheduler(runs as never, () => {})
+  await scheduler.check(new Date(2026, 11, 1, 8, 0))
+  await scheduler.check(new Date(2026, 11, 2, 8, 30))
+  phone = true
+  await scheduler.check(new Date(2026, 11, 2, 19, 0))
+  expect(started).toEqual([])
 })
 
 test("an intent from the account whose schedule misses what it needs never runs, and is logged once", async () => {
