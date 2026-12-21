@@ -454,9 +454,13 @@ class Android implements Device {
     await this.input(["swipe", ...swipePath(direction, w, h).map(String), "320"], signal)
   }
 
-  private async key(bit: number, keycode: number, name: string, signal?: AbortSignal) {
+  /**
+   * A key over the stream, in milliseconds, where `input keyevent` starts a Java process (a second on old phones).
+   * Only Back and Home are on our own key device (`bit`); the others are injected through the stream.
+   */
+  private async key(bit: number | undefined, keycode: number, name: string, signal?: AbortSignal) {
     const link = await this.stream()
-    if (link && this.hidKeys) {
+    if (link && bit && this.hidKeys) {
       link.send(message.uhidInput(2, keyReport(bit)))
       await Bun.sleep(40)
       link.send(message.uhidInput(2, keyReport(0)))
@@ -487,12 +491,12 @@ class Android implements Device {
     await this.input(["swipe", ...[...from, ...to].map(String), String(hold + duration)], signal)
   }
 
-  async switcher(signal?: AbortSignal) {
-    await this.input(["keyevent", "KEYCODE_APP_SWITCH"], signal)
+  switcher(signal?: AbortSignal) {
+    return this.key(undefined, 187, "KEYCODE_APP_SWITCH", signal)
   }
 
-  async pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
-    await this.input(["keyevent", key === "enter" ? "KEYCODE_ENTER" : "KEYCODE_DEL"], signal)
+  pressKey(key: "enter" | "backspace", signal?: AbortSignal) {
+    return key === "enter" ? this.key(undefined, 66, "KEYCODE_ENTER", signal) : this.key(undefined, 67, "KEYCODE_DEL", signal)
   }
 
   /**

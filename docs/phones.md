@@ -133,7 +133,8 @@ How an Android phone is driven, on any computer:
   and every look took 3.9 s; now 0.8 s, and a restart of the phone brought the stream back).
 - **Touches.** Where `/dev/uhid` is writable by adb's shell (the Note 11 and the emulator; not the Mi Note), the phone gets a touch screen and a
   Home/Back key device of its own, through scrcpy's UHID messages: taps arrive from a touch screen, like a
-  finger's, with no injected events. Otherwise scrcpy injects them; without a stream, `input`.
+  finger's, with no injected events. Otherwise scrcpy injects them; without a stream, `input`. Enter, Backspace and
+  Recents are injected over the stream on every phone (that device has only Home and Back); without one, `input keyevent`.
 - **Text.** With ADBKeyBoard on the phone, through it: it is made the keyboard for that moment only when another
   is in use (read with `dumpsys`, 0.1 s, where `settings` takes a second on Android 6), and enabled only if it cannot
   be chosen as it is. ASCII then goes as keys over the stream, which ADBKeyBoard passes on; anything else is pasted
