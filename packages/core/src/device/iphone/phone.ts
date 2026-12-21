@@ -1332,24 +1332,25 @@ export class IPhone implements Device {
    * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
    * there before and nothing moved it since.
    */
-  private async bringHome(guard?: () => void): Promise<void> {
+  private async bringHome(guard?: () => void, look = true): Promise<void> {
     const started = Date.now()
     try {
-      await this.goHome(guard)
+      await this.goHome(guard, look)
     } finally {
       if (this.aimTimes) this.aimTimes.home += Date.now() - started
     }
   }
 
-  private async goHome(guard?: () => void): Promise<void> {
+  private async goHome(guard?: () => void, look = true): Promise<void> {
     if (!this.homedAt || this.homedAt.moves !== this.moves) {
       if (guard) await this.enqueue("home", guard)
       else await this.input("home")
     }
+    // Sent just now, here or after a swipe (whose `home` goes while the page slides, and the next tap came at once):
+    // when a picture is looked at from home, it is waited on, which takes longer than the rest. The rest is still
+    // made up after it, so that no move starts sooner.
+    if (look && Date.now() - (this.homedAt?.time ?? 0) < 2 * HOME_STILL_MS) await this.stillPicture()
     await Bun.sleep(Math.max(0, this.homeRest() - (Date.now() - (this.homedAt?.time ?? 0))))
-    // Sent just now, here or by `back` (whose `home` goes while the page slides, and the next tap came at once): the
-    // picture is waited on too.
-    if (Date.now() - (this.homedAt?.time ?? 0) < 2 * HOME_STILL_MS) await this.stillPicture()
   }
 
   /**
@@ -1463,7 +1464,7 @@ export class IPhone implements Device {
     if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
     const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
-    if (!homed) await this.bringHome(guard)
+    if (!homed) await this.bringHome(guard, correct)
     const home = correct ? (homed ?? (await this.frame())) : undefined
     const before = !home ? undefined : homed ? readyGray : await look(home)
     signal?.throwIfAborted()
@@ -2451,6 +2452,8 @@ export class IPhone implements Device {
     const [dx, dy] = FLICKS[direction]
     await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), { correct: false })
     await this.input(`flick ${this.scaled(dx, dy).join(" ")} 10`)
+    // Home once the flick has let go, while the list glides: the next tap starts from there (`goBack` does the same).
+    await this.input("home")
   }
 
   /** This phone's ways that worked, kept in iphone.json. */
@@ -2515,6 +2518,7 @@ export class IPhone implements Device {
         await this.enqueue("move 0 120 10", guard) // into the bottom edge, where the bar takes the press
         guard()
         await this.enqueue("flick 0 -1000 40", guard)
+        await this.enqueue("home", guard)
       }
       // The Home key's animation starts at once: no change in 0.6 s (and the picture's lag) is none, not 1.2 s,
       // and on the Home Screen already, before every app is opened, the key changes nothing.
@@ -2575,7 +2579,7 @@ export class IPhone implements Device {
       if (way === "edge") {
         await this.point(0, 500, { correct: false })
         await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
-        // Home while the page goes: the next tap starts from there with no wait (`homeFrame`).
+        // Home while the page goes: the next tap starts from there with no wait (`homeFrame`), as after `swipe`.
         await this.input("home")
         swiped = true
       } else if (way === "arrow") {
@@ -4021,7 +4025,7 @@ export interface AimTimes {
  * each round of looks with the correction after it ("in 2067 ms: home 610, move 120, looks 450 + 520").
  */
 export function timeWords(t: AimTimes, start: number, end: number): string {
-  const parts = [t.measure >= 50 ? `measure ${t.measure}` : "", t.home ? `home ${t.home}` : ""]
+  const parts = [t.measure >= 50 ? `measure ${t.measure}` : "", t.home >= 50 ? `home ${t.home}` : ""]
   if (t.rounds.length) {
     parts.push(`move ${Math.max(0, t.rounds[0]! - start - t.measure - t.home)}`)
     parts.push(`looks ${t.rounds.map((at, i) => (t.rounds[i + 1] ?? end) - at).join(" + ")}`)

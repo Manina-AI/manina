@@ -430,11 +430,12 @@ test("on an iPhone a tap right after another aims from where the pointer was lef
   const first = iphone.sent.length
   expect((await phone.tap("Open")).status).toBe(200)
   expect(iphone.sent.slice(first)).toEqual(["click"])
-  // Moved by anything else meanwhile: home first again.
+  // Moved by a swipe meanwhile: the swipe sends it home once it lets go, and the tap goes from there with no other trip.
   await iphone.device.swipe("up", 480, 1040)
+  expect(iphone.sent.at(-1)).toBe("home")
   const before = iphone.sent.length
   expect((await phone.tap("Open")).status).toBe(200)
-  expect(iphone.sent.slice(before)).toContain("home")
+  expect(iphone.sent.slice(before)).toEqual(["move 63 184 40", "click"])
   // A label close by (a row further down): straight there as well.
   const landing: [number, number] = [240, 520]
   const close = pointingIphone(undefined, { landing })
