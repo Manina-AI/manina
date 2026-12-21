@@ -478,7 +478,8 @@ export function createApp(options: AppOptions) {
   // only one.
   const named = async (c: Context) => iphoneOf(resolvePhoneFor(c, c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone))
   app.get("/iphone", async (c) => c.json(phones.iphone(await named(c)).status()))
-  app.get("/iphones", (c) => c.json({ phones: phones.statuses() }))
+  // A remote token limited to some phones is shown those iPhones only.
+  app.get("/iphones", (c) => c.json({ phones: phones.statuses().filter((p) => maySee(c, `iphone:${p.name}`)) }))
   /**
    * Hold the iPhone `name` while its pairing or name is changed: while a run or a command has it, it is refused,
    * saying which, so that what a run holds never starts going to another phone.
