@@ -70,6 +70,10 @@
   iPhone, nothing is to be clicked on the PC. When security software keeps the Bluetooth helper from starting, the
   server stays up and the error says to allow the helper's folder (#619).
 
+- `manina update` no longer removes a version that is still running (a server, an agent's `manina mcp`): its helpers
+  stayed missing until it ended, and its next daily check for a release could end it (and the run it was doing). On
+  Windows a version whose program is in use is left whole for the next update, not half removed (#629).
+
 - An agent session (`manina mcp`) left open through two `manina update`s no longer fails on every tool once the
   server has stopped: the server is started through the install's `manina`, which runs the version in use (#576).
 

@@ -62,7 +62,7 @@ function managed(o: { marker?: string } = {}) {
 }
 
 /** The made-up world for `update`: the install, GitHub and the agents' skills; what each was asked. */
-function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object; installer?: number } = {}) {
+function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object; installer?: number; running?: string[] } = {}) {
   const install = managed({ marker: o.marker })
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(install.dir, "claude")
@@ -82,6 +82,7 @@ function fake(o: { latest?: string | Error; marker?: string; env?: Record<string
     installer: async (version) => (did.installed.push(version ?? ""), o.installer ?? 0),
     checkFile: join(install.dir, "update-check.json"),
     now: () => 0,
+    running: async () => o.running ?? [],
   }
   return { ...install, deps, did }
 }
@@ -117,6 +118,14 @@ test("an update fetches the newest release, tries it in staging, moves it in, an
   expect(existsSync(join(root, "update.lock"))).toBe(false)
   // Already the newest: nothing to do.
   expect(await updated({ ...deps, latest: async () => VERSION })).toMatchObject({ code: 0, data: { updated: false } })
+})
+
+test("an update removes the old versions but keeps one still running (a server, an agent's manina mcp)", async () => {
+  const { root, deps } = fake({ running: ["0.0.2"] })
+  for (const old of [OLDER, "0.0.2"]) mkdirSync(join(root, "versions", old, NAME), { recursive: true })
+  const said = await updated(deps)
+  expect(said.data.removed).toEqual([OLDER])
+  expect(versions(root)).toEqual(["0.0.2", VERSION, NEWER].sort())
 })
 
 test("a failed download or a bad checksum leaves the version in use and current-version as they were, and says the real error", async () => {
