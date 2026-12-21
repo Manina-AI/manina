@@ -284,6 +284,8 @@ const BLOCKED_MS = 10_000
 /** The helper's words as an iPhone begins to pair: the Mac's own prompt to connect it comes next. */
 const PAIRING_NOW = /requesting Bluetooth pairing|accepting Bluetooth pairing/
 const CONNECT_NOW = "The Mac is about to ask to connect this iPhone: click Connect on its prompt as soon as it shows, before the iPhone gives up and says the pairing took too long."
+/** The same with Accessibility given: the click can still miss (a Mac in another language, System Events not allowed). */
+const CONNECT_MAYBE = "The Mac is about to ask to connect this iPhone: Manina clicks Connect on its prompt when it can; if the prompt is still there, click Connect, before the iPhone gives up and says the pairing took too long."
 
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
@@ -300,13 +302,15 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   }
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: name === undefined ? undefined : `iphone:${name}` })
   let status: IPhoneStatus = pairing
-  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).`), 0
+  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).${name === undefined ? " Adding another iPhone? Run `manina iphone pair NAME`." : ""}`), 0
   const tty = redrawn(process.stderr)
   const st = styleFor(colors(process.stderr))
   const retry = `manina iphone pair${name ? " " + name : ""}`
   const notes: string[] = []
   const note = (text?: string) => text && !notes.includes(text) && notes.push(text)
   if (pairing.advice) note(pairing.advice)
+  // `pair` with no name pairs the one phone there is again: a second iPhone paired now would take its place.
+  if (name === undefined && status.paired) note(`iphone:${status.name} is paired already: an iPhone paired now takes its place. Adding another iPhone? Stop (Ctrl-C) and run \`manina iphone pair NAME\`.`)
   if (pairing.again) note(`Letting iphone:${status.name} in again (its pointer did not show).`)
   let mac: MacState | undefined
   let otherPhones: PairView["otherPhones"] = []
@@ -343,9 +347,12 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (status.receiver !== listedFirst) note(`${here(mac) === "this PC" ? "This PC" : "This Mac"} is now listed as ${st.name(status.receiver)} under Screen Mirroring: choose that.`)
     note(noteOf(status))
     // The iPhone has begun to pair: the Mac shows its own prompt within seconds, and the iPhone gives up ("pairing
-    // took too long") if Connect is not clicked on it soon. Said as it begins, with a bell on a terminal, unless
-    // Manina clicks it (Accessibility).
-    if (!status.paired && !mac?.windows && mac?.accessibility !== true && PAIRING_NOW.test(status.stage) && note(CONNECT_NOW) && tty && !out.json) process.stderr.write("\x07")
+    // took too long") if Connect is not clicked on it soon. Said as it begins whatever Accessibility says (the click
+    // knows only English and Chinese buttons), with a bell on a terminal unless Manina may click it.
+    if (!status.paired && !mac?.windows && PAIRING_NOW.test(status.stage)) {
+      const clicks = mac?.accessibility === true
+      if (note(clicks ? CONNECT_MAYBE : CONNECT_NOW) && !clicks && tty && !out.json) process.stderr.write("\x07")
+    }
     // Windows: the server makes the receiver's firewall rule as the window opens, asking for an administrator.
     const wall = firewallNote(mac)
     if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)
@@ -360,7 +367,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (now?.key === "mirroring" && waiting && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
       checked = "checking"
       const since = waiting.since
-      void mirrorFacts(status.receiver, Boolean(mac?.windows)).then((facts) => {
+      void mirrorFacts(status.receiver, Boolean(mac?.windows), mac?.app).then((facts) => {
         checked = "done"
         found = factWords(facts)
         if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))

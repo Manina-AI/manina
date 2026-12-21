@@ -230,6 +230,15 @@ test("connected with no picture: what is wrong on this computer comes first, wit
   expect(lines.at(-1)).toContain("Control Centre → Screen Mirroring → “Manina”")
 })
 
+test("connected with no picture on a Mac: a receiver the firewall blocks, a look that heard nothing and a VPN are each said", async () => {
+  const { mirrorDiagnosis } = await import("../src/mirrorcheck.ts")
+  const text = mirrorDiagnosis({ windows: false, receiver: "Manina", unheard: true, app: "Terminal", addresses: [], blockAll: false, firewallOff: false, receiverBlocked: true, vpn: true }, 12).join("\n")
+  expect(text).toContain("✕ The Mac's firewall blocks the receiver")
+  expect(text).toContain("Local Network → turn on Terminal")
+  expect(text).toContain("✕ A VPN is on")
+  expect(text).not.toContain("does not block all incoming connections")
+})
+
 test("state: the window closed while Manina may not use this Mac's Bluetooth: that is said, not the hint to tap the Mac", () => {
   const text = screen(view(phone({ ...waiting, bluetooth: "permission denied", pairingSeconds: 0 })))
   expect(text).toContain("Manina may not use this Mac's Bluetooth, so no iPhone could pair. System Settings → Privacy & Security → Bluetooth → turn on Terminal")

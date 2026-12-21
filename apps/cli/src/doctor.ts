@@ -2,7 +2,7 @@ import { credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, us
 import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, listedName, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
@@ -372,9 +372,9 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
     // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair` })
   } else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair` })
   } else if (!s.keyboard) {
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })

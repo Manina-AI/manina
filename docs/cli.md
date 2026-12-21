@@ -86,7 +86,8 @@ terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth
 before and not connected too), and says what the person has to do (with `--json`, as an error with its code), instead of waiting for
 the window to close. When no iPhone has
 paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
-waiting, the window stays open up to ten minutes, and closes within 15 seconds once the command stops), and the first
+waiting, the window stays open up to ten minutes, and closes 15 seconds after the command stops, or three minutes
+after it opened when that is later), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
 mirrored: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
 by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
@@ -98,7 +99,8 @@ the second.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
    own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt: `manina iphone pair`
    says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
-   when it is not clicked soon ("pairing took too long"). Only the standalone
+   when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
+   can miss (it knows only the buttons of a Mac in English or Chinese). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),

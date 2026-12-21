@@ -9,6 +9,15 @@
   owner's, that an ended run stays readable for 10 minutes, and to wait for a busy phone rather than stop a run it
   did not start. `setup` without `--phone` says the agent can do all the owner can here.
 
+- Pairing an iPhone from a Mac says more of what to do. The note to click Connect on the Mac's prompt now shows even
+  with Accessibility given (without the bell), since the click knows only English and Chinese buttons. `manina iphone
+  pair` with no name, while an iPhone is paired, says a phone paired now takes its place and to run `manina iphone
+  pair NAME` to add another. `manina doctor`, `manina iphone status` and the "no iPhone paired" error name the Mac's
+  computer name to tap under Bluetooth, not "Manina". With no picture, the check now also says when the Mac's firewall
+  blocks the receiver, when the Mac's own look at the network got no answer (Local Network permission on macOS 15 or
+  later), and when a VPN is on. While Bluetooth is still being checked, the step says to click Allow if the Mac asks
+  whether the terminal may use Bluetooth.
+
 - With an Android phone and an iPhone connected, `manina run` and `manina find "…" --tap` (or `tap --text`) without
   `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen` and the other direct
   commands already were. Before, they went to the Android phone without a word. `/phone auto` in the page or the
