@@ -92,7 +92,7 @@ A pointer cannot press the Home button, and gestures from a screen edge depend o
 thumbnail: the pointer and the AssistiveTouch button lighting up are about 1%), and the way that worked is kept per
 phone (`ways` in iphone.json) and tried first next time. Nothing changed: `NoEffectError` (`no_effect`), which a
 direct command reports instead of ok and a run hands back; a `home` that changed nothing on the Home Screen (its
-Search button read above the Dock) is not a failure.
+Search button read above the Dock), or on a phone where the Home key was seen to work before, is not a failure.
 
 - `home`: the consumer key Menu (usage 0x40, `consumer 64` in `manina iphone input`), then the flick up from the
   home bar. *Tried* 2026-12-07 on an iPhone 15 Pro Max (iOS 26.7.3) and an iPhone X (iOS 16.7.16): the key goes
@@ -307,7 +307,7 @@ runs on two phones go at once and two on one phone do not.
   no receiver until its window opens, nor after it closes with nothing paired, and a receiver of the same identity left by an earlier server is ended before
   one starts (else Bonjour lists this one as "Manina (2)"). Beside other paired phones, `forget NAME` also takes it out
   of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
-  the Mac, is never taken as another name's in a later pairing (it is said to pair it again under its old name).
+  the Mac, goes to `former` and is checked against the picture if a later pairing offers it (above).
 - **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
   NAME's window is open (one window at a time), the new Bluetooth device that pairs is NAME's, unless it is already
   another phone's; the first new IPv4 sender on NAME's receiver is NAME's address, unless it is another phone's
@@ -430,7 +430,7 @@ To do, with two phones in hand:
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
 - [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
 - [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still
-      in range: work's device is not taken.
+      in range: work's device is taken only when the picture is work's.
 - [ ] Both dragging or swiping at once: does one phone's traffic change how far the other's pointer goes (iOS
       accelerates by the pace of the reports)? Cut one phone's Bluetooth mid-drag: is a button left down after it
       comes back?
