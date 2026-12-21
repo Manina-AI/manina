@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina iphone forget` and `manina iphone pair` with several iPhones and no name now say what each one is doing
+  (connected over Bluetooth, mirroring, its model) beside the command for it, so the iPhone in hand can be told from
+  the others. Before, only the names were listed.
+
 - `manina doctor` with an iPhone paired but not connected over Bluetooth no longer says to run it again in ten
   seconds. The link comes back by itself once the iPhone is unlocked near the computer, so it now says to ask the
   person to unlock it and then run `manina doctor` once more. A script or agent that followed the old advice ran

@@ -405,9 +405,22 @@ export class Phones {
     return iphoneNames().filter((n) => paired.includes(n) || this.pairing(n))
   }
 
-  /** Several iPhones and a command for one of them that names none: it is refused with their names. */
-  private whichOne(command: string): never {
-    throw coded(new InputError(`several iPhones: say which, \`manina iphone ${command} NAME\` (${pairedIphones().join(", ")})`), "several_phones", "phones.pick")
+  /**
+   * Several iPhones and a command for one of them that names none: it is refused with each one's command and what
+   * each is doing now, so the one in hand can be told from the rest (on our test Mac, "main, thirteen" alone did not
+   * say which was the iPhone on the desk).
+   */
+  private whichOne(command: "pair" | "forget"): never {
+    const names = pairedIphones()
+    const what = (name: string) => {
+      const s = this.held.get(name)?.phone.status()
+      if (!s) return "not started yet"
+      const model = s.model ? ` (${s.model})` : ""
+      return `${s.keyboard ? "connected over Bluetooth" : "not connected"}${s.mirroring ? `, mirroring${model}` : model}`
+    }
+    const each = names.map((name) => `\`manina iphone ${command} ${name}\` (${what(name)})`).join(", ")
+    const also = command === "pair" ? `; another iPhone gets a new name, \`manina iphone pair NEWNAME\`` : ""
+    throw coded(new InputError(`${THIS_COMPUTER} has ${names.length} iPhones, so say which to ${command}: ${each}${also}. \`manina iphone status\` shows each`), "several_phones", "phones.pick")
   }
 
   /** The iPhone `pair` with `name` is for: that name, else the only paired one (the first, when none has). */

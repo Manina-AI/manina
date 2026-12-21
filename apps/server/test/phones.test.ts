@@ -63,7 +63,7 @@ test("`--phone iphone` is the only iPhone; with several paired it is refused, fo
   const several = "several phones: say which with --phone (iphone:main, iphone:work)"
   await expect(phones.pick("iphone")).rejects.toThrow(several) // a run
   await expect(phones.one("iphone")).rejects.toThrow(several) // a direct command
-  expect(() => phones.forget()).toThrow("several iPhones: say which, `manina iphone forget NAME` (main, work)")
+  expect(() => phones.forget()).toThrow("iPhones, so say which to forget: `manina iphone forget main` (not started yet), `manina iphone forget work` (not started yet)")
   expect((await phones.pick("iphone:work")).id).toBe("iphone:work")
   expect((await phones.pick("iphone:main")).id).toBe("iphone")
   expect(await phones.one("iphone:work")).toMatchObject({ phone: "iphone:work" })
