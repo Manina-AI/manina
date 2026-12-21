@@ -1,11 +1,12 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { ServerError, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME, codingAgent, stat, THIS_COMPUTER } from "@manina/core"
+import { BLUETOOTH_NAME, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import type { Output } from "./output.ts"
 import { pair } from "./pair.ts"
+import { phoneUsed } from "./tasks.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
@@ -154,7 +155,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     // file is created 0600, and it tries to set an existing plain file of this account's to 0600 after writing.
     writeFileSync(file!, picture, { mode: 0o600 })
     privateFile(file!)
-    stat("phone_used", { via: "phone", agent: codingAgent(), acted: false })
+    phoneUsed(false)
     out.print({ file, bytes: picture.length }, `Wrote ${file}`)
   } else if (sub === "input") {
     // --phone only before the command: what follows is sent as it is, flags and all.

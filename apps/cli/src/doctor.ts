@@ -26,19 +26,12 @@ export interface Check {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
- * Whether this Mac turned the iPhone it was paired with away because its pointer did not show on the mirrored
- * picture: the driver's check failed, the device went on the refusal list in iphone.json and the pairing was
- * dropped with it (`checkNote` in the driver's phone.ts, read as `missing` in the server's phones.ts does). A
- * check that failed without a refusal (the Bluetooth device changed while it looked) leaves neither.
- */
-export const pointerRefused = (s: IPhoneStatus) => turnedAway(s)
-
-/**
- * What doctor says for a phone turned away for its pointer. From the picture alone, AssistiveTouch being off
+ * What doctor says for a phone turned away for its pointer (`turnedAway`: the check that its pointer shows on the
+ * mirrored picture failed, the device went on the refusal list in iphone.json and its pairing was dropped with it). From the picture alone, AssistiveTouch being off
  * cannot be told from a screen that hid the pointer or from another device having the keyboard, so these are the
  * checks to make, most likely first; then what lets the device in again.
  */
-export const pointerRefusedCheck = (): Check => ({
+const pointerRefusedCheck = (): Check => ({
   name: "pointer",
   ok: false,
   saw: `the Bluetooth pointer did not show on the mirrored picture when it was checked, so ${THIS_COMPUTER} turned the phone away`,
@@ -241,7 +234,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
       // Holding the iPhone first checks that its pointer shows on the picture. When that check failed here, the
       // status says whether the phone was turned away for it.
       if (d.platform === "iphone" && error instanceof ServerError && error.code === "other_device") {
-        const refused = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone })).then(pointerRefused, () => false)
+        const refused = await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone })).then(turnedAway, () => false)
         if (refused) {
           checks.push(pointerRefusedCheck())
           continue
@@ -376,7 +369,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   const outdated = s.bluetooth === HELPER_OUTDATED
   checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
-  if (pointerRefused(s)) checks.push(pointerRefusedCheck())
+  if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
     // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })

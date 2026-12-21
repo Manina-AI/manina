@@ -4,11 +4,13 @@ import { networkInterfaces } from "node:os"
 import { basename, resolve } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, Screen } from "@manina/contracts"
-import { ADB_NOT_FOUND, adbCommand, adbProgram, adbSaid, codingAgent, coded, stat } from "@manina/core"
+import { adbCommand, adbSaid, coded } from "@manina/core"
 import { remoteEndpoint } from "@manina/server"
+import { adbRun } from "./android.ts"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 import { pushPage } from "./push-page.ts"
+import { phoneUsed } from "./tasks.ts"
 
 export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files, through its browser)"
 
@@ -83,7 +85,7 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     await adb([...(serial ? ["-s", serial] : []), "push", file, target])
     // The phone's gallery and file apps see it without a restart.
     await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${target}`]).catch(() => {})
-    stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
+    phoneUsed(true)
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
   }
@@ -92,15 +94,7 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
 }
 
 async function adb(args: string[]): Promise<void> {
-  const program = adbProgram()
-  if (!program) throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
-  let child
-  try {
-    child = Bun.spawn([program, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true })
-  } catch {
-    throw coded(new Error(ADB_NOT_FOUND), "adb_not_found", "android.adb")
-  }
-  const [said, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  const { out: said, err, code } = await adbRun(args)
   if (code !== 0) throw coded(new Error(`adb ${args.filter((x) => x !== "-s").slice(-3).join(" ")}: ${(said + err).trim()}`), adbSaid(err) ?? "adb_failed", "android.adb", { adb: adbCommand(args) })
 }
 
@@ -199,7 +193,7 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     await Bun.sleep(500)
     server.stop(true)
   }
-  stat("phone_used", { via: "phone", agent: codingAgent(), acted: true })
+  phoneUsed(true)
   out.print({ phone, file: name, on: saved }, `ok  ${phone}  ${name} is on the iPhone in ${saved}`)
 }
 

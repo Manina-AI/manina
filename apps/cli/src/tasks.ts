@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Intent, type Mode, type RunResult } from "@manina/core"
+import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
 import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
@@ -255,7 +255,8 @@ export async function runs(api: Connection, out: Output): Promise<void> {
 }
 
 /** The run a command is about: the going run whose id starts with --run's value, else the only one going. */
-function pickRun(going: LiveRuns["runs"], named: string | undefined, usage: string): LiveRuns["runs"][number] {
+async function pickRun(api: Connection, named: string | undefined, usage: string): Promise<LiveRuns["runs"][number]> {
+  const { runs: going } = await api.get<LiveRuns>("/runs")
   if (named !== undefined) {
     const hits = going.filter((r) => r.id.startsWith(named))
     if (named.length < 4 || hits.length !== 1) throw new Error(`no one run going on has an id that starts with "${named}" (manina runs)`)
@@ -272,7 +273,7 @@ export async function sendCommand(api: Connection, out: Output, args: string[]):
   const a = parse(args, { run: "value" }, usage)
   const text = a.rest.join(" ").trim()
   if (!text) throw new UsageError(usage)
-  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const run = await pickRun(api, a.value("run"), usage)
   const { waiting } = await api.post<MessageQueued>(`/runs/${run.id}/message`, { text })
   out.print({ run: run.id, waiting }, `Sent to ${run.id.slice(0, 8)} (${run.goal}): it takes it up before its next step.`)
 }
@@ -281,7 +282,7 @@ export async function sendCommand(api: Connection, out: Output, args: string[]):
 export async function askCommand(api: Connection, out: Output, args: string[]): Promise<void> {
   const usage = 'manina ask ["QUESTION"] [--run ID]   how far a running task is, or an answer about it (ID: the start of its id, from `manina runs`)'
   const a = parse(args, { run: "value" }, usage)
-  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const run = await pickRun(api, a.value("run"), usage)
   const question = a.rest.join(" ").trim()
   if (!question) {
     const progress = await api.get<Progress>(`/runs/${run.id}`)
@@ -296,7 +297,7 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
   const usage = "manina stop [--run ID]   stop a running task (ID: the start of its id, from `manina runs`)"
   const a = parse(args, { run: "value" }, usage)
   if (a.rest.length) throw new UsageError(usage)
-  const run = pickRun((await api.get<LiveRuns>("/runs")).runs, a.value("run"), usage)
+  const run = await pickRun(api, a.value("run"), usage)
   const short = run.id.slice(0, 8)
   // A server from before this answer says only { ok: true }, and it did stop the run.
   const said = await api.post<Partial<RunStopped>>(`/runs/${run.id}/stop`).catch((error) => {
@@ -340,6 +341,9 @@ export function report(out: Output, result: Followed, screen?: Seen): number {
   return out.fail(Object.assign(new Error(text), { code: ended?.code ?? result.failure }), result)
 }
 
+/** The intent saved under `title`, whatever its case: the one a save under that name replaces. */
+const savedAs = async (api: Connection, title: string) => (await api.get<IntentList>("/intents")).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+
 /** A goal as typed, refused before it is sent when it is longer than a run takes. */
 function goalFrom(words: string[]): string {
   const goal = words.join(" ")
@@ -364,7 +368,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   if (title) {
     // The same name replaces the intent, as `intents add` does, keeping its schedule; --phone is its platform.
     const save = async () => {
-      const old = (await api.get<IntentList>("/intents")).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+      const old = await savedAs(api, title)
       await api.put("/intents", { id: old?.id, title, goal, steps: steps || null, platform: a.value("phone") ?? old?.platform ?? "any", schedule: old?.schedule ?? null, enabled: old?.enabled ?? true })
     }
     await save().catch((error) => {
@@ -392,7 +396,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   if (a.rest.length === 0) throw new UsageError(usage)
   const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
   const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
-  stat("phone_used", { via: "phone", agent: codingAgent(), acted: hit.tapped === true })
+  phoneUsed(hit.tapped === true)
   const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.
   const after = tapped && out.aside
@@ -413,13 +417,19 @@ export async function screenNow(api: Connection, phone?: string): Promise<Seen |
   try {
     const { text, picture } = await api.get<Screen>("/phones/screen?" + query)
     // The picture beside it, where `manina screen` writes it: to look at an icon or a switch without another call.
-    const file = join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
+    const file = screenFile()
     writePrivate(file, Buffer.from(picture, "base64"))
     return { screen: (text ?? []).map((piece) => piece.text), picture: file }
   } catch {
     return undefined
   }
 }
+
+/** Where `manina screen` writes the picture when it is given no FILE, and where a command's look after it goes. */
+export const screenFile = () => join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
+
+/** A command of the person's or an agent's used the phone, for the usage stats; `acted`: it did something on it. */
+export const phoneUsed = (acted: boolean) => stat("phone_used", { via: "phone", agent: codingAgent(), acted })
 
 /** The screen after a command: its text, and its picture in a file. */
 export type Seen = { screen: string[]; picture: string }
@@ -492,7 +502,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     const when = { every: a.value("every"), daily: a.value("daily"), weekly: a.value("weekly") }
     if (Object.values(when).filter(Boolean).length > 1) throw new UsageError("give one schedule: --every, --daily or --weekly")
     // The same name replaces the intent.
-    const old = (await listed()).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+    const old = await savedAs(api, title)
     const { intent } = await api.put<IntentSaved>("/intents", {
       id: old?.id,
       title,
