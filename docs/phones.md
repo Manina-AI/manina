@@ -306,7 +306,8 @@ runs on two phones go at once and two on one phone do not.
   leaves nothing behind); one not paired is never among the phones `--phone iphone` or `pair`/`forget` without a
   name choose from. `forget` stops that phone's receiver at once (it leaves Screen Mirroring); a phone not paired has
   no receiver until its window opens, nor after it closes with nothing paired, and a receiver of the same identity left by an earlier server is ended before
-  one starts (else Bonjour lists this one as "Manina (2)"). Beside other paired phones, `forget NAME` also takes it out
+  one starts (else Bonjour lists this one as "Manina (2)"; on Windows, where a receiver ends with its server, only one
+  kept for another build is looked for). Beside other paired phones, `forget NAME` also takes it out
   of the file (the first phone keeps its identity there); its Bluetooth device, still bonded with
   the Mac, goes to `former` and is checked against the picture if a later pairing offers it (above).
 - **Pairing another phone** is what nothing tells apart by itself: Bluetooth and mirroring arrive separately. While
