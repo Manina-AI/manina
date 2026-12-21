@@ -138,9 +138,12 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
     const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
-    // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings.
-    const computer = process.platform === "win32" ? "" : ` and the iPhone in ${THIS_COMPUTER}'s`
-    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} in the iPhone's Bluetooth settings${computer}.`)
+    // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings. An
+    // iPhone on the Mac's Apple Account keeps its pairing whatever is removed (it lists the Mac under Other Devices
+    // only, with no ⓘ to forget it, and bonds again at once when the Mac removes it: on our test 13 Pro), and
+    // `manina iphone pair` takes it back as it is.
+    const mac = process.platform === "win32" ? "" : ` (and the iPhone in ${THIS_COMPUTER}'s). An iPhone on ${THIS_COMPUTER}'s Apple Account lists ${THIS_COMPUTER} under Other Devices only and keeps its pairing: nothing to remove there, \`manina iphone pair\` takes it back`
+    out.print(status, `Forgotten. To remove the pairing itself, forget ${shown} under My Devices in the iPhone's Bluetooth settings${mac}.`)
   } else if (sub === "shot") {
     const a = parse(rest, { phone: "value" }, USAGE)
     const [file] = a.rest

@@ -117,7 +117,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; under My Devices if it paired before" : "it may show as this Mac's name",
+            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false

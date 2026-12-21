@@ -204,7 +204,7 @@ export function render(v: PairView, st: Style): string[] {
   lines.push(
     ...phone,
     `1  ${mark(step("pair")?.mark, `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`)]),
+    ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
     // Windows asks on the PC too. With Windows Settings open, the PC is listed twice under the same name (its own
     // Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is to stay closed.
     ...(v.mac?.windows && step("pair")?.mark !== "done"
