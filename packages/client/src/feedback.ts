@@ -2,7 +2,7 @@
 // browser. Nothing is sent from here: the person reads all of it there, changes what they like and submits it.
 
 import type { FeedbackDraft, RunResult } from "@manina/contracts"
-import { describeRun, runEnding } from "./answers.ts"
+import { clip, describeRun, runEnding } from "./answers.ts"
 
 const NEW_ISSUE = "https://github.com/Manina-AI/manina/issues/new"
 /** The longest address made: browsers and GitHub take about this much. */
@@ -26,7 +26,7 @@ export function feedbackHint(result: RunResult, command = "manina feedback"): st
 export function draftLines(d: FeedbackDraft): string {
   return [
     `  your words: ${d.words ? `"${d.words}"` : "(none)"}`,
-    d.run ? `  run ${d.run.id.slice(0, 8)}: "${d.run.goal.length > 60 ? d.run.goal.slice(0, 59) + "…" : d.run.goal}", ${d.run.status}, ${d.run.steps} steps, ${d.run.notes} notes` : "  no run (there is none on this computer yet)",
+    d.run ? `  run ${d.run.id.slice(0, 8)}: "${clip(d.run.goal, 60)}", ${d.run.status}, ${d.run.steps} steps, ${d.run.notes} notes` : "  no run (there is none on this computer yet)",
     `  ${d.logLines} lines of the server's log of that run`,
     `  ${d.screenshot ? "a picture of the run's last screen" : "no picture"}`,
     ...(d.phones ? ["  the state of the phones now (paired, mirroring, Bluetooth; no names or addresses)"] : []),
@@ -46,7 +46,7 @@ export interface FeedbackAbout {
 /** The address of a new issue, filled in with the run (the last one, or none) and what is said of this computer. */
 export function feedbackUrl(run: RunResult | undefined, about: FeedbackAbout): string {
   const ending = run && runEnding(run)
-  const reason = ending?.reason && (ending.reason.length > 60 ? ending.reason.slice(0, 59) + "…" : ending.reason)
+  const reason = ending?.reason && clip(ending.reason, 60)
   const title = !run ? "Feedback" : run.status === "done" ? "Feedback on a run that ended done" : `Run did not finish: ${ending!.word}${reason ? " · " + reason : ""}`
   const head = [
     about.words?.trim() || "(What went wrong, or what you expected instead:)",

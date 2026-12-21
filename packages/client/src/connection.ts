@@ -34,7 +34,7 @@ export interface Endpoint {
 export const STATS_HEADERS = { way: "X-Manina-Way", agent: "X-Manina-Agent", off: "X-Manina-Stats-Off" } as const
 
 /** Said when a request names an iPhone and the server running drives one only (`onePhone`). */
-export const ONE_PHONE_SERVER =
+const ONE_PHONE_SERVER =
   "the Manina server running is older and drives one iPhone only, whatever name is given: nothing was sent. It is replaced once its task ends, or run `manina serve --stop` and try again"
 
 /**
@@ -55,7 +55,7 @@ function namesIphone(path: string, body?: unknown): boolean {
 }
 
 /** How long a request whose server refused the connection (it is being replaced) waits for the new one, in ms. */
-export const REPLACED_WAIT_MS = 15_000
+const REPLACED_WAIT_MS = 15_000
 
 /** Whether fetch failed because nothing listened: the request never reached a server, so sending it again is safe. */
 function refused(error: unknown): boolean {
