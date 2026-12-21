@@ -258,7 +258,7 @@ none. Each step says what was done on the phone (`tapped`, `swiped up`, `opened 
 line it was for. When the run ends, it prints how it ended (`done`, `needs you`, ...), how many steps it took, how
 long and the run's id, when it was not done, what to do next, and the text on the screen at the end; `--json` prints the whole result for the agent to read
 (`"status":"error"` with a `code` when it was not done, as the exit code says; the run's own ending in `data.status`). The agent spends none of
-its own turns on the steps. This way runs on the [Manina account](../README.md#sign-in). It is the way the skill and
+its own turns on the steps. This way runs on the [Manina account](../README.md#start). It is the way the skill and
 `manina --help` give a coding agent first: the agent asks you to sign in when you are not (`manina login`; eligible new accounts
 get $0.10 signup credit) and waits for sign-in or your choice to continue without the account. Signed in, it plans
 the route and writes it as its own steps (`--steps -`, one per line), one specific goal per
