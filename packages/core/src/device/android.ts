@@ -7,7 +7,7 @@ import { hasNative, iphoneHost, nativePath } from "./iphone/host.ts"
 import { Video } from "./iphone/video.ts"
 import { ADB_NOT_FOUND, adbProgram, USB_DEBUGGING } from "./android/program.ts"
 import type { AndroidStatus } from "@manina/contracts"
-import { swipePath, UnsupportedError, type Device, type DeviceInfo } from "./types.ts"
+import { swipePath, UnsupportedError, type Device, type DeviceInfo, type Settled } from "./types.ts"
 import { adbCommand, coded, type FailureCode } from "../stats.ts"
 import type { Token } from "./view.ts"
 
@@ -421,9 +421,17 @@ class Android implements Device {
   }
 
   /** Waits for the screen to stop changing after an action, at most `most` ms; without a stream, `most` ms. */
-  async settle(most: number, signal?: AbortSignal, _keypad = false, early = false): Promise<boolean> {
+  async settle(most: number, signal?: AbortSignal, _keypad = false, early = false): Promise<Settled> {
     const link = this.link && (await this.link)
     if (link?.alive) return link.settle(most, signal, undefined, undefined, early)
+    await Bun.sleep(most)
+    return "limit"
+  }
+
+  /** Waits for the screen to start changing, at most `most` ms; without a stream, `most` ms and false. */
+  async change(most: number, signal?: AbortSignal): Promise<boolean> {
+    const link = this.link && (await this.link)
+    if (link?.alive) return link.changed(performance.now(), most, signal)
     await Bun.sleep(most)
     return false
   }

@@ -143,10 +143,17 @@ export interface Device {
    * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen has stopped changing
    * after an action, at most `most` ms. Without it the run waits `most` ms. The keypad hint applies only
    * between two keys on a page that stayed put, with the next key already being located. With `early`, a screen
-   * that changed and then stood still is taken as settled at once; `true` back says it was (`run.ts` then checks
-   * that the screen still shows the same before it acts on the model's answer).
+   * that changed and then stood still is taken as settled at once; `"early"` back says it was (`run.ts` then checks
+   * that the screen still shows the same before it acts on the model's answer). `"still"`: the wait ended because the
+   * screen stood still (nothing plays on it); `"limit"` (or nothing): it was still changing when `most` ran out, or
+   * it cannot say.
    */
-  settle?(most: number, signal?: AbortSignal, keypad?: boolean, early?: boolean): Promise<boolean | void>
+  settle?(most: number, signal?: AbortSignal, keypad?: boolean, early?: boolean): Promise<Settled | void>
+  /**
+   * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen changes from how it is
+   * now, at most `most` ms; true when it did, false when it did not or cannot say.
+   */
+  change?(most: number, signal?: AbortSignal): Promise<boolean>
   /**
    * Whether the pictures come from a live video stream now (an iPhone's AirPlay picture on a Mac, Android's scrcpy
    * stream), a new one within a tenth of a second or so of a change: a screen can then be looked at again sooner.
@@ -155,6 +162,9 @@ export interface Device {
   /** Android: the text on the screen as the phone itself lists it, for a computer that cannot read a picture. */
   texts?(signal?: AbortSignal): Promise<Token[]>
 }
+
+/** How a wait for the screen to settle ended (`Device.settle`). */
+export type Settled = "early" | "still" | "limit"
 
 /** The operations available to a client that drives the phone without a model. */
 export type DirectDevice = Omit<Device, "open">

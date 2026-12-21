@@ -461,6 +461,25 @@ function noSpotlight() {
   return { device: { ...device, open }, did }
 }
 
+test("a tap whose page opens a moment late is read as soon as the screen changes, not after a fixed beat", async () => {
+  const { device } = phone(false)
+  let opened = false
+  device.frame = async () => png(540, 1170, (_, y) => (opened && y > 300 ? 255 : 0))
+  device.settle = async () => "still"
+  device.change = async () => {
+    await Bun.sleep(50)
+    opened = true
+    return true
+  }
+  const script = [answer({ step_text: "Tap Wallpaper", point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  let stats: RunStats | undefined
+  const started = Date.now()
+  await runTask({ actor }, device, { goal: "g", steps: "Tap Wallpaper", onStats: (s) => (stats = s) })
+  expect(Date.now() - started).toBeLessThan(600)
+  expect(stats?.taps_unchanged).toBe(0)
+})
+
 test("a step the phone could not do ends the task with the phone's own code, place and retries, and is not a step done", async () => {
   const actor: Actor = { id: "a", act: async () => answer({ step_text: "打开设置" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   let stats: RunStats | undefined
@@ -1369,7 +1388,7 @@ test("the actor's done on a screen that changed since the tap at the bottom edge
   // them is acted on (the screen looked at again first), Wallpaper is open.
   let asked = 0
   const { device, did } = phone()
-  device.settle = async () => true
+  device.settle = async () => "early"
   device.frame = async () => {
     const open = asked >= 2
     return png(540, 1170, (x, y) => ((open ? y > 600 : y < 300) ? 255 : 0))
@@ -1651,7 +1670,7 @@ async function withoutModelPlans(f: () => Promise<void>) {
 test("iPhone: an answer about a picture taken early is not acted on when the screen moved since", async () => {
   const { device, did } = phone(false, "iphone")
   const early: boolean[] = []
-  device.settle = async (_most, _signal, _keypad, asked) => (early.push(Boolean(asked)), Boolean(asked))
+  device.settle = async (_most, _signal, _keypad, asked) => (early.push(Boolean(asked)), asked ? "early" : "limit")
   // The page the second answer was asked about went on moving while it was asked: in place only after that answer.
   let page = 0
   device.frame = async () => png(540, 1170, (x, y) => (y < 300 * (page + 1) ? 255 : 0))

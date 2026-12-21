@@ -34,7 +34,7 @@ function link(lines: Record<number, string> = {}) {
       if (line && waiter?.(line)) waiter = undefined
     },
     frame: async () => JPEG,
-    settle: async () => false,
+    settle: async () => "limit" as const,
     changed: async () => true,
     setClipboard: async (text, paste) => void sent.push(Buffer.concat([Buffer.from([9]), Buffer.from(`${paste}:${text}`)])),
     clipboard: async () => "what was there",
