@@ -22,7 +22,7 @@ export function splitModel(spec: string): [provider: string, model: string] {
  * What a run thinks with, from manina.json and what is connected.
  *
  * The actor: the one named ("manina", "typesafe", or "provider/model" of a model that takes pictures or looks
- * at a screen the way Jev does); with
+ * at a screen the way Jev does; one that does neither is refused); with
  * none named, Manina when signed in, else TypeSafe when connected. The planner: the one named ("none" for
  * none); with none named, the Manina account's when it is the actor, else DeepSeek's first model when
  * DeepSeek is connected.
@@ -69,6 +69,11 @@ export async function resolveBrain(): Promise<Brain> {
     actor = typesafeActor(auth.apiKey, root + "/systemone", (wanted === "typesafe" && process.env.MANINA_JEV_MODEL) || screen.id, wanted)
   } else {
     const model = await chat(wanted, "actor")
+    // pi-ai would send it the words and leave the screenshot out: every step a guess, with no error.
+    if (!model.vision) {
+      const how = config.provider?.[id] ? `when it does: manina login ${id} --api URL --model ${modelId} --vision` : `manina model list ${id} marks the ones that do`
+      throw coded(new Error(`"${wanted}" does not take pictures and cannot be the actor (${how})`), "model_misconfigured", "brain.resolve")
+    }
     actor = chatActor(wanted, model.say)
     // The model the screen already goes to: a question about the run can show it the screen too.
     answerer = { id: wanted, say: model.say, vision: model.vision }

@@ -46,6 +46,11 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
     if (sub === "actor" && rest[0] === "none") throw new UsageError(USAGE)
     const missing = notConnected(rest[0], state)
     if (missing) throw new Error(`"${missing}" is not connected: manina login ${missing}`)
+    if (sub === "actor" && rest[0].includes("/")) {
+      const provider = rest[0].split("/")[0]!
+      const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider)}`)
+      if (models.find((m) => m.id === rest[0])?.vision === false) throw new Error(`"${rest[0]}" does not take pictures and cannot be the actor: manina model list ${provider} marks the ones that do`)
+    }
     const saved = await api.put("/config", { [sub]: rest[0] })
     return out.print(saved, roles(saved))
   }

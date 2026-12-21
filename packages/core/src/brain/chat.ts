@@ -8,7 +8,7 @@ import { ProviderError, type Actor, type Planner } from "./types.ts"
  * such an error only what comes before the first colon is kept. It ends up in the run's record and the account's
  * History. Other errors are the provider's words about the request, with nothing long enough to be a token.
  */
-const scrubSecrets = (message: string, provider: string) => (/token|oauth|credential|sign.?in/i.test(message) ? message.split(":")[0]! + ` (sign in again: manina login ${provider})` : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
+const scrubSecrets = (message: string, provider: string) => (/oauth|(?:refresh|access|id).?token\b|credential|sign.?in/i.test(message) ? message.split(":")[0]! + ` (sign in again: manina login ${provider})` : message).replace(/[A-Za-z0-9_\-.]{40,}/g, "…")
 
 /** One question to a model, with or without a picture of the screen (base64 JPEG); its answer as text. */
 export type Say = (system: string, user: string, image?: string, signal?: AbortSignal) => Promise<string>
@@ -26,15 +26,17 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
     const out = await models.complete(
       model,
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
-      { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, ...(key ? { apiKey: key } : {}) },
+      // A rate limit or a busy provider is asked again twice, after the wait it asks for (at most 30 s each).
+      { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, maxRetries: 2, maxRetryDelayMs: 30_000, ...(key ? { apiKey: key } : {}) },
     )
     if (out.stopReason === "error" || out.stopReason === "aborted") {
       const late = timeout.aborted && !signal?.aborted
-      const error = new ProviderError(`${model.provider}/${model.id}: ${scrubSecrets(out.errorMessage ?? out.stopReason, model.provider)}`, late)
       // The status the provider answered with: from the start of the message its SDK made ("429 …"), else a code
       // pi-ai noted of the error, taken only when it is a whole number an HTTP status can be.
       const said = httpStatus(Number(/^(?:Error: )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1]))
       const status = said ?? out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
+      const limited = status === 429 ? " is rate-limited, still after 3 tries" : ""
+      const error = new ProviderError(`${model.provider}/${model.id}${limited}: ${scrubSecrets(out.errorMessage ?? out.stopReason, model.provider)}`, late)
       throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
     }
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
