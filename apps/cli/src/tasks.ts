@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Intent, type Mode, type RunResult } from "@manina/core"
-import { installService, phoneFor, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
+import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
@@ -360,8 +360,14 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   const mode = modeFlag(a, usage)
   const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))
-  if (a.value("save")) {
-    await api.put("/intents", { title: a.value("save"), goal, steps: steps || null }).catch((error) => {
+  const title = a.value("save")
+  if (title) {
+    // The same name replaces the intent, as `intents add` does, keeping its schedule; --phone is its platform.
+    const save = async () => {
+      const old = (await api.get<IntentList>("/intents")).intents.find((intent) => intent.title.toLowerCase() === title.toLowerCase())
+      await api.put("/intents", { id: old?.id, title, goal, steps: steps || null, platform: a.value("phone") ?? old?.platform ?? "any", schedule: old?.schedule ?? null, enabled: old?.enabled ?? true })
+    }
+    await save().catch((error) => {
       throw new Error("saving the intent: " + (error as Error).message)
     })
   }
@@ -519,7 +525,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
     if (a.value("phase") || a.value("set")) throw new UsageError(`--phase and --set are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
     const intent = findIntent((await listed()).intents, a.rest[0]!)
-    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: phoneFor(intent, a.value("phone")), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
+    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: a.value("phone") || (intent.platform === "any" ? undefined : intent.platform), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)
   return 0

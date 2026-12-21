@@ -71,7 +71,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
-      --save NAME                    also save it as an intent
+      --save NAME                    also save it as an intent (the same name replaces it; --phone is its phone)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
   ask ["QUESTION"] [--run ID]      how far a running task is; with a question, an answer in words from what it did and

@@ -52,6 +52,19 @@ test("intents add takes only a phone the runs can use", async () => {
   expect(put.map((body: any) => body.platform)).toEqual(["any", "iphone", "android", "android:R5CT", "iphone:any"])
 })
 
+// `run --save weather` twice made two intents called weather, and `intents run weather` then refused both.
+test("run --save replaces the intent of that name, keeping its schedule, with --phone as its platform", async () => {
+  const daily = { kind: "daily", time: "08:30" }
+  const put: any[] = []
+  const api = {
+    get: async () => ({ kind: "local", intents: [{ id: "w1", title: "Weather", goal: "old", platform: "any", schedule: daily, enabled: false }] }),
+    put: async (_path: string, body: any) => (put.push(body), { intent: body }),
+    post: async () => Promise.reject(new Error("stop")),
+  } as never
+  await runCommand(api, new Output(true), ["read the weather", "--save", "weather", "--phone", "iphone"]).catch((e) => e)
+  expect(put).toEqual([{ id: "w1", title: "weather", goal: "read the weather", steps: null, platform: "iphone", schedule: daily, enabled: false }])
+})
+
 test("stop stops the run --run names, or the only one going on, and says when it has ended", async () => {
   const going = (ids: string[], ended?: "gone" | "done" | "stopping" | "old server") => {
     const stopped: string[] = []
