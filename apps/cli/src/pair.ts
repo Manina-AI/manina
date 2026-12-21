@@ -90,9 +90,13 @@ export function mirrorHint(v: Pick<PairView, "status" | "mac">, st: Style): stri
   return `Bluetooth is connected, but the iPhone is not mirroring. On the iPhone: Control Centre → Screen Mirroring → ${st.name(s.receiver)}. Not in the list? Put the iPhone on the same Wi-Fi as ${here(v.mac)}${wall}.${alike}${own}`
 }
 
-/** An iPhone connected over Bluetooth as another of this computer's phones while this one waits to pair. */
+/**
+ * An iPhone connected over Bluetooth as another of this computer's phones while this one waits to pair: most likely
+ * the iPhone in hand, which keeps its pairing (one on a Mac's Apple Account cannot remove it, and comes back on it
+ * by itself: on our test 13 Pro, also after the Mac removed it). It needs no new pairing, only its name.
+ */
 export const connectedAs = (other: string, name: string) =>
-  `An iPhone is connected as iphone:${other}, paired with this computer before. If that is this iPhone, use iphone:${other}; or run \`manina iphone forget ${other}\`, forget this computer under the iPhone's Settings → Bluetooth → My Devices, and run \`manina iphone pair ${name}\` again.`
+  `An iPhone is connected as iphone:${other}, paired with this computer before: if that is this iPhone, it needs no new pairing. Use it as iphone:${other} (\`manina iphone rename ${other} NAME\` calls it otherwise). To pair it as ${name} instead, run \`manina iphone forget ${other}\`, then \`manina iphone pair ${name}\` again: the pairing it has is taken back.`
 
 /** The one next step when nothing has paired over Bluetooth for a while. */
 export function pairHint(v: Pick<PairView, "mac">, st: Style): string {

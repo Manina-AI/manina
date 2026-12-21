@@ -18,6 +18,10 @@
   took too long": `manina iphone pair` now says so, and `manina iphone forget` no longer tells it to forget the Mac
   under My Devices.
 
+- While `manina iphone pair NAME` waits, an iPhone that connects as another of the computer's iPhones is now said to
+  need no new pairing, with how to use or rename it, or to pair it under NAME (`forget`, then `pair`). The old advice
+  asked to forget the computer under the iPhone's My Devices, which an iPhone on a Mac's Apple Account cannot do.
+
 - `manina doctor` with an iPhone paired but not connected over Bluetooth no longer says to run it again in ten
   seconds. The link comes back by itself once the iPhone is unlocked near the computer, so it now says to ask the
   person to unlock it and then run `manina doctor` once more. A script or agent that followed the old advice ran
