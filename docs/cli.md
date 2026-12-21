@@ -510,7 +510,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   among the three checks. Such a plan is also written again once, when the app it opens is in front: the first plan
   is written on the Home Screen, so what the app still holds from before is seen only then: it is kept when the goal
   goes on from it ("multiply that by 2"), and cleared first only when it would spoil the result (an unfinished sum
-  under a new calculation).
+  under a new calculation). While the planner looks, the actor is already asked about the plan as it stands: its
+  answer is used when the plan stays as it was, and set aside when the plan changes (one more ask of the actor, counted
+  in the run's calls). Not when Manina's model wrote the plan, which gives its first action with it.
 - Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
   that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
   it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the

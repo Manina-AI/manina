@@ -1155,8 +1155,33 @@ test("iPhone: a plan done in order is written again once its app is open, so wha
   const result = await run({ actor, planner }, device, { goal: "2+2 on the calculator", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(asked).toEqual(["plan", "check opened", "check next"])
-  expect(shown).toEqual(["1. 打开计算器", '1. 点"C"', '1. 点"2"', '1. 点"+"', '1. 点"2"'])
+  // The actor was asked for the old plan's step while the planner checked; that answer was dropped for the new plan.
+  expect(shown).toEqual(["1. 打开计算器", '1. 点"2"', '1. 点"C"', '1. 点"2"', '1. 点"+"', '1. 点"2"'])
+  expect(result.calls?.act).toBe(6)
   expect(did).toHaveLength(5)
+})
+
+test("iPhone: once an app is open, the actor is asked while the planner checks it, and its answer is used when the plan stays", async () => {
+  const { device, did } = phone(true, "iphone")
+  const order: string[] = []
+  const script = [answer({ op: "OPEN", step_text: "Open Notes" }), answer({ step: "step 2", step_text: "Tap New", point: { x: 100, y: 800 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => (order.push("act"), script.shift()!), locate: nowhere }
+  const planner: Planner = {
+    id: "p",
+    sees: true,
+    plan: async ({ ask }) => {
+      if (ask.why !== "opened") return ask.kind === "check" ? "DONE" : "1. Open Notes\n2. Tap New"
+      order.push("check")
+      await Bun.sleep(20)
+      order.push("checked")
+      return ask.plan!
+    },
+  }
+  const result = await run({ actor, planner }, device, { goal: "a new note in Notes", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(order.slice(0, 4)).toEqual(["act", "act", "check", "checked"])
+  expect(result.calls?.act).toBe(3)
+  expect(did).toEqual(["open Notes", "tap 100 800"])
 })
 
 // On the real phone (2026-12-08): a web page's menu button opened and closed its menu, 55 taps until max_steps.

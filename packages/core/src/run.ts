@@ -1790,6 +1790,14 @@ class Loop {
     }
     let shown = this.plan
     let ordered = this.dueIn(shown)
+    // One ask of the actor about this screenshot for the step `left`, counted as one.
+    const askFor = (left: string, signal = this.o.signal) => {
+      this.tally.count("act")
+      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal })
+    }
+    // The actor asked while the planner checks the app just opened, with the plan as it stands: the check most often
+    // gives it back as it was, and the answer is then the one this step would ask for after it (0.9-1.1 s sooner).
+    let early: Promise<ActResult> | undefined
     // Such a plan, its app just opened: the plan was written on the Home Screen, and what the app holds from before
     // (on the real phone, the calculator's unfinished sum of a run stopped earlier: the new keys went on from it, and
     // the run ended done on 24,265 for 639) is seen only now. The planner looks once, and clears it first.
@@ -1806,8 +1814,27 @@ class Loop {
       // front: it was opened a second time, 7 to 9 s): the planner writes it then.
       let next = this.modelPlanned ? await this.planByModel(shot) : undefined
       if (next && this.lastOpen && planLines(next.plan).every((each) => sameApp(appFromStep(each) || namedApp(each), this.lastOpen))) next = this.modelAnswer = undefined
-      next ??= await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) })
+      // Not with Manina's model's own plan: it gives the first action with the plan it writes.
+      const asIs = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : shown.plan
+      const dropped = new AbortController()
+      if (!this.modelPlanned && !this.openDone && asIs) {
+        early = askFor(asIs, this.o.signal ? AbortSignal.any([this.o.signal, dropped.signal]) : dropped.signal)
+        early.catch(() => {})
+      }
+      // A new plan: the actor's answer for the old one is dropped (what Manina's client kept for it still counted).
+      const drop = () => {
+        dropped.abort()
+        early?.then((answer) => this.tally.answered(answer), (error) => this.tally.answered(error))
+        early = undefined
+      }
+      try {
+        next ??= await this.planner(shot, { kind: "check", why: "opened", plan: rest, history: historyText(this.history) })
+      } catch (error) {
+        drop()
+        throw error
+      }
       if (next && !isDonePlan(next.plan) && next.plan !== rest) {
+        drop()
         this.plan = next
         this.emit({ type: "plan", plan: next.plan, why: "written again from the app's screen" })
         shown = next
@@ -1824,11 +1851,7 @@ class Loop {
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
     const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
-    // One ask of the actor about this screenshot, counted as one.
-    const ask = () => {
-      this.tally.count("act")
-      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal: this.o.signal })
-    }
+    const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (found) answer = found
@@ -1838,7 +1861,7 @@ class Loop {
       if (openFirst && this.device.opensHeld) this.openAhead(openFirst)
       // Each ask of the actor is counted, and what Manina's client kept for the answer it gives back (or the error) is
       // recorded: that very object, whoever made it and whenever.
-      answer = await ask()
+      answer = await (early ?? ask())
       this.tally.answered(answer)
     } catch (error) {
       // An answer that cannot be read (on the real phone, three runs in Notes ended on one): asked once more, about
