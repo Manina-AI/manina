@@ -82,7 +82,7 @@ test("an Android phone and an iPhone: a run or a find that names no phone is ref
   expect(String(went)).not.toContain("several phones")
 })
 
-test("a paired iPhone away and a booted simulator: a run that names no phone goes to the simulator, as `tap` does", async () => {
+test("a paired iPhone away and a booted simulator: a run that names no phone goes to the simulator, as `tap` does; one that just locked is not passed over", async () => {
   const real = { ...core }
   // A stand-in simulator: a real one would start xcrun.
   mock.module("@manina/core", () => ({ ...real, openSimulator: async (udid: string) => ({ id: `simulator-${udid}` }) }))
@@ -91,9 +91,12 @@ test("a paired iPhone away and a booted simulator: a run that names no phone goe
     const fresh = "../src/phones.ts?simulator-test"
     const { Phones: Fresh } = (await import(fresh)) as typeof import("../src/phones.ts")
     const phones = new Fresh(() => { throw new Error("no brain") })
-    const devices = [{ platform: "simulator", id: "U1", state: "device" }, { platform: "iphone", id: "iphone", state: "not connected" }]
+    const devices = [{ platform: "simulator", id: "U1", state: "device" }, { platform: "iphone", id: "iphone", phone: "iphone:A", state: "not connected" }]
     Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }), ready: async () => { throw new Error("went to the iPhone") } })
     expect((await phones.pick("")).id).toBe("simulator-U1")
+    // Its link dropped a moment ago (it locked): it may be back, so neither is guessed.
+    ;(phones as unknown as { held: Map<string, unknown> }).held.set("A", { watch: { mayComeBack: () => true } })
+    await expect(phones.pick("")).rejects.toThrow("several phones")
   } finally {
     mock.module("@manina/core", () => real)
   }

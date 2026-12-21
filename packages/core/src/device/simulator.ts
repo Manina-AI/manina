@@ -48,11 +48,21 @@ function xcodeApp(): string | undefined {
   return app && `/Applications/${app}`
 }
 
-/** Set when `xcode-select` points at the Command Line Tools (no simctl) but Xcode is in /Applications: it is used. */
-let developerDir: string | undefined
+/** The Xcode in /Applications, when `xcode-select` points at the Command Line Tools (no simctl there); worked out once. */
+let developerDir: string | null | undefined
 /** Why the last listing of simulators failed, when it did. */
 let simctlProblem: string | undefined
-const withXcode = () => (developerDir ? { ...process.env, DEVELOPER_DIR: developerDir } : undefined)
+
+/** The environment for xcrun and the helper: with DEVELOPER_DIR set to the Xcode in /Applications when the Command Line Tools are selected. */
+function withXcode(): Record<string, string | undefined> | undefined {
+  if (developerDir === undefined) {
+    const xcode = xcodeApp()
+    const dir = xcode && `${xcode}/Contents/Developer`
+    const selected = () => new TextDecoder().decode(Bun.spawnSync(["xcode-select", "-p"], { stderr: "ignore" }).stdout).trim()
+    developerDir = !process.env.DEVELOPER_DIR && dir && existsSync(dir) && selected().includes("CommandLineTools") ? dir : null
+  }
+  return developerDir ? { ...process.env, DEVELOPER_DIR: developerDir } : undefined
+}
 
 async function xcrun(args: string[], input?: string): Promise<string> {
   const child = Bun.spawn(["xcrun", "simctl", ...args], { stdout: "pipe", stderr: "pipe", stdin: input === undefined ? "ignore" : "pipe", env: withXcode() })
@@ -68,18 +78,12 @@ async function xcrun(args: string[], input?: string): Promise<string> {
 /** The booted iOS Simulators; none where there is no Xcode. */
 export async function simulators(): Promise<DeviceInfo[]> {
   if (process.platform !== "darwin") return []
-  const booted = () => xcrun(["list", "devices", "booted", "-j"])
-  const out = await booted().catch(async (error: Error) => {
-    // simctl is Xcode's: with the Command Line Tools selected, the Xcode in /Applications is used.
-    const xcode = xcodeApp()
-    if (developerDir || process.env.DEVELOPER_DIR || !xcode || !existsSync(`${xcode}/Contents/Developer`)) throw error
-    developerDir = `${xcode}/Contents/Developer`
-    return booted().catch((again: Error) => {
-      developerDir = undefined
-      throw again
-    })
-  }).catch((error: Error) => {
-    simctlProblem = `simctl did not run (${error.message.replace(/^xcrun simctl list: /, "")}): install Xcode, or select it with \`sudo xcode-select -s ${xcodeApp() ?? "/Applications/Xcode.app"}\``
+  const out = await xcrun(["list", "devices", "booted", "-j"]).catch((error: Error) => {
+    const said = error.message.replace(/^xcrun simctl list: /, "")
+    const fix = /licen[cs]e/i.test(said) ? "open Xcode once to accept its license"
+      : xcodeApp() ? "open Xcode once to finish its setup"
+      : "install Xcode, or select the one you have with `sudo xcode-select -s PATH/Xcode.app`"
+    simctlProblem = `simctl did not run (${said}): ${fix}`
     return ""
   })
   if (out) simctlProblem = undefined

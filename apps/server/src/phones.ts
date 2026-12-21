@@ -733,11 +733,13 @@ export class Phones {
    * The phones here by their --phone values (an Android phone only when it can be used), and what kept one out. A
    * paired iPhone away from this computer (no Bluetooth) is not counted beside a phone that can be used: else an
    * Android phone plugged in would be refused as one of several. Alone, it is the one meant, and says what it needs.
+   * One whose link dropped a moment ago (it locked) counts: a command waits for it (`linksBack`).
    */
   private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
     const { list: { devices, problems }, android } = await this.listed()
     const here = devices.filter((d) => d.platform !== "android" || d.state === "device")
-    const usable = here.filter((d) => !(d.platform === "iphone" && d.state === "not connected"))
+    const away = (d: DeviceInfo) => d.platform === "iphone" && d.state === "not connected" && !this.held.get(d.phone?.slice("iphone:".length) ?? "")?.watch.mayComeBack("bluetooth")
+    const usable = here.filter((d) => !away(d))
     const names = (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
     return { names, problems, android }
   }
