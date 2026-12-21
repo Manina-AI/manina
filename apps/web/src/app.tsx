@@ -231,6 +231,18 @@ export function SignInPanel({ signIn, onSignIn, onHide }: { signIn: SigningIn; o
   )
 }
 
+/** A text with its web addresses as links, such as the page to top up on when the credit ran out. */
+const linked = (text: string) =>
+  text.split(/(https?:\/\/\S*[^\s.,;:!?)])/).map((part, n) =>
+    n % 2 ? (
+      <a key={n} href={part} target="_blank" rel="noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  )
+
 /** The checks of an iPhone listed, for the rail. */
 const checksOf = (device: DeviceInfo, mac?: MacState) => (device.iphone ? iphoneChecks(device.iphone, mac) : undefined)
 
@@ -336,7 +348,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const goal = run?.goal ?? ended?.goal ?? view.lines[from]?.text
 
   return (
-    <div className="app" onKeyDown={(event) => {
+    <div className="app" tabIndex={-1} onKeyDown={(event) => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return
       // As in the terminal: Esc clears what is typed; with nothing typed, a first Esc asks and a second stops the task.
       const inCode = event.target !== box.current && Boolean(code.text) && event.target instanceof HTMLInputElement
@@ -461,7 +473,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                       <i className={"om " + ended.status} />
                       {endedWord(ended.status)} · {ended.steps} steps · {clock(ended.seconds)}
                     </span>
-                    {ended.text && <p>{ended.text}</p>}
+                    {ended.text && <p>{linked(ended.text)}</p>}
                     {ended.feedback && <Feedback key={ended.id} ask={ended.status === "done" ? FEEDBACK_ASK_DONE : FEEDBACK_ASK} send={(words) => session.sendFeedback(ended.id, words)} />}
                   </div>
                   <button className="btn" onClick={() => reuse(ended.goal)}>
@@ -527,7 +539,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
                   </span>
                   <span className="l">Held at step {String(run.steps + 1).padStart(2, "0")}</span>
                 </div>
-                <h2>{asking.question}</h2>
+                <h2 role="alert">{asking.question}</h2>
                 {asking.sent ? (
                   <p className="sub">Answering…</p>
                 ) : asking.code ? (

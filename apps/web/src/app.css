@@ -45,6 +45,8 @@ kbd { font: 500 10px/1 var(--mono); }
 .om.error::after { transform: rotate(-45deg); }
 
 .app { height: 100%; display: flex; flex-direction: column; }
+/* It takes the focus of a click on plain content, so Esc twice still stops the task; it draws no ring. */
+.app:focus, .app:focus-visible { outline: none; }
 .tb { height: 44px; flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--ink); padding: 0 16px 0 16px; user-select: none; }
 .wm { font-size: 15px; font-weight: 500; letter-spacing: -0.02em; }
 .tb-r { margin-left: auto; display: flex; align-items: center; gap: 10px; }
@@ -91,6 +93,7 @@ kbd { font: 500 10px/1 var(--mono); }
 .outcome p { margin-top: 3px; font-size: 15px; }
 .outcome .l { display: flex; align-items: center; gap: 8px; color: var(--ink); }
 .outcome .l.ok { color: var(--ok); } .outcome .l.stop { color: var(--stop); }
+.outcome a { color: inherit; }
 .outcome .link { font: inherit; color: inherit; text-decoration: underline; padding: 0; background: none; border: 0; cursor: pointer; }
 .fb { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .fb input { flex: 1 1 220px; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; font: inherit; font-size: 14px; background: transparent; color: var(--ink); }
@@ -182,6 +185,23 @@ kbd { font: 500 10px/1 var(--mono); }
 @container (max-width: 590px) { .ft .kv:not(.login) { display: none; } }
 @media (max-width: 1040px) { .body { grid-template-columns: 220px minmax(0, 1fr); } .scr { display: none; } }
 @media (prefers-reduced-motion: reduce) { .lamp.act { animation: none; } }
+/* A phone's width (a phone through `manina remote`, or a narrow window): one column, the lists above the task. */
+@media (max-width: 560px) {
+  .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .rail { max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .head, .block, .qb { padding-left: 16px; padding-right: 16px; }
+  .goal { font-size: 21px; }
+  .reads { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reads > div:nth-child(3) { border-left: 0; padding-left: 0; }
+  .reads > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .inp { gap: 8px; padding: 0 10px 0 16px; }
+  .inp .go kbd { display: none; }
+  #entry-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ft { flex-wrap: wrap; padding: 6px 16px; }
+  .connect .cs > span { overflow-wrap: anywhere; }
+  .outcome { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .outcome p { overflow-wrap: anywhere; }
+}
 
 /* nothing to talk to: one thing to do about it */
 .closed { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
