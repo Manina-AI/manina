@@ -430,7 +430,7 @@ To do, with two phones in hand:
 - [ ] Both on one Apple Account (each bonds with the Mac by itself).
 - [ ] `manina iphone pair` on the first phone while it works: nothing about it changes, and it is not turned away.
 - [ ] `manina iphone forget work`: **Manina work** leaves Screen Mirroring at once; then `pair third` with work still
-      in range: work's device is taken only when the picture is work's.
+      in range: work's device is checked against the picture before it is taken.
 - [ ] Both dragging or swiping at once: does one phone's traffic change how far the other's pointer goes (iOS
       accelerates by the pace of the reports)? Cut one phone's Bluetooth mid-drag: is a button left down after it
       comes back?
