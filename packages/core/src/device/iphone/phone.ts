@@ -209,6 +209,13 @@ const FAR_IN_A_ROW = 3
  */
 const FAST_FROM = 250
 const FAST_RATIO = 3.2
+/**
+ * A place this low (thousandths of the height) is at the bottom edge, and the pointer, not seen after the move to it,
+ * is lifted by LIFT (thousandths) and looked for again: a move that goes a little too far ends on the Home indicator,
+ * which takes the pointer into its own bar.
+ */
+const LIFT_FROM = 880
+const LIFT = 70
 
 /** Whether three numbers can be a pointer's travel: x0 within the width, and the width and height a screen's. */
 export function travelOk(t: readonly number[]): t is [number, number, number] {
@@ -1527,6 +1534,7 @@ export class IPhone implements Device {
     // than the travel says, and two left it off the place.
     const last = this.pc ? 2 : 3
     let sent: [number, number] | undefined
+    let lifted = false
     let was: [number, number] | undefined
     // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
     const frameMs = this.frameMs()
@@ -1608,6 +1616,16 @@ export class IPhone implements Device {
       // corrected from these.
       if (!settled && round < last) continue
       if (!seen && (!anywhere || round === last)) {
+        // At the bottom edge, once: on our test 13 Pro, a move to Safari's address bar went on to the Home indicator,
+        // the pointer was not seen there, and the click on the indicator did nothing (4 taps in 10 in a row; the run
+        // then took the bar for one under the page and scrolled). Lifted, it is seen again and corrected from there.
+        if (!lifted && y >= LIFT_FROM && round < last) {
+          lifted = true
+          logLine(`aim ${x},${y}: pointer not seen at the bottom edge, lifted to look again`)
+          await this.input(`move 0 ${-Math.round((LIFT * height) / 1000)} 10`)
+          ;[sent, was] = [undefined, undefined]
+          continue
+        }
         if (round < last) {
           this.aim.notFound++
           if (!elsewhere) this.aim.nowhere++
