@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the
+  next command checks for a fresh frame and can reconnect through Control Centre. If several receivers are
+  listed, Manina needs a live view to check which row to select or asks you to choose it yourself (#639).
+
 ## 0.2.40 · 2026-12-22
 
 - Saving an intent to the account (`manina run … --save NAME`, `manina intents add`) now waits 15 s and, when no

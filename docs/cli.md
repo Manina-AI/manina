@@ -127,6 +127,22 @@ and Manina confirms the pairing on the PC by itself.
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
+
+If the receiver exits, Manina starts it again. If mirroring stops while Bluetooth stays connected, the next
+command that needs the screen tries to reconnect. When the first command uses a calibrated phone, Manina opens
+Control Centre for a few seconds, finds Screen Mirroring and the receiver on the picture locally, and closes it.
+If that was the only receiver and still is, it can use the saved positions to choose it again. If the controls
+move or the phone is locked, you may have to unlock it and select the receiver yourself. Manina never enters a
+passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
+doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
+
+With several receivers the order on the iPhone can change even when the names stay the same. Choose the receiver
+yourself in that case. On a test phone with WebDriverAgent already running, you can set `MANINA_WDA_PORT_WORK`
+for `iphone:work` where the server starts (uppercase the phone name and replace hyphens with underscores).
+Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
+to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina
+aims once more and repeats the check. All input still uses Bluetooth. If verification fails, select the receiver yourself.
+
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.
 

@@ -207,7 +207,9 @@ task (a message sent from one, seen on the other), give both to one agent
   Cursor, Cline all ask before a new command or MCP tool). Approve, or allow `manina` as above. Cursor also asks
   once before it loads a new MCP server at all: until then the tools are missing.
 - **`signed out` or no credit**: run `manina login` yourself; the agent cannot. `run` and `find --tap` need the account.
-- **iPhone not connected over Bluetooth, or not mirroring**: only you can fix it on the phone (Control Centre →
+- **iPhone not connected over Bluetooth, or not mirroring**: with Bluetooth connected, Manina can try to restore
+  mirroring on the next command ([cli.md](cli.md#pairing-an-iphone)). If it cannot verify the receiver,
+  choose it again on the phone (Control Centre →
   Screen Mirroring → this computer; Settings → Bluetooth). `manina doctor` says which. The agent should stop and ask,
   not retry.
 - **Android: no phone, `unauthorized`**: plug it in and tap Allow on the phone's USB debugging prompt; `manina

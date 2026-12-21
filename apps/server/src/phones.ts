@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -90,6 +90,38 @@ export function notPaired(pair = "manina iphone pair"): string {
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
 function notMirroring(receiver: string): string {
   return `the iPhone is not mirroring: on the iPhone, open Control Centre > Screen Mirroring and choose “${receiver}” (the iPhone on the same Wi-Fi as ${THIS_COMPUTER}). Not listed there: \`manina doctor\` says why`
+}
+
+/**
+ * After Manina's tries to choose the receiver again failed `times` times in a row, the next is made this long after
+ * the last, in ms: 30 s, then twice as long each time, 10 minutes at most. It goes on trying at that pace for as long
+ * as the server runs; meanwhile a command says when the next try is.
+ */
+export const REMIRROR_FIRST_MS = 30_000
+export const REMIRROR_MOST_MS = 600_000
+export const remirrorAfter = (times: number): number => Math.min(REMIRROR_MOST_MS, REMIRROR_FIRST_MS * 2 ** Math.max(0, times - 1))
+
+/** What became of Manina's try to choose `receiver` again, and what the person can do; `wait`: seconds to the next try. */
+export function remirrorSaid(step: Exclude<Remirrored, { ok: true }>["step"], receiver: string, wait: number): string {
+  const again = `The next command can try again in ${wait} s`
+  switch (step) {
+    case "not_learned":
+      return `Choose “${receiver}” by hand. Manina can learn its position in Control Centre during a task while mirroring.`
+    case "receiver_unlisted":
+      return `Manina did not try it itself: ${THIS_COMPUTER}'s receiver “${receiver}” is not listed on the network now (\`manina doctor\` says why). ${again}`
+    case "list_changed":
+      return `Several receivers were listed. Choose “${receiver}” by hand because their order can change.`
+    case "unverified":
+      return `Manina could not verify the row for “${receiver}”. Choose it by hand. ${again}`
+    case "busy":
+      return `Manina could not try it itself: another command holds the phone`
+    case "not_chosen":
+      return `Manina opened Control Centre > Screen Mirroring and tapped “${receiver}” itself, and the iPhone did not choose it: the iPhone may be locked (ask the person to unlock it) or its Control Centre changed. ${again}`
+    case "not_let_in":
+      return `Manina chose “${receiver}” on the iPhone itself, and the receiver heard the iPhone but no mirroring started (the iPhone may show “Connecting…”: a firewall in the way, or a weak Wi-Fi). ${again}`
+    default:
+      return `Manina's try to choose it again failed. ${again}`
+  }
 }
 
 /**
@@ -184,6 +216,12 @@ export class IPhoneWatch {
   /** Short drops each link came back from since it came up. */
   private drops = { mirroring: 0, bluetooth: 0 }
   private seen = { mirroring: false, bluetooth: false }
+  /** A link that ended lost (down GONE_MS): when it went down, until it comes back. */
+  private lost: { [L in Link]?: number } = {}
+  /** How often Bluetooth came back after a drop since the server started. */
+  private reconnects = 0
+  /** Manina is choosing the receiver again (`Phones.mirrorBack`): mirroring that comes back meanwhile is its doing, and said by it. */
+  private remirroring = false
   private pairing?: number
   private facts: ToldFacts = {}
   private timer?: ReturnType<typeof setInterval>
@@ -264,6 +302,23 @@ export class IPhoneWatch {
     this.pairing = undefined
   }
 
+  /** Manina began or ended a try to choose the receiver again. */
+  recovering(on: boolean): void {
+    this.remirroring = on
+  }
+
+  /**
+   * A link back after it went down at `at`: said in the log, and in the usage stats unless Manina brought it back or it
+   * is Bluetooth back from a short drop (an idle phone's Bluetooth sleeps and links again often: those are `drops`).
+   */
+  private back(link: Link, at: number, name: string, short: boolean) {
+    const seconds = Math.round((this.now() - at) / 1000)
+    if (link === "bluetooth") this.reconnects++
+    logLine(`iphone:${name}: ${link} back after ${seconds} s${link === "bluetooth" ? ` (reconnect ${this.reconnects})` : ""}`)
+    if ((link === "mirroring" && this.remirroring) || (link === "bluetooth" && short)) return
+    stat("iphone_recovered", { link, way: "itself", result: "succeeded", failed_step: "none", seconds, attempt: 0, reconnects: this.reconnects })
+  }
+
   private ended(link: Link, at: number, how: { ended: "lost" | "server_stopped"; reason?: Missing; idle?: boolean }) {
     stat("iphone_disconnected", { link, lasted: span(at - this.up[link]!), drops: this.drops[link], ...how })
     this.up[link] = undefined
@@ -275,6 +330,7 @@ export class IPhoneWatch {
   private gone(link: Link) {
     const { at, reason, idle } = this.down[link]!
     this.ended(link, at, { ended: "lost", reason, idle })
+    this.lost[link] = at
   }
 
   check(): void {
@@ -287,8 +343,12 @@ export class IPhoneWatch {
         this.up[link] = now
         stat("iphone_connected", { link, first_since_start: !this.seen[link], while_pairing: this.pairing !== undefined })
         this.seen[link] = true
+        const lost = this.lost[link]
+        this.lost[link] = undefined
+        if (lost !== undefined) this.back(link, lost, s.name, false)
       } else if (on && this.down[link]) {
         // Back within GONE_MS: the same connection going on.
+        this.back(link, this.down[link]!.at, s.name, true)
         this.down[link] = undefined
         this.drops[link]++
       } else if (!on && since !== undefined) {
@@ -296,6 +356,7 @@ export class IPhoneWatch {
         if (!down) {
           const input = this.lastInput()
           this.down[link] = { at: now, reason: missing(s), idle: input === undefined || now - input >= IDLE_MS }
+          logLine(`iphone:${s.name}: ${link} dropped (${this.down[link]!.reason}${this.down[link]!.idle ? ", idle" : ""})`)
         } else if (now - down.at >= GONE_MS) this.gone(link)
       }
     }
@@ -398,6 +459,7 @@ export class Phones {
     const held = this.held.get(name)
     if (held?.phone !== phone) return
     this.held.delete(name)
+    this.remirrors.delete(name)
     held.watch.drop()
     await phone.stop()
   }
@@ -535,6 +597,7 @@ export class Phones {
     const held = this.held.get(from)
     if (held) {
       this.held.delete(from)
+      this.remirrors.delete(from)
       this.held.set(to, held)
       phone.gone = () => void this.release(to, phone)
     }
@@ -842,10 +905,77 @@ export class Phones {
       if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
       throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }
-    if (!status.mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
+    // The picture can return before the first command has closed Control Centre and released the phone.
+    if (status.mirroring && !this.remirrors.get(named)?.going && (this.holding?.(phone.id) || !phone.pictureIdle?.())) this.remirrors.delete(named)
+    // Not while it pairs (the person is choosing it), nor with another phone's picture here (that one has to choose its own).
+    else if (!status.pairingSeconds && !status.otherPicture) {
+      const back = await this.mirrorBack(named, phone)
+      if (back) throw new NotReadyError("not_mirroring", `${notMirroring(status.receiver)}. ${back.said}`, back.wait)
+    }
+    if (!phone.status().mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone
+  }
+
+  /** Manina's tries to choose each iPhone's receiver again, by name: failed in a row, when the last ended and where, and the one going on. */
+  private remirrors = new Map<string, { times: number; at: number; step?: Exclude<Remirrored, { ok: true }>["step"]; going?: Promise<Remirrored> }>()
+
+  /**
+   * An iPhone connected over Bluetooth and not mirroring: its receiver chosen again on the phone by Manina
+   * (`IPhone.mirrorBack`), holding the phone meanwhile. Commands that come while a try goes on wait for it; after a
+   * failed one, the next waits its turn (`remirrorAfter`) and commands meanwhile are told what failed and when the
+   * next try is. Undefined once it mirrors; else what to say and the seconds to the next try.
+   */
+  private async mirrorBack(name: string, phone: IPhone): Promise<{ said: string; wait: number } | undefined> {
+    const watch = this.held.get(name)?.watch
+    const state = this.remirrors.get(name) ?? { times: 0, at: 0 }
+    this.remirrors.set(name, state)
+    const left = state.at + remirrorAfter(state.times) - Date.now()
+    const receiver = phone.status().receiver
+    if (!state.going && state.times && left > 0 && state.step) return { said: remirrorSaid(state.step, receiver, Math.ceil(left / 1000)), wait: Math.ceil(left / 1000) }
+    state.going ??= (async (): Promise<Remirrored> => {
+      const started = Date.now()
+      watch?.recovering(true)
+      try {
+        if (!this.holdFor) return await phone.mirrorBack()
+        using _ = await this.holdFor({ id: phone.id })
+        return await phone.mirrorBack()
+      } catch (error) {
+        const busy = codeOf(error)?.code === "busy"
+        if (!busy) logLine(`iphone:${name}: choosing the receiver again failed: ${(error as Error).message}`)
+        return { ok: false, step: busy ? "busy" : "error", ms: Date.now() - started }
+      } finally {
+        if (watch) {
+          watch.check()
+          watch.recovering(false)
+        }
+      }
+    })().then((done) => {
+      state.going = undefined
+      const seconds = Math.round(done.ms / 1000)
+      if (done.ok) {
+        if (done.ms) logLine(`iphone:${name}: mirroring chosen again by Manina in ${(done.ms / 1000).toFixed(1)} s (try ${state.times + 1})`)
+        if (done.ms) stat("iphone_recovered", { link: "mirroring", way: "manina", result: "succeeded", failed_step: "none", seconds, attempt: state.times + 1 })
+        this.remirrors.delete(name)
+        return done
+      }
+      // Another command holding the phone is no failed try: nothing was done on the phone.
+      if (done.step === "busy") return done
+      state.times++
+      state.at = Date.now()
+      state.step = done.step
+      if (["not_chosen", "unverified"].includes(done.step)) phone.doubtWayBack()
+      const wait = Math.ceil(remirrorAfter(state.times) / 1000)
+      logLine(`iphone:${name}: mirroring not chosen again (${done.step}, try ${state.times}, ${seconds} s); next try in ${wait} s`)
+      // A phone whose way back was never read is not a try that failed: said once, not every command.
+      if (done.step !== "not_learned" || state.times === 1) stat("iphone_recovered", { link: "mirroring", way: "manina", result: "failed", failed_step: done.step, seconds, attempt: state.times })
+      return done
+    })
+    const done = await state.going
+    if (done.ok) return undefined
+    const wait = done.step === "busy" ? 2 : Math.ceil(remirrorAfter(state.times) / 1000)
+    return { said: remirrorSaid(done.step, receiver, wait), wait }
   }
 
   /** `keep`: the receivers of iPhones that mirror stay running for the next server (`IPhone.stop`). */
