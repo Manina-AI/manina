@@ -2,6 +2,118 @@
 
 ## Unreleased
 
+- With an Android phone and an iPhone connected, `manina run` and `manina find "…" --tap` (or `tap --text`) without
+  `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen` and the other direct
+  commands already were. Before, they went to the Android phone without a word. `/phone auto` in the page or the
+  session, and a schedule for any phone, still take the Android phone first (#591).
+
+- `manina run "GOAL" --save NAME` under a name already saved now replaces that intent, keeping its schedule and
+  whether it is on, and saves `--phone` as its phone. Before, it made a second intent of that name (after which
+  `manina intents run NAME` was refused) and dropped `--phone`. `manina intents run NAME` for an intent saved for any
+  phone is refused with several phones connected (`several phones: say which with --phone`) instead of taking the
+  Android phone (#601).
+
+- `manina logout PROVIDER` now puts an actor or planner that named that provider back to the default, and says so
+  (`unset` in `--json`). Before, a planner left on a provider signed out of made every `run` and `find --tap` fail
+  with "… is not connected" (#602).
+
+- Models of your own: a model that does not take pictures is refused as the actor (`model_misconfigured`, with the
+  `--vision` sign-in that fixes it) by the run, `find` and `manina model actor`, instead of being sent every step
+  without the screenshot. A rate limit or a server error from the provider is asked again twice, waiting as long as
+  the provider says (at most 30 s), and a run that still fails says the model is rate-limited in the provider's own
+  words, not "sign in again". With TypeSafe as the actor, `find --tap` taps only when the model is as sure as a run
+  requires (#600).
+
+- `manina find "Continue" --tap` and MCP `find_tap` with a bare name now check the name against the screen's text, as
+  "the Continue button" already was, so a row below the fold is reported as not on the screen instead of tapped
+  where the model guessed. Only a leading article or verb (the, a, tap, click, press…) is dropped from the
+  description. MCP `find_tap` also no longer reads the whole screen before each tap: one read fewer per target (#603).
+
+- Schedules: a schedule turned back on, or saved again with another time, waits for its next time. Before, it
+  counted from its last run, was already due, and ran within 30 s. A schedule turned off or deleted just before its
+  time is not run. A phone that is busy or not connected at a schedule's time is tried again every 3 minutes for up
+  to an hour, with one "Waiting for the phone" notification, instead of the run being skipped until the next time.
+  After the update, each schedule counts from when it is first seen, so nothing runs at once (#604).
+
+- The page of `manina web` works at a phone's width (through `manina remote`, or a window narrower than 560 px): one
+  column, with the phones, intents and recent tasks above the task, and the input box, the sign-in steps and the
+  confirm code no longer cut off. Esc twice stops a task after a click on the page too. When the credit runs out, the
+  top-up address is a link. A screen reader reads a task's question out when it appears (#607).
+
+- With two iPhones paired, the iPhone clicked on the page of `manina web` is now the one highlighted, the one the
+  task runs on and the one whose screen is shown. Before, the first was always highlighted, the next task was refused
+  for not saying which iPhone, and the picture failed (#587).
+
+- A page of `manina web` or the `manina` terminal left open now follows a task started elsewhere (by `manina run`,
+  an agent, a schedule or another tab) when it is the only one going. Before, it was seen only when the page opened,
+  and typing a goal got "busy". Reloading the page while a task asks a question no longer answers it "no": the
+  question waits 10 seconds for the page to come back (#608).
+
+- In `manina` (the session), the first Ctrl-C while a task runs now says `ctrl+c again leaves; the task goes on ·
+  esc twice stops it`, and leaving says `the task goes on: manina stop stops it`. An Android phone waiting on "Allow
+  USB debugging?" gets its own step instead of the iPhone pairing steps, and steps that opened by themselves close as
+  soon as any phone is ready (#596).
+
+- What a coding agent is told around a run: `manina run`'s usage and the phone skill say to give the shell call a
+  10-minute timeout or run it in the background, and that a run cut off by the shell goes on (`manina runs`, then
+  `manina history show latest`). A run that ends on a locked iPhone, an iOS alert only a finger answers, or lost
+  mirroring now says only the person can do this, instead of "go on through Manina's model". A run that reaches its
+  step limit says to decide from the screen rather than to run it again with a higher `--max-steps` (#595).
+
+- Commands say what really happened. `manina push` with `manina remote connect` is refused at once, saying to run it
+  on the computer the phone is attached to (before, an iPhone was driven for two minutes before failing). With
+  `--json`, the failures of `android status`, `remote setup`, `serve --restart` and `skydive send` print
+  `"status":"error"`, not `"ok"`. MCP `screen` refuses `picture` or `text` given as a string instead of ignoring it
+  (#579).
+
+- An agent session (`manina mcp`) left open through two `manina update`s no longer fails on every tool once the
+  server has stopped: the server is started through the install's `manina`, which runs the version in use (#576).
+
+- `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
+  at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
+  `GET /runs` and `GET /iphones` leave them out. With several phones allowed and none named, the server asks which.
+  Such a token can no longer read the history, send feedback, pair, rename or forget iPhones, or stop the server. A
+  token with no list, and the local token, work as before (#583, #594).
+
+- When security software or Task Manager ends a helper, the server stays up. Before, a radio helper that could not
+  be started again ended the server and every phone with it; now the radio status says the helper is missing and to
+  reinstall. A video helper that ended is started again on the next look, so `manina screen` on an iPhone works again
+  without `manina serve --restart`, and an Android phone looks through screencap meanwhile (#593).
+
+- Windows: after `manina update` while an iPhone mirrors, the old receiver is ended instead of a second "Manina"
+  being started beside it, which dropped the mirroring 30 s later. Starting a receiver no longer pauses the other
+  phones' commands for about a second (#590).
+
+- A run no longer waits for the screen to settle after a CHECK or a new plan, where nothing was done on the phone:
+  0.5-0.7 s less per such step (#588).
+
+- Once an app is open, the actor is asked while the planner checks what the app holds, instead of after: about a
+  second less in a run that opens an app. When the check writes a new plan, the actor is asked again for it, one
+  extra call (#589).
+
+- A tap that changed nothing now watches for the screen to start changing instead of sleeping 0.7 s first, so a page
+  that opens late is read up to 0.7 s sooner. A swipe whose page came to rest no longer takes another picture to look
+  for a playing video: 0.3 s less (#592).
+
+- Fewer wasted model calls per step: on a page with a banner that keeps sliding, once a picture moved after an early
+  settle, the rest of the run waits for the whole settle instead of throwing away the answer about every other step.
+  A plain flow `tap` asks `/find` once instead of twice (#578).
+
+- Android: Enter, Backspace and the App Switcher go over the video stream when it is up, as Back and Home already
+  did, instead of through `adb shell input keyevent`, about a second each on an older phone (#582).
+
+- On the Skydive page with an Android phone, Start (and `manina run` or `manina tap` typed meanwhile) is no longer
+  refused as busy because the preview was looking at the phone at that moment (#586).
+
+- Skydive: Stop, Esc or `manina skydive stop` while Skydive pauses (`sleep` up to 10 s, `wait` up to 8 s) ends the
+  session at once, instead of keeping the phone until the pause is over (#580).
+
+- Skydive: a voice session left open ends after 5 minutes in which Skydive did nothing, with a notice, and lets the
+  phone go. Stop while "Connecting to ChatGPT…" stops at once. In a task, something a phone cannot take (two lines of
+  text, a command Manina has no way to do) is left out with a notice and the task goes on, instead of ending
+  `failed`. Reaching `--most N` says "Stopped after N actions, the most allowed." Without a sign-in, the page shows
+  the server's message, which names `manina login openai-codex` (#611).
+
 - A run that ends because the iPhone is locked, or on an iOS alert only a finger can answer, now ends `needs` with
   failure code `person_only` (before: `needs_person`, the code of a run that is lost or keeps trying the same thing),
   so an agent can tell from the code alone to wait for the person.
@@ -12,7 +124,7 @@
 - `manina type` on an iPhone reads the screen once before the keys, not twice: the keyboard's language is taken from
   the picture the field's focus was just seen on.
 
-- A tap near the bottom edge whose page opens a moment late (on our test Mi Note, Settings > Wallpaper) is no longer
+- A tap near the bottom edge whose page opens a moment late (on a test phone, Settings > Wallpaper) is no longer
   taken for one that changed nothing: a tap that left the screen as it was gets one more look about a second later,
   and the page is not scrolled up when the model says done on a screen that has changed since. Before, such a run
   made one extra scroll on the page it had already reached.
