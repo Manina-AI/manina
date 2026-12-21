@@ -407,9 +407,10 @@ runs on two phones go at once and two on one phone do not.
 - **The name is local.** `manina runs` and `manina history` show `iphone:NAME` when there are several; the record
   synced to the account has no phone at all, the usage stats have only the kind of phone, and what a model is told
   of a run says the model of phone, not its name.
-- **The web page** shows one iPhone: `/iphone/screen` without a name is refused with several (409, `several_phones`),
-  not said to be missing. It still needs a choice of iPhone (`?phone=iphone:NAME` on `/iphone/screen`, the phone
-  for a run), the list from `/iphones`, and the name on each run.
+- **The web page** lists each iPhone by its --phone value (`iphone:NAME` when there are several): the one clicked is
+  the phone for the next task, and its screen is the one shown (`/iphone/screen?phone=iphone:NAME`). Without a name,
+  `/iphone/screen` is refused with several (409, `several_phones`), not said to be missing. A run does not yet say
+  on the page which iPhone it is on.
 - **`--phone iphone:any`**, for a run only: `Phones.anyIphones` offers the paired iPhones in the order they were
   added (connected and mirroring, or why not), and `Runs.holdAny` takes the first one nothing holds, holding it in
   the same step it sees it free, so two runs asking at once get two phones. None free: refused with what each is

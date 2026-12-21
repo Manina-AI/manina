@@ -6,9 +6,9 @@
 // Colour is a signal and nothing else: orange while Manina acts, yellow when it is the person's turn, green for
 // ready and done, red for stop and for what broke.
 
-import { androidStep, clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
+import { androidStep, clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, specOf, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
 import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
 
 const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", asking: "Your turn" }
@@ -261,7 +261,7 @@ export function Closed({ connecting = false }: { connecting?: boolean }) {
   )
 }
 
-export function App({ session, api, version, frame }: { session: Session; api: Api; version: string; frame: () => Promise<string | undefined> }) {
+export function App({ session, api, version, frame }: { session: Session; api: Api; version: string; frame: (path?: string) => Promise<string | undefined> }) {
   const view = useSyncExternalStore(session.subscribe, session.snapshot)
   const [input, setInput] = useState(empty)
   const [code, setCode] = useState(empty)
@@ -301,7 +301,7 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   // under the pointer is refused like a line typed before it.
   const say = (line: string) => void session.submit(line)
   const pick = (device: DeviceInfo) => {
-    const spec = device.platform === "iphone" ? "iphone" : `${device.platform}:${device.id}`
+    const spec = specOf(device)
     setPicked(spec)
     say(`/phone ${spec}`)
   }
@@ -316,13 +316,16 @@ export function App({ session, api, version, frame }: { session: Session; api: A
   const devices = view.devices?.devices ?? []
   const ready = devices.filter((d) => d.state === "device")
   // The phone a task would use: the one picked here, else the server's own choice (an Android phone, else the iPhone).
-  const chosen = devices.find((d) => picked === (d.platform === "iphone" ? "iphone" : `${d.platform}:${d.id}`)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
+  const chosen = devices.find((d) => picked === specOf(d)) ?? ready.find((d) => d.platform === "android") ?? ready.find((d) => d.platform === "iphone")
   const taskPhone = run?.phone || ended?.phone
   const phone = taskPhone ? phoneLabel(taskPhone) : phoneLabel(chosen?.name, chosen?.platform)
-  const iphone = ready.find((d) => d.platform === "iphone")
+  // The iPhone whose picture is shown: the one picked, when it is ready, else the first ready one.
+  const iphone = chosen?.platform === "iphone" && chosen.state === "device" ? chosen : ready.find((d) => d.platform === "iphone")
+  const iphoneSpec = iphone ? specOf(iphone) : "iphone"
+  const look = useCallback(() => frame("/iphone/screen?phone=" + encodeURIComponent(iphoneSpec)), [frame, iphoneSpec])
   // The picture is the iPhone's: shown for a task that runs there, and at rest when the iPhone is the phone in use.
   const pictured = Boolean(iphone) && (run ? run.phone.startsWith("iPhone") : ended ? ended.phone.startsWith("iPhone") : chosen === iphone)
-  const picture = useFrame(frame, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? ""))
+  const picture = useFrame(look, pictured, Boolean(run), (run?.id ?? "") + (ended?.status ?? ""))
   const state = run ? (asking ? "wait" : "act") : ended ? { done: "ok", needs: "wait", error: "stop", stopped: "off", max_steps: "act" }[ended.status] : "off"
   const word = run ? DOING[run.phase] : ended ? endedWord(ended.status) : "At rest"
   const plan = planRows(run?.plan || ended?.plan || "")
