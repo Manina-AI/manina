@@ -113,14 +113,6 @@ export function litAround(before: Gray, after: Gray, x: number, y: number, disc?
   return box.left <= x && x <= box.right && box.top <= y && y <= box.bottom ? box : undefined
 }
 
-/** Whether two screens differ by more than the pointer and the clock: thumbnails of 90 x 195. */
-export function differs(before: Gray, after: Gray): boolean {
-  if (before.data.length !== after.data.length) return true
-  let moved = 0
-  for (let i = 0; i < before.data.length; i++) if (Math.abs(before.data[i]! - after.data[i]!) > 24) moved++
-  return moved > 60
-}
-
 /**
  * The share of a thumbnail's pixels (0 to 1) that differ between two screens: 1 when their sizes differ. Going home
  * or back changes 13% to 90% of it; the pointer, the clock and the AssistiveTouch button lighting up about 1%.
