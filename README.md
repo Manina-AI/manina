@@ -210,6 +210,9 @@ manina skill install      # for Claude Code and Codex; `manina skill install cla
 
 Then start a new Claude Code or Codex session and ask, “Open Settings on my iPhone and tell me the iOS version.”
 
+Codex runs commands in a sandbox without network, and `manina` talks to its local server: add
+`network_access = true` under `[sandbox_workspace_write]` in `~/.codex/config.toml`, or use the MCP server below.
+
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
 
 In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
@@ -234,11 +237,19 @@ On Claude Code 2.1.275 or later, one line does both: `/plugin install manina --m
 <summary>Or add it as an MCP server (Claude Code, Codex, Cursor and others)</summary>
 
 `manina mcp` gives the same commands as MCP tools, Manina's model first: `run` a task, `find_tap` a thing described
-in words, read the `screen` as text, then type, swipe, back, home, wait, put a file on the phone and list the phones. Use it or the skill, not both.
+in words, read the `screen` as text, then type, swipe, back, home, wait, put a file on the phone and list the phones. Use it or the skill; both together work but say the same twice.
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
-codex mcp add manina -- manina mcp       # Codex
+```
+
+Codex, in `~/.codex/config.toml` (a run takes minutes, and Codex stops waiting for a tool after 60 s by default):
+
+```toml
+[mcp_servers.manina]
+command = "manina"
+args = ["mcp"]
+tool_timeout_sec = 600
 ```
 
 Cursor: [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D), or in `.cursor/mcp.json`; other clients take the same JSON:

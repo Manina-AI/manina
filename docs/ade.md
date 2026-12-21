@@ -83,8 +83,9 @@ tool_timeout_sec = 600
 network_access = true
 ```
 
-`codex mcp add manina -- manina mcp` adds the same server without the timeout. Codex reads `AGENTS.md`; to make it
-reach for the phone in one repository, add a line there:
+`codex mcp add manina -- manina mcp` adds the same server without the timeout (it has no flag for it): add
+`tool_timeout_sec = 600` under `[mcp_servers.manina]` after it, or a run is cut off at 60 s. Codex reads `AGENTS.md`;
+to make it reach for the phone in one repository, add a line there:
 
 ```markdown
 ## Phone
@@ -128,18 +129,19 @@ Example task: *"Open the Notes app on my phone and read me the title of the newe
 
 Both take the MCP server in a JSON file; give it a longer timeout, as a run takes minutes.
 
-Cline: in the Cline panel, **MCP Servers → Configure → Configure MCP Servers**, or from the Cline CLI
-`cline mcp add manina --yes -- manina mcp`:
+Cline: in the Cline panel, **MCP Servers → Configure → Configure MCP Servers**, with `timeout` in seconds (60 by
+default, at most 3600):
 
 ```json
 {
   "mcpServers": {
-    "manina": { "command": "manina", "args": ["mcp"], "disabled": false, "autoApprove": [] }
+    "manina": { "command": "manina", "args": ["mcp"], "timeout": 600, "disabled": false, "autoApprove": [] }
   }
 }
 ```
 
-Set the server's request timeout in the same MCP settings. Cline's skills live in `.cline/skills/` or
+The Cline CLI's `cline mcp add manina --yes -- manina mcp` adds it without the timeout: add `"timeout": 600` to its
+entry in the same settings file after it. Cline's skills live in `.cline/skills/` or
 `~/.cline/skills/`: `manina skill install --to ~/.cline/skills`.
 
 Roo Code: `.roo/mcp.json` in the project, or its global MCP settings, with `timeout` in seconds (1 to 3600, 60 by
@@ -160,12 +162,15 @@ Example task: *"Use the manina tools: on my phone, turn on Wi-Fi in Settings and
 
 Orca and Conductor run Claude Code, Codex and other agents, each in its own git worktree. Set the phone up for the
 agent underneath, as in its section above: the plugin or skill and MCP server for Claude Code, `config.toml` for
-Codex. Or once for every agent in the workbench:
+Codex.
 
-- Orca: **Settings → MCP servers → Custom server**, paste `claude mcp add manina -- manina mcp`. Leave **Advanced →
-  Share one process across agents** off: with one shared process, agents share the phone the server last used.
-- Conductor: add the server in Conductor's MCP settings, which work with every agent; Claude Code and Codex
-  sessions also load their own MCP configuration.
+- Orca: the agent's own configuration, or once for every agent in **Settings → MCP servers → Custom server**:
+  paste `claude mcp add manina -- manina mcp`. Codex agents still need the `[mcp_servers.manina]` entry with
+  `tool_timeout_sec = 600` in `~/.codex/config.toml`, or a run is cut off at 60 s. Leave **Advanced → Share one
+  process across agents** off: with one shared process, agents share the phone the server last used.
+- Conductor: in each agent's own configuration (`claude mcp add -s user manina -- manina mcp`, Codex's
+  `config.toml` above with the timeout). Conductor's own MCP settings take servers over HTTP only, and
+  `manina mcp` is a command on stdin and stdout.
 
 The phone is the one thing the worktrees do not copy. **One phone is driven by one agent at a time**:
 
@@ -201,7 +206,7 @@ task (a message sent from one, seen on the other), give both to one agent
   terminal that runs `manina run`. Cancelling an MCP call in the ADE does not stop the run on the phone: call
   `stop`. Steps already done stay done.
 - **MCP tool call timed out while the phone kept going**: raise the ADE's tool timeout (Codex `tool_timeout_sec`,
-  Roo `timeout`, Cline's request timeout). The run goes on; `manina runs` shows it.
+  Roo and Cline `timeout`). The run goes on; `manina runs` shows it.
 - **The server does not start in the ADE**: the ADE could not find `manina` on its PATH (common for desktop apps
   started from the Dock). Put the full path from `which manina` in `command`.
 

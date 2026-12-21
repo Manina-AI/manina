@@ -24,13 +24,7 @@ claude mcp add manina -- manina mcp              # this project
 claude mcp add -s user manina -- manina mcp      # every project
 ```
 
-Codex:
-
-```sh
-codex mcp add manina -- manina mcp
-```
-
-or in `~/.codex/config.toml`:
+Codex, in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.manina]
@@ -38,6 +32,9 @@ command = "manina"
 args = ["mcp"]
 tool_timeout_sec = 600   # a run can take minutes; Codex stops waiting after 60 s by default
 ```
+
+`codex mcp add manina -- manina mcp` adds the same server without the timeout (it has no flag for it): add
+`tool_timeout_sec = 600` under `[mcp_servers.manina]` after it, or a run is cut off at 60 s.
 
 Hermes Agent, as a plugin with the MCP server and the [skill](agents.md) together
 ([integrations/hermes](../integrations/hermes/README.md)):
