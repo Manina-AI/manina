@@ -202,8 +202,14 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   }
   /** A tap on `what`, looking for it up to 3 times: whether it was tapped, or why it was not made. */
   const tapOn = async (what: string, optional?: boolean): Promise<boolean | string> => {
+    // Nothing to weigh before the tap: one look that taps only when it is on the screen.
+    const plain = !optional && (inside > 0 || !finalTargets.length)
     for (let n = 1; n <= LOOK.times; n++) {
       if (n > 1) await phone.sleep(LOOK.apartMs)
+      if (plain) {
+        if ((await phone.find(what, true)).tapped) return true
+        continue
+      }
       const hit = await phone.find(what, false)
       // An optional tap is made only when the model is sure: else the nearest look-alike would be tapped.
       if (!hit.on_screen || (optional && hit.present_prob < SURE)) continue
@@ -283,7 +289,7 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     if (!st.home) return record("start", opened.status === "done", opened.status === "done" ? `${st.app} open` : `${st.app} did not open (${opened.status})`)
     if (await look(st.home, LOOK.times, true)) return record("start", true, `${st.app} open`)
     // The app was left elsewhere (or did not open): one try to get there, else nothing more is done.
-    const back = await phone.run({ goal: `In ${st.app}, go back to ${st.home}`, maxSteps: 8 })
+    await phone.run({ goal: `In ${st.app}, go back to ${st.home}`, maxSteps: 8 })
     if (await look(st.home, LOOK.times, true)) return record("start", true, `${st.app} open, back at ${st.home}`)
     record("start", false, `${st.home} not seen in ${st.app}: nothing else was done`)
   }

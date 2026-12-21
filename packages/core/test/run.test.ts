@@ -1625,6 +1625,8 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   process.env.MANINA_EARLY_SETTLE = "1"
   const result = await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 }).finally(() => delete process.env.MANINA_EARLY_SETTLE)
   expect(did).toEqual(["tap 100 800", "tap 200 600"])
-  expect(early).toEqual([true, false, true])
+  // Once a picture moved, the run waits the whole time after every action: a page that keeps moving (a banner) would
+  // have each answer thrown away.
+  expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
 })

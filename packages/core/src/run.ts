@@ -959,7 +959,7 @@ class Loop {
   private free = 0
   /** The step's picture was taken as soon as the screen stood still after a change (`settle`, early). */
   private earlyShot = false
-  /** Such a picture was found moved before its answer was acted on: the next settle waits the whole time. */
+  /** Such a picture was found moved before its answer was acted on (a sliding banner): from then on every settle waits the whole time. */
   private lateMove = false
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
   private story: string[] = []
@@ -1250,12 +1250,12 @@ class Loop {
           const lines = planLines(tap.shown.plan)
           keypad = keypadKey(lines[tap.at] ?? "") && keypadKey(lines[ahead.next] ?? "")
         }
-        // Taken as settled as soon as the screen changed and stood still: not again right after such a picture moved.
+        // Taken as settled as soon as the screen changed and stood still: not again in this run once such a picture
+        // moved (a page that keeps moving would have each answer thrown away).
         // On by default on Android (measured on our test Mi Note); on an iPhone only with MANINA_EARLY_SETTLE=1 until
         // it is measured there.
         const asked = process.env.MANINA_EARLY_SETTLE
         const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
-        this.lateMove = false
         const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : SETTLE_MS
         this.earlyShot = (await this.device.settle(most, this.o.signal, keypad, early)) === true
       } else await Bun.sleep(SETTLE_MS)
