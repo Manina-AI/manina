@@ -41,6 +41,8 @@ the file of its picture, so you need no `manina screen` after them, and never ne
    Screen). Put the end state in the goal. Read [references/runs.md](references/runs.md) before a first run.
    - Start the run with `Open Settings` (just the app name), even if the icon is out of sight. Let Manina find it.
    - Focus the field in a separate step. Write exactly `type "TEXT"` on its own line, e.g. `type "测试 manina"`.
+   - Before the first run of a session, look once with `manina screen --text`: a passcode pad or a black screen
+     means the phone is locked. Stop and ask the person to unlock it.
 2. **Hand the steps to Manina**:
 
    ```sh
@@ -51,6 +53,10 @@ the file of its picture, so you need no `manina screen` after them, and never ne
    Tap About
    EOF
    ```
+
+   A run can take minutes, longer than a shell call's default limit (Claude Code cuts one at 2 minutes). Give the
+   call a 10-minute timeout (Claude Code: `timeout: 600000`) or run it in the background. Cut off, the run goes on
+   and holds the phone: `manina runs` shows it while it goes, `manina history show latest` how it ended.
 
    Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
    run; carry values from one run to the next yourself. A long task is several milestone runs (open the app and

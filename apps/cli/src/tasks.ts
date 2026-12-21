@@ -313,6 +313,17 @@ export async function stopCommand(api: Connection, out: Output, args: string[]):
 /** What a command-line run that ended short says to do next. */
 export const GO_ON = 'Go on through Manina\'s model: `manina run` again with steps from the screen below, or `manina find "WHAT" --tap` for one tap. Ask the person first for what only they may do.'
 
+/** What a run that ended on what only the person can do says instead of GO_ON: another run would only be billed. */
+export const PERSON_ONLY = "Only the person can do this, on the phone: tell them what the screen below shows and wait for them before going on."
+
+/**
+ * Whether a run ended on what only the person can do: the iPhone locked, an iOS alert a finger must answer (both
+ * end "…then give the task again", packages/core/src/run.ts), or the phone's screen no longer mirrored here.
+ */
+export function onlyPerson(result: { failure?: string; text?: string }): boolean {
+  return result.failure === "mirroring_lost" || (result.failure === "needs_person" && /then give the task again/.test(result.text ?? ""))
+}
+
 /** How a followed run ended; `chosen` (iphone:any, or one of several iPhones): the --phone value of the iPhone it ran on. */
 export type Followed = RunResult & { chosen?: string }
 
@@ -320,7 +331,7 @@ export type Followed = RunResult & { chosen?: string }
 export function report(out: Output, result: Followed, screen?: Seen): number {
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
-  const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + GO_ON : ""
+  const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + (onlyPerson(result) ? PERSON_ONLY : GO_ON) : ""
   const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
   if (screen) result = { ...result, ...screen } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1

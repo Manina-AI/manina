@@ -61,7 +61,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   android setup                    adb not installed: download Google's platform-tools (adb) for Manina, then the phone's steps
   android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
   android connect | disconnect     connect HOST:PORT over Wi-Fi, or disconnect [HOST:PORT]
-  run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
+  run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them. It can
+                                   take minutes: give the shell call 10 minutes, or run it in the background (cut off,
+                                   it goes on: manina runs, then manina history show latest)
       --steps FILE|-                 your own steps, one action per line (- reads stdin)
                                      focus a field first, then a line like type "hello", type hello or 输入 你好
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the Android phone, else the

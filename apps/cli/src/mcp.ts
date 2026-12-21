@@ -7,7 +7,7 @@ import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
-import { runFailure } from "./tasks.ts"
+import { onlyPerson, runFailure } from "./tasks.ts"
 import { updateHint } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
@@ -348,7 +348,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const seenOnTheWay = passed ? await passed.stop() : ""
     const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
     const ok = code === 0 && out.error === undefined
-    const result = tool.name === "run" ? (out.data as { status?: string; failure?: string } | undefined) : undefined
+    const result = tool.name === "run" ? (out.data as { status?: string; failure?: string; text?: string } | undefined) : undefined
     const status = result?.status
     // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
     const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code), out.error ?? out.text)
@@ -362,7 +362,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     // A run that ended short is gone on through the model too, not with taps at x, y.
-    const onward = short && !stop ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
+    const onward = short && !stop && result && onlyPerson(result) ? "\n\nOnly the person can do this, on the phone: tell them what the screen shows and wait for them before calling run or find_tap again." : short && !stop ? `\n\nTo go on through Manina's model: run again with steps from the screen now (mode: auto when the goal itself names what it left, e.g. clearing a calculator or sending the message asked for), or find_tap for one tap. Ask the person first for what only they may do (see the instructions).` : ""
     if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + stop + after)
     if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + stop + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
