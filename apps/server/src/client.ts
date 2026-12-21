@@ -27,14 +27,13 @@ export function serveCommand(schedules = false): string[] {
   return existsSync(process.execPath) ? command : serviceProgram(command)
 }
 
-/** The running server of this version, if there is one: one of this version from before several iPhones is not. */
-async function current(): Promise<ServerInfo | undefined> {
-  const info = await alive(readServerInfo())
-  return info?.version === VERSION && (await health(info))?.iphones ? info : undefined
-}
+/** A server that answered just now, with what it said at /health: not asked again in the same step. */
+type Answered = ServerInfo & { health: Health }
 
-function health(info: ServerInfo): Promise<Health | undefined> {
-  return new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000)).catch(() => undefined)
+/** The running server of this version, if there is one: one of this version from before several iPhones is not. */
+async function current(): Promise<Answered | undefined> {
+  const info = await alive(readServerInfo())
+  return info?.version === VERSION && info.health.iphones ? info : undefined
 }
 
 /**
@@ -51,7 +50,7 @@ async function findLocal(way?: Way): Promise<Connection> {
   const now = await current()
   if (now) return new Connection(endpoint(now), statsHeaders(way))
   const info = await alone(start)
-  const said = await health(info)
+  const said = info.health
   if (info.version === VERSION && said?.iphones) return new Connection(endpoint(info), statsHeaders(way))
   // One of another version, or of this one from before several iPhones, kept while its task goes on; a newer one, kept.
   const note =
@@ -74,8 +73,8 @@ export async function connect(way?: Way): Promise<Connection> {
 }
 
 /** Whether the server says a task is going on in it; a server that does not say has none. */
-async function busy(info: ServerInfo): Promise<boolean> {
-  return Boolean((await health(info))?.tasks)
+function busy(info: Answered): boolean {
+  return Boolean(info.health.tasks)
 }
 
 /**
@@ -126,11 +125,11 @@ async function alone<T>(work: () => Promise<T>): Promise<T> {
  * What the old one did in the background goes on: one that ran schedules is started with them, by the installed
  * service when it was the service's (it ended cleanly, so the service would not start it again before the next login).
  */
-async function start(): Promise<ServerInfo> {
+async function start(): Promise<Answered> {
   let info = await current() // another client may have started it while this one waited
   if (info) return info
   const old = await alive(readServerInfo())
-  if (old && (newer(old) || taskGives(old) || (await busy(old)))) return old
+  if (old && (newer(old) || taskGives(old) || busy(old))) return old
   // Another version (`manina update`): an iPhone that mirrors goes on mirroring when the receiver did not change.
   return replace(old, true)
 }
@@ -140,7 +139,7 @@ async function start(): Promise<ServerInfo> {
  * schedules is started with them, by the installed service when it was the service's (it ended cleanly, so the
  * service would not start it again before the next login). `keep`: see `stopServer`.
  */
-async function replace(old: ServerInfo | undefined, keep = false): Promise<ServerInfo> {
+async function replace(old: ServerInfo | undefined, keep = false): Promise<Answered> {
   const service = old?.schedules && servicePid() === old.pid
   // A Windows scheduled task that keeps the server is started (or waited for) in place of a server of this command's
   // own: that one would run next to the task's, and the two would fight for the Bluetooth radio.
@@ -159,17 +158,18 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
     const out = openSync(log, "a", 0o600)
     Bun.spawn(serveCommand(old?.schedules), { stdio: ["ignore", out, out], detached: true, windowsHide: true }).unref()
   }
-  // A task's server can take longer: the task starts a shell that starts it.
-  let info: ServerInfo | undefined
-  for (let i = 0; i < (task ? 600 : 100); i++) {
-    await Bun.sleep(100)
+  // A task's server can take longer: the task starts a shell that starts it. Ours is looked for every 20 ms: until it
+  // has written server.json, a look is a read of a missing file, not a request.
+  let info: Answered | undefined
+  for (const until = Date.now() + (task ? 60_000 : 10_000); Date.now() < until; ) {
+    await Bun.sleep(task ? 100 : 20)
     if ((info = await current())) {
       if (task) rmSync(taskNote(), { force: true })
       return info
     }
     // The task's server, of the version the task runs: noted (`taskGives`), and used.
     const started = task && (await alive(readServerInfo()))
-    if (started && started.pid !== old?.pid && (await health(started))) {
+    if (started && started.pid !== old?.pid) {
       writePrivate(taskNote(), JSON.stringify({ client: VERSION, task: task.name, server: started.version }))
       return started
     }

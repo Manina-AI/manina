@@ -187,7 +187,8 @@ one entry as on a Mac. The picture is read at twice its size, which reads a mirr
 
 `ocr` for one picture after another in one process. Starting a process and Windows' OCR for each picture takes
 about half the time of a read. On macOS this keeps Vision warm with the same recognition settings.
-The server starts it at its first read and keeps it running (`ocr` in `view.ts`).
+The server starts it as it starts, with a blank picture read so the first `find` does not wait for it, and keeps it
+running (`ocr` and `warmTextReader` in `view.ts`).
 A cancelled read returns immediately. Its reply is discarded, but its deadline still applies. A read that takes
 over 30 seconds stops the helper, and the next read starts another. One that ended before it answered
 (a helper built before this command) is not started again: each picture is read by `ocr` as before.

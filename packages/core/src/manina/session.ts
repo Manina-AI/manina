@@ -25,6 +25,8 @@ export class Session {
   private idToken = ""
   private expires = 0
   private switchTried = false
+  /** The token taken from the saved sign-in, kept there by a server or command before this one (`refused`). */
+  private saved = ""
 
   constructor(private account: AccountCredential, private persist = true) {}
 
@@ -34,6 +36,7 @@ export class Session {
     const session = new Session(account, false)
     const token = await session.fresh(signal, true)
     signal.throwIfAborted()
+    session.account = { ...session.account, access: token, expires: session.expires }
     saveCredential("manina", session.account)
     session.persist = true
     issued.set(session.key(), { token, expires: session.expires })
@@ -71,6 +74,8 @@ export class Session {
     const key = this.key()
     const known = issued.get(key)
     if (!this.idToken && known && this.persist) [this.idToken, this.expires] = [known.token, known.expires]
+    // A server started again (idled out, restarted, updated) has the last one's token, good for up to an hour.
+    if (!this.idToken && this.account.access && this.persist) [this.idToken, this.expires, this.saved] = [this.account.access, this.account.expires, this.account.access]
     if (this.idToken && this.expires - Date.now() > 5 * 60_000) return this.idToken
     const token = await this.fresh(signal).catch((error) => {
       if (error instanceof SignedOutError) issued.delete(key)
@@ -78,7 +83,31 @@ export class Session {
     })
     // Under the sign-in as it is now: a Firebase refresh may hand over a new refresh token, saved for the next Session.
     if (this.persist) issued.set(this.key(), { token, expires: this.expires })
+    this.keep()
     return token
+  }
+
+  /**
+   * The API refused `token`. One kept from before this process is let go, on disk too, and true is said: the caller
+   * renews it (`token`) and asks once more (so does a call that was sent with it at the same time). Any other is
+   * refused as before.
+   */
+  refused(token: string): boolean {
+    if (!token || token !== this.saved) return false
+    if (this.idToken === token) {
+      ;[this.idToken, this.expires] = ["", 0]
+      this.keep()
+    }
+    return true
+  }
+
+  /** The token kept with the saved sign-in (auth.json, 0600) for the next server or command, while that sign-in is still this one. */
+  private keep() {
+    this.account = { ...this.account, access: this.idToken, expires: this.expires }
+    if (!this.persist) return
+    const saved = savedAccount()
+    if (saved?.refresh !== this.account.refresh || saved.env?.api !== this.account.env.api) return
+    if (saved.access !== this.idToken) saveCredential("manina", { ...saved, access: this.idToken, expires: this.expires })
   }
 
   /**

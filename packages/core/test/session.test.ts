@@ -2,8 +2,9 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { account } from "../src/auth.ts"
+import { account, saveCredential } from "../src/auth.ts"
 import { unreachable } from "../src/failure.ts"
+import { Client } from "../src/manina/client.ts"
 import { login, Session, SignedOutError } from "../src/manina/session.ts"
 
 const configBefore = process.env.MANINA_CONFIG_DIR
@@ -116,7 +117,8 @@ test("if the switch is refused, the Google sign-in keeps working and is tried ag
     expect(await session.token()).toBe("id-1")
     expect(account()?.tokenKind).toBeUndefined()
     migrateAnswer = 200
-    const again = new Session({ ...account()!, env: { ...env, api: "http://retry.test" } })
+    // Its token run out: the next renewal.
+    const again = new Session({ ...account()!, expires: 0, env: { ...env, api: "http://retry.test" } })
     expect(await again.token()).toBe("access-migrated")
     expect(account()?.tokenKind).toBe("manina")
   } finally {
@@ -180,6 +182,23 @@ test("each command's Session takes the access token the last one got: one refres
   expect(await new Session({ ...credential, env: { ...env, api: "http://apart.test" } }, false).token()).toBe("access-1")
   expect(await new Session({ ...credential, env: { ...env, api: "http://apart.test" } }, false).token()).toBe("access-1")
   expect(refreshes.length - before).toBe(4)
+})
+
+test("a server started again uses the token the last one kept; one the API no longer takes is renewed and the call goes through", async () => {
+  const api = Bun.serve({ port: 0, fetch: (req) => (req.headers.get("authorization") === "Bearer access-1" ? Response.json({ credits: 1 }) : new Response("no", { status: 401 })) })
+  try {
+    const credential = { type: "oauth" as const, refresh: "good", access: "", expires: 0, env: { ...env, api: `http://127.0.0.1:${api.port}/kept` }, firebaseApiKey: "", tokenKind: "manina" as const }
+    saveCredential("manina", { ...credential, access: "revoked-access", expires: Date.now() + 3600_000 })
+    const before = refreshes.length
+    expect(await new Client(new Session(account()!)).account()).toEqual({ credits: 1 })
+    expect(refreshes.length - before).toBe(1)
+    expect(account()).toMatchObject({ access: "access-1" })
+    // The next server (another process: nothing kept in memory) starts from it with no renewal.
+    expect(await new Session({ ...account()!, env: { ...credential.env, api: `http://127.0.0.1:${api.port}` } }).token()).toBe("access-1")
+    expect(refreshes.length - before).toBe(1)
+  } finally {
+    api.stop(true)
+  }
 })
 
 test("a sign-in says when this computer cannot reach where it is renewed, and nothing when it can", async () => {

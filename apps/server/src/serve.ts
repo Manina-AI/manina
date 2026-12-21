@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, keepModelWarm, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
+import { configDir, keepModelWarm, logTime, readConfig, runningManinas, VERSION, warmTextReader } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp, type AppOptions } from "./app.ts"
@@ -46,12 +46,12 @@ export function readServerInfo(): ServerInfo | undefined {
 
 export const endpoint = (info: ServerInfo) => ({ url: `http://127.0.0.1:${info.port}`, token: info.token })
 
-/** The server `info` names, with its version and whether it runs schedules, when it answers. */
-export async function alive(info: ServerInfo | undefined): Promise<ServerInfo | undefined> {
+/** The server `info` names, with its version, whether it runs schedules and what it said at /health, when it answers. */
+export async function alive(info: ServerInfo | undefined): Promise<(ServerInfo & { health: Health }) | undefined> {
   if (!info) return undefined
   try {
     const health = await new Connection(endpoint(info), statsHeaders()).get<Health>("/health", AbortSignal.timeout(2000))
-    return { ...info, version: health.version, schedules: health.schedules }
+    return { ...info, version: health.version, schedules: health.schedules, health }
   } catch {
     return undefined
   }
@@ -150,6 +150,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   // The model's socket is kept by this server, opened now and kept ready with a fresh token while it runs: the first
   // find or run, and the first one after a pause, does not wait for a connection.
   const stopWarm = keepModelWarm()
+  warmTextReader()
   scheduler = schedules ? new Scheduler(runs) : undefined
   scheduler?.start()
   const watch = setInterval(() => {

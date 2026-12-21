@@ -154,9 +154,12 @@ export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Prom
 /** Phones opened with the real adb, kept so their stream outlives one command. */
 const held = new Map<string, Android>()
 
-/** The Android phone with this serial, or the only one plugged in. `connect` is for tests. */
-export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
-  const phones = await androidDevices(run, signal)
+/**
+ * The Android phone with this serial, or the only one plugged in. `connect` is for tests; `listed` is adb's list
+ * when the caller read it a moment ago for the same command.
+ */
+export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect, listed?: DeviceInfo[]): Promise<Device> {
+  const phones = listed ?? (await androidDevices(run, signal))
   // The phone named, or with none named every phone: when none of them is ready, what the first not ready lacks.
   const meant = phones.filter((p) => !serial || p.id === serial)
   const ready = meant.filter((p) => p.state === "device")
