@@ -6,15 +6,9 @@
   was refused.
 
 - `manina mcp --phone P` (or `MANINA_PHONE=P`) holds an agent's MCP session to one phone: every call without a phone
-  goes to it, and a call naming another phone is refused. Without it, a session no longer holds itself to the phone
-  that was the only one connected at its first call (it could be another agent's): once a second phone is
-  connected, a call without a phone is asked which.
-
   goes to it, a call naming another phone is refused, and its `stop` stops only a run on that phone. Without it, a
   session no longer holds itself to the phone that was the only one connected at its first call (it could be another
   agent's): once a second phone is connected, a call without a phone is asked which.
-- iOS Simulator: `manina push` of a photo or a video puts it in the simulator's Photos (`simctl addmedia`), where it
-  was refused.
 
 - `manina run --save NAME --phone iphone:NAME` (or `android:SERIAL`) when signed in saves the intent for that kind of
   phone and runs it, as before: it was refused as malformed, and nothing ran. A save that fails now says so and the
