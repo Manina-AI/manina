@@ -6,6 +6,13 @@
   (connected over Bluetooth, mirroring, its model) beside the command for it, so the iPhone in hand can be told from
   the others. Before, only the names were listed.
 
+- `manina iphone pair` on a Mac now takes back an iPhone that was forgotten under another name. An iPhone on the Mac's
+  Apple Account keeps its Bluetooth pairing whatever is forgotten (it lists the Mac under Other Devices only, and
+  tapping the Mac there only says "Pairing took too long"), and that pairing was refused with a step that could not be
+  done on the iPhone. It is now checked against the mirrored picture like any new device, and a device that listens
+  only now and then (a watch on the same account) no longer keeps the iPhone from being checked. On our test 13 Pro: 0
+  of 3 pairings before, 3 of 3 after.
+
 - `manina doctor` with an iPhone paired but not connected over Bluetooth no longer says to run it again in ten
   seconds. The link comes back by itself once the iPhone is unlocked near the computer, so it now says to ask the
   person to unlock it and then run `manina doctor` once more. A script or agent that followed the old advice ran

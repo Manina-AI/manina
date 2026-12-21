@@ -531,6 +531,10 @@ export class IPhone implements Device {
   private contacted = false
   private pairingTimer?: ReturnType<typeof setTimeout>
   private pairingCheck?: ReturnType<typeof setInterval>
+  /** Old bonded devices that began to listen while the window is open, in order: each is checked in turn (`nextCandidate`). */
+  private candidates: string[] = []
+  /** The device being checked was paired now on the iPhone: no old device takes its place. */
+  private freshPending = false
   /** Counts mirroring sessions: a new one may come from another phone. */
   private session = 0
   /** The Bluetooth device and mirroring session last found to be one phone. */
@@ -710,23 +714,23 @@ export class IPhone implements Device {
    * one that mirrors). Only the newest pairing counts: one made now on the iPhone (`fresh`) is taken whatever this
    * computer remembers of the device, and in place of a device this phone has that only listens, unless that one was
    * found to be this phone in this mirroring session. A device bonded before that only began to listen is never taken
-   * in place of the one this phone has while that one listens, nor when it was another name's before that name was
-   * forgotten: an old pairing takes no part, and the iPhone is told how to pair afresh.
+   * in place of the one this phone has while that one listens, nor in place of a pairing made now. It is taken even
+   * when it was another name's before that name was forgotten: an iPhone on this Mac's Apple Account keeps its bond
+   * whatever is forgotten on either side (it never lists the Mac under My Devices, and tapping the Mac under Other
+   * Devices pairs nothing: on our test 13 Pro the phone only reconnected with the keys it had, and said "Pairing took
+   * too long"), so that old device is the only one it will ever pair with. The picture says whose it is.
    */
   private offered(id: string, fresh = false) {
-    const stored = readFile()
-    const was = stored.former[id]
-    if (was && was !== this.saved.name) {
-      if (!fresh) {
-        this.checkNote = `Bluetooth device ${deviceShown(id)} was the iPhone "${was}", which was forgotten: an old pairing is not taken as "${this.saved.name}". To pair that iPhone as "${this.saved.name}", on it go to Settings → Bluetooth, tap ⓘ beside this computer, Forget This Device, then tap this computer's name again`
-        return
-      }
-      delete stored.former[id]
-      writeFile(stored)
-    }
     const owner = this.saved.owner
     if (owner && owner !== id && (this.checked === `${owner}|${this.session}` || (!fresh && this.radio.status.ready))) return
-    // Its own device stays saved until this one is seen to be the phone that mirrors (`check`).
+    if (!fresh) {
+      if (!this.candidates.includes(id)) this.candidates.push(id)
+      const pending = this.saved.pending
+      if (pending && pending !== id && (this.freshPending || this.radio.listens(pending))) return
+    }
+    this.freshPending = fresh
+    // Its own device stays saved until this one is seen to be the phone that mirrors (`check`). It is no longer
+    // remembered as a forgotten phone's (`save`).
     this.save({ pending: id })
     this.openFor(MIRROR_AFTER_PAIR_MS)
   }
@@ -895,6 +899,8 @@ export class IPhone implements Device {
     this.pairingOpened = Date.now()
     this.heldUntil = 0
     this.contacted = false
+    this.candidates = []
+    this.freshPending = false
     if (this.air === AIR_OFF && this.airOptions) this.air = this.startAir()
     if (process.env.NODE_ENV !== "test") iphoneHost()?.beforePairing?.()
     // A pairing Windows still holds for this phone, which the phone has lost, makes Windows drop the new one silently.
@@ -909,6 +915,7 @@ export class IPhone implements Device {
     clearInterval(this.pairingCheck)
     this.pairingCheck = setInterval(() => {
       // Only a new device is checked by this, once it listens: the one the phone has is checked at its first use.
+      this.nextCandidate()
       const pending = this.saved.pending
       if (!pending || !this.radio.listens(pending) || !this.mirroring || this.checking) return
       const timed = () => this.verify(true)
@@ -916,6 +923,19 @@ export class IPhone implements Device {
     }, 2000)
     this.pairingTimer = setTimeout(() => this.closeWindow(), PAIRING_MS)
     this.pairingTimer.unref()
+  }
+
+  /**
+   * The old device being checked does not listen, or was turned away: the next old device that listens is checked
+   * instead. A watch on this Mac's Apple Account bonds by itself and listens only for a second now and then: on our
+   * test Mac one came in the same window as the iPhone, and whichever came last was the only one ever checked.
+   */
+  private nextCandidate() {
+    const pending = this.saved.pending
+    if (pending && (this.freshPending || this.radio.listens(pending))) return
+    const denied = this.saved.denied ?? []
+    const next = this.candidates.find((id) => id !== pending && id !== this.saved.owner && !denied.includes(id) && this.radio.listens(id))
+    if (next) this.save({ pending: next })
   }
 
   /** The Bluetooth devices this phone has, is checking, or had when it was forgotten. */

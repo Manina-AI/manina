@@ -56,6 +56,7 @@ function phone(name: string, { listening, moves = false, mirroring = true }: { l
     session: 1,
     checkNote: "",
     pairingUntil: 0,
+    candidates: [],
     radio,
     air: { admit: (ip: string) => log.admitted.push(ip), close: () => log.admitted.push("closed"), stop: async () => void log.admitted.push("stopped") },
     input: async (line: string) => void log.input.push(line),
@@ -102,12 +103,6 @@ test("forgetting one of two: it leaves the file, its receiver stops, and its dev
   expect(twelve.log.gone).toBe(1)
   expect(raw()).toEqual({ ...MAIN, former: { B: "twelve" } })
 
-  // Later a third phone pairs while twelve's old device, still bonded with this Mac, listens: not taken.
-  write({ ...raw(), phones: [{ name: "work", identity: "02:00:00:00:00:03" }] })
-  const work = phone("work", { listening: "B" })
-  ;(work.fake as any).offered("B")
-  expect(work.fake.saved.owner).toBeUndefined()
-  expect(work.fake.status().stage).toContain('was the iPhone "twelve", which was forgotten')
   // Paired again under its own name, it is taken, and no longer remembered as forgotten.
   write({ ...raw(), phones: [{ name: "twelve", identity: "02:00:00:00:00:02" }] })
   const again = phone("twelve", { listening: "B" })
@@ -122,19 +117,28 @@ test("forgetting one of two: it leaves the file, its receiver stops, and its dev
   expect([main.log.gone, raw().identity, raw().owner, pairedIphones()]).toEqual([1, MAIN.identity, undefined, ["twelve"]])
 })
 
-test("only the newest pairing counts: one made now on the iPhone is taken over an old pairing that listens or was forgotten", () => {
-  // twelve was forgotten; its device B, still bonded with this Mac, listens while work's window is open.
+test("an iPhone forgotten under one name pairs again under another on its old bond, checked against the picture; a device that never listens does not hold its place", async () => {
+  // twelve was forgotten. The same iPhone, on this Mac's Apple Account, can only come back on its old bond B.
   write({ ...MAIN, phones: [TWELVE] })
   phone("twelve").fake.forget()
   write({ ...raw(), phones: [{ name: "work", identity: "02:00:00:00:00:03" }] })
-  const work = phone("work", { listening: "B" })
-  // Only listening, it takes no part.
+  const work = phone("work", { listening: null, moves: true })
+  work.fake.pair()
+  // B comes back, then a watch on the same Apple Account (W) bonds too and never listens (its host stays suspended).
   ;(work.fake as any).offered("B")
+  ;(work.fake as any).offered("W")
+  work.listen("B")
+  // The window's timed check, every two seconds: the device that listens is the one checked.
+  ;(work.fake as any).nextCandidate()
+  expect(await work.fake.verify(true)).toBe(true)
+  expect([work.fake.saved.owner, work.fake.saved.pending, raw().former]).toEqual(["B", undefined, undefined])
+  // Taken, it is not checked again as a new device.
+  ;(work.fake as any).nextCandidate()
   expect(work.fake.saved.pending).toBeUndefined()
-  // Paired afresh on the iPhone, it is work's, and no longer remembered as twelve's.
-  ;(work.fake as any).offered("B", true)
-  expect(work.fake.saved.pending).toBe("B")
-  expect(raw().former).toBeUndefined()
+  ;(work.fake as any).closeWindow()
+})
+
+test("only the newest pairing counts: one made now on the iPhone is taken over an old pairing that listens", () => {
   // A phone whose old device only listens takes a new pairing made now in its place (until it mirrors, as any).
   write({ ...MAIN, owner: "A" })
   const main = phone("main", { listening: "A" })

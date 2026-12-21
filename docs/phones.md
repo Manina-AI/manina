@@ -291,8 +291,12 @@ runs on two phones go at once and two on one phone do not.
   (`{identity, owner, phoneIp, denied}`), with `name` beside them only when it is not `main`, so that an older
   Manina reads it (it ignores `name` and takes that phone for `main`); the other phones are beside them in
   `phones` (`[{name, identity, owner, ...}]`), and `former` keeps the Bluetooth device of each phone forgotten
-  under the name it had. Only the newest pairing counts: a device in `former`, or an old one that only listens, is
-  not taken for another name, but a pairing made now on the iPhone is (and leaves `former`). With one phone the file is the old one. **Going back** to an older Manina after a second
+  under the name it had. Only the newest pairing counts: an old device that only listens never takes the place of
+  the one a phone has while that one listens, nor of a pairing made now on the iPhone. A device in `former` is taken
+  for another name like any other (and leaves `former`), and checked against the picture: an iPhone on the Mac's
+  Apple Account keeps its pairing whatever is forgotten, so it can come back on no other (tried on our test 13 Pro).
+  The old devices that listen in one window are checked in turn: one that never listens (a watch on the same
+  account) does not keep the next from being checked. With one phone the file is the old one. **Going back** to an older Manina after a second
   phone was added: it reads and drives the first phone alone, as `main`, keeps the rest of the file as it found it
   (this version reads back whatever it changed in the first phone), and the other phones are not driven until this
   version runs again. If the first phone was forgotten, the older one finds `main` unpaired. The list an earlier build of this branch wrote
