@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the
+  next command checks for a fresh frame and can reconnect through Control Centre. If several receivers are
+  listed, Manina needs a live view to check which row to select or asks you to choose it yourself (#639).
+
 ## 0.2.40 · 2026-12-22
 
 - Saving an intent to the account (`manina run … --save NAME`, `manina intents add`) now waits 15 s and, when no
@@ -18,14 +24,6 @@
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
-- iPhone: when mirroring stops while Bluetooth stays connected (the phone locked, the computer slept, the Wi-Fi
-  dropped), the next command chooses it again on the phone by itself: the pointer opens Control Centre → Screen
-  Mirroring and taps this phone's receiver. Manina reads where those are once while the phone mirrors, and taps only
-  while the same receivers are on the network, so it never picks another computer or TV. With several iPhones,
-  each goes back to its own receiver. A try that fails says which step did not work and when the next is (30 s,
-  doubling, at most every ten minutes). Each drop, return and try is in `server.log`, and the usage stats count how
-  links come back. A receiver that ended by itself (it crashed, or was killed) is now started again, where the phone
-  could not mirror until the server restarted (#639).
 
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and

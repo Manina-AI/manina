@@ -128,14 +128,21 @@ Pairing is once. After that the phone reconnects by itself, and Manina can use i
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
 
-When mirroring stops while Bluetooth stays connected (the phone locked, this computer slept, the Wi-Fi dropped), the
-next command that needs the screen has Manina choose it again on the phone: its pointer opens Control Centre →
-Screen Mirroring and taps this phone's receiver, in about ten seconds. To know where those are without a picture,
-Manina reads them once while the phone mirrors (the first command after you choose it by hand opens Control Centre
-for a few seconds and closes it). It taps the row only while the receivers on the network are the ones listed then,
-so it never chooses another computer or TV. A phone that is locked then shows its Lock Screen, and the task asks you
-to unlock it. When the try fails, the error says which step did not work and when Manina tries again (30 s, then
-twice as long each time, ten minutes at most); `server.log` has each drop, each return and each try.
+If the receiver exits, Manina starts it again. If mirroring stops while Bluetooth stays connected, the next
+command that needs the screen tries to reconnect. When the first command uses a calibrated phone, Manina opens
+Control Centre for a few seconds, finds Screen Mirroring and the receiver on the picture locally, and closes it.
+If that was the only receiver and still is, it can use the saved positions to choose it again. If the controls
+move or the phone is locked, you may have to unlock it and select the receiver yourself. Manina never enters a
+passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
+doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
+
+With several receivers the order on the iPhone can change even when the names stay the same. Choose the receiver
+yourself in that case. On a test phone with WebDriverAgent already running, you can set `MANINA_WDA_PORT_WORK`
+for `iphone:work` where the server starts (uppercase the phone name and replace hyphens with underscores).
+Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
+to check the name and the pointer on the current row before clicking. All input still uses Bluetooth. If the
+check fails it leaves the selection to you.
+
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.
 

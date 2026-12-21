@@ -13,7 +13,7 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { mirrorBack, openControlCentre, othersOf, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
@@ -539,6 +539,7 @@ export class IPhone implements Device {
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
   lastInput?: number
   private mirroring = false
+  private lastVideoAt = 0
   private model = ""
   private pairingUntil = 0
   /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
@@ -682,7 +683,9 @@ export class IPhone implements Device {
   private startAir(): AirPlay {
     this.airStartedAt = Date.now()
     // The end of a receiver that is no longer this phone's (stopped, or replaced since) is not this one's to mend.
-    const onEvent = (event: AirPlayEvent) => (event.type !== "exit" || this.air === air ? this.heard(event) : undefined)
+    const onEvent = (event: AirPlayEvent) => {
+      if (this.air === air) this.heard(event)
+    }
     const air = this.newAir({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity, onEvent })
     return air
   }
@@ -700,13 +703,18 @@ export class IPhone implements Device {
    */
   private airEnded() {
     if (this.airStopped || !this.airOptions || this.air === AIR_OFF) return
-    this.airRestarts = Date.now() - this.airStartedAt > 60_000 ? 0 : this.airRestarts + 1
-    const wait = Math.min(30_000, 1000 * 2 ** this.airRestarts)
+    if (Date.now() - this.airStartedAt > 60_000) this.airRestarts = 0
+    const wait = Math.min(30_000, 1000 * 2 ** this.airRestarts++)
     logLine(`iphone:${this.saved.name}: the receiver ended; started again in ${wait / 1000} s`)
     clearTimeout(this.airTimer)
     const ended = this.air
     this.airTimer = setTimeout(() => {
-      if (!this.airStopped && this.air === ended) this.air = this.startAir()
+      if (this.airStopped || this.air !== ended) return
+      try {
+        this.air = this.startAir()
+      } catch {
+        this.airEnded()
+      }
     }, wait)
     this.airTimer.unref?.()
   }
@@ -1063,7 +1071,7 @@ export class IPhone implements Device {
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
     // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
     this.radio.unpair(devices, "forget")
-    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
+    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()
       for (const device of devices) stored.former[device] = this.saved.name
@@ -1153,15 +1161,81 @@ export class IPhone implements Device {
     }
   }
 
+  /** Wi-Fi can be gone for a minute before the receiver notices its socket has died. */
+  pictureIdle(): boolean {
+    return this.mirroring && this.lastVideoAt > 0 && Date.now() - this.lastVideoAt > 8000 && this.measurable()
+  }
+
+  /** A still page can be quiet, too. Moving the pointer should bring a fresh frame without changing pages. */
+  private async checkPicture(): Promise<void> {
+    const at = this.lastVideoAt
+    await this.input("home")
+    await this.input("move 35 35 10")
+    for (let i = 0; i < 20 && this.mirroring && at === this.lastVideoAt; i++) await Bun.sleep(100)
+    if (!this.mirroring || at !== this.lastVideoAt) return
+    logLine(`iphone:${this.saved.name}: no video after moving the pointer, restarting the receiver`)
+    const air = this.air
+    this.air = AIR_OFF
+    this.mirroring = false
+    this.sender = undefined
+    this.session++
+    this.video.reset()
+    await air.stop()
+    if (!this.airStopped && this.air === AIR_OFF && this.saved.owner) {
+      this.air = this.startAir()
+      await Bun.sleep(1500)
+    }
+  }
+
   /**
    * Choose this phone's receiver again on the phone, where mirroring stopped and Bluetooth is connected (`mirrorBack`).
    * Mirroring again, what Control Centre left open is closed. Whoever calls this holds the phone.
    */
   async mirrorBack(): Promise<Remirrored> {
-    const done = await mirrorBack(this.saved.wayBack, this.saved.identity, this.hands())
+    if (this.pictureIdle()) await this.checkPicture()
+    if (this.mirroring) return { ok: true, ms: 0 }
+    const hands = this.hands()
+    const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
+    if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
+    const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
+    const done = await mirrorBack(way, this.saved.identity, hands)
     // The list stays open over the screen once mirroring started: closed, looking at the picture now.
     if (done.ok && done.ms) await this.closeList().catch(() => {})
     return done
+  }
+
+  /** An optional, local WebDriverAgent screenshot on a wired test phone. No input goes through it. */
+  private async aimReceiver(name: string, port: string, hands: Hands): Promise<boolean> {
+    if (!/^\d{1,5}$/.test(port)) return false
+    const look = async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/screenshot`, { signal: AbortSignal.timeout(3000), redirect: "error" })
+      const { value } = await response.json() as { value: string }
+      const frame = Buffer.from(value, "base64")
+      return { gray: await this.gray(frame), row: rowOf(await this.textOn(frame), name) }
+    }
+    await hands.input("home")
+    await hands.sleep(250)
+    const before = await look()
+    if (!before.row || this.mirroring) return false
+    const [x, y] = before.row
+    await hands.aim(700, y)
+    await hands.sleep(200)
+    const after = await look()
+    if (!after.row || Math.abs(after.row[0] - x) > 10 || Math.abs(after.row[1] - y) > 6) return false
+    const at = pointerAt(before.gray, after.gray, 700, y)
+    if (at) return Math.abs(at[1] - y) < 17
+    // iOS highlights the entire row instead of showing the pointer disc.
+    const { width, height, data } = before.gray
+    if (width !== after.gray.width || height !== after.gray.height) return false
+    const changed = (line: number) => {
+      const top = Math.round(line * height / 1000) * width
+      let count = 0
+      for (let i = top + Math.round(width * 0.2); i < top + width * 0.8; i++) {
+        if (Math.abs(data[i]! - after.gray.data[i]!) > 10) count++
+      }
+      return count > width * 0.3
+    }
+    return changed(y) && !changed(y - 45) && !changed(y + 45)
   }
 
   /**
@@ -1176,16 +1250,17 @@ export class IPhone implements Device {
 
   /**
    * Whether the way back is still to be read: none kept or doubted, mirroring with the pointer checked and its travel
-   * not the default, something to find an icon with (`locate`), once a session.
+   * not the default, once a session.
    */
   wayBackDue(): boolean {
-    return (!this.saved.wayBack || this.wayBackDoubted) && Boolean(this.locate) && !this.pairingUntil && this.measurable() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
+    return (!this.saved.wayBack || this.wayBackDoubted) && !this.pairingUntil && this.measurable() &&
+      this.lastVideoAt > 0 && !this.pictureIdle() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
   }
 
   /**
    * Read where Screen Mirroring and this phone's receiver are, while it mirrors: Control Centre opened as `mirrorBack`
-   * opens it, Screen Mirroring found by its label or by `locate` (an icon alone), tapped, and the receiver's row read
-   * in its list; the other receivers the network lists now are kept with it. Its own row is never tapped (that
+   * opens it, Screen Mirroring found by its icon or label, tapped, and the receiver's row read
+   * in its list. Remember whether it was the only receiver. Its own row is never tapped here (that
    * would stop the mirroring), and what was opened is closed. Once a mirroring session, whatever it found.
    */
   async learnWayBack(signal?: AbortSignal): Promise<boolean> {
@@ -1197,21 +1272,27 @@ export class IPhone implements Device {
       await openControlCentre(hands)
       this.checkSession(session, signal)
       const opened = await this.frame()
-      const tile = tileOf(await this.textOn(opened, signal)) ?? (await this.locate?.(opened, "the Screen Mirroring button in Control Centre (two overlapping rectangles)"))
+      const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened, signal))
       if (!tile) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: Screen Mirroring not found in Control Centre`), false
+      this.checkSession(session, signal)
       await hands.aim(...tile)
+      this.checkSession(session, signal)
       await this.input("click")
       await Bun.sleep(1500)
       this.checkSession(session, signal)
-      const row = rowOf(await this.textOn(await this.frame(), signal), this.listed)
+      const labels = await this.textOn(await this.frame(), signal)
+      const row = rowOf(labels, this.listed)
       if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
-      const others = othersOf(await hands.receivers(), this.saved.identity)
-      this.save({ wayBack: { tile, row, others } })
+      const receivers = await hands.receivers()
+      const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
+      const alone = !another && receivers.length === 1 && receivers[0]!.deviceId?.toLowerCase() === this.saved.identity.toLowerCase()
+      this.checkSession(session, signal)
+      this.save({ wayBack: { tile, row, alone } })
       this.wayBackDoubted = false
-      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${others.length} other receiver${others.length === 1 ? "" : "s"} listed`)
+      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${receivers.length} listed`)
       return true
     } finally {
-      await this.closeOver(before.thumb).catch(() => {})
+      if (this.session === session) await this.closeOver(before.thumb).catch(() => {})
     }
   }
 
@@ -1222,6 +1303,7 @@ export class IPhone implements Device {
       if (changedShare(before, await this.gray(await this.frame(), true)) < 0.15) return
       await this.input("consumer 64")
     }
+    await Bun.sleep(500)
   }
 
   /** The Screen Mirroring list closed once mirroring started: Menu once, when the list is still read on the screen. */
@@ -1269,16 +1351,21 @@ export class IPhone implements Device {
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
       this.mirroring = event.on
+      this.lastVideoAt = Date.now()
       this.session++
       this.video.reset()
       if (!event.on) {
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
-    } else if (event.type === "video") this.video.push(event.data)
-    else if (event.type === "exit") {
+    } else if (event.type === "video") {
+      this.lastVideoAt = Date.now()
+      this.video.push(event.data)
+    } else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
+      this.session++
+      this.sender = undefined
       this.video.reset()
       this.airEnded()
     }
@@ -1901,7 +1988,7 @@ export class IPhone implements Device {
         this.checkNote = ""
         this.tried = undefined
         // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
-        if (device === this.saved.pending) this.save({ owner: device, pending: undefined })
+        if (device === this.saved.pending) this.save({ owner: device, pending: undefined, wayBack: undefined })
         // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
         if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
           this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })

@@ -2,11 +2,11 @@ import { expect, test } from "bun:test"
 import { mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
 
 const ME = "02:aa:bb:cc:dd:ee"
-const WAY: WayBack = { tile: [300, 470], row: [500, 610], others: ["Living Room", "Office Mac"] }
-const listed = [{ name: "Manina thirteen", deviceId: ME }, { name: "Office Mac", deviceId: "11:22:33:44:55:66" }, { name: "Living Room", deviceId: "aa:bb:cc:dd:ee:ff" }]
+const WAY: WayBack = { tile: [300, 470], row: [500, 610], alone: true }
+const listed = [{ name: "Manina work", deviceId: ME }, { name: "Office Mac", deviceId: "11:22:33:44:55:66" }, { name: "Living Room", deviceId: "aa:bb:cc:dd:ee:ff" }]
 
 /** Hands on a phone that starts mirroring `after` ms after the row is tapped (never, when undefined), the receiver contacted or not. */
-function phone({ after, contacted = false, receivers = listed }: { after?: number; contacted?: boolean; receivers?: typeof listed } = {}) {
+function phone({ after, contacted = false, receivers = listed.slice(0, 1) }: { after?: number; contacted?: boolean; receivers?: typeof listed } = {}) {
   const sent: string[] = []
   let clock = 0
   let tappedAt: number | undefined
@@ -37,7 +37,7 @@ test("mirroring chosen again blind: wake, Control Centre from the top right, Scr
   ])
 })
 
-test("nothing is tapped on the phone unless the receivers listed are the ones the row was read with", async () => {
+test("nothing is tapped on the phone when a saved row might belong to another receiver", async () => {
   for (const [receivers, step] of [
     [listed.slice(1), "receiver_unlisted"],
     [[...listed, { name: "Bedroom TV", deviceId: "01:02:03:04:05:06" }], "list_changed"],
@@ -61,7 +61,32 @@ test("no mirroring after the tap: Control Centre is closed, and it says whether 
 
 test("the receiver's row is read by its whole name, once, below the status bar", () => {
   const t = (text: string, top: number) => ({ text, left: 0.3, right: 0.7, top, bottom: top + 0.03 })
-  expect(rowOf([t("Screen Mirroring", 0.4), t("Manina thirteen", 0.6), t("Manina", 0.65)], "Manina thirteen")).toEqual([500, 615])
-  expect(rowOf([t("Manina", 0.6)], "Manina thirteen")).toBeUndefined()
+  expect(rowOf([t("Screen Mirroring", 0.4), t("Manina work", 0.6), t("Manina", 0.65)], "Manina work")).toEqual([500, 615])
+  expect(rowOf([t("Manina", 0.6)], "Manina work")).toBeUndefined()
   expect(rowOf([t("Manina", 0.6), t("Manina", 0.7)], "Manina")).toBeUndefined()
+  const split = [t("Manina", 0.5), t("Manina", 0.6), { ...t("office", 0.6), left: 0.699, right: 0.85 }]
+  expect(rowOf(split, "Manina")).toEqual([500, 515])
+  expect(rowOf(split, "Manina office")).toEqual([500, 615])
+})
+
+
+test("with several receivers only a freshly verified row is clicked, even if Bonjour lists the same names", async () => {
+  const many = { ...WAY, alone: false }
+  for (const verified of [undefined, false, true]) {
+    const { hands, sent } = phone({ receivers: listed, after: 500 })
+    if (verified !== undefined) hands.aimRow = async (name) => {
+      expect(name).toBe(listed[0]!.name)
+      if (verified) await hands.aim(...WAY.row)
+      return verified
+    }
+    expect((await mirrorBack(many, ME, hands)).ok).toBe(verified === true)
+    expect(sent.filter((line) => line === "click")).toHaveLength(verified === undefined ? 0 : verified ? 2 : 1)
+  }
+})
+
+test("when the picture returns while the list opens, the receiver is not tapped", async () => {
+  const { hands, sent } = phone()
+  hands.mirroring = () => sent.includes("click")
+  expect(await mirrorBack(WAY, ME, hands)).toEqual({ ok: true, ms: 0 })
+  expect(sent.filter((line) => line === "click")).toHaveLength(1)
 })

@@ -173,3 +173,20 @@ test("a receiver that ends by itself is started again, sooner the longer it ran;
   await wait(2100)
   expect(started).toBe(1)
 })
+
+test("a silent receiver with an old picture survives a fresh frame, but drops a frozen one", async () => {
+  two()
+  for (const fresh of [true, false]) {
+    const { phone } = phone_("main", "M1")
+    let restarted = false
+    Object.assign(phone, {
+      checked: "A|1", lastVideoAt: Date.now() - 90_000,
+      input: async () => { if (fresh) Object.assign(phone, { lastVideoAt: Date.now() }) },
+      video: { reset() {} }, air: { async stop() {} },
+      startAir: () => { restarted = true },
+    })
+    expect((await phone.mirrorBack()).ok).toBe(fresh)
+    expect(restarted).toBe(!fresh)
+    expect(phone.status().mirroring).toBe(fresh)
+  }
+})

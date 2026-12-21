@@ -103,14 +103,16 @@ export const remirrorAfter = (times: number): number => Math.min(REMIRROR_MOST_M
 
 /** What became of Manina's try to choose `receiver` again, and what the person can do; `wait`: seconds to the next try. */
 export function remirrorSaid(step: Exclude<Remirrored, { ok: true }>["step"], receiver: string, wait: number): string {
-  const again = `Manina tries again by itself in ${wait} s`
+  const again = `The next command can try again in ${wait} s`
   switch (step) {
     case "not_learned":
-      return `Manina chooses it again by itself once it has read where it is: after it is chosen once by hand, the next command reads its place in Control Centre`
+      return `Choose “${receiver}” by hand. Manina can learn its position in Control Centre during a task while mirroring.`
     case "receiver_unlisted":
       return `Manina did not try it itself: ${THIS_COMPUTER}'s receiver “${receiver}” is not listed on the network now (\`manina doctor\` says why). ${again}`
     case "list_changed":
-      return `Manina did not try it itself: the receivers on the network changed since it read where “${receiver}” is in the list, so a tap there could choose another one. Once it is chosen by hand, Manina reads the list again. ${again}`
+      return `Several receivers were listed. Choose “${receiver}” by hand because their order can change.`
+    case "unverified":
+      return `Manina could not verify the row for “${receiver}”. Choose it by hand. ${again}`
     case "busy":
       return `Manina could not try it itself: another command holds the phone`
     case "not_chosen":
@@ -457,6 +459,7 @@ export class Phones {
     const held = this.held.get(name)
     if (held?.phone !== phone) return
     this.held.delete(name)
+    this.remirrors.delete(name)
     held.watch.drop()
     await phone.stop()
   }
@@ -594,6 +597,7 @@ export class Phones {
     const held = this.held.get(from)
     if (held) {
       this.held.delete(from)
+      this.remirrors.delete(from)
       this.held.set(to, held)
       phone.gone = () => void this.release(to, phone)
     }
@@ -901,7 +905,8 @@ export class Phones {
       if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
       throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }
-    if (status.mirroring) this.remirrors.delete(named)
+    // The picture can return before the first command has closed Control Centre and released the phone.
+    if (status.mirroring && !this.remirrors.get(named)?.going && (this.holding?.(phone.id) || !phone.pictureIdle?.())) this.remirrors.delete(named)
     // Not while it pairs (the person is choosing it), nor with another phone's picture here (that one has to choose its own).
     else if (!status.pairingSeconds && !status.otherPicture) {
       const back = await this.mirrorBack(named, phone)
@@ -941,7 +946,10 @@ export class Phones {
         if (!busy) logLine(`iphone:${name}: choosing the receiver again failed: ${(error as Error).message}`)
         return { ok: false, step: busy ? "busy" : "error", ms: Date.now() - started }
       } finally {
-        watch?.recovering(false)
+        if (watch) {
+          watch.check()
+          watch.recovering(false)
+        }
       }
     })().then((done) => {
       state.going = undefined
@@ -957,7 +965,7 @@ export class Phones {
       state.times++
       state.at = Date.now()
       state.step = done.step
-      if (["not_chosen", "list_changed"].includes(done.step)) phone.doubtWayBack()
+      if (["not_chosen", "unverified"].includes(done.step)) phone.doubtWayBack()
       const wait = Math.ceil(remirrorAfter(state.times) / 1000)
       logLine(`iphone:${name}: mirroring not chosen again (${done.step}, try ${state.times}, ${seconds} s); next try in ${wait} s`)
       // A phone whose way back was never read is not a try that failed: said once, not every command.
