@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.40 · 2026-12-22
 
 - Saving an intent to the account (`manina run … --save NAME`, `manina intents add`) now waits 15 s and, when no
   answer comes or the connection is lost, tries once more with the same id. Before, a save that timed out after 30 s
