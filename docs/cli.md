@@ -136,8 +136,28 @@ move or the phone is locked, you may have to unlock it and select the receiver y
 passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
 doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
 
-With several receivers the order on the iPhone can change even when the names stay the same. Choose the receiver
-yourself in that case. On a test phone with WebDriverAgent already running, you can set `MANINA_WDA_PORT_WORK`
+With several receivers, iOS can move the connected one to the top of the menu. Select the receiver yourself
+unless you have set up one of the following checks on a test phone.
+
+**Bluetooth pointer and USB on Windows.** For a paired, calibrated iPhone in English, you can teach Manina the
+pointer move that selects this PC while the picture is off. The phone needs Developer Mode and an existing
+trusted USB connection. Set `MANINA_AX_UDID_MAIN` to the USB identifier of `iphone:main` where the server starts.
+For another phone, replace `MAIN` with its name in uppercase with hyphens changed to underscores. Check that
+`pymobiledevice3 developer accessibility list-items --userspace --udid UDID` works in that environment.
+
+1. On the disconnected phone, open Control Centre → Screen Mirroring. Wait for the list to settle.
+2. Run `manina iphone input home` then `manina iphone input "move DX DY 10"` using pointer travel units from
+   `manina iphone pointer`. Repeat both commands with adjusted distances until the exact receiver is highlighted.
+3. With that row highlighted, run `manina iphone input click`. After the picture appears, close Control Centre
+   and run `manina home`. Check for “learned the Bluetooth move” in `server.log`.
+
+On a drop, Manina checks the receiver identity on the network and reads the current menu over USB before and
+after moving the pointer. It clicks only if the exact name is unique and the full menu order matches both
+times. This needs no separate picture. The menu check cannot detect a change in pointer speed or display layout.
+Repeat setup after changing either, restarting the server or a failed attempt. If the list changes, select the
+receiver yourself.
+
+**WebDriverAgent.** On a test phone with WebDriverAgent already running, you can set `MANINA_WDA_PORT_WORK`
 for `iphone:work` where the server starts (uppercase the phone name and replace hyphens with underscores).
 Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
 to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina

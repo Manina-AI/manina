@@ -1,6 +1,6 @@
 // A phone can stop mirroring while its Bluetooth pointer still works. Use Control Centre to reconnect.
-// Bonjour can tell us which receivers are present, but not the order iOS puts them in. Never use a saved
-// row among several receivers. A test bench can supply a fresh picture to check the row instead.
+// Bonjour can tell us which receivers are present, but not the order iOS puts them in. Never reuse the
+// connected row among several receivers. iOS can move it to the top as soon as it connects.
 
 import type { Gray } from "../../pixels.ts"
 import type { Token } from "../view.ts"
@@ -13,6 +13,14 @@ export interface WayBack {
   row: [number, number]
   /** Was this the only receiver when the row was read? */
   alone: boolean
+}
+
+/** A Bluetooth move that connected this receiver from a specific, ordered Control Centre menu. */
+export interface ReceiverPath {
+  name: string
+  move: string
+  order: string
+  readOrder: () => Promise<string | undefined>
 }
 
 /** Why mirroring was not chosen again, as a word for the usage stats. */
@@ -30,6 +38,7 @@ export interface Hands {
   /** An AirPlay sender reached this receiver since `since` (ms since the epoch). */
   contactedSince(since: number): boolean
   receivers(): Promise<Receiver[]>
+  path?: ReceiverPath
   /** With an independent view of the screen, aim at the current row and verify the pointer before clicking. */
   aimRow?(name: string): Promise<boolean>
   sleep(ms: number): Promise<void>
@@ -165,7 +174,9 @@ export async function mirrorBack(way: WayBack | undefined, identity: string, han
   const mine = receivers.find((r) => r.deviceId?.toLowerCase() === identity.toLowerCase())
   if (!mine) return end("receiver_unlisted")
   if (receivers.some((r) => r !== mine && plain(r.name) === plain(mine.name))) return end("unverified")
-  if (!hands.aimRow && (!way.alone || receivers.length !== 1)) return end("list_changed")
+  const multiple = !way.alone || receivers.length !== 1
+  const path = !hands.aimRow && multiple ? hands.path : undefined
+  if (!hands.aimRow && multiple && (!path || path.name !== mine.name)) return end("list_changed")
   await hands.input(MENU)
   await hands.sleep(700)
   if (hands.mirroring()) return back
@@ -178,6 +189,24 @@ export async function mirrorBack(way: WayBack | undefined, identity: string, han
   if (hands.mirroring()) return back
   if (hands.aimRow) {
     if (!(await hands.aimRow(mine.name))) {
+      if (hands.mirroring()) return back
+      await hands.input(MENU)
+      return end("unverified")
+    }
+  } else if (path) {
+    // iOS may reorder the menu even with identical Bonjour answers. Check before aiming and again before clicking.
+    const matches = async () => (await path.readOrder()) === path.order
+    if (!(await matches())) {
+      if (hands.mirroring()) return back
+      await hands.input(MENU)
+      return end("list_changed")
+    }
+    if (hands.mirroring()) return back
+    await hands.input("home")
+    await hands.sleep(250)
+    await hands.input(path.move)
+    await hands.sleep(350)
+    if (!(await matches())) {
       if (hands.mirroring()) return back
       await hands.input(MENU)
       return end("unverified")

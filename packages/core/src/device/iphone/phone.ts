@@ -13,7 +13,8 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { readOrder } from "./receiver-list.ts"
+import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type ReceiverPath, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
@@ -1111,6 +1112,51 @@ export class IPhone implements Device {
     return this.enqueue(line)
   }
 
+  private receiverPath?: ReceiverPath
+  private setupPosition?: { at: number; move?: string }
+  private setupSelection?: { at: number; path: ReceiverPath }
+  private connectedPath?: ReceiverPath
+
+  private inspector(): string | undefined {
+    return this.pc ? process.env[`MANINA_AX_UDID_${this.saved.name.toUpperCase().replace(/-/g, "_")}`] : undefined
+  }
+
+  /** Only explicit setup input can teach a path. Never learn from our own recovery or from a task. */
+  async setupInput(line: string): Promise<void> {
+    const last = this.setupPosition
+    this.setupPosition = undefined
+    this.setupSelection = undefined
+    const udid = this.inspector()
+    if (this.mirroring || !udid || !this.saved.owner || this.saved.pending) return this.input(line)
+    if (last && Date.now() - last.at < 30_000 && last.move && line === "click") {
+      this.receiverPath = undefined
+      const name = this.listed
+      const travel = this.travel().join()
+      const read = async () => {
+        if (this.inspector() === udid && this.listed === name && this.travel().join() === travel) return readOrder(udid, name)
+      }
+      const order = await read()
+      if (this.mirroring) return
+      if (order) this.setupSelection = { at: Date.now(), path: { name, move: last.move, order, readOrder: read } }
+      try {
+        await this.input(line)
+      } catch (error) {
+        this.setupSelection = undefined
+        throw error
+      }
+      return
+    }
+    await this.input(line)
+    const at = Date.now()
+    if (line === "home") this.setupPosition = { at }
+    // Only learn a single, repeatable move from the corner to the middle of the display.
+    if (last && !last.move && at - last.at < 15_000 && /^move -?\d{1,4} \d{1,4} 10$/.test(line)) {
+      const [, dx, dy] = line.split(" ").map(Number)
+      const [left, width, height] = this.travel()
+      if (Math.abs((dx! - left) / width - 0.5) < 0.35 && Math.abs(dy! / height - 0.5) < 0.35) this.setupPosition = { at, move: line }
+    }
+  }
+
   private sendInput(line: string, signal?: AbortSignal): Promise<void> {
     if (!signal) return this.input(line)
     signal.throwIfAborted()
@@ -1118,6 +1164,7 @@ export class IPhone implements Device {
   }
 
   private enqueue(line: string, guard?: () => void): Promise<void> {
+    this.setupPosition = undefined
     const start = line.trimStart()
     const space = start.indexOf(" ")
     const command = (space < 0 ? start : start.slice(0, space)).trimEnd()
@@ -1196,9 +1243,11 @@ export class IPhone implements Device {
     if (this.mirroring) return { ok: true, ms: 0 }
     const hands = this.hands()
     const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
+    hands.path = this.receiverPath
     if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
     const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
     const done = await mirrorBack(way, this.saved.identity, hands)
+    if (!done.ok && hands.path) this.receiverPath = undefined
     // The list stays open over the screen once mirroring started: closed, looking at the picture now.
     if (done.ok && done.ms) await this.closeList().catch(() => {})
     return done
@@ -1244,6 +1293,8 @@ export class IPhone implements Device {
   async learnWayBack(signal?: AbortSignal): Promise<boolean> {
     this.wayBackTried = this.session
     const session = this.session
+    const path = this.connectedPath
+    this.connectedPath = undefined
     const before = await this.look()
     const hands = this.hands()
     try {
@@ -1258,13 +1309,23 @@ export class IPhone implements Device {
       await this.input("click")
       await Bun.sleep(1500)
       this.checkSession(session, signal)
-      const labels = await this.textOn(await this.frame(), signal)
-      const row = rowOf(labels, this.listed)
+      let labels = await this.textOn(await this.frame(), signal)
+      let row = rowOf(labels, this.listed)
+      if (!row && path) {
+        await Bun.sleep(750)
+        this.checkSession(session, signal)
+        labels = await this.textOn(await this.frame(), signal)
+        row = rowOf(labels, this.listed)
+      }
       if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
       const receivers = await hands.receivers()
       const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
-      const alone = !another && receivers.length === 1 && receivers[0]!.deviceId?.toLowerCase() === this.saved.identity.toLowerCase()
+      const alone = !path && !another && receivers.length === 1 && receivers[0]!.deviceId?.toLowerCase() === this.saved.identity.toLowerCase()
       this.checkSession(session, signal)
+      if (path && this.listed === path.name && receivers.some((r) => r.name === path.name && r.deviceId?.toLowerCase() === this.saved.identity.toLowerCase())) {
+        this.receiverPath = path
+        logLine(`iphone:${this.saved.name}: learned the Bluetooth move to the disconnected receiver`)
+      }
       this.save({ wayBack: { tile, row, alone } })
       this.wayBackDoubted = false
       logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${receivers.length} listed`)
@@ -1328,6 +1389,12 @@ export class IPhone implements Device {
     } else if (event.type === "sender") this.senderIs(event.id)
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
+      this.connectedPath = undefined
+      if (event.on && this.setupSelection && this.heardAt >= this.setupSelection.at && Date.now() - this.setupSelection.at < 12_000) {
+        this.connectedPath = this.setupSelection.path
+        this.doubtWayBack()
+      }
+      this.setupSelection = undefined
       this.mirroring = event.on
       this.lastVideoAt = Date.now()
       this.session++

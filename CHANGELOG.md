@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, a calibrated test iPhone with several AirPlay receivers can reconnect by name using its Bluetooth
+  pointer and the live USB accessibility menu. See [setup and limits](docs/cli.md#pairing-an-iphone).
+
 ## 0.2.41 · 2026-12-22
 
 - If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the

@@ -105,3 +105,30 @@ test("when the picture returns while the list opens, the receiver is not tapped"
   expect(await mirrorBack(WAY, ME, hands)).toEqual({ ok: true, ms: 0 })
   expect(sent.filter((line) => line === "click")).toHaveLength(1)
 })
+
+test("the disconnected Bluetooth move needs this receiver and two matching menu reads", async () => {
+  const move = "move 91 240 10"
+  for (const scenario of ["renamed", "missing", "changed", "returned", "same"]) {
+    const { hands, sent } = phone({ receivers: listed })
+    let reads = 0
+    hands.path = {
+      name: scenario === "renamed" ? "Other" : listed[0]!.name,
+      move,
+      order: "original",
+      readOrder: async () => {
+        reads++
+        if (scenario === "missing") return
+        if (scenario === "changed" && reads === 2) return "reordered"
+        return "original"
+      },
+    }
+    const clicks = () => sent.filter((line) => line === "click").length
+    hands.mirroring = () => (reads === 2 && scenario === "returned") || clicks() === 2
+    const result = await mirrorBack({ ...WAY, alone: false }, ME, hands)
+    expect(result.ok).toBe(scenario === "same" || scenario === "returned")
+    expect(clicks()).toBe(scenario === "same" ? 2 : scenario === "renamed" ? 0 : 1)
+    expect(reads).toBe(scenario === "renamed" ? 0 : scenario === "missing" ? 1 : 2)
+    expect(sent.includes(move)).toBe(reads === 2)
+    expect(sent).not.toContain("aim 500,610")
+  }
+})

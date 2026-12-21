@@ -7,6 +7,9 @@ themselves are in [cli.md](cli.md).
   whether it was the only receiver, in `iphone.json` on this computer. Manina finds them locally. If you set
   a WebDriverAgent port for a phone, Manina requests pictures from that local port to check the receiver row
   during recovery. The local OCR helper uses temporary files. These pictures do not go to a model.
+  With the optional Windows USB check, Manina asks `pymobiledevice3` for the foreground accessibility items
+  during pointer setup and recovery. It compares button names locally. The ordered labels and pointer move
+  stay in server memory only. No accessibility items are sent to a model.
 - **Scripted connection checks** keep a marker in the config directory for `doctor` and one for `android status`.
   A marker holds only a flag. If the same check finds a missing phone or Bluetooth link again within five
   seconds, the CLI waits two seconds before exiting. A successful check returns immediately.
