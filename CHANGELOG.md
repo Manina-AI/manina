@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- iOS Simulator: `manina push` of a photo or a video puts it in the simulator's Photos (`simctl addmedia`), where it
+  was refused.
 - `manina run --save NAME --phone iphone:NAME` (or `android:SERIAL`) when signed in saves the intent for that kind of
   phone and runs it, as before: it was refused as malformed, and nothing ran. A save that fails now says so and the
   task runs anyway. The terminal session, when a server from 0.2.39 is still running its task, starts goals again

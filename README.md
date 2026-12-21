@@ -163,7 +163,7 @@ phone here, a command or a run without `--phone` goes to it. The Xcode in /Appli
 `xcode-select` points at the Command Line Tools.
 
 `manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
-Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.
+Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). On a simulator, a photo or a video goes into Photos; another file, drag it onto its window.
 
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.

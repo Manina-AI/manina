@@ -83,7 +83,7 @@ They are listed in this order, the model first.
 | `back`, `home` | `manina back`, `manina home` | none |
 | `wait` | `manina wait [--gone] [--timeout S] -- TEXT` | `text`, `gone` (boolean), `timeout` (1 to 120 seconds, default 10) |
 | `find` | `manina find [--tap] -- WHAT` | `what`, `tap` (boolean) |
-| `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files (Safari: Downloads; Chrome: On My iPhone → Chrome), over the local Wi-Fi |
+| `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files (Safari: Downloads; Chrome: On My iPhone → Chrome), over the local Wi-Fi; Simulator: a photo or video into Photos |
 | `devices` | `manina devices` | none |
 | `runs` | `manina runs` | none |
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |
@@ -217,7 +217,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `push`: Put a file on the phone
 
-Copy a file from this computer onto the phone, for an app there to open (a photo, a document). Android: saved into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome); the phone and the computer must be on the same Wi-Fi. Not on an iOS Simulator. Returns `ok PHONE NAME is in ...` with where it went. Fails, copying nothing, when there is no file at path.
+Copy a file from this computer onto the phone, for an app there to open (a photo, a document). Android: saved into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome); the phone and the computer must be on the same Wi-Fi. iOS Simulator: a photo or a video goes into Photos; other files are refused. Returns `ok PHONE NAME is in ...` with where it went. Fails, copying nothing, when there is no file at path.
 
 - `path` (string, required): The file on this computer: an absolute path.
 

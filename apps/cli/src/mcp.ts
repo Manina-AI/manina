@@ -211,7 +211,7 @@ export const TOOLS: Tool[] = [
   {
     name: "push",
     title: "Put a file on the phone",
-    description: "Copy a file from this computer onto the phone, for an app there to open (a photo, a document). Android: saved into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome); the phone and the computer must be on the same Wi-Fi. Not on an iOS Simulator. Returns `ok PHONE NAME is in ...` with where it went. Fails, copying nothing, when there is no file at path.",
+    description: "Copy a file from this computer onto the phone, for an app there to open (a photo, a document). Android: saved into Download. iPhone: served once on the local Wi-Fi and saved by its default browser in Files (Safari: Downloads; Chrome: On My iPhone → Chrome); the phone and the computer must be on the same Wi-Fi. iOS Simulator: a photo or a video goes into Photos; other files are refused. Returns `ok PHONE NAME is in ...` with where it went. Fails, copying nothing, when there is no file at path.",
     inputSchema: schema({ path: { type: "string", description: "The file on this computer: an absolute path." } }, ["path"]),
     annotations: { ...moving, openWorldHint: true },
     argv: (input) => ["push", ...phone(input), "--", get(input, "path", "string", true)!],
