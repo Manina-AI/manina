@@ -134,6 +134,9 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   expect((await resolveBrain()).planner).toMatchObject({ id: "mine/org/seer", sees: true })
   writeConfig({ ...readConfig(), planner: "none" })
   expect((await resolveBrain()).planner).toBeUndefined()
+  // A model that cannot take pictures would be sent the words alone: refused as the actor.
+  writeConfig({ ...readConfig(), provider: { mine: { api: base, models: { plain: {} } } }, actor: "mine/plain" })
+  expect(resolveBrain()).rejects.toThrow('"mine/plain" does not take pictures')
   writeConfig({ actor: "nowhere/model" })
   expect(resolveBrain()).rejects.toThrow('no provider "nowhere"')
   writeConfig({ actor: "manina" })

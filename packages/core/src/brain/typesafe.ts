@@ -170,7 +170,8 @@ export function typesafeActor(key: string, url: string, model = "jev-latest", id
       const box = found?.box
       return {
         point: box ? { x: ((box.left + box.right) / 2) * shot.width, y: ((box.top + box.bottom) / 2) * shot.height } : { x: 0, y: 0 },
-        on_screen: Boolean(box),
+        // As sure as a run must be to tap it: `find --tap` taps whatever is on the screen.
+        on_screen: Boolean(box) && clamp(found?.confidence ?? 0) >= TAP_FLOOR,
         present_prob: box ? clamp(found?.confidence ?? 0) : 0,
       }
     },

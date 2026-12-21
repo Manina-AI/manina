@@ -174,8 +174,11 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
         if (planner) config.planner = planner
         if (actor || planner) lines.push(roles(await api.put("/config", config)))
       } else {
-        const example = models.find((m) => m.vision)?.id ?? own ?? `${provider.id}/MODEL`
-        lines.push(`Choose what it does: manina model actor ${example.includes("/") ? example : `${provider.id}/${example}`}   (manina model list ${provider.id} lists its models)`)
+        // A model that takes pictures can be the actor; one that cannot only plans.
+        const seeing = models.find((m) => m.vision)?.id
+        const role = seeing || !(own || models.length) ? "actor" : "planner"
+        const example = seeing ?? (own ? `${provider.id}/${own}` : models[0]?.id) ?? `${provider.id}/MODEL`
+        lines.push(`Choose what it does: manina model ${role} ${example}   (manina model list ${provider.id} lists its models)`)
       }
     }
     out.print({ provider: provider.id }, lines.join("\n"))
