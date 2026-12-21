@@ -2,7 +2,7 @@
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once.
-import { allDone, connectSteps, currentStep, hintAfterMs, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, connectSteps, currentStep, hintAfterMs, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -137,7 +137,7 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds
  * Why no iPhone could pair when the window closed with this computer's Bluetooth not usable (turned off, not allowed
  * for Manina, or not started): that, and what to do, in place of the hint to tap this computer on the iPhone.
  */
-export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">): { code: "bluetooth_off" | "bluetooth_permission" | "bluetooth_error" | "helper_missing"; said: string } | undefined {
+export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">): { code: "bluetooth_off" | "bluetooth_permission" | "bluetooth_error" | "bluetooth_unsupported" | "helper_missing"; said: string } | undefined {
   const bt = v.status.bluetooth
   if ((v.status.paired && v.status.keyboard) || bt === "powered on") return undefined
   const step = connectSteps(v.status, v.mac)[0]!
@@ -146,7 +146,7 @@ export function bluetoothBlocked(v: Pick<PairView, "status" | "mac" | "retry">):
   const so = v.status.paired ? `so iphone:${v.status.name} cannot connect` : "so no iPhone could pair"
   if (bt === "powered off") return { code: "bluetooth_off", said: `${mac}'s Bluetooth is off, ${so}. ${step.what}, then run \`${v.retry}\` again.` }
   if (bt === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${here(v.mac)}'s Bluetooth, ${so}. ${step.what}, then run \`manina serve --stop\` and \`${v.retry}\` again.` }
-  if (step.mark === "fail") return { code: "helper_missing", said: `${step.what[0]!.toUpperCase()}${step.what.slice(1)}.` }
+  if (step.mark === "fail") return { code: v.mac?.windows && noKeyboardRadio(bt) ? "bluetooth_unsupported" : "helper_missing", said: `${step.what[0]!.toUpperCase()}${step.what.slice(1)}.` }
   if (v.mac?.windows && notAdvertised(bt)) return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not show Manina to phones (${bt}), ${so}. ${step.what}, then run \`${v.retry}\` again. If it says this again, restart this PC, then run it again.` }
   return { code: "bluetooth_error", said: `${mac}'s Bluetooth could not be used (${bt}), ${so}. Run \`manina serve --stop\`, then \`${v.retry}\` again.` }
 }
@@ -209,11 +209,12 @@ export function render(v: PairView, st: Style): string[] {
     ...phone,
     `1  ${mark(step("pair")?.mark, `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
     ...(step("pair")?.mark === "done" ? [] : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
-    // Windows asks on the PC too. With Windows Settings open, the PC is listed twice under the same name (its own
-    // Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is to stay closed.
+    // The helper accepts the pairing on the PC by itself. With Windows Settings open, the PC is listed twice under the
+    // same name (its own Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is
+    // to stay closed.
     ...(v.mac?.windows && step("pair")?.mark !== "done"
       ? [
-          st.dim(`      Windows asks on this PC too: click the “Add a device” notification and accept, within 30 seconds.`),
+          st.dim(`      Tap Pair on the iPhone; nothing to click on the PC.`),
           st.dim(`      Keep Windows Settings closed while pairing: while it is open, the iPhone lists this PC twice.`),
         ]
       : []),

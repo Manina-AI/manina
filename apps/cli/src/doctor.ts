@@ -1,4 +1,4 @@
-import { credit, ServerError, turnedAway, usd, type Connection } from "@manina/client"
+import { credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
 import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
@@ -63,7 +63,7 @@ function failureOf(c: Check): FailureCode {
   if (c.name === "phone" && / is offline$/.test(c.saw)) return "offline"
   if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
   if (c.name === "iphone") return c.saw.startsWith("not paired") ? "not_paired" : c.saw.startsWith("paired, not connected") ? "bluetooth_not_connected" : "phone_error"
-  if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
+  if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : process.platform === "win32" && noKeyboardRadio(c.saw) ? "bluetooth_unsupported" : "bluetooth_not_connected"
   if (c.name === "pointer" && c.saw.includes(UNMEASURED)) return "uncalibrated"
   if (c.name === "mirroring") return c.saw.startsWith("the picture on") ? "other_device" : "not_mirroring"
   if (c.name === "account") return c.code ?? "account_unavailable"
@@ -367,7 +367,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {

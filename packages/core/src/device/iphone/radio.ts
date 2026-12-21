@@ -1,7 +1,7 @@
 import type { Socket } from "bun"
 import { randomBytes } from "node:crypto"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
 import { forgetResident, launchOutside, noteResident, resident, stamp, type Resident } from "./keep.ts"
@@ -138,7 +138,14 @@ function residentHelper(program: string): Helper {
         helper.pid = pid
       } else {
         if (pid) kill(pid)
-        const own = spawned(program)
+        let own: Helper
+        try {
+          own = spawned(program)
+        } catch {
+          // Security software kept it from starting: said as the radio's error, and the restart backoff takes over.
+          push(new TextEncoder().encode(JSON.stringify({ event: "error", message: `the Bluetooth helper could not start: security software may block it — allow ${dirname(program)}` }) + "\n"))
+          return closed()
+        }
         to = { write: own.write, end: own.end }
         helper.pid = own.pid
         void own.exited.then(ended)
