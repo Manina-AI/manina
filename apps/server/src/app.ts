@@ -478,7 +478,7 @@ export function createApp(options: AppOptions) {
       const problems = missing.map(
         (p) => `${p} is not connected to this computer now (not paired, or not mirroring): on the computer, \`manina devices\` says which`,
       )
-      return c.json({ ...list, devices, problems: [...list.problems, ...problems] })
+      return c.json({ ...list, defaultPhone: undefined, devices, problems: [...list.problems, ...problems] })
     }
     return c.json(list)
   })

@@ -66,8 +66,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    it goes on: manina runs, then manina history show latest)
       --steps FILE|-                 your own steps, one action per line (- reads stdin)
                                      focus a field first, then a line like type "hello", type hello or 输入 你好
-      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the only one connected;
-                                     with several it has to be said)
+      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: Android, then iPhone,
+                                     then simulator. Name one if the preferred kind has several)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
@@ -103,7 +103,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
                                    its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
-                                   (all take --phone; with several phones it has to be said)
+                                   (all take --phone; with several, name one except for tap --text)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
                                    once on the local Wi-Fi and saved by its browser in Files
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,

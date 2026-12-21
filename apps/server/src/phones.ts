@@ -55,6 +55,14 @@ export function phoneSpec(spec: string): [kind: string, id: string] {
   return at < 0 ? [spec, ""] : [spec.slice(0, at), spec.slice(at + 1)]
 }
 
+/** Keep the order documented for scripts. A tie in the preferred kind needs an explicit choice. */
+function defaultPhone(names: string[]): string | undefined {
+  for (const kind of ["android", "iphone", "simulator"]) {
+    const matches = names.filter((name) => phoneSpec(name)[0] === kind)
+    if (matches.length) return matches.length === 1 ? matches[0] : undefined
+  }
+}
+
 /** More than one phone is reachable and none was named: a place on one phone's picture is never tried on another. */
 export class SeveralError extends Error {
   constructor(phones: string[]) {
@@ -688,7 +696,10 @@ export class Phones {
   }
 
   async list(): Promise<DeviceList> {
-    return (await this.listed()).list
+    const { list } = await this.listed()
+    const names = this.namesHere(list.devices)
+    if (names.length > 1) list.defaultPhone = defaultPhone(names)
+    return list
   }
 
   /**
@@ -758,16 +769,14 @@ export class Phones {
   }
 
   /**
-   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only phone there is
-   * (between several, none is guessed: a run or a find from an agent). "auto" (the interface's choice, a scheduled
+   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the default phone. "auto" (the interface's choice, a scheduled
    * intent for any phone) takes the Android phone, else the paired iPhone, else the only booted iOS Simulator.
    */
   async pick(spec = ""): Promise<Device> {
     if (spec === "") {
       const { names } = await this.phonesHere()
-      if (names.length > 1) throw new SeveralError(names)
-      // The only phone here is the one, as for `screen` and `tap`: a booted simulator beside a paired iPhone away.
-      if (names.length === 1) spec = names[0]!
+      spec = defaultPhone(names) ?? ""
+      if (!spec && names.length > 1) throw new SeveralError(names)
     }
     if (spec === "auto") spec = ""
     oneMeant(spec)
@@ -796,11 +805,14 @@ export class Phones {
    */
   private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
     const { list: { devices, problems }, android } = await this.listed()
+    return { names: this.namesHere(devices), problems, android }
+  }
+
+  private namesHere(devices: DeviceInfo[]): string[] {
     const here = devices.filter((d) => d.platform !== "android" || d.state === "device")
     const away = (d: DeviceInfo) => d.platform === "iphone" && d.state === "not connected" && !this.held.get(d.phone?.slice("iphone:".length) ?? "")?.watch.mayComeBack("bluetooth")
     const usable = here.filter((d) => !away(d))
-    const names = (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
-    return { names, problems, android }
+    return (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
   }
 
   /**

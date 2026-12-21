@@ -22,6 +22,7 @@ const server = Bun.serve({
     if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings" })
     if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
     if (path === "/api/account") return new Response("", { status: 402 })
+    if (path.startsWith("/api/intents/") && seen.at(-1)!.body?.title === "slow" && seen.filter((r) => r.path === path).length === 1) await Bun.sleep(300)
     if (path.startsWith("/api/intents/")) return Response.json({ intent: { ...seen.at(-1)!.body, id: path.split("/").pop() } })
     return Response.json({})
   },
@@ -77,6 +78,12 @@ test("a new intent gets an id and a platform", async () => {
   const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "", schedule: null, enabled: true })
   expect(saved.id).toMatch(/^[0-9a-f]{32}$/)
   expect(saved.platform).toBe("any")
+})
+
+test("a new intent's save that gets no answer in time is sent once more with the same id", async () => {
+  const saved = await client.saveIntent({ title: "slow", goal: "g", steps: null, platform: "", schedule: null, enabled: true }, undefined, 100)
+  const puts = seen.filter((r) => r.method === "PUT" && r.body?.title === "slow")
+  expect(puts.map((r) => r.path)).toEqual(["/api/intents/" + saved.id, "/api/intents/" + saved.id])
 })
 
 test("an intent saved to the account for one iPhone is saved for iPhones", async () => {
