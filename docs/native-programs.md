@@ -47,7 +47,7 @@ build sends it `stop` and starts its own, and `manina serve --stop` ends it.
 
 | Line | Meaning |
 |---|---|
-| `{"op":"init","name":S,"owners":[ID],"owner":ID\|null,"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. `owner` is the one owner when there is one, for a helper from before there could be several phones, which reads that alone. An `init` without `owners` comes from a server from before: see below. |
+| `{"op":"init","name":S,"owners":[ID],"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. An `init` without `owners` comes from a server from before: see below. |
 | `{"op":"owners","ids":[ID]}` | The phones that are paired from now on (one was forgotten, or another took its place). |
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing (Windows: the helper pairs from inside). |
@@ -110,7 +110,7 @@ gets what was last sent to it (nothing held, once it stopped listening), never w
 `to`. The helper then behaves as that server's helper did: one owner, replaced by the device that pairs or listens
 while the window is open; `hid` out as `{"event":"hid","ready":B,"id":ID|null,"detail":S}` for the device listening
 that subscribed last; and each report to that device. The other way round, a server that gets `ready` as true or
-false knows the helper is from before, uses it for one phone, and for none once it has two.
+false drives no phone with that helper, and says to build it again.
 
 ### `manina-helper video`
 
