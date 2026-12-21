@@ -47,15 +47,15 @@ export interface AppOptions extends Partial<RunDeps> {
   iphoneInput?: (line: string) => Promise<void>
   /** What reads the text on a picture (tests give their own). */
   readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
+  /** What a Skydive session is opened with (tests give their own). */
+  skydive?: SkydiveDeps
+  /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
+  update?: () => UpdateHint | undefined
   /**
    * Optional remote access configuration (extra allowed Host headers, persistent bearer token, optional phone
    * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
    * changes take effect without restarting.
    */
-  /** What a Skydive session is opened with (tests give their own). */
-  skydive?: SkydiveDeps
-  /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
-  update?: () => UpdateHint | undefined
   remote?: () => Pick<RemoteHostConfig, "token" | "hosts"> & Partial<Pick<RemoteHostConfig, "url" | "phones" | "onboard">> | undefined
 }
 
@@ -80,6 +80,10 @@ interface Going {
   /** Settled when the sign-in is over, however it ended. */
   ended: Promise<void>
 }
+
+/** What the token check leaves on a request: a remote token's, and the phones it is limited to (set only when it is). */
+type Env = { Variables: { isRemote?: boolean; allowedPhones?: string[] } }
+type Ctx = Context<Env>
 
 /** A request body that is not JSON: refused (400) before anything is chosen or done for it. */
 class BadBody extends Error {}
@@ -184,7 +188,7 @@ export function createApp(options: AppOptions) {
   /** The start that is under way for each provider: the next one waits for it. */
   const starting = new Map<string, Promise<void>>()
   let attempts = 0
-  const app = new Hono<{ Variables: { isRemote?: boolean; allowedPhones?: string[] } }>()
+  const app = new Hono<Env>()
 
   const remoteAccess =
     options.remote ??
@@ -199,9 +203,9 @@ export function createApp(options: AppOptions) {
   }
 
   /** Enforce the remote token's phone allowlist and fill in the sole allowed phone when none is specified. */
-  const resolvePhoneFor = (c: Context, requested?: string): string | undefined => {
-    const allowed = c.get("allowedPhones") as string[] | undefined
-    if (!c.get("isRemote") || !allowed?.length) return requested
+  const resolvePhoneFor = (c: Ctx, requested?: string): string | undefined => {
+    const allowed = c.get("allowedPhones")
+    if (!allowed) return requested
     // "auto" (the interface's choice) is no choice here: among the phones the token allows, none is guessed.
     if (!requested || requested === "auto") {
       if (allowed.length === 1) return phoneSpec(allowed[0]!)
@@ -219,17 +223,17 @@ export function createApp(options: AppOptions) {
     return phoneSpec(requested)
   }
   /** Whether the caller may reach a session on `phone`: a remote token with a list of phones reaches those only. */
-  const maySee = (c: Context, phone: string) => {
-    const allowed = c.get("allowedPhones") as string[] | undefined
-    return !c.get("isRemote") || !allowed?.length || matchesAllowedPhone(phone, allowed)
+  const maySee = (c: Ctx, phone: string) => {
+    const allowed = c.get("allowedPhones")
+    return !allowed || matchesAllowedPhone(phone, allowed)
   }
   /** Whether the caller may reach the run `live`, by the phone it holds ("iphone" is the first iPhone, "android-SERIAL" android:SERIAL). */
-  const maySeeRun = (c: Context, live: { device: string }) => {
+  const maySeeRun = (c: Ctx, live: { device: string }) => {
     const specs = live.device === "iphone" ? ["iphone", `iphone:${firstIphone()}`] : [live.device.replace(/^(android|simulator)-/, "$1:")]
     return specs.some((phone) => maySee(c, phone))
   }
   /** The run a request names in its path, for a caller that may reach its phone (else 403). */
-  const liveRun = (c: Context) => {
+  const liveRun = (c: Ctx) => {
     const live = runs.get(c.req.param("id")!)
     if (!live) throw new NoRunError("no such run")
     if (!maySeeRun(c, live)) throw new ForbiddenPhoneError("this run is on a phone this remote token is not allowed")
@@ -253,7 +257,7 @@ export function createApp(options: AppOptions) {
   // this computer, so they need no token. The page authenticates its API requests like any other client.
   app.get("/", (c) => c.redirect("/web/"))
   app.get("/web", (c) => c.redirect("/web/"))
-  app.get("/web/", async (c) => (await webFile("index.html"))!)
+  app.get("/web/", async () => (await webFile("index.html"))!)
   app.get("/web/:file", async (c) => (await webFile(c.req.param("file"))) ?? c.json({ error: "no such thing: " + c.req.path }, 404))
   // Short-lived onboarding link: hands a remote agent its connection credentials and API guide without exposing
   // the raw bearer token in chat history. Expires after a few minutes (`manina remote link` mints a fresh one).
@@ -314,7 +318,7 @@ export function createApp(options: AppOptions) {
   })
 
   app.get("/health", (c) => c.json({ version: VERSION, pid: process.pid, schedules: Boolean(options.schedules), tasks: runs.tasks(), iphones: true, started: options.started, idle: options.idle?.() }))
-  const sendDocs = (c: Context) => {
+  const sendDocs = (c: Ctx) => {
     const remote = remoteAccess()
     const baseUrl = remote?.url ?? new URL(c.req.url).origin
     return c.text(renderRemoteDocs({ url: baseUrl, phones: c.get("isRemote") ? remote?.phones : undefined }), 200, {
@@ -386,7 +390,7 @@ export function createApp(options: AppOptions) {
     let ended!: () => void
     const going: Going = { attempt: ++attempts, stop, state: { state: "error", error: "no sign-in was started" }, ended: new Promise((resolve) => (ended = resolve)) }
     signIns.set(id, going)
-    const shown = new Promise<SignIn>((resolve, reject) => {
+    return new Promise<SignIn>((resolve, reject) => {
       const show = (step: { url: string; code?: string }) => resolve((going.state = { state: "waiting", attempt: going.attempt, ...step }))
       const done = env ? login(env, (url) => show({ url }), stop.signal).then((session) => ({ email: session.email })) : signIn(id, show, { device: body.device, signal: stop.signal }).then(() => ({}))
       done
@@ -405,11 +409,10 @@ export function createApp(options: AppOptions) {
           ended()
         })
     })
-    return shown
   }
   /** The sign-in a client asks about: its own attempt, or the latest when it names none. */
-  const attempt = (c: { req: { param: (name: string) => string; query: (name: string) => string | undefined } }) => {
-    const going = signIns.get(c.req.param("id"))
+  const attempt = (c: Ctx) => {
+    const going = signIns.get(c.req.param("id")!)
     const wanted = c.req.query("attempt")
     return going && (wanted === undefined || Number(wanted) === going.attempt) ? going : undefined
   }
@@ -460,8 +463,8 @@ export function createApp(options: AppOptions) {
   app.get("/devices", async (c) => {
     const [listed, problem] = await Promise.all([phones.list(), renewal()])
     const list = withUpdate(problem ? { ...listed, problems: [...listed.problems, problem] } : listed, options.update)
-    const allowed = c.get("allowedPhones") as string[] | undefined
-    if (c.get("isRemote") && allowed?.length) {
+    const allowed = c.get("allowedPhones")
+    if (allowed) {
       const devices = list.devices.filter((d) => deviceAllowed(d, allowed))
       // An allowed phone that is not here is said, not left out: the remote agent cannot see the computer.
       const missing = allowed.filter((a) => !devices.some((d) => deviceAllowed(d, [a]))).map(phoneSpec)
@@ -476,7 +479,8 @@ export function createApp(options: AppOptions) {
   // The iPhones this Mac holds: their screens come over AirPlay, and this Mac is their Bluetooth keyboard and
   // pointer. Each request is for the one its `phone` names ("iphone:NAME", in the query or the body), else for the
   // only one.
-  const named = async (c: Context) => iphoneOf(resolvePhoneFor(c, c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone))
+  const iphoneFor = (c: Ctx, phone?: string) => iphoneOf(resolvePhoneFor(c, phone))
+  const named = async (c: Ctx) => iphoneFor(c, c.req.method === "GET" ? c.req.query("phone") : phoneBody.parse(await jsonBody(c, true)).phone)
   app.get("/iphone", async (c) => c.json(phones.iphone(await named(c)).status()))
   // A remote token limited to some phones is shown those iPhones only.
   app.get("/iphones", (c) => c.json({ phones: phones.statuses().filter((p) => maySee(c, `iphone:${p.name}`)) }))
@@ -528,10 +532,11 @@ export function createApp(options: AppOptions) {
   })
   app.post("/iphone/pointer", async (c) => {
     const { phone, travel } = pointerBody.parse(await jsonBody(c))
-    if (travel !== "measure") return c.json(phones.pointer(iphoneOf(resolvePhoneFor(c, phone)), travel))
+    const asked = iphoneFor(c, phone)
+    if (travel !== "measure") return c.json(phones.pointer(asked, travel))
     // Measured now: the pointer moves, so the phone is held as for any command (its keyboard is checked by it).
-    const name = phones.named(iphoneOf(resolvePhoneFor(c, phone)))
-    using held = await runs.hold({ id: iphoneId(name) })
+    const name = phones.named(asked)
+    using _ = await runs.hold({ id: iphoneId(name) })
     const iphone = phones.iphone(name)
     const measured = await iphone.remeasure()
     return c.json({ ...iphone.status(), measured })
@@ -546,8 +551,8 @@ export function createApp(options: AppOptions) {
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/input", async (c) => {
     const { line, phone } = inputBody.parse(await jsonBody(c))
-    const name = phones.named(iphoneOf(resolvePhoneFor(c, phone)))
-    using held = await runs.hold({ id: iphoneId(name) })
+    const name = phones.named(iphoneFor(c, phone))
+    using _ = await runs.hold({ id: iphoneId(name) })
     // A line the keyboard and pointer do not take ("unknown command", a number out of range) is the caller's.
     await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line).catch((error) => {
       throw error instanceof InputError ? coded(error, "input_invalid", "iphone.input") : error
@@ -557,18 +562,18 @@ export function createApp(options: AppOptions) {
 
   // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
   // No model is asked anything, nothing is written to the history, and a phone a run is driving is left alone.
-  const pickOne = (spec?: string) => (options.pickOne ?? ((spec) => phones.one(spec)))(spec).catch(noPhone)
+  const pickOne = (c: Ctx, spec?: string, fallback?: string) => (options.pickOne ?? ((spec) => phones.one(spec)))(resolvePhoneFor(c, spec) ?? fallback).catch(noPhone)
   /** The size of each phone's frame when it was last seen: places on the picture shown are turned into places on it. */
   const frames = new Map<string, [width: number, height: number]>()
   app.get("/phones/screen", async (c) => {
-    const { phone, device } = await pickOne(resolvePhoneFor(c, c.req.query("phone")))
+    const { phone, device } = await pickOne(c, c.req.query("phone"))
     const signal = c.req.raw.signal
     signal.throwIfAborted()
     // Only a look: it moves nothing, so it never waits for a run or a command on the phone, and reads the latest
     // frame under them. An iPhone nothing has is held while it is read, and checked first as any use of it is (its
     // keyboard may be on another device); a phone with nothing to check is not held, so a look never makes a run,
     // a command or a Skydive session that starts meanwhile refused as busy.
-    using held = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
+    using _ = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
     signal.throwIfAborted()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal, device) : undefined
@@ -577,9 +582,9 @@ export function createApp(options: AppOptions) {
   })
   // How an Android phone is driven: whether it takes input from here, and the stream or screenshots (`manina android`, doctor).
   app.get("/android", async (c) => {
-    const { device } = await pickOne(resolvePhoneFor(c, c.req.query("phone")) ?? "android")
+    const { device } = await pickOne(c, c.req.query("phone"), "android")
     if (!isAndroid(device)) throw coded(new InputError("not an Android phone: use --phone android[:SERIAL]"), "no_phone", "server")
-    using held = await runs.hold(device)
+    using _ = await runs.hold(device)
     return c.json(await device.report(c.req.raw.signal))
   })
   const readText = options.readText ?? readView
@@ -737,8 +742,8 @@ export function createApp(options: AppOptions) {
   }
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await jsonBody(c))
-    const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
-    using held = await runs.hold(device)
+    const { phone, device } = await pickOne(c, body.phone)
+    using _ = await runs.hold(device)
     if (["tap", "press", "drag", "swipe"].includes(body.op)) aimedUncalibrated(device)
     const size = async () => {
       const { width, height } = await new Bun.Image(await device.frame()).metadata()
@@ -789,18 +794,16 @@ export function createApp(options: AppOptions) {
   const skydives = new Skydives(options.skydive)
   app.post("/skydive", async (c) => {
     const body = skydiveBody.parse(await jsonBody(c))
-    const { phone, device } = await pickOne(resolvePhoneFor(c, body.phone))
+    const { phone, device } = await pickOne(c, body.phone)
     const held = await runs.hold(device, "skydive")
-    try {
-      const live = await skydives.start({ phone, device, text: body.text ?? "", voice: body.voice, most: body.most, confirm: body.confirm, held })
-      return c.json({ id: live.id, phone })
-    } catch (error) {
+    const live = await skydives.start({ phone, device, text: body.text ?? "", voice: body.voice, most: body.most, confirm: body.confirm, held }).catch((error: unknown) => {
       held[Symbol.dispose]()
       throw error
-    }
+    })
+    return c.json({ id: live.id, phone })
   })
   /** The session a request names in its path, for a caller that may reach its phone (else 403). */
-  const liveSkydive = (c: Context) => {
+  const liveSkydive = (c: Ctx) => {
     const live = skydives.get(c.req.param("id")!)
     if (!maySee(c, live.phone)) throw new ForbiddenPhoneError(`phone "${live.phone}" is not allowed for this remote token`)
     return live
@@ -892,7 +895,7 @@ export function createApp(options: AppOptions) {
   app.post("/find", async (c) => {
     const body = findBody.parse(await jsonBody(c))
     const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
-    using held = await runs.hold(device)
+    using _ = await runs.hold(device)
     // The sign-in and the connection are made ready while the screen is read, not after.
     const brain = await deps.resolveBrain()
     brain.actor.warm?.()
@@ -928,7 +931,7 @@ export function createApp(options: AppOptions) {
   app.post("/check", async (c) => {
     const body = checkBody.parse(await jsonBody(c))
     const device = await deps.pickDevice(resolvePhoneFor(c, body.phone))
-    using held = await runs.hold(device)
+    using _ = await runs.hold(device)
     const brain = await deps.resolveBrain()
     if (!brain.planner?.sees) throw coded(new InputError("no planner that sees the screen is connected"), "model_not_connected", "server")
     const shot = await makeShot(await device.frame())
