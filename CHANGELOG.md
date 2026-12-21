@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
+  picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
+  iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
+  screen, or a call, is not taken for locked (#617).
+
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
