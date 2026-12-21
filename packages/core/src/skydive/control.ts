@@ -52,6 +52,8 @@ export interface ControlOptions {
    * What it cannot do it leaves out and says so, where a task's session stops.
    */
   live?: boolean
+  /** How long a voice session goes on with no action or listening from Skydive (ms): 5 minutes; tests give their own. */
+  idle?: number
 }
 
 /** Runs one task to its end, which it tells and gives back. The session is the caller's to close. */
@@ -207,6 +209,8 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
   try {
     // A phone with no picture to send says so itself, before anything is opened.
     await source()
+    // A stop while the session opens ends the opening at once, before a frame goes up.
+    signal.addEventListener("abort", () => media.fail("Stopped."), { once: true })
     await media.open()
     safe()
     notify({ type: "ready" })
@@ -223,10 +227,17 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
     }
     for (;;) {
       safe()
-      if (options.most !== undefined && actions >= options.most) return end("idle")
+      if (options.most !== undefined && actions >= options.most) {
+        notify({ type: "notice", text: `Stopped after ${options.most} actions, the most allowed.` })
+        return end("idle")
+      }
       // Skydive says when it is done, but not always: it is also done when it has stopped acting.
       if (checking !== undefined && performance.now() - checking > 60_000) throw new Halt("Skydive's safety check did not end within a minute: stopped.")
-      if (!live && checking === undefined && performance.now() - since > (refreshes ? 8000 : actions ? 5000 : 18_000)) return end(actions ? "idle" : "nothing")
+      // A voice session left open ends too, so the screen is not sent on and the phone is not kept.
+      if (checking === undefined && performance.now() - since > (live ? (options.idle ?? 300_000) : refreshes ? 8000 : actions ? 5000 : 18_000)) {
+        if (live) notify({ type: "notice", text: "Skydive did nothing for 5 minutes, so the voice session ended." })
+        return end(actions ? "idle" : "nothing")
+      }
       const more = options.messages?.()
       if (more) {
         // A new text starts over: what was under way belonged to the old one.
@@ -274,6 +285,7 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       if (live && kind === "computer.finish") {
         fresh()
         boundary = followupAt = SECONDS()
+        since = performance.now()
         notify({ type: "listening" })
         continue
       }
@@ -332,9 +344,11 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       try {
         action = dec.decode(c, ntp, size, original)
       } catch (error) {
-        if (!live || !(error instanceof Halt)) throw error
+        if (!(error instanceof Halt)) throw error
+        // What a phone cannot take is left out: Skydive is told why (a voice session's spoken request is not displaced).
         fresh()
-        notify({ type: "notice", text: `${error.message} Still listening.` })
+        if (!live) media.text(error.message)
+        notify({ type: "notice", text: live ? `${error.message} Still listening.` : `Skydive asked for something Manina cannot do, and was told: ${error.message}` })
         continue
       }
       if (dec.moved) {
@@ -362,6 +376,7 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       }
       if (action.op === "overlay") {
         if (action.drawing) notify({ type: "drawing", drawing: action.drawing })
+        since = performance.now()
         continue
       }
       if (action.op === "system") {

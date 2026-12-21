@@ -1,4 +1,4 @@
-import { isReady, ServerError } from "@manina/client"
+import { isReady } from "@manina/client"
 import { MAX_SKYDIVE_TEXT, type DeviceInfo, type DeviceList, type Screen, type SkydiveEvent, type SkydiveProgress, type SkydiveStarted } from "@manina/contracts"
 import { useEffect, useRef, useState } from "react"
 import type { browserApi } from "./api.ts"
@@ -303,9 +303,7 @@ export function Skydive({ api }: { api: Server }) {
     } catch (e) {
       if (call.current !== live) return
       if (live.path) api.stopOnLeave(live.path)
-      if (e instanceof ServerError && e.code === "model_not_connected") {
-        fail(t("Sign in with ChatGPT using codex login, then try again.", "请运行 codex login，使用 ChatGPT 登录后重试。"))
-      } else if (e instanceof DOMException && ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(e.name)) {
+      if (e instanceof DOMException && ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(e.name)) {
         fail(t("Check your microphone and allow access in your browser.", "请检查麦克风，并在浏览器中允许使用。"))
       } else fail((e as Error).message)
     } finally {
