@@ -26,9 +26,9 @@ export function nextRuns(intents: Intent[]): Record<string, Date> {
   return out
 }
 
-/** --phone, else the intent's platform, else the default phone. */
+/** --phone, else the intent's platform, else the default phone ("auto"). */
 export function phoneFor(intent: Intent, flag = ""): string {
-  return flag || (intent.platform === "any" ? "" : intent.platform)
+  return flag || (intent.platform === "any" ? "auto" : intent.platform)
 }
 
 /** A desktop notification (macOS: Notification Center; Linux: notify-send when present). */

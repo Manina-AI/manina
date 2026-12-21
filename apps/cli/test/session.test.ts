@@ -86,7 +86,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   await session.open()
   expect(session.view.status).toBe("Pixel ready · actor mine/seer · planner default · mode ask")
   await session.submit("  Open Settings and go to Wi-Fi ")
-  expect(posts()[0]).toEqual(["POST", "/runs", { goal: "Open Settings and go to Wi-Fi", phone: undefined, attended: true }])
+  expect(posts()[0]).toEqual(["POST", "/runs", { goal: "Open Settings and go to Wi-Fi", phone: "auto", attended: true }])
   expect(session.view.run).toMatchObject({ id: "run-1", phone: "Pixel", phase: "starting" })
   await say({ type: "planning" })
   expect(session.view.run!.phase).toBe("planning")

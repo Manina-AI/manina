@@ -202,7 +202,8 @@ export function createApp(options: AppOptions) {
   const resolvePhoneFor = (c: Context, requested?: string): string | undefined => {
     const allowed = c.get("allowedPhones") as string[] | undefined
     if (!c.get("isRemote") || !allowed?.length) return requested
-    if (!requested) {
+    // "auto" (the interface's choice) is no choice here: among the phones the token allows, none is guessed.
+    if (!requested || requested === "auto") {
       if (allowed.length === 1) return phoneSpec(allowed[0]!)
       throw new SeveralError(allowed.map(phoneSpec))
     }

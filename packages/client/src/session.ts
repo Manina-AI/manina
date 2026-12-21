@@ -643,7 +643,7 @@ export class Session {
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
     this.set({ ended: undefined, run: { id: "", goal: printable(task.goal), phone: "", phase: "starting", steps: 0, since: this.now(), plan: "", queued: [] } })
     try {
-      const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || undefined), attended: true })
+      const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || "auto"), attended: true })
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
     } catch (error) {
       this.set({ run: undefined })

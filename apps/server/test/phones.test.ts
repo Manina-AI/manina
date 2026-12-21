@@ -70,6 +70,13 @@ test("`--phone iphone` is the only iPhone; with several paired it is refused, fo
   await expect(phones.pick("iphone:home")).rejects.toThrow('unknown phone "iphone:home" (this Mac\'s iPhones: iphone:main, iphone:work)')
 })
 
+test("an Android phone and an iPhone: a run or a find that names no phone is refused, as a direct command is", async () => {
+  const phones = new Phones(() => { throw new Error("no brain") })
+  const devices = [{ platform: "android", id: "R5", state: "device" }, { platform: "iphone", id: "iphone", state: "ready" }]
+  Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }) })
+  await expect(phones.pick("")).rejects.toThrow("several phones: say which with --phone (android:R5, iphone)")
+})
+
 test("two iPhones are held apart: one command on each at once, never two on the same one", async () => {
   twoPhones()
   let release = () => {}

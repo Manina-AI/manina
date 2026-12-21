@@ -64,8 +64,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   run "GOAL" [flags]               do a task on the phone; the planner writes the steps unless you give them
       --steps FILE|-                 your own steps, one action per line (- reads stdin)
                                      focus a field first, then a line like type "hello", type hello or 输入 你好
-      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the Android phone, else the
-                                     paired iPhone, else the booted iOS Simulator)
+      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the only one connected;
+                                     with several it has to be said)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)

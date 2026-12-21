@@ -703,10 +703,16 @@ export class Phones {
   }
 
   /**
-   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only Android phone, else
-   * the paired iPhone, else the only booted iOS Simulator.
+   * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only phone there is
+   * (between several, none is guessed: a run or a find from an agent). "auto" (the interface's choice, a scheduled
+   * intent for any phone) takes the Android phone, else the paired iPhone, else the only booted iOS Simulator.
    */
   async pick(spec = ""): Promise<Device> {
+    if (spec === "") {
+      const { names } = await this.phonesHere()
+      if (names.length > 1) throw new SeveralError(names)
+    }
+    if (spec === "auto") spec = ""
     oneMeant(spec)
     const [kind, id] = phoneSpec(spec)
     if (kind === "android") return openAndroid(id)
@@ -725,6 +731,13 @@ export class Phones {
     return this.ready()
   }
 
+  /** The phones here by their --phone values (an Android phone only when it can be used), and what kept one out. */
+  private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
+    const { list: { devices, problems }, android } = await this.listed()
+    const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
+    return { names, problems, android }
+  }
+
   /**
    * The phone to act on by hand, with its --phone value. With none named it is the only phone there is: between
    * several, none is guessed. The client chooses every action.
@@ -733,8 +746,7 @@ export class Phones {
     if (spec !== undefined) oneMeant(spec)
     let chosen = spec
     if (chosen === undefined) {
-      const { list: { devices, problems }, android } = await this.listed()
-      const names = devices.filter((d) => d.platform !== "android" || d.state === "device").map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
+      const { names, problems, android } = await this.phonesHere()
       if (names.length > 1) throw new SeveralError(names)
       // No phone: counted as what kept the Android phone out when adb or the phone said so (adb missing, not allowed…).
       if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), android ?? "no_phone", "phones.pick")
