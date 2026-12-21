@@ -101,6 +101,11 @@ export function simulatorProblem(): string | undefined {
   return xcodeApp() ? simctlProblem : undefined
 }
 
+/** A photo or a video into the Photos of the booted simulator with this UDID. */
+export async function addToSimulator(udid: string, file: string): Promise<void> {
+  await xcrun(["addmedia", udid, file])
+}
+
 const held = new Map<string, Simulator>()
 
 /** The booted simulator with this UDID, or the only one. */
