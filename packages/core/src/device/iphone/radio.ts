@@ -223,6 +223,13 @@ const FAILED = /pairing (?:failed|denied)/i
  * failed or completed, it subscribed to a report, or it had forgotten this computer. Not "advertising as …".
  */
 const CONTACT = /pairing|subscri|forgotten|reached the iPhone/i
+/**
+ * What the helper says when it lets a device's pairing request through: with no window open, only a phone paired
+ * before (an owner) is let through, pairing again after this computer's record of it was removed.
+ */
+const LET_THROUGH = "accepting Bluetooth pairing"
+/** How long after a paired phone asks to pair again this computer's own prompt for it is answered. */
+const REBOND_MS = 30_000
 
 /**
  * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
@@ -268,6 +275,8 @@ export class Radio {
   private spawnedAt = 0
   /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
   private contactAt = 0
+  /** When a paired phone last asked to pair again with no window open (the helper let it through). */
+  private rebondAt = 0
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -279,7 +288,8 @@ export class Radio {
     this.child = this.spawn(o.denied ?? [])
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
-      wanted: () => Boolean(this.owners.length || this.accepting),
+      // Never merely because a phone is paired: the prompt answered is whatever device asks, a stranger's keyboard too.
+      wanted: () => Boolean(this.accepting) || Date.now() - this.rebondAt < REBOND_MS,
       note: (stage) => {
         this.status.stage = stage
         if (CONTACT.test(stage)) this.contactAt = Date.now()
@@ -361,6 +371,7 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
+          if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
           if (typeof m.id === "string") this.stages.set(m.id, m.stage)
           else this.status.stage = m.stage
         }

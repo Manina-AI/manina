@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On a Mac with an iPhone paired, Manina clicks Connect on the Mac's Bluetooth pairing prompt only while a pairing
+  window is open and nothing has paired in it yet, or once just after the paired iPhone asks to pair again. Before,
+  it clicked it every 1.5 s whenever an iPhone was paired, whatever device asked: a nearby keyboard asking to pair
+  with the Mac was let in without a word (#618).
+
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
