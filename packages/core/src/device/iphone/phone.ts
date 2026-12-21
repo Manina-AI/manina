@@ -673,7 +673,9 @@ export class IPhone implements Device {
       const fallback = () => ((this.receiverKept = undefined), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
       return new AirPlay({ ...options, adopt: { socket: kept.socket, pid: kept.pid, fallback } })
     }
-    endStaleReceivers(identity)
+    // On Windows a receiver ends when its server goes, unless kept: one is left only when kept for another build
+    // (`replaced`). Listing the processes there takes about a second and holds every phone's commands meanwhile.
+    if (replaced || process.platform !== "win32") endStaleReceivers(identity)
     this.airStamp = stamp(options.program)
     return new AirPlay({ ...options, outside: process.platform === "win32" && process.env.NODE_ENV !== "test" })
   }

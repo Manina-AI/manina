@@ -22,11 +22,13 @@ export interface OtherManina {
  * has no "manina" on its command line (only in the folder it runs in).
  */
 export function kind(command: string): OtherManina["what"] | undefined {
-  if (/manina-helper(\.exe)?"?\s+radio\b/i.test(command)) return "radio"
-  if (/manina-helper(\.exe)?"?\s+video\b/i.test(command)) return "video"
+  // A process started through WMI (`launchOutside`, Windows) has every argument quoted.
+  command = command.replaceAll('"', "")
+  if (/manina-helper(\.exe)?\s+radio\b/i.test(command)) return "radio"
+  if (/manina-helper(\.exe)?\s+video\b/i.test(command)) return "video"
   // receiver NAME IDENTITY KEYFILE …: the identity is "02:xx:xx:xx:xx:xx".
-  if (/(^|[\\/])receiver(\.exe)?"?\s.*\s02(:[0-9a-f]{2}){5}\s/i.test(command)) return "receiver"
-  if (/(^|[\\/])manina(\.exe)?"?\s+serve\b(?!.*--(stop|ensure|restart))/i.test(command) || /(manina.*|apps[\\/]cli[\\/]src)[\\/]index\.ts"?\s+serve\b(?!.*--(stop|ensure|restart))/i.test(command)) return "server"
+  if (/(^|[\\/])receiver(\.exe)?\s.*\s02(:[0-9a-f]{2}){5}\s/i.test(command)) return "receiver"
+  if (/(^|[\\/])manina(\.exe)?\s+serve\b(?!.*--(stop|ensure|restart))/i.test(command) || /(manina.*|apps[\\/]cli[\\/]src)[\\/]index\.ts\s+serve\b(?!.*--(stop|ensure|restart))/i.test(command)) return "server"
   return undefined
 }
 
@@ -63,7 +65,7 @@ export function otherManinas(listing: string, self: number): OtherManina[] {
     if (!what) continue
     const path = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0])!
     const version = /[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/]*)[\\/]/.exec(command)?.[1]
-    const identity = what === "receiver" ? /\s(02(?::[0-9a-f]{2}){5})\s/i.exec(command)?.[1]?.toLowerCase() : undefined
+    const identity = what === "receiver" ? /\s(02(?::[0-9a-f]{2}){5})\s/i.exec(command.replaceAll('"', ""))?.[1]?.toLowerCase() : undefined
     found.push({ pid, ppid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}) })
   }
   return found

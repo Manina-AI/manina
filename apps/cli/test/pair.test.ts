@@ -99,6 +99,17 @@ test("another Manina left running on this computer is found, and this server's o
   ])
 })
 
+test("on Windows, a receiver and radio started through WMI (every argument quoted) are found", () => {
+  const listing = [
+    '  900     4 "C:\\Users\\x\\.manina\\versions\\0.2.6\\native\\receiver.exe" "--pipe" "\\\\.\\pipe\\manina-receiver-1" "Manina" "02:AA:bb:cc:dd:ee" "C:\\Users\\x\\.config\\manina\\airplay.pem" "480" "1040" "5"',
+    '  901     4 "C:\\Users\\x\\.manina\\versions\\0.2.6\\native\\manina-helper.exe" "radio" "--pipe" "\\\\.\\pipe\\manina-radio"',
+  ].join("\n")
+  expect(otherManinas(listing, 600).map((o) => [o.pid, o.what, o.version, o.identity])).toEqual([
+    [900, "receiver", "0.2.6", "02:aa:bb:cc:dd:ee"],
+    [901, "radio", "0.2.6", undefined],
+  ])
+})
+
 // Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.
 const screen = (v: PairView) => render({ ...v, notes: [hintFor(v, plain)].filter((n): n is string => Boolean(n)) }, plain).join("\n")
 const waiting = phone({ paired: false, keyboard: false, stage: "waiting for the iPhone to connect and pair" })
