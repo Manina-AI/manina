@@ -340,11 +340,14 @@ test("a still screen's picture from before the last action is not given: a keyfr
   expect(await session.fresh(0, 400)).toBe(false)
 })
 
-test("a phone asleep is woken, its lock screen is locked, and the camera opened over it is not", async () => {
-  const { run, calls } = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": "    KeyguardServiceDelegate\n      showing=true\n      occluded=false\n" })
-  const phone = await openAndroid("", run)
-  expect(await phone.locked!()).toBe(true)
+test("a phone asleep is woken, its PIN lock screen is locked, a swipe one is swiped away, and the camera over it is not locked", async () => {
+  const keyguard = (occluded: boolean, secure: boolean) => `    KeyguardServiceDelegate\n      showing=true\n      occluded=${occluded}\n      secure=${secure}\n`
+  const { run, calls } = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": keyguard(false, true) })
+  expect(await (await openAndroid("", run)).locked!()).toBe(true)
   expect(calls).toContain("-s abc123 shell input keyevent KEYCODE_WAKEUP")
-  const occluded = fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": "    KeyguardServiceDelegate\n      showing=true\n      occluded=true\n" })
+  const swipe = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": keyguard(false, false), screencap: "\x89PNG\r\n\x1a\n" + "\0".repeat(16) })
+  expect(await (await openAndroid("", swipe.run)).locked!()).toBe("woke")
+  expect(swipe.calls.some((call) => call.includes("input swipe"))).toBe(true)
+  const occluded = fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": keyguard(true, true) })
   expect(await (await openAndroid("", occluded.run)).locked!()).toBe(false)
 })

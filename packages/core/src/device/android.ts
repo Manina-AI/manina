@@ -671,9 +671,9 @@ class Android implements Device {
   }
 
   /**
-   * Whether the lock screen shows, which only the person gets past; a screen asleep (or dozing) is woken first, and
-   * "woke" said when it is not locked. The keyguard shown but occluded (the camera opened from it, a call, an alarm)
-   * is not locked: the phone is used. Asked only where the run is stuck or checks the screen. Anything adb cannot
+   * Whether a PIN, pattern or password lock screen shows, which only the person gets past; a screen asleep (or
+   * dozing) is woken first, and "woke" said when it is not locked. A lock screen with no secure lock is swiped away
+   * (also "woke"). The keyguard shown but occluded (the camera opened from it, a call, an alarm) is not locked. Asked only where the run is stuck or checks the screen. Anything adb cannot
    * say counts as not locked.
    */
   async locked(signal?: AbortSignal): Promise<boolean | "woke"> {
@@ -681,11 +681,16 @@ class Android implements Device {
       const woke = /mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))
       if (woke) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
       const out = await this.shell(["dumpsys", "window"], signal)
-      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`), else the keys of older Androids.
+      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`, `secure=`), on Android 6 as on newer ones.
       const at = out.indexOf("KeyguardServiceDelegate")
       const keyguard = at < 0 ? "" : out.slice(at, at + 800)
-      const showing = /\bshowing=true\b/.test(keyguard) || /\b(isKeyguardShowing|mShowingLockscreen)=true\b/.test(out)
-      if (showing && !/\b(occluded|mKeyguardOccluded|isKeyguardOccluded|mOccluded)=true\b/.test(out)) return true
+      if (/\bshowing=true\b/.test(keyguard) && !/\boccluded=true\b/.test(keyguard)) {
+        if (/\bsecure=true\b/.test(keyguard)) return true
+        // A lock screen with no PIN, pattern or password is swiped away (`wm dismiss-keyguard` is Android 7 on).
+        const [w, h] = await this.screen(signal)
+        await this.swipe("up", w, h, signal)
+        return "woke"
+      }
       return woke ? "woke" : false
     } catch {
       return false
