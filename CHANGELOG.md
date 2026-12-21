@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `manina run --save NAME --phone iphone:NAME` (or `android:SERIAL`) when signed in saves the intent for that kind of
+  phone and runs it, as before: it was refused as malformed, and nothing ran. A save that fails now says so and the
+  task runs anyway. The terminal session, when a server from 0.2.39 is still running its task, starts goals again
+  (it was refused with `unknown phone "auto"`).
 - `manina remote`: `link` and `rotate` start the local server when it is not running (after a restart, a link
   pointed at a server that was not there), and `status` says when it is not. `setup` no longer waits forever when
   Serve is not enabled on the tailnet: after 15 s it prints the link that enables it. The remote agent's guide shows
@@ -92,7 +96,8 @@
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
   `GET /runs` and `GET /iphones` leave them out. With several phones allowed and none named, the server asks which.
-  Such a token can no longer read the history, send feedback, pair, rename or forget iPhones, or stop the server. A
+  Such a token can no longer read the history, send feedback, pair, rename or forget iPhones, stop the server, read
+  or change the saved intents and their schedule, or change this computer's sign-ins, providers or settings. A
   token with no list, and the local token, work as before (#583, #594).
 
 - When security software or Task Manager ends a helper, the server stays up. Before, a radio helper that could not

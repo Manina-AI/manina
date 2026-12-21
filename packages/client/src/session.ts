@@ -656,7 +656,10 @@ export class Session {
     // It is on its way from here on, though the server has not named it yet: nothing typed now starts another.
     this.following("", task.goal, "", this.now())
     try {
-      const started = await this.api.post<RunStarted>("/runs", { ...task, phone: task.phone ?? (this.phone || "auto"), attended: true })
+      const send = (phone?: string) => this.api.post<RunStarted>("/runs", { ...task, phone, attended: true })
+      const phone = task.phone ?? (this.phone || "auto")
+      // A server from before "auto" (0.2.39, kept while its task goes on) refuses it: there, no phone means the same.
+      const started = await send(phone).catch((error: Error) => (phone === "auto" && error.message.startsWith('unknown phone "auto"') ? send() : Promise.reject(error)))
       this.follow({ id: started.id, goal: task.goal, phone: started.phone, at: "", steps: 0 }, true, Boolean(task.steps?.trim()))
     } catch (error) {
       this.set({ run: undefined })
