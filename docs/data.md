@@ -34,7 +34,7 @@ themselves are in [cli.md](cli.md).
   one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces.
 - **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
-  record as kept here (without the name you gave the iPhone), the lines of `server.log` of that run, the picture of
+  record as kept here (without the name you gave the iPhone or the text each step typed), the lines of `server.log` of that run, the picture of
   its last screen when it is the one kept (not with `--no-screenshot`), the state of the phones while Manina's server runs (as `manina doctor --ask` sends it below: kind, state and an iPhone's links, no name, serial or address), and the usage stats' random id when the stats
   are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Until that service takes
   feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
@@ -136,6 +136,9 @@ A local server holds the phones and does the runs. Commands that need it start i
   request still requires the bearer token. **Manina AI does not relay remote traffic, screenshots, or tokens**: all
   remote requests travel directly between your remote agent and this computer over your own Tailscale network
   (`*.ts.net`). The temporary `/onboard/<code>` link is served by your own computer and expires automatically.
+  Tailscale Serve forwards to the port the server had at setup, whoever listens there: a server that finds that
+  port held by another program does not start (stop the program, or `manina remote off` and `manina remote setup`
+  for another port and a new token), and `manina remote status` says when the server is on another port.
 
 `manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
