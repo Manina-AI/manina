@@ -21,7 +21,7 @@ Control one real phone or many with Manina's own phone-use model — sign in and
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
+[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md) · [Tiếng Việt](README.vi.md)
 
 </div>
 
