@@ -680,8 +680,40 @@ export class IPhone implements Device {
    * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
    */
   private startAir(): AirPlay {
-    const identity = this.saved.identity
-    const options = { ...this.airOptions!, name: this.receiver, identity }
+    this.airStartedAt = Date.now()
+    // The end of a receiver that is no longer this phone's (stopped, or replaced since) is not this one's to mend.
+    const onEvent = (event: AirPlayEvent) => (event.type !== "exit" || this.air === air ? this.heard(event) : undefined)
+    const air = this.newAir({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity, onEvent })
+    return air
+  }
+
+  /** When the receiver running now was started, and how often in a row one ended soon after it started. */
+  private airStartedAt = 0
+  private airRestarts = 0
+  private airTimer?: ReturnType<typeof setTimeout>
+  /** The phone was stopped with the server: a receiver that ends then is not started again. */
+  private airStopped = false
+
+  /**
+   * The receiver ended by itself (it crashed, or was killed): started again, else the phone could never mirror here
+   * until the server started again. 1 s after, twice as long each time it ends within a minute of starting, 30 s at most.
+   */
+  private airEnded() {
+    if (this.airStopped || !this.airOptions || this.air === AIR_OFF) return
+    this.airRestarts = Date.now() - this.airStartedAt > 60_000 ? 0 : this.airRestarts + 1
+    const wait = Math.min(30_000, 1000 * 2 ** this.airRestarts)
+    logLine(`iphone:${this.saved.name}: the receiver ended; started again in ${wait / 1000} s`)
+    clearTimeout(this.airTimer)
+    const ended = this.air
+    this.airTimer = setTimeout(() => {
+      if (!this.airStopped && this.air === ended) this.air = this.startAir()
+    }, wait)
+    this.airTimer.unref?.()
+  }
+
+  /** A receiver started with `options`, or the one the server before this one kept, taken over. */
+  private newAir(options: AirPlayOptions): AirPlay {
+    const identity = options.identity
     // One the server before this one kept running for this one (`stop(true)`): taken over, so the phone mirrors on.
     const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
@@ -1049,6 +1081,8 @@ export class IPhone implements Device {
    * running for the next server to take over (`startAir`), and the mirroring goes on.
    */
   async stop(keep = false): Promise<void> {
+    this.airStopped = true
+    clearTimeout(this.airTimer)
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
@@ -1246,6 +1280,7 @@ export class IPhone implements Device {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
       this.video.reset()
+      this.airEnded()
     }
   }
 

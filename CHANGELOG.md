@@ -20,7 +20,8 @@
   while the same receivers are on the network, so it never picks another computer or TV. With several iPhones,
   each goes back to its own receiver. A try that fails says which step did not work and when the next is (30 s,
   doubling, at most every ten minutes). Each drop, return and try is in `server.log`, and the usage stats count how
-  links come back (#PR).
+  links come back. A receiver that ended by itself (it crashed, or was killed) is now started again, where the phone
+  could not mirror until the server restarted (#639).
 
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and

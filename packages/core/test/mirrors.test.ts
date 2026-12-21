@@ -150,3 +150,26 @@ test("a check ahead that misses is not made again in that session: the command c
   expect(points).toBeGreaterThan(one)
   expect(denied).toEqual([])
 }, 20_000)
+
+test("a receiver that ends by itself is started again, sooner the longer it ran; not once the phone is stopped", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  let started = 0
+  const dead = { admit() {}, close() {}, async stop() {} }
+  Object.assign(phone, {
+    mirroring: true, receiver: "Manina", saved: { name: "main", identity: "02:00:00:00:00:01" }, airOptions: {}, air: dead,
+    airStartedAt: Date.now() - 120_000, airRestarts: 0, airStopped: false,
+    video: { reset() {} }, startAir: () => (started++, { ...dead }),
+  })
+  const ended = () => (phone as unknown as { heard(event: { type: string; code: number | null }): void }).heard({ type: "exit", code: 1 })
+  ended()
+  // Real time: the file's clock moves `Bun.sleep` on, not timers.
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  await wait(1100)
+  expect(started).toBe(1)
+  // Stopped with the server: an end then is the server's doing.
+  Object.assign(phone, { air: { ...dead } })
+  ;(phone as unknown as { airStopped: boolean }).airStopped = true
+  ended()
+  await wait(2100)
+  expect(started).toBe(1)
+})
