@@ -88,6 +88,15 @@ class BadBody extends Error {}
 class ForbiddenPhoneError extends Error {}
 /** What a remote token limited to some phones is refused: it is about every phone, or this computer. */
 const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/pair/hold", "/iphone/forget", "/iphone/rename"]
+/**
+ * Also the owner's own: the saved tasks and their schedule (they name any phone, and run on it), and any change to
+ * this computer's sign-ins, models and settings (signing the owner out stops their runs on every phone). Reading
+ * what is signed in (GET /auth) stays open: a run asks it first.
+ */
+const ownerOnly = (method: string, path: string) =>
+  OWNER_ONLY.includes(path) ||
+  /^\/(intents|schedule)(\/|$)/.test(path) ||
+  (method !== "GET" && /^\/(auth|providers|config)(\/|$)/.test(path))
 
 /**
  * The JSON body of a request; with `empty`, none at all is `{}`. A body that is not JSON is refused (400): taken
@@ -197,6 +206,12 @@ export function createApp(options: AppOptions) {
       if (allowed.length === 1) return phoneSpec(allowed[0]!)
       throw new SeveralError(allowed.map(phoneSpec))
     }
+    // "iphone" or "android" alone, as GET /devices lists the first of each: the one of that kind the token allows.
+    if (requested === "iphone" || requested === "android") {
+      const mine = allowed.map(phoneSpec).filter((spec) => spec === requested || spec.startsWith(requested + ":"))
+      if (requested === "iphone" && mine.includes(`iphone:${firstIphone()}`)) return requested
+      if (mine.length === 1) return mine[0]!
+    }
     if (!matchesAllowedPhone(requested, allowed)) {
       throw new ForbiddenPhoneError(`phone "${requested}" is not allowed for this remote token (allowed: ${allowed.join(", ")})`)
     }
@@ -268,7 +283,7 @@ export function createApp(options: AppOptions) {
       // A token limited to some phones reaches only them: not every phone's history, nor pairing, renaming or
       // forgetting the iPhones, nor stopping the server.
       if (remote?.phones?.length) {
-        if (OWNER_ONLY.includes(c.req.path)) return c.json({ error: "not allowed for a remote token limited to some phones" }, 403)
+        if (ownerOnly(c.req.method, c.req.path)) return c.json({ error: "not allowed for a remote token limited to some phones" }, 403)
         c.set("allowedPhones", remote.phones)
       }
     }

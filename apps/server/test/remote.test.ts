@@ -299,6 +299,10 @@ test("a remote token limited to one iPhone cannot drive or watch another, nor re
   expect(input.status).toBe(403)
   expect((await app.request("http://my-mac.tail1234.ts.net/iphone/screen?phone=iphone:personal", { headers })).status).toBe(403)
   expect((await app.request("http://my-mac.tail1234.ts.net/history", { headers })).status).toBe(403)
+  // Nor have another phone driven by a saved task, nor sign the owner out.
+  const task = { title: "x", goal: "Open Settings", platform: "iphone:personal", schedule: { kind: "interval", minutes: 5 } }
+  expect((await app.request("http://my-mac.tail1234.ts.net/intents", { method: "PUT", headers, body: JSON.stringify(task) })).status).toBe(403)
+  expect((await app.request("http://my-mac.tail1234.ts.net/auth/manina", { method: "DELETE", headers })).status).toBe(403)
 })
 
 test("GET /devices for a remote token shows the only iPhone, listed as iphone, when it is allowed by its name", () => {
