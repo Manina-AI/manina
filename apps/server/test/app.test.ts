@@ -617,8 +617,11 @@ test("a provider that is signed in to: the sign-in gives the page to open, the b
   expect(exchanged!.get("grant_type")).toBe("authorization_code")
   expect(await listed()).toMatchObject({ connected: true, detail: "OAuth" })
   expect((await api.get("/models?provider=openai-codex")).models.length).toBeGreaterThan(0)
-  // signing out is removing what was kept
-  expect(await api.delete("/auth/openai-codex")).toEqual({ removed: true })
+  // signing out is removing what was kept, and an actor or planner that named it goes back to the default
+  await api.put("/config", { actor: "openai-codex/gpt-5.5", planner: "deepseek/deepseek-chat" })
+  expect(await api.delete("/auth/openai-codex")).toEqual({ removed: true, unset: ["actor"] })
+  expect(await api.get("/auth")).toMatchObject({ config: { planner: "deepseek/deepseek-chat" } })
+  expect((await api.get("/auth")).config.actor).toBeUndefined()
   expect(await listed()).toMatchObject({ connected: false })
 })
 

@@ -350,7 +350,15 @@ export function createApp(options: AppOptions) {
     await saveKey(c.req.param("id"), keyBody.parse(await jsonBody(c)).key)
     return c.json({ ok: true })
   })
-  app.delete("/auth/:id", async (c) => c.json({ removed: await forget(c.req.param("id")) }))
+  app.delete("/auth/:id", async (c) => {
+    const id = c.req.param("id")
+    const removed = await forget(id)
+    // An actor or planner that names it would fail every run: they go back to what applies with none named.
+    const config = readConfig()
+    const unset = removed ? (["actor", "planner"] as const).filter((role) => config[role] === id || config[role]?.startsWith(id + "/")) : []
+    if (unset.length) writeConfig({ ...config, ...Object.fromEntries(unset.map((role) => [role, undefined])) })
+    return c.json({ removed, ...(unset.length ? { unset } : {}) })
+  })
   // A provider of your own: an API root and its models, kept in manina.json.
   app.put("/providers/:id", async (c) => {
     const id = c.req.param("id")

@@ -204,9 +204,10 @@ export interface QuestionAnswered {
 /** PUT /auth/:id: a provider's key. */
 export const keyBody = z.object({ key: z.string().min(1) })
 
-/** DELETE /auth/:id: whether a credential was there to remove. */
+/** DELETE /auth/:id: whether a credential was there to remove, and the roles that named it, now unset. */
 export interface Removed {
   removed: boolean
+  unset?: ("actor" | "planner")[]
 }
 
 /** PUT /config; the answer is the whole manina.json. */
