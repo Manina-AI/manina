@@ -122,6 +122,8 @@ export interface LiveRun {
   phone: string
   /** Which of this Mac's iPhones, as --phone takes it ("iphone:NAME"), when it is not the only one: for this computer alone. */
   local?: string
+  /** The --phone values that name the phone it is on (iphone, iphone:NAME, android:SERIAL, simulator:UDID). */
+  phones?: string[]
   /** How many steps it has done. */
   steps: number
   /** The question it waits on, if any. */

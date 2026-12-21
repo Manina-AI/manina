@@ -197,6 +197,35 @@ test("with several phones, a call that names none is refused with the list, then
   expect(ran[0]!.some((arg) => arg.startsWith("--phone"))).toBe(false)
 })
 
+test("a session started with --phone sends every call to that phone and refuses another, even with only another one connected", async () => {
+  const ran: string[][] = []
+  const command = async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "devices") return out.print({ devices: [{ id: "abc123", platform: "android", state: "device" }], problems: [] }, ""), 0
+    if (argv[0] !== "screen") ran.push(argv)
+    out.print({ status: "done", width: 1, height: 1, phone: "x", text: [] }, "done")
+    return 0
+  }
+  const session = { pinned: "iphone:15pro" }
+  await callTool("run", { goal: "Open Settings" }, command, undefined, undefined, session)
+  expect(ran[0]).toContain("--phone=iphone:15pro")
+  const refused = await callTool("tap", { x: 1, y: 2, phone: "android:abc123" }, command, undefined, undefined, session)
+  expect(refused.isError).toBe(true)
+  expect((refused.content[0] as { text: string }).text).toStartWith("pinned:")
+  expect(ran).toHaveLength(1)
+})
+
+test("a session held to one phone does not stop a run on another phone", async () => {
+  const ran: string[][] = []
+  const command = async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    ran.push(argv)
+    if (argv[0] === "runs") return out.print([{ id: "b0b0b0b0-1", goal: "Open Maps", phone: "iPhone", phones: ["iphone:15pro"], steps: 2 }], ""), 0
+    return out.print({}, "Stopped"), 0
+  }
+  const result = await callTool("stop", {}, command, undefined, undefined, { pinned: "android:R58N" })
+  expect((result.content[0] as { text: string }).text).toStartWith("pinned:")
+  expect(ran.some((argv) => argv[0] === "stop")).toBe(false)
+})
+
 test("find_tap out of credit tells the agent to stop and tell the person, not to tap at x, y on its own", async () => {
   const { ServerError } = await import("@manina/client")
   const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {

@@ -179,9 +179,21 @@ The phone is the one thing the worktrees do not copy. **One phone is driven by o
 - So give each parallel agent its own phone, and say which in its task: *"Use only the phone `android:R58N...`;
   pass it as --phone (or `phone` in MCP calls)."* `manina devices` lists the names. With one phone, run the phone
   tasks one after another, not side by side.
+- Over MCP, hold each agent to its phone: start its server with `--phone`. In Claude Code, in that agent's worktree
+  (the default scope is that folder only):
+
+  ```sh
+  claude mcp add manina -- manina mcp --phone android:R58N...
+  ```
+
+  in a JSON config, `"args": ["mcp", "--phone", "android:R58N..."]`; or `MANINA_PHONE=android:R58N...` in the
+  server's environment. Every call without `phone` then goes to that phone, a call naming another phone is
+  refused, and its `stop` stops only a run on that phone, so the agent cannot drift to a phone another agent is
+  using, even while it is the only one connected. Pin one phone: `iphone:any` is refused there.
 - With several phones connected and none named, a command is refused: on MCP the result starts with
   `several_phones:` and lists each phone, and the CLI says `several phones: say which with --phone`. Over MCP, a
-  call without `phone` goes to the phone that agent's session used last.
+  call without `phone` goes to the phone that agent's session named last; with one phone connected it goes to that
+  phone, but the session is not held to it.
 - Several iPhones: `manina run --phone iphone:any` takes the first paired iPhone that is ready and free, and says
   which.
 

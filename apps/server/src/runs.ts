@@ -356,6 +356,7 @@ export class Runs {
           goal: live.goal,
           phone: live.phone,
           ...(live.local ? { local: live.local } : {}),
+          phones: phoneSpecsOf(live.device),
           steps: live.events.filter((event) => event.type === "step").length,
           ...(asked ? { asking: { id: asked.id, question: asked.question, final: asked.final } } : {}),
         }
@@ -602,6 +603,9 @@ export function localName(device: Pick<Device, "id" | "source">, several = paire
   if (device.source !== "iphone" || !several) return {}
   return { local: device.id === "iphone" ? `iphone:${firstIphone()}` : device.id }
 }
+
+/** The --phone values that name the phone `device` holds ("iphone" is the first iPhone, "android-SERIAL" android:SERIAL). */
+export const phoneSpecsOf = (device: string): string[] => device === "iphone" ? ["iphone", `iphone:${firstIphone()}`] : [device.replace(/^(android|simulator)-/, "$1:")]
 
 /** A finished run as the account's History shows it, next to browser runs. */
 export function runRecord(result: RunResult, source: string, intentId?: string): RunRecord {

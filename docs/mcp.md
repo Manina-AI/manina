@@ -90,11 +90,19 @@ They are listed in this order, the model first.
 
 Every tool but `devices`, `runs` and `stop` also takes `phone`: `iphone`, `iphone:NAME`, `android`,
 `android:SERIAL` or `simulator:UDID`, needed when several phones are connected. A call without it goes to the phone
-this session used last (named in an earlier call that worked, or the only one connected then); with several phones
-and none used yet, it is refused before anything reaches a phone: the text starts with `several_phones:` and lists
-each phone (as `phone` takes it, its platform and name), and `structuredContent` is
-`{"code":"several_phones","phones":[{"phone","platform","name"}]}`. One phone: nothing changes. An argument a tool
-does not take, or of the wrong type, is refused before anything reaches the phone.
+this session named last in a call that worked; with several phones and none named yet, it is refused before anything
+reaches a phone: the text starts with `several_phones:` and lists each phone (as `phone` takes it, its platform and
+name), and `structuredContent` is `{"code":"several_phones","phones":[{"phone","platform","name"}]}`. With one phone
+connected, a call without it goes to that phone, and the session is not held to it: once a second phone is
+connected, the next such call is asked which. An argument a tool does not take, or of the wrong type, is refused
+before anything reaches the phone.
+
+To hold a session to one phone, start the server with it: `manina mcp --phone P` (`"args": ["mcp", "--phone", "P"]`;
+or `MANINA_PHONE=P` in its environment; one phone, not `iphone:any` or `iphone:all`). Every call without `phone`
+goes to P, a call naming another phone is refused with a text starting `pinned:`, and `stop` stops only a run on P
+(one on another phone, named or not, is refused the same way). This is how agents side by side ([ade.md](ade.md))
+each keep to their own phone. Without a pin, the session keeps the list of phones for a few seconds, so a one-phone
+agent's taps do not each ask for it again.
 
 A result is the text the command prints; a refusal is an error result with the command's message, and nothing was
 done on the phone. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can

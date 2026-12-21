@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { CREDIT_HELP, MODES, type DeviceList } from "@manina/contracts"
+import { CREDIT_HELP, MODES, type DeviceList, type LiveRun } from "@manina/contracts"
 import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
@@ -12,7 +12,7 @@ import { updateHint } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
 // call is the same command line `main` runs (the same checks and the same errors; with several phones and none named,
-// the phone the session used last, see choosePhone), with its
+// the phone the session was started with or used last, see choosePhone), with its
 // answer kept instead of printed: stdout is the protocol's, and nothing else may be written there.
 
 /** The protocol versions this server speaks, newest first: a client's own is answered with itself. */
@@ -47,7 +47,7 @@ export interface Tool {
   argv: (input: Input) => string[]
 }
 
-const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Needed when several phones are connected: then a call without it goes to the phone this session used last, or fails with several_phones and the list to choose from. Omit when one phone is connected." }
+const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Needed when several phones are connected: then a call without it goes to the phone this session used last, or fails with several_phones and the list to choose from. Omit when one phone is connected, or when the session was started with manina mcp --phone (then any other phone is refused)." }
 const XY = {
   x: { type: "integer", minimum: 0, description: "Pixels from the left edge of the last screen picture." },
   y: { type: "integer", minimum: 0, description: "Pixels from the top edge of the last screen picture." },
@@ -319,7 +319,24 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   if (typeof given !== "object" || Array.isArray(given)) return failed("the arguments must be an object")
   const unknown = Object.keys(given).filter((key) => !Object.hasOwn(tool.inputSchema.properties, key))
   if (unknown.length) return failed(`${tool.name} does not take ${unknown.join(", ")}`)
+  // A session held to one phone stops only the run on it, never another agent's on another phone.
+  if (tool.name === "stop" && session.pinned) {
+    const listed = new Kept()
+    listed.uncounted = true
+    const going = (await command(["runs"], listed).catch(() => 1)) === 0 ? (listed.data as LiveRun[] | undefined) : undefined
+    if (Array.isArray(going) && going.every((r) => r.phones)) {
+      const named = typeof given.run === "string" ? given.run : undefined
+      const mine = going.filter((r) => onPin(r.phones!, session.pinned!) && (named === undefined || r.id.startsWith(named)))
+      if (mine.length !== 1) return failed(`pinned: no run${named ? ` whose id starts with "${named}"` : ""} is going on ${session.pinned}, the only phone this session drives: nothing was stopped.`)
+      given = { ...given, run: mine[0]!.id }
+    }
+  }
   if (Object.hasOwn(tool.inputSchema.properties, "phone")) {
+    // A session started with --phone drives that phone only: a call naming another is refused before anything runs.
+    const named = typeof given.phone === "string" ? given.phone : undefined
+    if (session.pinned && named !== undefined && named.toLowerCase() !== session.pinned.toLowerCase()) {
+      return failed(`pinned: this session drives only ${session.pinned} (manina mcp --phone ${session.pinned}), not ${named}. Leave phone out, or ask the person to change the pin in the agent's MCP settings.`)
+    }
     const chosen = await choosePhone(given, command, session)
     if (typeof chosen !== "string" && chosen !== undefined) return chosen
     if (chosen !== undefined) given = { ...given, phone: chosen }
@@ -353,6 +370,8 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
     const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code), out.error ?? out.text)
     if (ok || status !== undefined) remember(given, session)
+    // The phones may have changed (one connected, one gone): the next call lists them again.
+    if (!ok) session.seen = undefined
     const short = status === "needs" || status === "error" || status === "max_steps"
     // A run that ended needs or max_steps ran as it should: its answer is no error. Clients drop the pictures of an
     // error (Claude Code does), so only such an answer can carry the screen's picture.
@@ -388,28 +407,37 @@ export function accountStop(code: string | undefined, message = ""): string {
   return ""
 }
 
-/** One MCP session (one `manina mcp` process): the phone its calls went to. */
-export type Session = { phone?: string }
+/** One MCP session (one `manina mcp` process): the phone its calls went to, and the one it is held to (--phone). */
+export type Session = { phone?: string; pinned?: string; seen?: { at: number; phones: DeviceList["devices"] } }
+
+/** Whether a run on the phone `phones` names is on the pinned phone (`android` alone: any Android phone). */
+const onPin = (phones: string[], pin: string) => phones.some((p) => p.toLowerCase() === pin.toLowerCase() || (/^(android|simulator)$/i.test(pin) && p.toLowerCase().startsWith(pin.toLowerCase() + ":")))
 
 /** A phone as --phone takes it, the way the server tells them apart when it refuses several. */
 const phoneOf = (d: DeviceList["devices"][number]) => d.phone ?? (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`)
 
 /**
- * The phone a call that names none goes to: the one this session used last (see `remember`);
+ * The phone a call that names none goes to: the session's pinned one, or the one it named last (see `remember`);
  * else, with several connected, none is guessed (an Android phone is not taken for a goal meant for the iPhone): the
  * call fails with several_phones and the list. With one phone, or when the list cannot be had (an older server), the
- * call goes on as before, without a phone.
+ * call goes on as before, without a phone, and the session is not held to it: the lone phone may be another agent's,
+ * and once a second one is connected, the next call is asked which.
  */
 async function choosePhone(given: Input, command: Command, session: Session): Promise<string | ToolResult | undefined> {
   if (given.phone !== undefined && given.phone !== null) return undefined
+  if (session.pinned) return session.pinned
   if (session.phone) return session.phone
-  const out = new Kept()
-  out.uncounted = true
-  if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
-  const list = (out.data as DeviceList | undefined)?.devices
-  if (!Array.isArray(list)) return undefined
-  const phones = list.filter((d) => d.platform !== "android" || d.state === "device")
-  if (phones.length === 1) session.phone = phoneOf(phones[0]!)
+  // The list is kept a few seconds: each tap of a one-phone agent would otherwise ask adb and simctl again.
+  let phones = session.seen && Date.now() - session.seen.at < 5000 ? session.seen.phones : undefined
+  if (!phones) {
+    const out = new Kept()
+    out.uncounted = true
+    if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
+    const list = (out.data as DeviceList | undefined)?.devices
+    if (!Array.isArray(list)) return undefined
+    phones = list.filter((d) => d.platform !== "android" || d.state === "device")
+    if (phones.length < 2) session.seen = { at: Date.now(), phones }
+  }
   if (phones.length < 2) return undefined
   const listed = phones.map((d) => ({ phone: phoneOf(d), platform: d.platform, ...(d.name ? { name: d.name } : {}) }))
   const text = [
@@ -583,9 +611,9 @@ type Message = { jsonrpc?: string; id?: string | number | null; method?: string;
  * Serve MCP: one JSON-RPC message a line from `lines`, each answer to `send`. Calls run side by side, as two
  * commands in two terminals would; it ends with its input.
  */
-export async function serveMcp(lines: AsyncIterable<string>, send: (message: object) => void, command: Command, hint?: () => string | undefined): Promise<void> {
+export async function serveMcp(lines: AsyncIterable<string>, send: (message: object) => void, command: Command, hint?: () => string | undefined, pinned?: string): Promise<void> {
   const going = new Set<Promise<void>>()
-  const session: Session = {}
+  const session: Session = { pinned }
   const answer = (id: Message["id"], result: object) => send({ jsonrpc: "2.0", id, result })
   const refuse = (id: Message["id"], code: number, message: string) => send({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })
   const handle = async (message: Message) => {
@@ -598,7 +626,7 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: "manina", title: "Manina", version: VERSION },
-          instructions: INSTRUCTIONS,
+          instructions: pinned ? `${INSTRUCTIONS}\nThis session drives only the phone ${pinned}: leave phone out of calls.` : INSTRUCTIONS,
         })
       } else if (method === "ping") answer(id, {})
       else if (method === "tools/list") answer(id, { tools: TOOLS.map(({ argv, ...tool }) => tool) })
@@ -638,10 +666,10 @@ export function mcpHint(o?: Parameters<typeof updateHint>[2]): string | undefine
   return hint && `${hint.message}. Nothing has to wait for it: tell the person when it suits.`
 }
 
-/** `manina mcp`: serve on stdin and stdout until stdin ends. */
-export async function mcp(command: Command): Promise<void> {
+/** `manina mcp [--phone P]`: serve on stdin and stdout until stdin ends; with a phone, every call goes to it. */
+export async function mcp(command: Command, pinned?: string): Promise<void> {
   // Whatever else would print to stdout (a command's own console.log) goes to stderr: stdout is the protocol's.
   console.log = console.error
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
-  await serveMcp(lines, (message) => void process.stdout.write(JSON.stringify(message) + "\n"), command, mcpHint)
+  await serveMcp(lines, (message) => void process.stdout.write(JSON.stringify(message) + "\n"), command, mcpHint, pinned)
 }
