@@ -51,7 +51,7 @@ function connectRows(connect: Connecting, width: number, tick: number, pad: stri
   return rows
 }
 
-/** The steps to connect an iPhone under their heading: what a phone that stopped mirroring brings back. */
+/** The steps to connect an iPhone under their heading: shown when it opens with no phone ready, and by /connect. */
 export function connectBlock(connect: Connecting, width: number, tick: number): string[] {
   return [`  ${bold("Connect your iPhone")}${dim("   esc hides this · /connect brings it back")}`, ...connectRows(connect, width, tick, "    ")]
 }
@@ -248,8 +248,8 @@ export class Keys {
   /** What the line under the box says while a key waits for its second press. */
   hint(): string | undefined {
     const now = this.now()
-    if (this.ctrlCAt !== undefined && now - this.ctrlCAt < QUIT_TWICE_MS) return "press ctrl+c again to quit"
     const run = this.session.view.run
+    if (this.ctrlCAt !== undefined && now - this.ctrlCAt < QUIT_TWICE_MS) return run?.id ? "ctrl+c again leaves; the task goes on · esc twice stops it" : "press ctrl+c again to quit"
     if (this.escAt && run && this.escAt.run === run.id && now - this.escAt.at < STOP_TWICE_MS) return "press esc again to stop the task"
   }
 }
@@ -399,5 +399,7 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   // left over above the box, and none at all once the window is gone.
   ui.setLayoutRoot(transcript)
   ui.stop()
+  // Leaving does not stop the task: it goes on on the phone.
+  if (session.view.run?.id) process.stdout.write(`${signal("turn")("the task goes on:")} ${bold("manina stop")} stops it\n`)
   return 0
 }

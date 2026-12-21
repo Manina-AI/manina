@@ -228,6 +228,8 @@ export class Session {
   /** How often the window to pair was opened again by itself since the steps were shown, and whether it is being now. */
   private reopened = 0
   private reopening = false
+  /** The steps were shown because no phone was ready: any phone that becomes ready closes them. */
+  private itself = false
 
   constructor(private api: SessionApi, private options: SessionOptions) {
     this.now = options.now ?? (() => performance.now())
@@ -309,6 +311,8 @@ export class Session {
     if (this.view.setup && !this.view.setup.connected) return this.set({ signIn: {}, guide: this.view.guide ?? {} })
     const list = this.view.devices
     if (!list || list.devices.some(isReady)) return
+    // An Android phone plugged in but not let in yet: its step, not the iPhone's (the list of first steps says it).
+    if (list.devices.some((d) => d.platform === "android")) return void (this.view.guide || this.say("info", `${androidStep(list)}.`))
     if (list.mac) return this.connect(undefined, true)
     // The list of first steps says it, where it is shown.
     if (!list.devices.length && !this.view.guide) this.say("info", `No phone yet. ${androidStep(list)}.`)
@@ -465,6 +469,7 @@ export class Session {
       note = [pairing.advice, again].filter(Boolean).join(" ") || undefined
     }
     this.connectFor = spec ?? device?.id
+    this.itself = itself
     this.hidden = false
     this.waited = undefined
     this.reopened = 0
@@ -491,11 +496,13 @@ export class Session {
     const list = this.view.devices
     const device = connecting(list, this.connectFor)
     const steps = connectSteps(device?.iphone, list?.mac)
-    if (device && allDone(steps)) {
+    // Another phone that became ready (an Android one) closes steps that opened by themselves.
+    const ready = device && allDone(steps) ? device : this.itself ? list?.devices.find(isReady) : undefined
+    if (ready) {
       this.set({ connect: undefined })
       this.connectFor = undefined
       // The list of first steps says it, where it is shown.
-      return this.view.guide ? undefined : this.say("info", `${iphoneLabel(device)} is ready: type a goal to start.`)
+      return this.view.guide ? undefined : this.say("info", `${ready.platform === "iphone" ? iphoneLabel(ready) : (ready.name ?? "The phone")} is ready: type a goal to start.`)
     }
     const now = currentStep(steps)
     const at = this.now()

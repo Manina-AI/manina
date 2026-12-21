@@ -338,3 +338,26 @@ test("a lost server ends the sign-in wait and leaves the welcome screen ready to
   expect(session.view.signIn?.url).toBeUndefined()
   expect(session.view.signIn?.error).toBeTruthy()
 })
+
+test("steps to connect an iPhone shown by themselves close once an Android phone is ready", async () => {
+  let devices: unknown[] = []
+  const api = {
+    async get(path: string) {
+      if (path === "/auth") return { providers: [{ id: "manina", name: "Manina", method: "browser", connected: true }], config: {} }
+      if (path === "/devices") return { devices, problems: [], mac: {} }
+      if (path === "/runs") return { runs: [] }
+      throw new ServerError("no such thing: " + path, 404)
+    },
+    async post() {
+      return {}
+    },
+  } as unknown as Connection
+  const session = new Session(api, { version: "1.2.3", pollMs: 5 })
+  await session.open()
+  expect(session.view.connect).toBeDefined()
+  devices = [{ id: "abc", platform: "android", name: "Pixel", state: "device" }]
+  await Bun.sleep(30)
+  expect(session.view.connect).toBeUndefined()
+  expect(session.view.lines.at(-1)?.text).toBe("Pixel is ready: type a goal to start.")
+  await session.quit()
+})
