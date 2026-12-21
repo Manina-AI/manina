@@ -115,6 +115,7 @@ async function aimed(
   pictureLag = 100,
   late = pictureLag > 100,
   fps?: number,
+  place: [number, number] = [500, 500],
 ) {
   const { IPhone } = await import("../src/device/iphone/phone.ts")
   const phone = Object.create(IPhone.prototype) as InstanceType<typeof IPhone> & Record<string, unknown>
@@ -141,7 +142,7 @@ async function aimed(
     const error = await phone.tapConfirmed(240, 520, [480, 1040], confirmed.signal, confirmed.check).catch((error: Error) => error)
     return { aim: phone.aim, sent, error }
   }
-  await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(500, 500)
+  await (phone as unknown as { tapAt(x: number, y: number): Promise<void> }).tapAt(...place)
   return { aim: phone.aim, sent, error: undefined }
 }
 /** A 480 x 1040 PNG: the size `tapConfirmed` turns its pixels into thousandths with. */
@@ -192,6 +193,14 @@ test("on a Mac, a pointer short of a place at the bottom is neither corrected fr
   // Stopped just outside the square searched near the place, its disc reaching into it: corrected onto the place.
   const short = await aimed([[240, 445], [240, 520]], true)
   expect([short.aim, short.sent.at(-1)]).toEqual([{ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
+}, 10_000)
+
+test("a pointer not seen after a move to the bottom edge is lifted once, seen again and corrected onto the place", async () => {
+  // As on our test 13 Pro with Safari's address bar at 930: the move went on to the Home indicator, where the pointer was
+  // not seen and the click did nothing. Lifted, it shows above the bar (y 894 of 1040) and is corrected onto it (967).
+  const bottom = await aimed([undefined, [240, 894], [240, 967]], false, screen([HOME]), {}, 100, false, undefined, [500, 930])
+  expect(bottom.sent.filter((line) => /^move 0 -\d+ 10$/.test(line))).toHaveLength(1)
+  expect([bottom.aim, bottom.sent.at(-1)]).toEqual([{ corrections: 1, notFound: 0, gaveUp: 0, nowhere: 0 }, "click"])
 }, 10_000)
 
 test("on a Mac's 30 pictures a second, three quick pictures without the pointer do not end the look while it lands", async () => {

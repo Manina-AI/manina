@@ -6,6 +6,9 @@
   failure code `person_only` (before: `needs_person`, the code of a run that is lost or keeps trying the same thing),
   so an agent can tell from the code alone to wait for the person.
 
+- A tap on an iPhone at the bottom edge (Safari's address bar) whose pointer went on to the Home indicator is no longer
+  clicked there: the pointer is lifted, found again and put on the place. On our test 13 Pro the click on the
+  indicator did nothing, and a run took the bar for one under the page and scrolled the page up.
 - `manina type` on an iPhone reads the screen once before the keys, not twice: the keyboard's language is taken from
   the picture the field's focus was just seen on.
 
