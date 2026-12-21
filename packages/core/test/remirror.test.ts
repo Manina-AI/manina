@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
+import { aimAtReceiver, mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
 
 const ME = "02:aa:bb:cc:dd:ee"
 const WAY: WayBack = { tile: [300, 470], row: [500, 610], alone: true }
@@ -81,6 +81,21 @@ test("with several receivers only a freshly verified row is clicked, even if Bon
     }
     expect((await mirrorBack(many, ME, hands)).ok).toBe(verified === true)
     expect(sent.filter((line) => line === "click")).toHaveLength(verified === undefined ? 0 : verified ? 2 : 1)
+  }
+})
+
+test("a highlight one row above the receiver is corrected once and only a verified target is clicked", async () => {
+  for (const final of ["target", "above", "moved"]) {
+    const { hands, sent } = phone({ receivers: listed })
+    let frame = 0
+    hands.aimRow = () => aimAtReceiver(hands, async () => {
+      const gray = { width: 400, height: 1000, data: new Uint8Array(400000) }
+      const y = frame === 2 && final !== "above" ? 610 : 565
+      if (frame++) gray.data.fill(100, 400 * (y - 20), 400 * (y + 20))
+      return { gray, row: final === "moved" && frame === 3 ? [500, 655] : WAY.row }
+    })
+    await mirrorBack({ ...WAY, alone: false }, ME, hands)
+    expect(sent.filter((line) => line === "click")).toHaveLength(final === "target" ? 2 : 1)
   }
 })
 

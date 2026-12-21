@@ -140,8 +140,8 @@ With several receivers the order on the iPhone can change even when the names st
 yourself in that case. On a test phone with WebDriverAgent already running, you can set `MANINA_WDA_PORT_WORK`
 for `iphone:work` where the server starts (uppercase the phone name and replace hyphens with underscores).
 Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
-to check the name and the pointer on the current row before clicking. All input still uses Bluetooth. If the
-check fails it leaves the selection to you.
+to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina
+aims once more and repeats the check. All input still uses Bluetooth. If verification fails, select the receiver yourself.
 
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.

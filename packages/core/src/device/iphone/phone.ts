@@ -13,7 +13,7 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
@@ -1213,29 +1213,7 @@ export class IPhone implements Device {
       const frame = Buffer.from(value, "base64")
       return { gray: await this.gray(frame), row: rowOf(await this.textOn(frame), name) }
     }
-    await hands.input("home")
-    await hands.sleep(250)
-    const before = await look()
-    if (!before.row || this.mirroring) return false
-    const [x, y] = before.row
-    await hands.aim(700, y)
-    await hands.sleep(200)
-    const after = await look()
-    if (!after.row || Math.abs(after.row[0] - x) > 10 || Math.abs(after.row[1] - y) > 6) return false
-    const at = pointerAt(before.gray, after.gray, 700, y)
-    if (at) return Math.abs(at[1] - y) < 17
-    // iOS highlights the entire row instead of showing the pointer disc.
-    const { width, height, data } = before.gray
-    if (width !== after.gray.width || height !== after.gray.height) return false
-    const changed = (line: number) => {
-      const top = Math.round(line * height / 1000) * width
-      let count = 0
-      for (let i = top + Math.round(width * 0.2); i < top + width * 0.8; i++) {
-        if (Math.abs(data[i]! - after.gray.data[i]!) > 10) count++
-      }
-      return count > width * 0.3
-    }
-    return changed(y) && !changed(y - 45) && !changed(y + 45)
+    return aimAtReceiver(hands, look)
   }
 
   /**

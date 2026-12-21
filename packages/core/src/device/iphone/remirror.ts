@@ -5,6 +5,7 @@
 import type { Gray } from "../../pixels.ts"
 import type { Token } from "../view.ts"
 import type { Receiver } from "./bonjour.ts"
+import { pointerAt } from "./pointing.ts"
 
 /** Where Control Centre's Screen Mirroring button and this phone's receiver in its list are, in thousandths. */
 export interface WayBack {
@@ -79,6 +80,43 @@ export function rowOf(tokens: Token[], receiver: string): [number, number] | und
   if (rows.length !== 1) return undefined
   const t = rows[0]!
   return [Math.round(((t.left + t.right) / 2) * 1000), Math.round(((t.top + t.bottom) / 2) * 1000)]
+}
+
+/** When iOS highlights the adjacent row, aim once more, then check the name and position again before clicking. */
+export async function aimAtReceiver(hands: Hands, look: () => Promise<{ gray: Gray; row: [number, number] | undefined }>): Promise<boolean> {
+  await hands.input("home")
+  await hands.sleep(250)
+  const before = await look()
+  if (!before.row || hands.mirroring()) return false
+  const [x, y] = before.row
+  const { width, height, data } = before.gray
+  let aim = y
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await hands.aim(700, aim)
+    await hands.sleep(200)
+    const after = await look()
+    if (hands.mirroring() || !after.row || Math.abs(after.row[0] - x) > 10 || Math.abs(after.row[1] - y) > 6) return false
+    if (width !== after.gray.width || height !== after.gray.height) return false
+    const at = pointerAt(before.gray, after.gray, 700, y)
+    if (at) return Math.abs(at[1] - y) < 17
+    // iOS can highlight an entire row instead of showing the pointer disc.
+    const changed = (line: number) => {
+      const top = Math.round(line * height / 1000) * width
+      let count = 0
+      for (let i = top + Math.round(width * 0.2); i < top + width * 0.8; i++) {
+        if (Math.abs(data[i]! - after.gray.data[i]!) > 10) count++
+      }
+      return count > width * 0.3
+    }
+    const above = changed(y - 45)
+    const below = changed(y + 45)
+    if (changed(y)) return !above && !below
+    if (above === below) return false
+    // A long move can undershoot by half a row. Move from the corner again with that much compensation.
+    aim = y + (above ? 24 : -24)
+    if (aim < 0 || aim > 1000) return false
+  }
+  return false
 }
 
 /** Screen Mirroring's button when its label is read (a large button): its middle, in thousandths. */
