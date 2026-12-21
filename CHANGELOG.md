@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A run that ends because the iPhone is locked, or on an iOS alert only a finger can answer, now ends `needs` with
+  failure code `person_only` (before: `needs_person`, the code of a run that is lost or keeps trying the same thing),
+  so an agent can tell from the code alone to wait for the person.
+
 - `manina type` on an iPhone reads the screen once before the keys, not twice: the keyboard's language is taken from
   the picture the field's focus was just seen on.
 

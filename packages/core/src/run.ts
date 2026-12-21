@@ -2389,7 +2389,7 @@ class Loop {
    */
   private async locked(): Promise<boolean> {
     if (!(await this.device.locked?.(this.o.signal).catch(() => false))) return false
-    this.end("needs", WHY.locked!, { code: "needs_person", stage: "run.decide" })
+    this.end("needs", WHY.locked!, { code: "person_only", stage: "run.decide" })
     return true
   }
 
@@ -2442,7 +2442,7 @@ class Loop {
     const alert = await this.device.blocked?.(this.o.signal).catch(() => undefined)
     if (alert) {
       this.retried = true
-      return this.handBack(`the phone asks ${alert} Only a finger can answer this: tap your answer on the phone, then give the task again`, step, { code: "needs_person", stage: "run.decide" })
+      return this.handBack(`the phone asks ${alert} Only a finger can answer this: tap your answer on the phone, then give the task again`, step, { code: "person_only", stage: "run.decide" })
     }
     if (bouncing) {
       // Another two rounds before it is taken for going back and forth again.
