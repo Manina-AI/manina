@@ -89,12 +89,12 @@ They are listed in this order, the model first.
 | `stop` | `manina stop [--run ID]` | `run`: the start of a run's id |
 
 Every tool but `devices`, `runs` and `stop` also takes `phone`: `iphone`, `iphone:NAME`, `android`,
-`android:SERIAL` or `simulator:UDID`, needed when several phones are connected. A call without it goes to the phone
-this session named last in a call that worked; with several phones and none named yet, it is refused before anything
-reaches a phone: the text starts with `several_phones:` and lists each phone (as `phone` takes it, its platform and
+`android:SERIAL` or `simulator:UDID`. A call without it goes to the last phone explicitly named in a successful call.
+Otherwise, with several phones, `run`, `find`, `find_tap` and `tap` with text announce the default and alternatives.
+They prefer Android, then iPhone, then a booted simulator. A tie in the preferred kind or another tool with
+several phones needs a choice. In that case the text starts with `several_phones:` and lists each phone (as `phone` takes it, its platform and
 name), and `structuredContent` is `{"code":"several_phones","phones":[{"phone","platform","name"}]}`. With one phone
-connected, a call without it goes to that phone, and the session is not held to it: once a second phone is
-connected, the next such call is asked which. An argument a tool does not take, or of the wrong type, is refused
+connected, a call without it goes to that phone, and the session is not held to it: the default is not remembered either. An argument a tool does not take, or of the wrong type, is refused
 before anything reaches the phone.
 
 To hold a session to one phone, start the server with it: `manina mcp --phone P` (`"args": ["mcp", "--phone", "P"]`;

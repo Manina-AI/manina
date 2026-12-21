@@ -7,7 +7,7 @@ import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
-import { onlyPerson, runFailure } from "./tasks.ts"
+import { announcePhone, onlyPerson, runFailure } from "./tasks.ts"
 import { updateHint } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
@@ -47,7 +47,7 @@ export interface Tool {
   argv: (input: Input) => string[]
 }
 
-const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Needed when several phones are connected: then a call without it goes to the phone this session used last, or fails with several_phones and the list to choose from. Omit when one phone is connected, or when the session was started with manina mcp --phone (then any other phone is refused)." }
+const PHONE = { type: "string", description: "Which phone to use, as devices lists it: iphone, iphone:NAME, android, android:SERIAL or simulator:UDID. Without it the last named phone is used. Otherwise run and find prefer Android, then iPhone, then simulator. Ties require a choice. Omit when one phone is connected, or when the session was started with manina mcp --phone (then any other phone is refused)." }
 const XY = {
   x: { type: "integer", minimum: 0, description: "Pixels from the left edge of the last screen picture." },
   y: { type: "integer", minimum: 0, description: "Pixels from the top edge of the last screen picture." },
@@ -331,13 +331,18 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
       given = { ...given, run: mine[0]!.id }
     }
   }
+  let notice = ""
   if (Object.hasOwn(tool.inputSchema.properties, "phone")) {
     // A session started with --phone drives that phone only: a call naming another is refused before anything runs.
     const named = typeof given.phone === "string" ? given.phone : undefined
     if (session.pinned && named !== undefined && named.toLowerCase() !== session.pinned.toLowerCase()) {
       return failed(`pinned: this session drives only ${session.pinned} (manina mcp --phone ${session.pinned}), not ${named}. Leave phone out, or ask the person to change the pin in the agent's MCP settings.`)
     }
-    const chosen = await choosePhone(given, command, session)
+    const model = ["run", "find", "find_tap"].includes(tool.name) || (tool.name === "tap" && given.text !== undefined)
+    const chosen = await choosePhone(given, command, session, model ? (line) => {
+      notice = line + "\n"
+      onLine?.(line)
+    } : undefined)
     if (typeof chosen !== "string" && chosen !== undefined) return chosen
     if (chosen !== undefined) given = { ...given, phone: chosen }
   }
@@ -363,13 +368,13 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     if (tool.name === "find_tap") ({ code, out } = await findTaps(given, command))
     else code = await command(argv, out)
     const seenOnTheWay = passed ? await passed.stop() : ""
-    const lines = tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : ""
+    const lines = notice + (tool.name === "run" && out.lines.length ? out.lines.join("\n") + "\n\n" : "")
     const ok = code === 0 && out.error === undefined
     const result = tool.name === "run" ? (out.data as { status?: string; failure?: string; text?: string } | undefined) : undefined
     const status = result?.status
     // Signed out or out of credit, as what ended the run or as the refusal of the call itself: the person is told first.
     const stop = accountStop(result?.failure ?? (out.failed === undefined ? undefined : commandFailure(out.failed).failure_code), out.error ?? out.text)
-    if (ok || status !== undefined) remember(given, session)
+    if (!notice && (ok || status !== undefined)) remember(given, session)
     // The phones may have changed (one connected, one gone): the next call lists them again.
     if (!ok) session.seen = undefined
     const short = status === "needs" || status === "error" || status === "max_steps"
@@ -418,12 +423,11 @@ const phoneOf = (d: DeviceList["devices"][number]) => d.phone ?? (d.platform ===
 
 /**
  * The phone a call that names none goes to: the session's pinned one, or the one it named last (see `remember`);
- * else, with several connected, none is guessed (an Android phone is not taken for a goal meant for the iPhone): the
- * call fails with several_phones and the list. With one phone, or when the list cannot be had (an older server), the
+ * else model calls can use the server's default without pinning it. With one phone or an older server, the
  * call goes on as before, without a phone, and the session is not held to it: the lone phone may be another agent's,
- * and once a second one is connected, the next call is asked which.
+ * and a second phone may connect later.
  */
-async function choosePhone(given: Input, command: Command, session: Session): Promise<string | ToolResult | undefined> {
+async function choosePhone(given: Input, command: Command, session: Session, announce?: (line: string) => void): Promise<string | ToolResult | undefined> {
   if (given.phone !== undefined && given.phone !== null) return undefined
   if (session.pinned) return session.pinned
   if (session.phone) return session.phone
@@ -433,7 +437,9 @@ async function choosePhone(given: Input, command: Command, session: Session): Pr
     const out = new Kept()
     out.uncounted = true
     if ((await command(["devices"], out).catch(() => 1)) !== 0 || out.error !== undefined) return undefined
-    const list = (out.data as DeviceList | undefined)?.devices
+    const devices = out.data as DeviceList | undefined
+    if (announce && devices?.defaultPhone) return announcePhone(devices, announce)
+    const list = devices?.devices
     if (!Array.isArray(list)) return undefined
     phones = list.filter((d) => d.platform !== "android" || d.state === "device")
     if (phones.length < 2) session.seen = { at: Date.now(), phones }

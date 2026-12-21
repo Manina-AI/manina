@@ -5,7 +5,7 @@ import { join } from "node:path"
 import * as core from "@manina/core"
 import { coded, firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
-import { androidKept, Phones } from "../src/phones.ts"
+import { androidKept, Phones, SeveralError } from "../src/phones.ts"
 
 // Each test has a config dir of its own: what iPhones this computer has is read from iphone.json there.
 const before = process.env.MANINA_CONFIG_DIR
@@ -71,11 +71,15 @@ test("`--phone iphone` is the only iPhone; with several paired it is refused, fo
   await expect(phones.pick("iphone:home")).rejects.toThrow('unknown phone "iphone:home" (this Mac\'s iPhones: iphone:main, iphone:work)')
 })
 
-test("an Android phone and an iPhone: a run or a find that names no phone is refused, as a direct command is", async () => {
+test("a run or find prefers the only Android phone, but a direct action needs the phone named", async () => {
   const phones = new Phones(() => { throw new Error("no brain") })
   const devices = [{ platform: "android", id: "R5", state: "device" }, { platform: "iphone", id: "iphone", state: "ready" }]
   Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }) })
-  await expect(phones.pick("")).rejects.toThrow("several phones: say which with --phone (android:R5, iphone)")
+  expect((await phones.list()).defaultPhone).toBe("android:R5")
+  await expect(phones.one()).rejects.toBeInstanceOf(SeveralError)
+  devices.push({ platform: "android", id: "R6", state: "device" })
+  await expect(phones.pick("")).rejects.toBeInstanceOf(SeveralError)
+  devices.pop()
   // An iPhone paired but away (no Bluetooth) is not one of several: the Android phone plugged in is the one.
   devices[1]!.state = "not connected"
   const went = await phones.one().catch((error: Error) => error.message) // the Android phone is absent in this test
@@ -94,9 +98,9 @@ test("a paired iPhone away and a booted simulator: a run that names no phone goe
     const devices = [{ platform: "simulator", id: "U1", state: "device" }, { platform: "iphone", id: "iphone", phone: "iphone:A", state: "not connected" }]
     Object.assign(phones, { listed: async () => ({ list: { devices, problems: [] } }), ready: async () => { throw new Error("went to the iPhone") } })
     expect((await phones.pick("")).id).toBe("simulator-U1")
-    // Its link dropped a moment ago (it locked): it may be back, so neither is guessed.
+    // Its link dropped a moment ago (it locked): the paired phone still takes precedence.
     ;(phones as unknown as { held: Map<string, unknown> }).held.set("A", { watch: { mayComeBack: () => true } })
-    await expect(phones.pick("")).rejects.toThrow("several phones")
+    await expect(phones.pick("")).rejects.toThrow("went to the iPhone")
   } finally {
     mock.module("@manina/core", () => real)
   }

@@ -272,6 +272,8 @@ export interface ModelList {
 
 /** GET /devices */
 export interface DeviceList {
+  /** The unambiguous default for a run or find among several phones. Omitted for a restricted remote. */
+  defaultPhone?: string
   devices: DeviceInfo[]
   /** Why a kind of phone could not be listed. */
   problems: string[]

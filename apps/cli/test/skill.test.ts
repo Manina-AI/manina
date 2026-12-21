@@ -54,6 +54,8 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
   if (refused) throw new Error(refused)
   const asked: { method: string; path: string; body?: unknown }[] = []
   const request = (method: string) => async (path: string, body?: unknown) => {
+    // Supply the preliminary phone list so the command reaches its action on the stand-in server.
+    if (path === "/devices" && /^manina (run |find |tap --text )/.test(line)) return { devices: [], problems: [] }
     asked.push({ method, path, body })
     throw new Error("stand-in server")
   }

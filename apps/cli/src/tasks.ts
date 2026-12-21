@@ -352,6 +352,22 @@ function goalFrom(words: string[]): string {
   return goal
 }
 
+/** Announce the server's choice before acting and use it again for the screen after the action. */
+export function announcePhone(list: DeviceList, say: (text: string) => void): string | undefined {
+  const chosen = list.defaultPhone
+  if (!chosen) return
+  const others = list.devices.filter((d) => d.platform !== "android" || d.state === "device")
+    .map((d) => d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`).filter((id) => id !== chosen)
+  say(printable(`Using ${chosen}. Other phones: ${others.join(", ")}. To choose one, pass --phone ${others[0]}.`))
+  return chosen
+}
+
+export async function modelPhone(api: Connection, out: Output, named?: string): Promise<string | undefined> {
+  if (named !== undefined || !out.aside) return named // MCP already checked its session and the device list.
+  const list = await api.get<DeviceList>("/devices").catch(() => undefined)
+  return list && announcePhone(list, (line) => out.need(line))
+}
+
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
   const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
   const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
@@ -374,9 +390,10 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
     // A save that fails does not keep the task from running.
     await save().catch((error) => out.need(`not saved as "${title}": ${(error as Error).message}; running it anyway`))
   }
-  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), maxSteps, mode })
+  const phone = await modelPhone(api, out, a.value("phone"))
+  const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.
-  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? a.value("phone")) : undefined)
+  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined)
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {
@@ -394,15 +411,16 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
-  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
+  const phone = await modelPhone(api, out, a.value("phone"))
+  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone, ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
   phoneUsed(hit.tapped === true)
   const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.
   const after = tapped && out.aside
   if (tapped && settle && !settled) await Bun.sleep(800) // older server or a phone without a stream
-  const screen = after ? await screenNow(api, a.value("phone")) : undefined
+  const screen = after ? await screenNow(api, phone) : undefined
   // Not found: found again through the model, by other words, not tapped at a place read off a picture.
-  const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, a.value("phone")))}` : ""
+  const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, phone))}` : ""
   out.print({ ...data, ...screen }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
 }
 
@@ -534,7 +552,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
     if (a.value("phase") || a.value("set")) throw new UsageError(`--phase and --set are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
     const intent = findIntent((await listed()).intents, a.rest[0]!)
-    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: a.value("phone") || (intent.platform === "any" ? undefined : intent.platform), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
+    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: await modelPhone(api, out, a.value("phone") || (intent.platform === "any" ? undefined : intent.platform)), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)
   return 0

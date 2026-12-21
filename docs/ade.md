@@ -190,10 +190,9 @@ The phone is the one thing the worktrees do not copy. **One phone is driven by o
   server's environment. Every call without `phone` then goes to that phone, a call naming another phone is
   refused, and its `stop` stops only a run on that phone, so the agent cannot drift to a phone another agent is
   using, even while it is the only one connected. Pin one phone: `iphone:any` is refused there.
-- With several phones connected and none named, a command is refused: on MCP the result starts with
-  `several_phones:` and lists each phone, and the CLI says `several phones: say which with --phone`. Over MCP, a
-  call without `phone` goes to the phone that agent's session named last; with one phone connected it goes to that
-  phone, but the session is not held to it.
+- Without a phone named or pinned, model calls prefer Android, then iPhone, then a booted simulator.
+  With several phones they announce the choice. A tie in the preferred kind requires a phone, as do direct
+  actions such as coordinate taps with several phones. MCP remembers the last phone explicitly named.
 - Several iPhones: `manina run --phone iphone:any` takes the first paired iPhone that is ready and free, and says
   which.
 

@@ -26,27 +26,22 @@
   or change the saved intents and their schedule, or change this computer's sign-ins, providers or settings. A
   token with no list, and the local token, work as before (#583, #594).
 
-- With more than one phone here (an Android phone and an iPhone, say), `manina run` and `manina find "…" --tap` (or
-  `tap --text`) without `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen`
-  and the other direct commands already were. Before, they went to the Android phone without a word. A paired iPhone
-  away from this computer (no Bluetooth) is not counted beside a phone that can be used, so an Android phone plugged
-  in, or a booted iOS Simulator, is the one used; an iPhone that locked a moment ago still counts, since a command
-  waits for it to come back. With one phone here, a run without `--phone` goes to it, as `screen` and `tap` already
-  did: before, a run with a booted simulator and an iPhone away went to the iPhone. `/phone auto` in the page or the
-  session, and a schedule for any phone, still take the Android phone first (#591, #616, #625).
+- With several phones connected, `run`, `find`, `tap --text` and their MCP tools now say which phone they use,
+  list the others and show how to choose one. Existing scripts keep the default order of Android, iPhone, then
+  booted simulator. A tie in the preferred kind needs `--phone`. A paired iPhone away from this computer does
+  not count beside a phone that can be used. One that just locked still counts (#591, #616, #625).
 
 - `manina run "GOAL" --save NAME` under a name already saved now replaces that intent, keeping its schedule and
   whether it is on. Before, it made a second intent of that name (after which `manina intents run NAME` was
   refused). `--phone` is saved as the intent's phone, where it was dropped; signed in to a Manina account, the
   account keeps only the phone's kind (`--phone iphone:NAME` is saved as `iphone`). A save that fails now says so and
-  the task runs anyway, where nothing ran. `manina intents run NAME` for an intent saved for any phone is refused with
-  several phones connected (`several phones: say which with --phone`) instead of taking the Android phone (#601,
-  #624).
+  the task runs anyway, where nothing ran. `manina intents run NAME` for an intent saved for any phone
+  uses the same default as `run` (#601, #624).
 
 - `manina mcp --phone P` (or `MANINA_PHONE=P`) holds an agent's MCP session to one phone: every call without a phone
   goes to it, a call naming another phone is refused, and its `stop` stops only a run on that phone. Without it, a
   session no longer holds itself to the phone that was the only one connected at its first call (it could be another
-  agent's): once a second phone is connected, a call without a phone is asked which (#628).
+  agent's): a later call can use the current default (#628).
 
 - iOS Simulator: with `xcode-select` pointing at the Command Line Tools, the Xcode in /Applications is used, so a
   booted simulator is listed; when simctl still does not run, `manina devices`, `--phone simulator` and `manina

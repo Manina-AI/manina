@@ -3,7 +3,7 @@ import type { Acted, ActRequest, Found, Screen } from "@manina/contracts"
 import { coded, writePrivate } from "@manina/core"
 import { ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
-import { phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
+import { modelPhone, phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
 import type { Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
@@ -134,13 +134,14 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   const a = parse(args, { text: "value", phone: "value" }, usage)
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
-  const found = await api.post<Found>("/find", { what: label, tap: true, phone: a.value("phone") }).catch((error) => {
+  const phone = await modelPhone(api, out, a.value("phone"))
+  const found = await api.post<Found>("/find", { what: label, tap: true, phone }).catch((error) => {
     if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) return undefined
     throw error
   })
   phoneUsed(found?.tapped === true)
   if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
-  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone: a.value("phone") })
+  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone })
   phoneUsed(true)
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }

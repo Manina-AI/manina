@@ -172,7 +172,7 @@ test("a run that ended needs is no error, so its answer can carry the screen's p
   expect((error.content[0] as { text: string }).text).not.toContain("picture")
 })
 
-test("with several phones, a call that names none is refused with the list, then goes to the phone the session used last", async () => {
+test("model calls use the default until a phone is named, and ask when there is no default", async () => {
   const two = { devices: [{ id: "iphone", phone: "iphone:main", platform: "iphone", name: "iPhone", state: "device" }, { id: "abc123", platform: "android", name: "Pixel", state: "device" }], problems: [] }
   const ran: string[][] = []
   const command = (list: object) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
@@ -182,8 +182,14 @@ test("with several phones, a call that names none is refused with the list, then
     return 0
   }
   const session = {}
-  const refused = await callTool("run", { goal: "Open Settings on the iPhone" }, command(two), undefined, undefined, session)
-  expect(refused).toMatchObject({ isError: true, structuredContent: { code: "several_phones", phones: [{ phone: "iphone:main", platform: "iphone" }, { phone: "android:abc123", platform: "android" }] } })
+  const mixed = { ...two, defaultPhone: "android:abc123" }
+  await callTool("run", { goal: "Open Settings" }, command(mixed), undefined, undefined, session)
+  await callTool("find_tap", { what: "General" }, command(mixed), undefined, undefined, session)
+  expect(ran.map((argv) => argv.find((arg) => arg.startsWith("--phone")))).toEqual(["--phone=android:abc123", "--phone=android:abc123"])
+  ran.length = 0
+  const tied = { devices: [two.devices[0], { platform: "iphone", id: "iphone:work", state: "device" }] }
+  const refused = await callTool("run", { goal: "Open Settings" }, command(tied), undefined, undefined, session)
+  expect(refused).toMatchObject({ isError: true, structuredContent: { code: "several_phones", phones: [{ phone: "iphone:main", platform: "iphone" }, { phone: "iphone:work", platform: "iphone" }] } })
   expect((refused.content[0] as { text: string }).text).toStartWith("several_phones:")
   expect(ran).toEqual([])
 
