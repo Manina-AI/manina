@@ -74,7 +74,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
 
     // Arguments the tool does not take are refused before anything reaches the phone.
     action = undefined
-    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["type", {}]] as const) {
+    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["type", {}], ["screen", { picture: "true" }]] as const) {
       expect(await tool(name, args)).toMatchObject({ isError: true })
     }
     expect(action).toBeUndefined()

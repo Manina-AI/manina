@@ -51,6 +51,9 @@ export async function restart(out: Output): Promise<number> {
   const server = api(await restartServer())
   const phones = await Promise.all(mirrored.map((s) => after(server, s, since)))
   const said = old ? "The server started again." : "The server was not running: it started."
-  out.print({ restarted: Boolean(old), phones }, [said, ...phones.map(remirroredLine)].join("\n"))
-  return phones.every((p) => p.seconds !== undefined) ? 0 : 1
+  const data = { restarted: Boolean(old), phones }
+  const text = [said, ...phones.map(remirroredLine)].join("\n")
+  if (!phones.every((p) => p.seconds !== undefined)) return out.printFailed(data, text)
+  out.print(data, text)
+  return 0
 }
