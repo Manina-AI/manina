@@ -242,8 +242,13 @@ export class Client {
       const warming = this.warming
       this.warming = undefined
       await warming
-      const token = await this.session.token(both)
-      const res = await this.send(method, path, body, token, both)
+      let token = await this.session.token(both)
+      let res = await this.send(method, path, body, token, both)
+      // A token the server before this one kept that the API no longer takes: renewed, and asked once more.
+      if (res.status === 401 && this.session.refused(token)) {
+        token = await this.session.token(both)
+        res = await this.send(method, path, body, token, both)
+      }
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)

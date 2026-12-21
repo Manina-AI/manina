@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The first command after the server starts (after it idled out, a restart or an update) waits less: the one-hour
+  access token of the Manina account is kept in `auth.json` beside the sign-in and used again while more than 5
+  minutes of it remain (one the API no longer takes is renewed and the request sent once more), about 0.5 to 1.2 s;
+  the server starts the helper that reads text off the screen as it starts; adb and the iOS Simulators are listed
+  at once, and a command with no `--phone` does not list adb's phones a second time; a server being started is
+  looked for every 20 ms, not 100, and a running one is asked for `/health` once a command, not twice. A command waiting for an
+  iPhone's Bluetooth link to come back sees it within 50 ms, not 250.
+
 - `manina feedback` no longer sends the text each step of the run typed, which its summary did not show; the
   account's History already left it out. A run synced to the account's History no longer sends this computer's name.
   On an iPhone, a typed text not read back in order is logged in `server.log` by its length, and a Latin word not

@@ -4,8 +4,8 @@ import { configDir, writePrivate } from "./paths.ts"
 
 /**
  * A saved way into one provider, in the usual auth.json shapes: an API key, or for the
- * Manina account the session the sign-in page handed over (ID tokens are fetched from `refresh` as needed, so
- * `access` and `expires` stay empty).
+ * Manina account the session the sign-in page handed over (ID tokens are fetched from `refresh` as needed;
+ * the last one is kept in `access`, running out at `expires`, so a server started again need not fetch one).
  */
 export type Credential =
   | { type: "api_key"; key?: string; env?: Record<string, string> }

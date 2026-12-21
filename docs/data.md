@@ -141,4 +141,5 @@ A local server holds the phones and does the runs. Commands that need it start i
   for another port and a new token), and `manina remote status` says when the server is on another port.
 
 `manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
-one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.
+one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir, with the last
+one-hour access token renewed from them, so a server started again does not renew it first.

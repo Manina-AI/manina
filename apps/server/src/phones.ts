@@ -152,6 +152,8 @@ export const GONE_MS = 45_000
  */
 const ASKED_AGAIN_MS = 60_000
 const ASKED_AGAIN_MAX_TIMES = 4
+/** How often a command waiting for a link looks whether it has come (`status`, read from memory), in ms. */
+const LINK_POLL_MS = 50
 /**
  * How long after an iPhone is first held (the server started, or a command started it) its Bluetooth link is waited
  * for before it has come up once, in ms. The phone links by itself within seconds of the helper starting (1.5–2 s on
@@ -636,18 +638,23 @@ export class Phones {
    * `list`, and why no Android phone can be used when it is adb's or the phone's to say, for the usage stats: adb
    * missing, its server not started, another adb in the way, the computer not allowed, the phone offline.
    */
-  private async listed(): Promise<{ list: DeviceList; android?: FailureCode }> {
+  private async listed(): Promise<{ list: DeviceList; android?: FailureCode; adb?: DeviceInfo[] }> {
     const problems: string[] = []
     let failed: unknown
-    const devices = await androidDevices().catch((error) => {
-      problems.push("android: " + (error as Error).message)
-      failed = error
-      return [] as DeviceInfo[]
-    })
+    // adb and the simulators asked at once: neither waits for the other.
+    const [adb, sims] = await Promise.all([
+      androidDevices().catch((error) => {
+        problems.push("android: " + (error as Error).message)
+        failed = error
+        return undefined
+      }),
+      simulators(),
+    ])
+    const devices = [...(adb ?? [])]
     const android = androidKept(devices, failed)
     // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
     if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
-    devices.push(...(await simulators()))
+    devices.push(...sims)
     const simctl = simulatorProblem()
     if (simctl) problems.push("simulator: " + simctl)
     if (iphoneHost()) {
@@ -669,9 +676,9 @@ export class Phones {
           problems.push(`${id}: ` + (error as Error).message)
         }
       }
-      return { list: { devices, problems, mac: await this.mac(statuses) }, android }
+      return { list: { devices, problems, mac: await this.mac(statuses) }, android, adb }
     }
-    return { list: { devices, problems }, android }
+    return { list: { devices, problems }, android, adb }
   }
 
   /**
@@ -702,10 +709,13 @@ export class Phones {
    * Pick the phone: "android[:SERIAL]", "iphone[:NAME]", "simulator[:UDID]", or "" for the only phone there is
    * (between several, none is guessed: a run or a find from an agent). "auto" (the interface's choice, a scheduled
    * intent for any phone) takes the Android phone, else the paired iPhone, else the only booted iOS Simulator.
+   * `adb` is adb's list of Android phones when it was just read for this same command, not read again.
    */
-  async pick(spec = ""): Promise<Device> {
+  async pick(spec = "", adb?: DeviceInfo[]): Promise<Device> {
     if (spec === "") {
-      const { names } = await this.phonesHere()
+      const here = await this.phonesHere()
+      const { names } = here
+      adb = here.adb
       if (names.length > 1) throw new SeveralError(names)
       // The only phone here is the one, as for `screen` and `tap`: a booted simulator beside a paired iPhone away.
       if (names.length === 1) spec = names[0]!
@@ -713,13 +723,13 @@ export class Phones {
     if (spec === "auto") spec = ""
     oneMeant(spec)
     const [kind, id] = phoneSpec(spec)
-    if (kind === "android") return openAndroid(id)
+    if (kind === "android") return openAndroid(id, undefined, undefined, undefined, adb)
     if (kind === "iphone") return this.ready(id ? iphoneName(id) : undefined)
     if (kind === "simulator") return openSimulator(id)
     if (kind !== "") throw coded(new Error(`unknown phone "${spec}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
     let noAdb = false
     const android = await androidDevices().catch((error: unknown) => ((noAdb = codeOf(error)?.code === "adb_not_found"), [] as DeviceInfo[]))
-    if (android.some((phone) => phone.state === "device")) return openAndroid("")
+    if (android.some((phone) => phone.state === "device")) return openAndroid("", undefined, undefined, undefined, android)
     if (!hostsIphone() && (await simulators()).length) return openSimulator("")
     // A Mac or PC with no iPhone paired yet and no Android phone plugged in: an iPhone user is not sent to set up adb.
     if (!hostsIphone() && iphoneHost() !== undefined && !android.length) {
@@ -735,13 +745,13 @@ export class Phones {
    * Android phone plugged in would be refused as one of several. Alone, it is the one meant, and says what it needs.
    * One whose link dropped a moment ago (it locked) counts: a command waits for it (`linksBack`).
    */
-  private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
-    const { list: { devices, problems }, android } = await this.listed()
+  private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode; adb?: DeviceInfo[] }> {
+    const { list: { devices, problems }, android, adb } = await this.listed()
     const here = devices.filter((d) => d.platform !== "android" || d.state === "device")
     const away = (d: DeviceInfo) => d.platform === "iphone" && d.state === "not connected" && !this.held.get(d.phone?.slice("iphone:".length) ?? "")?.watch.mayComeBack("bluetooth")
     const usable = here.filter((d) => !away(d))
     const names = (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
-    return { names, problems, android }
+    return { names, problems, android, adb }
   }
 
   /**
@@ -751,8 +761,10 @@ export class Phones {
   async one(spec?: string): Promise<{ phone: string; device: DirectDevice }> {
     if (spec !== undefined) oneMeant(spec)
     let chosen = spec
+    let adb: DeviceInfo[] | undefined
     if (chosen === undefined) {
-      const { names, problems, android } = await this.phonesHere()
+      const { names, problems, android, ...here } = await this.phonesHere()
+      adb = here.adb
       if (names.length > 1) throw new SeveralError(names)
       // No phone: counted as what kept the Android phone out when adb or the phone said so (adb missing, not allowed…).
       if (!names.length) throw coded(new InputError(["no phone available: see `manina devices` and connect a phone", ...problems].join("; ")), android ?? "no_phone", "phones.pick")
@@ -765,7 +777,7 @@ export class Phones {
       return { phone: chosen, device: (await this.ready(name)).unaided() }
     }
     if (kind !== "android" && kind !== "simulator") throw coded(new InputError(`unknown phone "${chosen}": use android[:SERIAL], iphone[:NAME] or simulator[:UDID]`), "no_phone", "phones.pick")
-    const device = await this.pick(chosen)
+    const device = await this.pick(chosen, adb)
     return { phone: device.id.replace(/^(android|simulator)-/, `${kind}:`), device }
   }
 
@@ -780,7 +792,7 @@ export class Phones {
     const radio = (s: IPhoneStatus) => s.bluetooth === "powered on" || (s.bluetooth === "starting" && Boolean(watch?.mayComeBack("bluetooth")))
     const waiting = (s: IPhoneStatus) => s.paired && radio(s) &&
       ((!s.keyboard && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
-    for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(LINK_POLL_MS)
     return status
   }
 
@@ -809,7 +821,7 @@ export class Phones {
   private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
     const last = this.lastNotConnected(name)
     if (status.keyboard || !status.paired || !last) return status
-    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(LINK_POLL_MS)
     return status
   }
 
