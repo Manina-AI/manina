@@ -101,7 +101,7 @@ What a command comes to on the phone:
 | Enter, Backspace; Esc, Tab, arrows, shortcuts (Cmd+C) | the Bluetooth keyboard's keys | Enter and Backspace; Esc is Back; the rest left out |
 | Cmd+Space | Home, then Spotlight there (iOS 26 opens it on the Home Screen only); when that shows no change, a pull down on the Home Screen | Home |
 | Cmd+H, Cmd+[, Cmd+Tab | Home, Back, the App Switcher | Home, Back, Recents |
-| a swipe up from the bottom bar | Home | as swiped |
+| a swipe up from the bottom bar | Home | Home |
 | a drawing, a window of the computer's | left out | left out |
 
 Skydive checks some actions for safety before it sends them. The session waits for the check (a notice says so)
@@ -202,7 +202,7 @@ track going while the session lasts: to mute, it turns the track off (`track.ena
   session with `limit_exceeded`, which the command then said only as "Skydive ended the session" and now names; the
   same search in the phone's own browser, done in 4 actions. Skydive pressed Esc three times there, which the phone
   did not have: Esc is Back on Android now. Every effect was judged 0.07 to 0.11 s after the tap, before the picture
-  showed it, so each was said as no change: the screen is now looked at for up to 0.45 s. Tried again with both:
+  showed it, so each was said as no change: the screen is now looked at for up to 0.35 s. Tried again with both:
   Settings (1 tap), the timer (4 actions, 15 s), the search, and a menu closed with Esc, all done; 12 taps of 13 were
   seen to have done something, and the one left had done nothing; no command was made on a page that had moved on.
 - Tried on our test iPhone 13 Pro again after that: Settings, a sum in Calculator by its keys (1, 2, +, 3, 4, =, no

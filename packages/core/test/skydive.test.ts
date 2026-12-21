@@ -173,6 +173,20 @@ test("Skydive's click on the screen it sees is tapped on the phone, and its fini
   expect(events.filter((e) => e.type === "done")).toEqual([{ type: "done", step: 1, op: "tap", effect: true, ms: expect.any(Number) }])
 })
 
+test("a stop while Skydive pauses ends the session at once, not when the pause is over", async () => {
+  const { device } = phone()
+  const media = new FakeMedia(() => device.frame())
+  const stop = new AbortController()
+  const running = control({ device, media, text: "Open Settings", notify: () => {}, signal: stop.signal })
+  await Bun.sleep(20)
+  media.command("sleep", { ms: 10_000 })
+  await Bun.sleep(30)
+  const asked = performance.now()
+  stop.abort()
+  expect((await running).reason).toBe("stopped")
+  expect(performance.now() - asked).toBeLessThan(500)
+})
+
 test("a click decided on a screen that has moved on since is not made: Skydive is told to look again", async () => {
   const { device, did, show } = phone()
   const media = new FakeMedia(() => device.frame())

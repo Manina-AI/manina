@@ -346,7 +346,13 @@ export async function control(options: ControlOptions): Promise<SkydiveEnd> {
       if (!action) continue
       action = phoneGesture(action, original)
       if (action.op === "pause") {
-        await Bun.sleep(action.ms)
+        // A stop ends the pause at once: the phone is not held for the rest of it.
+        await new Promise<void>((done) => {
+          const over = () => (clearTimeout(timer), signal.removeEventListener("abort", over), done())
+          const timer = setTimeout(over, action.ms)
+          signal.addEventListener("abort", over, { once: true })
+        })
+        safe()
         since = performance.now()
         continue
       }
