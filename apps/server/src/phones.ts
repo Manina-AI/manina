@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -76,7 +76,7 @@ export class NotReadyError extends Error {
  * what is coming.
  */
 export function notPaired(pair = "manina iphone pair"): string {
-  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${BLUETOOTH_NAME}”, then Screen Mirroring), about a minute in all`
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${listedName()}”, then Screen Mirroring), about a minute in all`
 }
 
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
@@ -600,9 +600,6 @@ export class Phones {
     }
   }
 
-  /** This Mac's computer name, read once. */
-  private computerName?: string
-
   /**
    * What this Mac has for its iPhones: its name under Bluetooth, and whether the pairing prompt can be clicked,
    * looked at only while an iPhone could pair (none has, or a window is open), and at most every few seconds.
@@ -613,8 +610,8 @@ export class Phones {
       return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }
     }
     // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
-    this.computerName ??= Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"], { stderr: "ignore" }).stdout.toString().trim()
-    const named = this.computerName ? { app, bluetoothName: this.computerName } : { app }
+    const computer = macName()
+    const named = computer ? { app, bluetoothName: computer } : { app }
     const host = iphoneHost()
     if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return named
     const now = Date.now()

@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { ServerError, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME, THIS_COMPUTER } from "@manina/core"
+import { BLUETOOTH_NAME, listedName, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
@@ -47,7 +47,7 @@ function describe(s: IPhoneStatus): string {
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
-    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${BLUETOOTH_NAME}` : ""}`,
+    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.

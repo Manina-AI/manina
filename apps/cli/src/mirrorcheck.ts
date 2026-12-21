@@ -2,7 +2,7 @@
 // looks at what can keep the picture away on this computer, and says step by step what it found, instead of
 // waiting out the window with one general hint. Only on the computer the server runs on: a remote server's
 // network is not this one's.
-import { browseAirPlay, iphoneHost } from "@manina/core"
+import { browseAirPlay, iphoneHost, receiverProgram } from "@manina/core"
 
 /** How long Bluetooth may be connected with no picture before the checks are made, in ms. */
 export const MIRROR_CHECK_MS = 10_000
@@ -17,6 +17,10 @@ export interface MirrorFacts {
    * out when it found no receiver at all (the look itself did not get through).
    */
   listed?: boolean
+  /** This computer's own look at the network got no answer at all, not even from its own receiver. */
+  unheard?: boolean
+  /** Mac: the app the server was started from, the one Local Network is allowed for. */
+  app?: string
   /** This computer's IPv4 address on the local network, with the interface when known. */
   addresses: { name: string; address: string }[]
   /** Windows: the network's name and category (Public, Private, DomainAuthenticated). */
@@ -28,6 +32,10 @@ export interface MirrorFacts {
   blockAll?: boolean
   /** Mac: the firewall is turned off. */
   firewallOff?: boolean
+  /** Mac: the firewall is on and blocks the receiver (its "accept incoming connections?" was denied). */
+  receiverBlocked?: boolean
+  /** Mac: the default route goes through a VPN's interface (utun, ipsec, ppp). */
+  vpn?: boolean
 }
 
 /** One check, as a line: ✓ found right, ✕ found wrong, · nothing to check here (what to do on the iPhone). */
@@ -73,9 +81,9 @@ async function windowsFacts(): Promise<Partial<MirrorFacts>> {
 }
 
 function macFacts(): Partial<MirrorFacts> {
-  const ask = (flag: string) => {
+  const ask = (...flags: string[]) => {
     try {
-      const run = Bun.spawnSync(["/usr/libexec/ApplicationFirewall/socketfilterfw", flag], { stderr: "ignore" })
+      const run = Bun.spawnSync(["/usr/libexec/ApplicationFirewall/socketfilterfw", ...flags], { stderr: "ignore" })
       const text = run.stdout.toString()
       return run.exitCode === 0 && text.trim() ? text : undefined
     } catch {
@@ -84,9 +92,18 @@ function macFacts(): Partial<MirrorFacts> {
   }
   const all = ask("--getblockall")
   const state = ask("--getglobalstate")
+  const firewallOff = state ? /disabled|State = 0/i.test(state) : undefined
+  const receiver = firewallOff === false ? receiverProgram(iphoneHost()?.receiver) : undefined
+  const app = receiver ? ask("--getappblocked", receiver) : undefined
+  let route = ""
+  try {
+    route = Bun.spawnSync(["/sbin/route", "-n", "get", "default"], { stderr: "ignore" }).stdout.toString()
+  } catch {}
   return {
     ...(all ? { blockAll: /enabled|set to block all/i.test(all) && !/disabled/i.test(all) } : {}),
-    ...(state ? { firewallOff: /disabled|State = 0/i.test(state) } : {}),
+    ...(firewallOff !== undefined ? { firewallOff } : {}),
+    ...(app ? { receiverBlocked: /\bblocked\b/i.test(app) && !/not blocked|permitted|allowed/i.test(app) } : {}),
+    ...(/interface:\s*(utun|ipsec|ppp)/.test(route) ? { vpn: true } : {}),
   }
 }
 
@@ -101,14 +118,15 @@ export function factWords(f: MirrorFacts): { announced: "yes" | "no" | "unknown"
 }
 
 /** Look at this computer for what keeps the picture of the iPhone mirroring to `receiver` away. */
-export async function mirrorFacts(receiver: string, windows = process.platform === "win32"): Promise<MirrorFacts> {
+export async function mirrorFacts(receiver: string, windows = process.platform === "win32", app?: string): Promise<MirrorFacts> {
   // From the address the receiver is announced on: asked from no address in particular, a Mac asks a VPN or a bridge.
   const lan = windows ? undefined : iphoneHost()?.lanAddress()
   const [receivers, more] = await Promise.all([browseAirPlay(2000, lan).catch(() => []), windows ? windowsFacts() : Promise.resolve(macFacts())])
   return {
     windows,
     receiver,
-    ...(receivers.length ? { listed: receivers.some((r) => r.name === receiver) } : {}),
+    ...(receivers.length ? { listed: receivers.some((r) => r.name === receiver) } : { unheard: true }),
+    ...(app ? { app } : {}),
     addresses: lan ? [{ name: "", address: lan }] : [],
     ...more,
   }
@@ -128,6 +146,9 @@ export function mirrorChecks(f: MirrorFacts): Check[] {
   if (f.listed === false)
     checks.push({ mark: "bad", text: `${f.windows ? "This PC" : "This Mac"}'s own look at the network (Bonjour, UDP 5353) did not find “${f.receiver}”: the receiver is not announced. Stop other AirPlay or Bonjour programs on ${here}, then run \`manina serve --stop\` and pair again.` })
   else if (f.listed) checks.push({ mark: "ok", text: `“${f.receiver}” is announced on ${here}'s network (Bonjour, UDP 5353).` })
+  else if (f.unheard && !f.windows)
+    checks.push({ mark: "bad", text: `This Mac's own look at the network got no answer: on macOS 15 or later, System Settings → Privacy & Security → Local Network → turn on ${f.app ?? "your terminal"}; a VPN or firewall app that blocks the local network does the same.` })
+  if (f.vpn && !f.windows) checks.push({ mark: "bad", text: "A VPN is on: turn it off, or allow local network access in it." })
   if (f.windows) {
     const where = f.network?.category ? ` on this ${f.network.category} network` : ""
     const rule = f.receiverPath
@@ -140,6 +161,8 @@ export function mirrorChecks(f: MirrorFacts): Check[] {
       checks.push({ mark: "bad", text: `No Windows Firewall rule lets the receiver in${where}, so the iPhone cannot reach UDP 5353 or its TCP port${rule ? `: in PowerShell as administrator, ${rule}` : ": install Manina again for its rule"}.` })
   } else if (f.blockAll) {
     checks.push({ mark: "bad", text: "The Mac's firewall blocks all incoming connections: System Settings → Network → Firewall → Options, turn off “Block all incoming connections”." })
+  } else if (f.receiverBlocked) {
+    checks.push({ mark: "bad", text: "The Mac's firewall blocks the receiver: System Settings → Network → Firewall → Options → receiver → Allow incoming connections." })
   } else if (f.blockAll === false) checks.push({ mark: "ok", text: "The Mac's firewall does not block all incoming connections." })
   checks.push({ mark: "do", text: `On the iPhone: Control Centre → Screen Mirroring → “${f.receiver}”. If the iPhone mirrors to something else now, stop that first.` })
   const wrong = checks.filter((c) => c.mark === "bad")

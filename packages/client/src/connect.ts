@@ -103,7 +103,15 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             ? { key: "bluetooth", where, what: NO_KEYBOARD_RADIO, mark: "fail", aside: bt }
           : outdated(bt)
             ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
-            : { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "now", aside: bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt, stuck: "Bluetooth does not start? Run `manina serve --stop`, then open manina again." },
+            : {
+                key: "bluetooth",
+                where,
+                what: "Bluetooth on, permission given",
+                mark: "now",
+                // Unknown on a Mac: macOS may be asking right now whether the app may use Bluetooth.
+                aside: bt === "unknown" && !pc ? `checking — if the Mac asks whether ${app} may use Bluetooth, click Allow` : bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt,
+                stuck: `${bt === "unknown" && !pc ? `If the Mac asks whether ${app} may use Bluetooth, click Allow. ` : ""}Bluetooth does not start? Run \`manina serve --stop\`, then open manina again.`,
+              },
   )
   // The Mac's own prompt comes while a phone pairs: it is clicked for the person when the app may click.
   if (mac?.accessibility !== undefined && !s?.keyboard) {
@@ -170,6 +178,7 @@ export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] 
   if (now?.key === "pair" && now.mark === "now" && now.aside) {
     if (mac?.windows) return [{ ...now, aside: "Tap Pair on the iPhone; nothing to click on the PC." }]
     if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
+    if (mac?.accessibility) return [{ ...now, aside: "Manina clicks Connect on the Mac when it can; if its prompt stays, click Connect" }]
   }
   return steps.filter((step) => step === now || (step.key === "assistive" && step.mark === "warn" && (!now || now.key === "mirroring")))
 }
