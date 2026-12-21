@@ -98,8 +98,11 @@ export interface Device {
    * Camera), which no tap of the pointer answers; undefined when there is none.
    */
   blocked?(signal?: AbortSignal): Promise<string | undefined>
-  /** iPhone: whether the screen now is the Lock Screen or its passcode, which only the person can get past. */
-  locked?(signal?: AbortSignal): Promise<boolean>
+  /**
+   * Whether the screen now is the Lock Screen or its passcode, which only the person can get past. Android wakes a
+   * phone asleep first, and says "woke" when it did and the phone is not locked: the screen looked at before is dark.
+   */
+  locked?(signal?: AbortSignal): Promise<boolean | "woke">
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
   /**

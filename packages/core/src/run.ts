@@ -2403,10 +2403,13 @@ class Loop {
    * it, and Manina neither plans nor taps its way through (on our test phone, 13 steps of swipes, Cancel and Open
    * Settings on the passcode). The run ends as "needs", whoever could be asked: there is nothing to do it for them.
    */
-  private async locked(): Promise<boolean> {
-    if (!(await this.device.locked?.(this.o.signal).catch(() => false))) return false
+  private async locked(shot: Shot): Promise<Shot | undefined> {
+    const said = await this.device.locked?.(this.o.signal).catch(() => false)
+    // An Android phone woken here: the screen looked at before was dark.
+    if (said === "woke") return makeShot(await this.device.frame(this.o.signal))
+    if (!said) return shot
     this.end("needs", WHY.locked!, { code: "person_only", stage: "run.decide" })
-    return true
+    return undefined
   }
 
   /**
@@ -2453,7 +2456,9 @@ class Loop {
    */
   private async unstick(why: string, bouncing: boolean, answer: ActResult, shot: Shot, step: Step, line: string): Promise<boolean> {
     this.counts.stalls++
-    if (await this.locked()) return false
+    const now = await this.locked(shot)
+    if (!now) return false
+    shot = now
     // A permission alert of iOS: the pointer cannot answer it, and neither another plan nor going back gets past it.
     const alert = await this.device.blocked?.(this.o.signal).catch(() => undefined)
     if (alert) {
@@ -2531,7 +2536,9 @@ class Loop {
   }
 
   private async checkRepeat(shot: Shot, step: Step, why: Repeat, note: string): Promise<boolean> {
-    if (await this.locked()) return false
+    const now = await this.locked(shot)
+    if (!now) return false
+    shot = now
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
     if (checked === "done") return this.done()
     if (checked === "go") return true

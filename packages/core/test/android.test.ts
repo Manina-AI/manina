@@ -340,10 +340,11 @@ test("a still screen's picture from before the last action is not given: a keyfr
   expect(await session.fresh(0, 400)).toBe(false)
 })
 
-test("a phone asleep is woken, and its lock screen is said to be locked", async () => {
-  const { run, calls } = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": "    mDreamingLockscreen=false\n    isKeyguardShowing=true\n" })
+test("a phone asleep is woken, its lock screen is locked, and the camera opened over it is not", async () => {
+  const { run, calls } = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": "    KeyguardServiceDelegate\n      showing=true\n      occluded=false\n" })
   const phone = await openAndroid("", run)
   expect(await phone.locked!()).toBe(true)
   expect(calls).toContain("-s abc123 shell input keyevent KEYCODE_WAKEUP")
-  expect(await (await openAndroid("", fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": "    mDreamingLockscreen=false\n" }).run)).locked!()).toBe(false)
+  const occluded = fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": "    KeyguardServiceDelegate\n      showing=true\n      occluded=true\n" })
+  expect(await (await openAndroid("", occluded.run)).locked!()).toBe(false)
 })

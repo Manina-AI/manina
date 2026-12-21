@@ -671,13 +671,22 @@ class Android implements Device {
   }
 
   /**
-   * Whether the lock screen shows, which only the person gets past; a screen asleep (or dozing) is woken first. Asked
-   * only where the run is stuck or checks the screen. Anything adb cannot say counts as not locked.
+   * Whether the lock screen shows, which only the person gets past; a screen asleep (or dozing) is woken first, and
+   * "woke" said when it is not locked. The keyguard shown but occluded (the camera opened from it, a call, an alarm)
+   * is not locked: the phone is used. Asked only where the run is stuck or checks the screen. Anything adb cannot
+   * say counts as not locked.
    */
-  async locked(signal?: AbortSignal): Promise<boolean> {
+  async locked(signal?: AbortSignal): Promise<boolean | "woke"> {
     try {
-      if (/mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
-      return /\b(isKeyguardShowing|mShowingLockscreen|mDreamingLockscreen)=true\b/.test(await this.shell(["dumpsys", "window"], signal))
+      const woke = /mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))
+      if (woke) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
+      const out = await this.shell(["dumpsys", "window"], signal)
+      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`), else the keys of older Androids.
+      const at = out.indexOf("KeyguardServiceDelegate")
+      const keyguard = at < 0 ? "" : out.slice(at, at + 800)
+      const showing = /\bshowing=true\b/.test(keyguard) || /\b(isKeyguardShowing|mShowingLockscreen)=true\b/.test(out)
+      if (showing && !/\b(occluded|mKeyguardOccluded|isKeyguardOccluded|mOccluded)=true\b/.test(out)) return true
+      return woke ? "woke" : false
     } catch {
       return false
     }
