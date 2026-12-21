@@ -1,5 +1,5 @@
 import { Database, SQLiteError } from "bun:sqlite"
-import { openSync, readFileSync, rmSync, statSync } from "node:fs"
+import { existsSync, openSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { coded, compareVersions, configDir, keptPids, maninasNow, VERSION, writePrivate, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
@@ -7,7 +7,7 @@ import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
 import { remoteEndpoint } from "./remote.ts"
 import { alive, endpoint, readServerInfo, type ServerInfo } from "./serve.ts"
-import { installService, servicePid } from "./service.ts"
+import { installService, servicePid, serviceProgram } from "./service.ts"
 import { compiled } from "./web.ts"
 import { runTask, serverTask, sshWithoutTerminal } from "./windows-task.ts"
 
@@ -17,9 +17,14 @@ import { runTask, serverTask, sshWithoutTerminal } from "./windows-task.ts"
  */
 export const BACKGROUND = "--background"
 
-/** The command that starts this same program as the server: the compiled binary, or bun with the entry file. */
+/**
+ * The command that starts this same program as the server: the compiled binary, or bun with the entry file. A
+ * program a later `manina update` removed (an agent's `manina mcp` open through two updates) cannot: the install's
+ * command starts the version in use instead.
+ */
 export function serveCommand(schedules = false): string[] {
-  return [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
+  const command = [process.execPath, ...(compiled ? [] : [Bun.main]), "serve", BACKGROUND, ...(schedules ? ["--schedules"] : [])]
+  return existsSync(process.execPath) ? command : serviceProgram(command)
 }
 
 /** The running server of this version, if there is one: one of this version from before several iPhones is not. */
