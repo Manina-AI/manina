@@ -158,7 +158,9 @@ manina android connect HOST:PORT
 
 ### iOS Simulator
 
-On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command.
+On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command. When it is the only
+phone here, a command or a run without `--phone` goes to it. The Xcode in /Applications is used even when
+`xcode-select` points at the Command Line Tools.
 
 `manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
 Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.

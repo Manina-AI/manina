@@ -6,6 +6,12 @@
   phone and runs it, as before: it was refused as malformed, and nothing ran. A save that fails now says so and the
   task runs anyway. The terminal session, when a server from 0.2.39 is still running its task, starts goals again
   (it was refused with `unknown phone "auto"`).
+- iOS Simulator: a run without `--phone`, with a booted simulator the only phone here (a paired iPhone away from
+  this computer), goes to the simulator, as `screen` and `tap` already did; before, it went to the iPhone. With
+  `xcode-select` pointing at the Command Line Tools, the Xcode in /Applications is used, so a booted simulator is
+  listed; when simctl still does not run, `manina devices`, `--phone simulator` and `manina doctor` show its error
+  and what fixes it (open Xcode once to accept its license, for one). A step that presses Search or Return on the keyboard presses it, where it was handed back.
+  Skydive on a simulator is told it drives an iPhone (Spotlight, Back from the left edge), not an Android phone.
 - `manina remote`: `link` and `rotate` start the local server when it is not running (after a restart, a link
   pointed at a server that was not there), and `status` says when it is not. `setup` no longer waits forever when
   Serve is not enabled on the tailnet: after 15 s it prints the link that enables it. The remote agent's guide shows

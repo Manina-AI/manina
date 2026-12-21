@@ -15,6 +15,14 @@ export function deviceContext(device: Pick<DirectDevice, "source">): string {
       "The pointer takes a second or two to reach a place: after a click, wait until the screen shows what came of it before the next action. "
     )
   }
+  if (device.source === "simulator") {
+    return (
+      "You are controlling an iOS Simulator (an iPhone) through its touch screen: a click is a tap, exactly where it lands. " +
+      "To open an app that is not visible, use the Spotlight hotkey (Command+Space) once, then type the app name in English and tap its icon. " +
+      "Use Home to return to the Home Screen. iOS has no Back key: Back is a swipe from the left edge, and most screens also have a back button at the top left. " +
+      "Do not repeat an action while the screen is changing. "
+    )
+  }
   return (
     "You are controlling an Android phone through its touch screen. A click is a tap. Use Home to return to the Home Screen and Back to go back. " +
     "To open an app that is not visible, go Home and swipe up for the list of apps. There is no Spotlight and no keyboard shortcut: Esc is Back. " +

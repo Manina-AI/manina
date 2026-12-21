@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -648,6 +648,8 @@ export class Phones {
     // Listed all the same, but another adb keeps stopping this one's server: the phone's link drops each time.
     if (otherAdbLately() && !problems.some((p) => p.includes(ADB_TWO_VERSIONS))) problems.push("android: " + ADB_TWO_VERSIONS)
     devices.push(...(await simulators()))
+    const simctl = simulatorProblem()
+    if (simctl) problems.push("simulator: " + simctl)
     if (iphoneHost()) {
       // Each by what --phone takes for it: "iphone" for the one that means, "iphone:NAME" for the others.
       // Between several paired, none is "iphone" (`named` guesses none).
@@ -705,6 +707,8 @@ export class Phones {
     if (spec === "") {
       const { names } = await this.phonesHere()
       if (names.length > 1) throw new SeveralError(names)
+      // The only phone here is the one, as for `screen` and `tap`: a booted simulator beside a paired iPhone away.
+      if (names.length === 1) spec = names[0]!
     }
     if (spec === "auto") spec = ""
     oneMeant(spec)
@@ -729,11 +733,13 @@ export class Phones {
    * The phones here by their --phone values (an Android phone only when it can be used), and what kept one out. A
    * paired iPhone away from this computer (no Bluetooth) is not counted beside a phone that can be used: else an
    * Android phone plugged in would be refused as one of several. Alone, it is the one meant, and says what it needs.
+   * One whose link dropped a moment ago (it locked) counts: a command waits for it (`linksBack`).
    */
   private async phonesHere(): Promise<{ names: string[]; problems: string[]; android?: FailureCode }> {
     const { list: { devices, problems }, android } = await this.listed()
     const here = devices.filter((d) => d.platform !== "android" || d.state === "device")
-    const usable = here.filter((d) => !(d.platform === "iphone" && d.state === "not connected"))
+    const away = (d: DeviceInfo) => d.platform === "iphone" && d.state === "not connected" && !this.held.get(d.phone?.slice("iphone:".length) ?? "")?.watch.mayComeBack("bluetooth")
+    const usable = here.filter((d) => !away(d))
     const names = (usable.length ? usable : here).map((d) => (d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`))
     return { names, problems, android }
   }

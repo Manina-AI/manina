@@ -143,7 +143,9 @@ doubling to 30 s while it keeps ending within a minute of its start. Meanwhile a
 ### `manina-helper sim UDID`
 
 Mac only. One booted iOS Simulator's touch screen, Home and lock buttons and keyboard, sent as Simulator.app sends them
-(Xcode's SimulatorKit, message layout from idb, MIT). No Simulator window is needed. Runs until stdin closes.
+(Xcode's SimulatorKit, message layout from idb, MIT). No Simulator window is needed. Runs until stdin closes. It finds SimulatorKit under `DEVELOPER_DIR`, else
+`xcode-select -p`; the server sets `DEVELOPER_DIR` to the Xcode in /Applications when `xcode-select` points at the
+Command Line Tools.
 
 **In:** one JSON object per line: `{"op":"touch","x":0.5,"y":0.5,"down":true}` (0..1 of the screen from the top
 left; a down at a new place moves the finger), `{"op":"button","name":"home","down":true}`,
