@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `manina feedback` no longer sends the text each step of the run typed, which its summary did not show; the
+  account's History already left it out. A run synced to the account's History no longer sends this computer's name.
+  On an iPhone, a typed text not read back in order is logged in `server.log` by its length, and a Latin word not
+  seen by its length, as `docs/data.md` says, where they were logged as they were.
+- With remote access on, a server that finds the port remote requests go to held by another program no longer moves
+  to another port, which left those requests and their token going to that program: it does not start, and says to
+  stop that program, or to run `manina remote off` and `manina remote setup` for another port and a new token.
+  `manina remote status` says when the server is on another port than the one remote requests go to.
+
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.

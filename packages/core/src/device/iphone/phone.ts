@@ -3493,7 +3493,7 @@ export class IPhone implements Device {
     // The Chinese read, and its pinyin left as letters, where they are: a run whose candidate was not taken shows here.
     const keyedAs = pieces.filter(([kind]) => kind === "han").map(([, piece]) => letters(piece))
     const ours = (t: Token) => /[㐀-䶿一-鿿]/.test(t.text) || keyedAs.some((keys) => t.text.toLowerCase().replace(/\s+/g, "").includes(keys))
-    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.join(", ")}` : ""}`)
+    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.map(logged).join(", ")}` : ""}`)
     // The Space that took the last candidate was once lost (on our test iPhone 15): its letters still composing, it is
     // pressed again.
     const composed = (tokens: Token[]) => tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
@@ -3540,7 +3540,7 @@ export class IPhone implements Device {
     }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
     if (!held) {
-      logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
+      logLine(`typing: ${[...text].length} characters not read in order on one line${reads === undefined ? "" : `; the field reads ${[...reads].length}`}`)
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     }
     if (held === "near" && !unsure.size) unsure.add(text)
@@ -3736,6 +3736,9 @@ const MISREAD: Record<string, string> = { 王: "亡" }
  * yue): typing said it was not confirmed, or failed, and the text was typed twice.
  */
 const SEEN_AS: Record<string, string> = { 玥: "明圳" }
+/** A part of typed text as server.log has it: its Chinese as it is, any other only by its length. */
+const logged = (piece: string) => (/[㐀-䶿一-鿿]/.test(piece) ? piece : `${[...piece].length} letters`)
+
 /** `text` as it may be read back, each character of SEEN_AS as itself or as what it is read as. */
 function readAs(text: string): RegExp {
   return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${[...SEEN_AS[c]!].map(escape).join("")}]` : escape(c))).join(""), "u")

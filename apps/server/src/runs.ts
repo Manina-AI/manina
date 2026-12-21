@@ -1,4 +1,3 @@
-import { hostname } from "node:os"
 import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
@@ -623,7 +622,6 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
     seconds: result.seconds,
     steps: result.steps.map((s) => ({ op: s.op, text: s.text ?? "", confidence: s.confidence ?? null, ms: s.capture_ms + (s.plan_ms ?? 0) + s.act_ms, by: s.by })),
     runner: "cli",
-    host: hostname().slice(0, 80),
     intentId: intentId || undefined,
   }
 }
