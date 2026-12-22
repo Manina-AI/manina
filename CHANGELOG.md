@@ -1,19 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.2.42 · 2026-12-22
 
-- Manina no longer asks for confirmation just to submit a search. A bare “Tap Submit” still asks.
+- Manina no longer asks for confirmation just to submit a search. A bare “Tap Submit” still asks (#652).
 
 - Anonymous usage stats now say with each command whether an account is signed in, whether it had credit when last
   read, and whether the installed skill is this version's; and with `tap X Y`, whether the help, `doctor`, `find` or
   `run` came before it. Yes, no and fixed words only. The notice is shown once more, and `manina telemetry off` or
-  `DO_NOT_TRACK=1` turns stats off as before.
+  `DO_NOT_TRACK=1` turns stats off as before (#653).
+
+- On Windows, the Bluetooth helper and the screen mirroring receiver now start without opening console windows (#650).
 
 - Windows gives a paired iPhone time to connect before replacing a closed Bluetooth session. While the phone
-  is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately.
+  is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately (#651).
 
 - Repeated attempts while the iPhone is waiting for Bluetooth now count as retries in anonymous usage stats.
-  They no longer start a separate stats sender for each identical failure.
+  They no longer start a separate stats sender for each identical failure (#649).
 
 ## 0.2.41 · 2026-12-22
 
