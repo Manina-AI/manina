@@ -43,7 +43,8 @@ test("the skill's storyboard example makes one picture from a manifest, its imag
   try {
     for (const name of ["step1.png", "step2.png"]) writeFileSync(join(dir, name), PNG_1X1)
     const steps = { title: "Turn on Dark Mode", steps: [{ image: "step1.png", title: "Settings", action: "tap", x: 0, y: 0 }, { image: "step2.png", action: "done" }] }
-    writeFileSync(join(dir, "steps.json"), JSON.stringify(steps))
+    // With a byte order mark, as Windows PowerShell 5.1 writes UTF-8.
+    writeFileSync(join(dir, "steps.json"), "\uFEFF" + JSON.stringify(steps))
     process.chdir(tmpdir())
     console.log = () => {}
     expect(await main(["storyboard", "--steps", join(dir, "steps.json"), "--out", join(dir, "replay.svg")], async () => { throw new Error("no server") })).toBe(0)

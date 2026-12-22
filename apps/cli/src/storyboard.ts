@@ -195,7 +195,8 @@ export async function storyboard(out: Output, args: string[]): Promise<void> {
     if (a.rest.length) throw new UsageError(USAGE)
     const full = resolve(manifestPath)
     if (!existsSync(full)) throw new UsageError(`storyboard manifest not found: ${full}`)
-    const parsed = JSON.parse(readFileSync(full, "utf8")) as Manifest
+    // Windows PowerShell 5.1 writes UTF-8 with a byte order mark, which JSON.parse refuses.
+    const parsed = JSON.parse(readFileSync(full, "utf8").replace(/^\uFEFF/, "")) as Manifest
     if (!parsed || !Array.isArray(parsed.steps)) throw new UsageError("storyboard manifest must contain a steps array")
     manifest = { ...parsed, steps: resolveStepPaths(parsed.steps, dirname(full)) }
   } else {
