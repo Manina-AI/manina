@@ -76,6 +76,11 @@ export interface ActResult {
   confirmReason?: string
   /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
   think?: string
+  /**
+   * Where the next step is likely to act, when the answer says (`lookahead`: next_op, next_point and how sure, 0-1), on
+   * the same picture's scale as `point`. Only a hint: the next step is still the model's next answer.
+   */
+  next?: { op: string; point: Point; prob: number }
 }
 
 export type ConfirmKind = "payment" | "send" | "delete" | "auth"
@@ -153,6 +158,9 @@ function v2Fields(r: any): Partial<ActResult> {
   if (r.op === "OPEN" && typeof r.app === "string" && r.app.trim()) out.app = r.app.trim()
   if (typeof r.confirm_kind === "string" && CONFIRM_KINDS.has(r.confirm_kind.toLowerCase())) out.confirmKind = r.confirm_kind.toLowerCase() as ConfirmKind
   if (typeof r.confirm_reason === "string" && r.confirm_reason.trim()) out.confirmReason = r.confirm_reason.trim()
+  const ahead = r.lookahead
+  const sure = ahead?.confidence ?? ahead?.prob ?? ahead?.next_prob
+  if (ahead && typeof ahead.next_op === "string" && isPoint(ahead.next_point) && typeof sure === "number" && prob(sure)) out.next = { op: ahead.next_op, point: { x: ahead.next_point.x, y: ahead.next_point.y }, prob: sure }
   return out
 }
 

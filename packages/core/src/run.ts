@@ -549,6 +549,9 @@ const TARGET = { dx: 60, dy: 30 }
 const TARGET_MOVED = 0.1
 /** Pictures taken early that moved before their answer was acted on, after which a run waits the whole time. */
 const LATE_MOVES = 3
+/** How sure an answer's `next` must be for the pointer to be taken there ahead, and the ops it is taken there for. */
+const NEXT_SURE = 0.8
+const NEXT_OPS = new Set(["TAP", "LONG_PRESS", "DOUBLE_TAP"])
 /** Where the bottom edge starts (thousandths of the height): a tab bar or a floating search bar can lie over the page there. */
 const BOTTOM_BAND = 850
 /**
@@ -1028,6 +1031,9 @@ class Loop {
   /** Such a picture was found moved before its answer was acted on (a sliding banner), LATE_MOVES times: from then on every settle waits the whole time. */
   private lateMove = false
   private lateMoves = 0
+  /** Where the pointer is to go while the screen settles after this step (the answer's `next`), and that move under way. */
+  private moveTo?: [number, number]
+  private moving?: Promise<void>
   /** The last settle ended because the screen stood still (`settle`, "still"): nothing plays on it. */
   private stood = false
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
@@ -1255,6 +1261,7 @@ class Loop {
       this.emit({ type: "end", result: this.result })
       return this.result
     } finally {
+      await this.moved()
       this.release()
     }
   }
@@ -1356,6 +1363,13 @@ class Loop {
     }
   }
 
+  /** The pointer's move toward the next step's likely place (`moveTo`), ended before anything else is done on the phone. */
+  private async moved(): Promise<void> {
+    const moving = this.moving
+    this.moving = undefined
+    await moving
+  }
+
   /**
    * Whether the answer read from `shot` can be acted on with the screen now as `now` shows it: a TYPE or a KEY, or a
    * place that looks the same in both and is not the place tapped last (`settle`, early).
@@ -1374,6 +1388,9 @@ class Loop {
   private async settle(): Promise<void> {
     const started = Date.now()
     this.stood = false
+    const to = this.moveTo
+    this.moveTo = undefined
+    if (to && !this.o.signal?.aborted) this.moving = this.device.hover!(...to, this.o.signal).catch(() => {})
     try {
       if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
       else if (this.device.settle) {
@@ -2069,6 +2086,12 @@ class Loop {
         return true
       }
     }
+    await this.moved()
+    // Where the model says the step after this one is likely to tap: the pointer is taken there while the screen
+    // settles (an iPhone's pointer takes most of a second to cross it). Nothing is clicked; the next step still
+    // goes by the model's next answer.
+    const next = answer.next
+    this.moveTo = next && next.prob >= NEXT_SURE && NEXT_OPS.has(next.op) && this.device.hover ? toDevice(shot, next.point.x, next.point.y) : undefined
     // The one step it was shown, by its number in the whole plan.
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
