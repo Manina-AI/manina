@@ -94,9 +94,12 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    when find cannot be used
   tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
                                    when signed in, else by the text read on this computer
-  drag X Y TO_X TO_Y [--hold MS] [--slider]
+  drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll]
                                    on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
-                                   floating button, where swipe moves the content. Drag a system slider with --slider
+                                   floating button. Use --slider for a system slider, --scroll for a picker or scrollable list
+                                   (paced slow drag with brake and release settle, no patch snap-back or retry)
+  storyboard --steps FILE.json [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]
+                                   combine step screenshots into one side-by-side replay image with tap/drag markers (EN & ZH)
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
@@ -181,7 +184,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -292,6 +295,11 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "skill":
         skillCommand(out, args)
         return 0
+      case "storyboard": {
+        const { storyboard } = await import("./storyboard.ts")
+        await storyboard(out, args)
+        return 0
+      }
       case "mcp": {
         const usage = "manina mcp [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)\n  --phone P (or MANINA_PHONE=P): every call goes to P, and a call naming another phone is refused"
         const a = parse(args, { phone: "value" }, usage)

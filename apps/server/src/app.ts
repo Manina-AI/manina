@@ -781,7 +781,10 @@ export function createApp(options: AppOptions) {
     else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
-      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300, undefined, undefined, body.slider === true)
+      const from = toFrame(body.x, body.y, ...frame)
+      const to = toFrame(body.toX, body.toY, ...frame)
+      if (body.scroll === true && device.stroke) await device.stroke([from, to], body.hold ?? 0, 0, undefined, false, true)
+      else await device.drag(...from, ...to, body.hold ?? 300, undefined, undefined, body.slider === true)
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()

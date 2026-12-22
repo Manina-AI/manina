@@ -205,9 +205,10 @@ export const TOOLS: Tool[] = [
       to_y: { type: "integer", minimum: 0, description: "Where to let go: pixels from the top edge of the last screen picture." },
       hold: { type: "integer", minimum: 0, description: "How long to hold before moving, in milliseconds (default 300; 800 picks up an app icon or a list row)." },
       slider: { type: "boolean", description: "Set it when dragging a system slider's knob (iPhone): the drag lets go where it went. Without it, a drag whose pressed thing is not seen to follow goes back before letting go (default false)." },
+      scroll: { type: "boolean", description: "Set it when scrolling a picker wheel or inner scrollable list (iPhone): paced vertical drag with end brake and settle, without patch snap-back or retry (default false)." },
     }, ["x", "y", "to_x", "to_y"]),
     annotations: acting,
-    argv: (input) => ["drag", ...["x", "y", "to_x", "to_y"].map((name) => get(input, name, "integer", true)!), ...option(input, "hold", "hold", "integer"), ...flag(input, "slider"), ...phone(input)],
+    argv: (input) => ["drag", ...["x", "y", "to_x", "to_y"].map((name) => get(input, name, "integer", true)!), ...option(input, "hold", "hold", "integer"), ...flag(input, "slider"), ...flag(input, "scroll"), ...phone(input)],
   },
   {
     name: "push",

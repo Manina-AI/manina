@@ -15,7 +15,7 @@ const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   screen: "manina screen [FILE] [--text] [--phone P]",
   tap: 'manina tap X Y | --text "LABEL" [--phone P]',
   press: "manina press X Y [--for MS] [--phone P]",
-  drag: "manina drag X Y TO_X TO_Y [--hold MS] [--slider] [--phone P]",
+  drag: "manina drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll] [--phone P]",
   swipe: "manina swipe up|down|left|right [--phone P]",
   back: "manina back [--phone P]",
   home: "manina home [--phone P]",
@@ -79,7 +79,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   }
   if (command === "wait") return wait(api, out, args)
   if (command === "tap" && args.some((arg) => arg === "--text" || arg.startsWith("--text="))) return tapText(api, out, args)
-  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : command === "drag" ? { phone: "value", hold: "value", slider: true } : { phone: "value" }, usage)
+  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : command === "drag" ? { phone: "value", hold: "value", slider: true, scroll: true } : { phone: "value" }, usage)
   const chosen = a.value("phone")
   if (chosen === "") throw new UsageError(usage)
   let body: ActRequest
@@ -94,9 +94,20 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   } else if (command === "drag") {
     if (a.rest.length !== 4) throw new UsageError(usage)
     const [x, y, toX, toY] = a.rest.map((word) => place(word, usage)) as [number, number, number, number]
-    const d = a as ReturnType<typeof parse<{ phone: "value"; hold: "value"; slider: true }>>
+    const d = a as ReturnType<typeof parse<{ phone: "value"; hold: "value"; slider: true; scroll: true }>>
+    if (d.flag("slider") && d.flag("scroll")) throw new UsageError(usage)
     const held = d.value("hold")
-    body = { op: "drag", x, y, toX, toY, hold: held === undefined ? undefined : place(held, usage), ...(d.flag("slider") ? { slider: true } : {}), phone: chosen }
+    body = {
+      op: "drag",
+      x,
+      y,
+      toX,
+      toY,
+      hold: held === undefined ? undefined : place(held, usage),
+      ...(d.flag("slider") ? { slider: true } : {}),
+      ...(d.flag("scroll") ? { scroll: true } : {}),
+      phone: chosen,
+    }
   } else if (command === "swipe") {
     const direction = a.rest[0]
     if (a.rest.length !== 1 || (direction !== "up" && direction !== "down" && direction !== "left" && direction !== "right")) throw new UsageError(usage)
