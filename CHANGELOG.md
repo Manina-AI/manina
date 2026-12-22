@@ -1,20 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.43 · 2026-12-23
 
 - `manina drag … --scroll` (MCP `drag` with `scroll: true`) scrolls a picker wheel or a list that scrolls inside the
   page on iPhone: a vertical drag paced to its distance and slowed at its end, with no snap-back and no retry.
-  `--slider` and `--scroll` go one at a time.
+  `--slider` and `--scroll` go one at a time (#655).
 
 - `manina storyboard` puts a task's step screenshots side by side in one replay picture (PNG with `rsvg-convert`,
   else SVG), with each tap and drag drawn on and English or Chinese labels. The phone skill now ends a task of two
-  steps or more with one; say “no storyboard” to skip it.
+  steps or more with one; say “no storyboard” to skip it (#655, #657).
 
 - Settled vertical scrolls on iPhone (in runs and Skydive) are quicker: about 120 ms plus 900 ms per screen height
-  of travel, and 100 ms still before letting go, down from 200 ms plus 1,750 ms and 180 ms.
+  of travel, and 100 ms still before letting go, down from 200 ms plus 1,750 ms and 180 ms (#655).
 
 - The phone skill says submitting an order is not paying: when asked to place an order, the agent goes on to submit
-  it and stops at the payment, checkout confirmation or prescription screen.
+  it and stops at the payment, checkout confirmation or prescription screen (#655).
 
 ## 0.2.42 · 2026-12-22
 
