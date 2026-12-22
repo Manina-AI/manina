@@ -96,3 +96,23 @@ export function pngOfRows(g: Gray, top: number, bottom: number): Uint8Array {
   const parts = [signature, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", new Uint8Array())]
   return Buffer.concat(parts)
 }
+
+/**
+ * The share of two gray pictures of the same size that differs by more than `step` levels, below the top `top` of the
+ * picture (the status bar) and, with `box`, inside it (`inside`) or outside it. `box` is a place and half its width and
+ * height, all in thousandths of the picture. 1 when the two cannot be compared.
+ */
+export function regionMoved(before: Gray, after: Gray, box?: { x: number; y: number; dx: number; dy: number }, inside = false, top = 0.05, step = 14): number {
+  if (before.width !== after.width || before.height !== after.height || !before.data.length) return 1
+  const { width: w, height: h } = before
+  const [left, right] = box ? [((box.x - box.dx) * w) / 1000, ((box.x + box.dx) * w) / 1000] : [0, w]
+  const [upper, lower] = box ? [((box.y - box.dy) * h) / 1000, ((box.y + box.dy) * h) / 1000] : [0, h]
+  let [moved, counted] = [0, 0]
+  for (let y = Math.ceil(h * top); y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (box && (x >= left && x <= right && y >= upper && y <= lower) !== inside) continue
+      counted++
+      if (Math.abs(before.data[y * w + x]! - after.data[y * w + x]!) > step) moved++
+    }
+  return counted ? moved / counted : 0
+}
