@@ -243,8 +243,8 @@ function onlyGoes(step: string): boolean {
 
 /**
  * The rules before 2026-12-04 (main at d86caa3), word for word: a final step's words by kind, which are also the
- * goal's words that let "auto" do it, and the words that said not to. The rules above and below only add questions
- * to them, never take one away (see asksFirst).
+ * goal's words that let "auto" do it, and the words that said not to. Search submissions are the one exception
+ * to the old confirmation check (see asksFirst).
  */
 const BEFORE = {
   post: /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
@@ -252,9 +252,17 @@ const BEFORE = {
   pay: /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
   delete: /\bdelet(?:es?|ed|ing)\b|删除/i,
 }
+
+/**
+ * Match only a search submission. Keep any other action in the step visible to FINAL, and require the phrase
+ * to end before punctuation, another clause or a planner tag. "Submit the search feedback form" still asks.
+ */
+const SEARCH_SUBMIT =
+  /(?:\bsubmit(?:s|ted|ting)?\s+(?:the\s+)?(?:search|query)(?:\s+(?:button|key))?|\b(?:search|query)(?:\s+(?:button|key))?(?:\s+or\s+press\s+(?:return|enter))?\s+to\s+submit(?:\s+(?:it|the\s+(?:search|query)))?|(?:提交|确认)(?:本次|这次)?(?:搜索|查询))(?=\s*(?:$|[,.!?;，。！？；]|\[risk:)|\s+(?:and|then)\b)/gi
+
 const NOT_BEFORE = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
 function finalBefore(text: string): boolean {
-  return CONFIRM.test(text) || Object.values(BEFORE).some((kind) => kind.test(text))
+  return CONFIRM.test(text.replace(SEARCH_SUBMIT, " ")) || Object.values(BEFORE).some((kind) => kind.test(text))
 }
 function goalAskedBefore(goal: string, step: string): boolean {
   if (NOT_BEFORE.test(goal)) return false
@@ -279,9 +287,9 @@ const CALC_CLEAR =
 /** A field's clear button written with its sign in brackets ("the clear (x) button"), read as without it. */
 const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
 
-/** A final step by the words above: any of them, unless it only goes to a place or only clears a field's or a calculator's text. */
+/** A final step by the words above: any of them, unless it only goes to a place, submits a search, or only clears a field's or a calculator's text. */
 function finalNow(step: string): boolean {
-  const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ")
+  const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ").replace(SEARCH_SUBMIT, " ")
   return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
 
@@ -388,7 +396,7 @@ function riskOf(lines: readonly string[], risks: readonly (Risk | undefined)[], 
  * Whether a plan step is asked about before anything is done for it, in a mode ("auto" with a message sent since the
  * goal is "ask": a message may have taken back what the goal asked for, and words alone do not tell). "always" asks
  * nothing. In "ask" and "auto" a step is asked about whenever the rules before asked about it, and also whenever
- * the rules now do: so none is done unasked that was asked about before. A test holds the two to it.
+ * the rules now do. Both checks exempt submitting a search.
  *
  * The words are read on the step, and on `written`, the planner's line for it as it came, tag and all: whatever
  * was taken off it as a tag, a step asked about before is asked about. `risk`, the planner's tag for the step, only
