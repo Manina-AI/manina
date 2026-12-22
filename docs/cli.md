@@ -547,7 +547,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
-  one step (a swipe on a page that has no more).
+  one step (a swipe on a page that has no more). Not for flips: taps at one place on the same page that each leave
+  new text on the screen (Next on a stack of cards), read on this computer, count as changing it, up to 40 in a row.
 - A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
 - With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
   model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,

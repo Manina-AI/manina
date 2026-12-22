@@ -16,7 +16,7 @@ import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { ocr, sameText, textReader } from "./device/view.ts"
+import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
@@ -709,6 +709,12 @@ const PRESSED = 4
 /** Actions in a row for one step of the plan before the planner checks the screen. */
 const SAME_STEP = 8
 /**
+ * Flips in a row (a tap at the place of the last one that showed new text where it was, on the same page: the next
+ * card, photo or question) that the checks for taps going nowhere leave alone; past it they count again. Far above
+ * a flip through a few dozen cards; a carousel that comes round again is checked then.
+ */
+const FLIPS = 40
+/**
  * A tap at a confidence under this is unsure (GUESSING is lower: a guess). An actor that taps two places in turn,
  * each unsure, changes the screen at every tap, and nothing else here notices it for many steps.
  */
@@ -904,6 +910,11 @@ class Loop {
   /** The phone's own way back was taken for those taps; and the last tap made. */
   private stillBack = false
   private lastTap?: { x: number; y: number }
+  /** Flips in a row (FLIPS), and the screen of the flip before the last, whose text a flip is not to come back to. */
+  private flips = 0
+  private flippedFrom?: Shot
+  /** The text read on each shot, read once. */
+  private texts = new WeakMap<Shot, Promise<Token[] | undefined>>()
   /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
   private taps: { x: number; y: number; step: string; low: boolean }[] = []
   /**
@@ -1250,6 +1261,43 @@ class Loop {
       this.counts.screen_ms += Date.now() - started
     }
     return this.sameWords(before, now)
+  }
+
+  /**
+   * Whether the action just made was a flip: a tap at the place of the tap before, on the same page (OTHER_PAGE),
+   * that left new text on the screen (`newText`), new also against the screen before the flip before (so not a menu
+   * opened and closed in turn). Read only for such a tap; false where this computer cannot read text. A message from
+   * the person or another page ends the flips (they are counted again from the next).
+   */
+  private async flipped(shot: Shot): Promise<boolean> {
+    const tap = this.action?.action === "tap" ? this.action : undefined
+    if (!tap || !this.lastTap || !near(this.lastTap, tap) || this.said.length !== this.saidAtFlip || screenMoved(this.last!, shot) >= OTHER_PAGE) {
+      this.saidAtFlip = this.said.length
+      return false
+    }
+    const read = (s: Shot) => {
+      let got = this.texts.get(s)
+      if (!got) this.texts.set(s, (got = this.readText(s)))
+      return got
+    }
+    const [now, was, before] = await Promise.all([read(shot), read(this.last!), this.flippedFrom ? read(this.flippedFrom) : undefined])
+    if (!now || !was) return false
+    return newText(was, now) && (!before || newText(before, now))
+  }
+  private saidAtFlip = 0
+
+  /** The text on a shot, read on this computer; undefined where it cannot read text, or the reading failed. */
+  private async readText(shot: Shot): Promise<Token[] | undefined> {
+    const reader = textReader()
+    if (!reader) return undefined
+    const started = Date.now()
+    try {
+      return await ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
+    } catch {
+      return undefined
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
   }
 
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
@@ -1750,6 +1798,11 @@ class Loop {
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
     if (this.last && this.action) {
+      const flip = await this.flipped(shot)
+      this.flippedFrom = flip ? this.last : undefined
+      this.flips = flip ? this.flips + 1 : 0
+      // What a flip changed is often a few pixels of a card: it changed the screen all the same.
+      if (flip) this.changed = true
       this.same = this.changed ? 0 : this.same + 1
       const done = historyLine(this.action, this.changed)
       this.history.push(done)
@@ -1768,7 +1821,7 @@ class Loop {
       // their count: the next tap there goes to the planner.
       const tapped = this.action.action === "tap" ? this.action : undefined
       const again = tapped && ((tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y) || (this.lastTap && near(this.lastTap, tapped)))
-      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
+      const pressed = tapped && !flip && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
       if (!this.stillBack || this.action.action !== "back") {
         this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
         this.stillSpot = pressed
@@ -2118,7 +2171,9 @@ class Loop {
     const samePlace = there?.action === "tap" && this.pressedAt && near(this.pressedAt, there) && answer.step === this.planStep
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
-    const pressing = this.pressed > PRESSED
+    // Taps that each flip to something new are not a button that opens and closes one thing.
+    const flipping = this.flips > 0 && this.flips <= FLIPS
+    const pressing = this.pressed > PRESSED && !flipping
     this.kind = STAT_KIND[decision.kind] ?? (decision.kind as ActionKind) // keys counted with typing
     this.confidence = answer.confidence ?? undefined
     // A new plan can replace a swipe with a tap at the same step number.
@@ -2127,7 +2182,7 @@ class Loop {
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
     // (on the real phone, a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps).
-    const dwelling = this.streak > SAME_STEP && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
+    const dwelling = this.streak > SAME_STEP && !(flipping && decision.kind === "tap") && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
     // Its line as written and its tag, in that plan; with none found, the line itself and no tag.
     const tag = { written: shown.written[at] ?? line, risk: riskOf(lines, shown.risks, line) }
     // Back to an earlier step than the one before, a second time in this plan: it is going round the plan, wherever
