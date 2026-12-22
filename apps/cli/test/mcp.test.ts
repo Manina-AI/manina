@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setStatsSink, VERSION } from "@manina/core"
-import { callTool, counted, TOOLS } from "../src/mcp.ts"
+import { callTool, counted, Kept, TOOLS } from "../src/mcp.ts"
 
 // `manina mcp` against a stand-in server: the tools it lists, and each call as the command line it is.
 
@@ -259,4 +259,18 @@ test("account failures stop a run without purchase links", async () => {
   const out = await callTool("run", { goal: "Open Settings" }, runEnding("needs", "signed_out"))
   expect(out.isError).toBe(true)
   expect(JSON.stringify(out)).not.toContain("account/billing")
+})
+
+test("an action at pixels and a screen with places point the agent at run and find_tap; a tap by text does not", async () => {
+  const command = async (argv: string[], out: Kept) => {
+    if (argv[0] === "devices") return out.print({ devices: [] }, ""), 0
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [{ text: "General", x: 1, y: 1 }] }, ""), 0
+    return out.print({ ok: true }, "ok  iphone"), 0
+  }
+  const text = async (name: string, args: object) => ((await callTool(name, args, command)).content[0] as { text: string }).text
+  for (const [name, args] of [["tap", { x: 1, y: 2 }], ["drag", { x: 1, y: 2, to_x: 3, to_y: 4 }], ["swipe", { direction: "up" }], ["screen", { text: true }]] as const) {
+    expect(await text(name, args)).toContain("find_tap")
+  }
+  expect(await text("tap", { text: "General" })).not.toContain("find_tap")
+  expect(await text("screen", {})).not.toContain("find_tap")
 })

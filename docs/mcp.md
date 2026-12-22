@@ -104,7 +104,10 @@ goes to P, a call naming another phone is refused with a text starting `pinned:`
 each keep to their own phone. Without a pin, the session keeps the list of phones for a few seconds, so a one-phone
 agent's taps do not each ask for it again.
 
-The result includes command output. Errors can follow partially completed actions. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can
+The result includes command output. Errors can follow partially completed actions. Every answer steers toward the model: an
+action at pixels (`tap` at x, y, `press`, `drag`, `swipe`) ends with a line naming `run` and `find_tap` for the next
+step, `screen` with places ends with one saying the x y are for reading, and a `run` that stopped short (and that the
+agent can go on from) says to run again from that screen, with `steps` when the way is known. `run` waits for the run to end and gives its plan and steps, then how it ended. Nobody can
 answer a run's question through MCP, so a question is answered no, as with `manina run` when nothing types: `mode`
 says how much it does without asking. A client that sends a progress token gets each line of the run as progress.
 Cancelling a call in the client does not stop a run: call `stop`.
@@ -116,7 +119,7 @@ that are true (the others are false). `phone` is left out: it is the same for ev
 
 ### `run`: Run a task in phone apps
 
-Open an app and carry out a goal such as checking a setting. Manina's model receives the goal and screen images and can change data or send messages. Requires sign-in. Optional steps specify one action per line. Waits for completion, a decision, a stop, a step limit or an error. Returns progress and available screen text. Repeating a run can repeat actions.
+The first choice for any goal on the phone, in one call: Manina's model opens the app, goes through pages, scrolls, taps, types and moves sliders until the end state, e.g. "Open Settings > General > About", "Set Display brightness to about 40%". It receives the goal and screen images and can change data or send messages; mode says how much it does without asking. Requires sign-in. Optional steps specify one action per line. Waits for completion, a decision, a stop, a step limit or an error. Returns progress and available screen text. Repeating a run can repeat actions.
 
 - `goal` (string, required): The task in plain words with its end state, e.g. "Turn on Wi-Fi and see it connected" (at most 1000 characters).
 - `steps` (string): Your own steps, one action per line (e.g. "Open Settings", "tap Wi-Fi", type "hello"), done instead of Manina's plan. Omit to let Manina plan.
@@ -127,7 +130,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `find_tap`: Find and tap a phone control
 
-Tap a button, field or icon described by its label, appearance or location. Manina's model receives screen images and target descriptions. Requires sign-in. One target per line, tapped in order until a miss. Optional scrolling searches below. Returns matches, taps and available screen text. A tap can submit a form even if a later target fails.
+Tap a button, field, row or icon described by its label, appearance or location: the way to tap one thing, instead of tap at x, y. Manina's model receives screen images and target descriptions. Requires sign-in. One target per line, tapped in order until a miss. Optional scrolling searches below. Returns matches, taps and available screen text. A tap can submit a form even if a later target fails.
 
 - `what` (string, required): The thing, in words that pick it out (several, one per line, are tapped in order): label, kind, colour or place, e.g. "the search field at the top", "the blue Continue button", "the Settings app icon".
 - `scroll` (boolean): true: when it is not on the screen, scroll down and look again, until it is found or the page ends (default false). For a list or a page, not the Home Screen.
@@ -139,7 +142,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 Read visible text or check how an app or web page looks on a connected phone. Returns screen dimensions and recognized text. The picture option adds a screenshot, also returned when no text is readable. Either picture or text adds pixel coordinates. Does not touch the screen.
 
 - `picture` (boolean): true: also return the picture of the screen, with the x y of each piece of text (default false: text only).
-- `text` (boolean): true: list the x y of each piece of text, for tap x, y (default false).
+- `text` (boolean): true: list the x y of each piece of text, for reading the layout (default false). To tap something, give its words to find_tap.
 
 Hints: `readOnlyHint`, `idempotentHint`.
 
@@ -153,7 +156,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `swipe`: Scroll a page or swipe between screens
 
-Swipe once in the given direction. Swiping up reveals content below. A horizontal swipe can switch pages or delete an item in some apps. Returns the gesture status.
+Swipe once in the given direction. Swiping up reveals content below. To reach something further down, find_tap with scroll or run looks for it with Manina's model. A horizontal swipe can switch pages or delete an item in some apps. Returns the gesture status.
 
 - `direction` (`up`, `down`, `left`, `right`, required): Which way the content moves: up (see below), down (see above), left (next page), right (previous page).
 
@@ -192,7 +195,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `tap`: Tap a label or screen position
 
-Activate a control by text or at x, y. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
+Activate a control by text or at x, y. Prefer text, or find_tap and run, which aim with Manina's model at the screen as it is now; x, y is a fallback. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
 
 - `x` (integer): Pixels from the left edge of the last screen picture.
 - `y` (integer): Pixels from the top edge of the last screen picture.
@@ -212,7 +215,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `drag`: Move a slider, row or app icon
 
-Hold at x, y, move to to_x, to_y and release. This can change a setting or reorder items. Android without live video uses a slow swipe. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the gesture status.
+Hold at x, y, move to to_x, to_y and release. This can change a setting or reorder items. To set a slider to a value, run with the goal (e.g. "set brightness to about 40%") does it with Manina's model; this is the fallback. Android without live video uses a slow swipe. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the gesture status.
 
 - `x` (integer, required): Pixels from the left edge of the last screen picture.
 - `y` (integer, required): Pixels from the top edge of the last screen picture.

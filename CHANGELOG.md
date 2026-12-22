@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The MCP server leads an agent to Manina's model: its instructions and tool descriptions put `run` first for a goal
+  and `find_tap` for one control, and `tap` at x, y, `press`, `drag` and `swipe` end with a line naming them for the
+  next step. `screen` with places says the x y are for reading, and a `run` that stopped short says how to go on with
+  the model. No tool or argument changed.
+
 - MCP tool descriptions explain which actions can change data, including the optional tap in `find`.
 
 ## 0.2.43 · 2026-12-23
