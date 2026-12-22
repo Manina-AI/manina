@@ -38,8 +38,9 @@ test.each([false, true])("vertical Skydive strokes on iPhone stop before release
   })
   await phone.unaided().stroke!([[100, 240], [100, 160]], 22, 131, undefined, drag)
   expect(moves).toHaveLength(20)
-  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(400)
-  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(175)
+  // 120 ms + 900 ms per screen height of travel (here a fifth: 300 ms), then 100 ms still before release.
+  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(250)
+  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(95)
 })
 
 test("a press is released, keys are pressed and let go", async () => {
