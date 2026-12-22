@@ -136,12 +136,18 @@ video goes into Photos; for another file, ask the person to drag it onto the Sim
 Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
 wrong before.
 
+## Step replay storyboard (on by default)
+
+For any task of 2 or more steps, save each step's screenshot and its action (`tap` with `x`/`y`, `drag` with `x`/`y`/`toX`/`toY`, `stop`, or `done`) into a small JSON manifest, then build and show **one** side-by-side replay image at the end (it auto-selects English or Chinese labels from your titles/notes; pass `--lang en` or `--lang zh` to force one). Do **not** paste multiple tall vertical phone screenshots one per line. Skip the storyboard only when the user asks to turn it off (e.g. "no storyboard", "skip storyboard", "不要拼图").
+
 ## When to stop
 
 Stop and ask the person, saying what is on the screen, before you:
 
 - **send, post, publish, pay, buy, order, delete, remove, unsubscribe or sign out**, unless that exact thing is
-  what they asked for. For a draft, leave it in the field without pressing Return or Send.
+  what they asked for. For a draft, leave it in the field without pressing Return or Send. Submitting an order is
+  separate from paying: when the person explicitly asks to submit/place an order (even if they also say "don't
+  pay"), proceed to the submit step and stop only at the actual payment / checkout-confirm / prescription screen.
 - give an app a new permission, or change a setting that was not the task.
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
