@@ -631,6 +631,29 @@ const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
 export const PRESS_MS = 1000
 export const DRAG_HOLD_MS = 1000
 export const DRAG_DWELL_MS = 3000
+/**
+ * How a drag is made. "slide": a thing that moves as soon as it is touched (a slider's knob, a video's progress bar,
+ * a map, a canvas), pressed a moment, moved and let go soon after: held half a second or more, iOS takes the press for
+ * a long press, and a knob whose track changes colour under it is not followed (a slider's knob is never seen where it
+ * went), so it is not pressed again either. "carry": a thing picked up by a long press (an app icon, a row of a list)
+ * and moved to a place among the others. "drop": one carried onto another thing, held over it DRAG_DWELL_MS (an icon
+ * onto an icon makes a folder only then). A HOLD_DRAG is never a slide: the model said it is picked up.
+ */
+export type DragKind = "slide" | "carry" | "drop"
+/**
+ * Slides made for one line of the plan before the model's next drag on it goes to the planner: on our test 13 Pro, a
+ * knob let go at 36% for 37% was dragged again and again, a percent at a time, until the run's last step.
+ */
+const SLIDES_A_LINE = 3
+export const SLIDE_HOLD_MS = 120
+export const SLIDE_DWELL_MS = 200
+export const CARRY_DWELL_MS = 600
+const SLIDES = /slider|progress|scrub|seek|timeline|playhead|knob|volume|brightness|\d\s*%|\b\d{1,2}:\d{2}\b|\bmap\b|\bpan\b|canvas|\bdraw|滑块|滑杆|进度|音量|亮度|地图|画布/i
+const REORDER = /\b(?:after|before|above|below|between|to the (?:top|bottom|end|start)|reorder|position)\b|之后|后面|之前|前面|上面|下面|顶部|底部|排序/i
+export function dragKind(text: string, held = false): DragKind {
+  if (!held && SLIDES.test(text)) return "slide"
+  return REORDER.test(text) ? "carry" : "drop"
+}
 /** The longest a press or a drag the model asks for is held: past it, a press is no longer a press. */
 const MAX_HOLD_MS = 3000
 /** How sure the model must be that a place is on the screen to act there (act.ts decide's bar). */
@@ -909,7 +932,7 @@ class Loop {
   /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
   private lastStep?: { plan: string; acted: number }
   /** The plan line a long press or drag was last made for: made once, the next action for that line is the actor's. */
-  private gesturedLine?: { plan: string; no: number }
+  private gesturedLine?: { plan: string; no: number; times: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -2139,15 +2162,18 @@ class Loop {
     const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
+    const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
-    // of either end (each locate is another call and another second before the drag).
-    const direct = !gestureDone && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
-    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step) : gesture ? await this.gesture(gesture, shot, step) : undefined
+    // of either end (each locate is another call and another second before the drag). A slide the model asks for
+    // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
+    const direct = (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
     if (direct) this.counts.v2_native++
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
     if (gestured) {
-      this.gesturedLine = { plan: shown.plan, no }
+      this.gesturedLine = { plan: shown.plan, no, times: gestureDone ? this.gesturedLine!.times + 1 : 1 }
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
       if (!this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
@@ -2307,10 +2333,15 @@ class Loop {
     }
   }
 
-  /** A drag from `from` to `to`, both in the shot's pixels, held `ms` before it moves (at least DRAG_HOLD_MS). */
-  private async dragTo(from: { x: number; y: number }, to: { x: number; y: number }, ms: number | undefined, shot: Shot, step: Step): Promise<true> {
-    const hold = Math.min(MAX_HOLD_MS, Math.max(DRAG_HOLD_MS, ms ?? 0))
-    await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, DRAG_DWELL_MS)
+  /**
+   * A drag from `from` to `to`, both in the shot's pixels, made as `kind` says (DragKind): a slide pressed briefly, a
+   * thing carried held `ms` before it moves (at least DRAG_HOLD_MS).
+   */
+  private async dragTo(from: { x: number; y: number }, to: { x: number; y: number }, ms: number | undefined, shot: Shot, step: Step, kind: DragKind = "drop"): Promise<true> {
+    const slide = kind === "slide"
+    const hold = slide ? SLIDE_HOLD_MS : Math.min(MAX_HOLD_MS, Math.max(DRAG_HOLD_MS, ms ?? 0))
+    const dwell = slide ? SLIDE_DWELL_MS : kind === "carry" ? CARRY_DWELL_MS : DRAG_DWELL_MS
+    await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, dwell, slide)
     step.op = "DRAG"
     const [a, b] = [pointOf(from, shot), pointOf(to, shot)]
     step.at = a
@@ -2387,14 +2418,14 @@ class Loop {
    * A long press or a drag (`gestureOf`), its targets found with the model's locate: true once made, undefined when
    * a target is not on the screen (or the phone cannot make it), and the actor's own choice is made instead.
    */
-  private async gesture(g: Gesture, shot: Shot, step: Step): Promise<boolean | undefined> {
+  private async gesture(g: Gesture, shot: Shot, step: Step, kind: DragKind): Promise<boolean | undefined> {
     const from = await this.findOn(shot, `Tap ${g.kind === "press" ? g.target : g.from}`)
     if (!from) return undefined
     if (g.kind === "press") return this.pressAt(from, shot, step)
     if (!this.device.drag) return undefined
     const to = await this.findOn(shot, `Tap ${g.to}`)
     if (!to) return undefined
-    return this.dragTo(from, to, undefined, shot, step)
+    return this.dragTo(from, to, undefined, shot, step, kind)
   }
 
   /** A long press at `at`, in the shot's pixels. */
