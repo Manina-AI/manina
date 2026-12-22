@@ -428,13 +428,15 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   "100元", "50英镑", "20块"). A step that sends money is a money step. "发" followed within four characters by what is
   sent ("给小王发消息", "发一封电子邮件") sends. Deleting includes any word for doing away with something ("Empty Trash",
   "Clear history", "Remove", "清空", "清除", "移除"), so "Clear search" asks too.
-  The one step that is not one only opens or views a place: it starts with open, view, go to, show, 打开, 查看 or
+  A step can simply open or view a place without asking. In that case it starts with open, view, go to, show, 打开, 查看 or
   进入, taps nothing (no tap, click, press, hit, select, choose, button, 点, 按, 选), adds no other action (no and,
   then, 然后, 并, 再, 接着), and only the place it opens may be named by such a word ("打开订阅列表", "Open Order
   history", "打开我的订阅"). "打开微信发送消息", "Open the order and pay" and "Go to the Pay button and tap it" are final
   steps. The words that made a final step in earlier versions still make one wherever they are, a place's name too:
   publish, post, send, pay, purchase, delete, submit, confirm (in any form), 发布, 发表, 发送, 付款, 支付 (not 支付宝),
   下单, 删除, 提交 and 确认 ("Open Purchase History" and "查看发送记录" are asked about in `ask`, as before).
+  The exception is submitting a search ("Tap search or press Return to submit", "提交搜索"). "Tap Submit",
+  "Submit the search feedback form" and "Search the cart and tap Checkout to submit" still ask.
 - In `auto`, a step that sends, publishes or deletes is done unasked only when both hold: the goal has the verb (send,
   sent, sending or 发送; post, publish, 发布 or 发表; delete, deleted or 删除; but not 发给 or 删掉, so "总结小王发给我的消息"
   and "恢复昨天删掉的便签" ask), and the goal has no word that says not to anywhere

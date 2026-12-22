@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manina no longer asks for confirmation just to submit a search. A bare “Tap Submit” still asks.
+
 - Windows gives a paired iPhone time to connect before replacing a closed Bluetooth session. While the phone
   is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately.
 
