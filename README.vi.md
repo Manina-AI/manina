@@ -170,6 +170,10 @@ Codex chạy lệnh trong sandbox không có mạng, còn `manina` cần nói ch
 
 Một agent khác đọc được skill (Cursor, Gemini CLI, OpenClaw và các ứng dụng khác) sẽ nhận cùng skill đó bằng `npx skills add Manina-AI/manina`.
 
+Sau một tác vụ từ hai bước trở lên, skill hiển thị một ảnh xem lại các bước đặt cạnh nhau, tạo bằng `manina storyboard`
+(ảnh chụp màn hình của từng bước, có đánh dấu chỗ chạm hoặc kéo; nhãn tiếng Anh hoặc tiếng Trung). Nói “no storyboard”
+để bỏ qua. Với bánh xe chọn (picker) hoặc danh sách cuộn bên trong trang, nó kéo bằng `manina drag … --scroll`.
+
 <details>
 <summary>Hoặc thêm dưới dạng plugin Claude Code</summary>
 

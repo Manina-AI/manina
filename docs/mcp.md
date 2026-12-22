@@ -221,6 +221,7 @@ Press at x, y, hold, move to to_x, to_y and let go (on an Android phone with no 
 - `to_y` (integer, required): Where to let go: pixels from the top edge of the last screen picture.
 - `hold` (integer): How long to hold before moving, in milliseconds (default 300; 800 picks up an app icon or a list row).
 - `slider` (boolean): Set it when dragging a system slider's knob (iPhone): the drag lets go where it went. Without it, a drag whose pressed thing is not seen to follow goes back before letting go (default false).
+- `scroll` (boolean): Set it when scrolling a picker wheel or inner scrollable list (iPhone): paced vertical drag with end brake and settle, without patch snap-back or retry (default false).
 
 Hints: `destructiveHint`, `openWorldHint`.
 

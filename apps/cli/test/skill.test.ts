@@ -113,7 +113,8 @@ test("every manina command line the skill shows is taken as written by the progr
   // Steps the skill pipes in (`--steps - <<'EOF'`) are read from steps.txt here: reading stdin would wait for ever
   // when the tests run with an open pipe there (an agent's shell), not a terminal or /dev/null.
   const lines = shown.map((example) => example.replace("/tmp/phone.jpg", "phone.jpg").replace("FILE", "steps.txt").replace("X Y", "100 200").replace("TO_X TO_Y", "300 400").replace(/ --steps -( |$)/, " --steps steps.txt$1").replace(/\s*<<'?EOF'?$/, ""))
-  for (const { line, ...ran } of await dryRunAll(lines)) {
+  // `storyboard` only reads pictures and writes one on this computer: storyboard.test.ts runs the skill's example.
+  for (const { line, ...ran } of await dryRunAll(lines.filter((line) => !line.startsWith("manina storyboard")))) {
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])

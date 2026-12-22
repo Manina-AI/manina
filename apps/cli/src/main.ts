@@ -100,6 +100,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (paced slow drag with brake and release settle, no patch snap-back or retry)
   storyboard --steps FILE.json [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]
                                    combine step screenshots into one side-by-side replay image with tap/drag markers (EN & ZH)
+  storyboard IMG1 IMG2 ... [--out OUT.png|.svg]
+                                   the same from pictures alone, in that order (docs/cli.md has the manifest's fields)
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard

@@ -44,6 +44,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "android", "push", "feedback", "remote", "stop",
   // a task given to ChatGPT's Skydive
   "skydive",
+  // one replay picture of a task's steps, made on this computer
+  "storyboard",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */

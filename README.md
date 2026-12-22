@@ -217,6 +217,10 @@ Codex runs commands in a sandbox without network, and `manina` talks to its loca
 
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
 
+After a task of two steps or more, the skill shows one replay picture of the steps side by side, made with
+`manina storyboard` (each step's screenshot, with its tap or drag marked; English or Chinese labels). Say “no
+storyboard” to skip it. For a picker wheel or a list that scrolls inside a page, it drags with `manina drag … --scroll`.
+
 In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
 agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).
 

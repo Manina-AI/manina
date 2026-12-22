@@ -190,6 +190,9 @@ Codex 默认在不能联网的沙箱里跑命令，而 `manina` 要连它在本�
 
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
 
+两步以上的任务做完后，skill 会用 `manina storyboard` 把每一步的截图并排拼成一张回放图（标出点击和拖动的位置，中英文标签自动选择）。
+说“不要拼图”就不拼。滚动选择器（滚轮）或页面里单独滚动的列表时，它用 `manina drag … --scroll` 拖动。
+
 在 ADE / Agent 工作台里用（Claude Code 桌面版、Codex app、Cursor、Cline、Roo Code、Orca、Conductor），包括多个 Agent 在并行 worktree 里时怎么分手机：见 [在 ADE 里使用 Manina](docs/ade.md)（英文）。
 
 <details>

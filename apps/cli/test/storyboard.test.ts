@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { main } from "../src/main.ts"
 import { renderStoryboardSvg } from "../src/storyboard.ts"
 
 const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")
@@ -31,6 +32,27 @@ test("renderStoryboardSvg auto-detects English and Chinese and marks tap/drag st
     expect(zh.svg).toContain("红圈 = 点击")
     expect(zh.svg).toContain("点击联系人")
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("the skill's storyboard example makes one picture from a manifest, its images found beside the manifest", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-sb-"))
+  const cwd = process.cwd()
+  const log = console.log
+  try {
+    for (const name of ["step1.png", "step2.png"]) writeFileSync(join(dir, name), PNG_1X1)
+    const steps = { title: "Turn on Dark Mode", steps: [{ image: "step1.png", title: "Settings", action: "tap", x: 0, y: 0 }, { image: "step2.png", action: "done" }] }
+    writeFileSync(join(dir, "steps.json"), JSON.stringify(steps))
+    process.chdir(tmpdir())
+    console.log = () => {}
+    expect(await main(["storyboard", "--steps", join(dir, "steps.json"), "--out", join(dir, "replay.svg")], async () => { throw new Error("no server") })).toBe(0)
+    const svg = readFileSync(join(dir, "replay.svg"), "utf8")
+    expect(svg.match(/<image /g)).toHaveLength(2)
+    expect(svg).toContain("Turn on Dark Mode")
+  } finally {
+    console.log = log
+    process.chdir(cwd)
     rmSync(dir, { recursive: true, force: true })
   }
 })

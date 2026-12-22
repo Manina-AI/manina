@@ -85,7 +85,8 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
    | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it, then prints the screen's text |
    | `manina run "GOAL" --steps -` | several steps (tap, type, scroll, go back) in one call, each done by the model |
    | `manina press X Y --for 800` | a long press (milliseconds) |
-   | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows). Drag a system slider with `--slider` |
+   | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows). Use `--slider` for a system slider, `--scroll` for a picker wheel or inner scrollable list (no snap-back/retry, paced with end brake) |
+   | `manina storyboard --steps steps.json` | one replay picture of the steps, from screenshots you kept ([below](#step-replay-storyboard-on-by-default)); no phone needed |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. If it fails, check the field and keyboard before retrying only the missing text; if it says `not confirmed`, look at the field and correct it if it is not the text. Never tap keys one by one |
    | `manina paste "text"` | iPhone from a Mac, when `type` fails on a character it cannot find: paste only the part `type` did not put in (look at the field first), or clear the field and paste all of it. The text goes on the Mac's clipboard, and after 6 s Cmd+V pastes it into the field that has the keyboard (iOS's Allow Paste is tapped for you), read back as `type` is; the Mac's clipboard is then put back. Needs the same Apple ID on both. Never tap the app's own Paste instead: what the clipboard holds is unknown |
@@ -139,12 +140,33 @@ video goes into Photos; for another file, ask the person to drag it onto the Sim
 Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
 wrong before.
 
+## Step replay storyboard (on by default)
+
+For any task of 2 or more steps, save each step's screenshot and its action (`tap` with `x`/`y`, `drag` with `x`/`y`/`toX`/`toY`, `stop`, or `done`) into a small JSON manifest, then build and show **one** side-by-side replay image at the end (it auto-selects English or Chinese labels from your titles/notes; pass `--lang en` or `--lang zh` to force one). Do **not** paste multiple tall vertical phone screenshots one per line. Skip the storyboard only when the user asks to turn it off (e.g. "no storyboard", "skip storyboard", "不要拼图").
+
+Keep the pictures as you go (`manina screen step1.png` before each action; places are that picture's pixels), then:
+
+```sh
+cat > steps.json <<'EOF'
+{"title": "Turn on Dark Mode", "steps": [
+  {"image": "step1.png", "title": "Settings", "note": "Tap Display & Brightness", "action": "tap", "x": 360, "y": 980},
+  {"image": "step2.png", "title": "Dark", "action": "done"}
+]}
+EOF
+manina storyboard --steps steps.json --out replay.png
+```
+
+Image paths are from the folder `steps.json` is in. Without `rsvg-convert` on the computer it writes `replay.svg`
+instead and says so: show that.
+
 ## When to stop
 
 Stop and ask the person, saying what is on the screen, before you:
 
 - **send, post, publish, pay, buy, order, delete, remove, unsubscribe or sign out**, unless that exact thing is
-  what they asked for. For a draft, leave it in the field without pressing Return or Send.
+  what they asked for. For a draft, leave it in the field without pressing Return or Send. Submitting an order is
+  separate from paying: when the person explicitly asks to submit/place an order (even if they also say "don't
+  pay"), proceed to the submit step and stop only at the actual payment / checkout-confirm / prescription screen.
 - give an app a new permission, or change a setting that was not the task.
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
