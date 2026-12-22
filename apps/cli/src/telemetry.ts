@@ -27,11 +27,11 @@ const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
 const HOST = "https://us.i.posthog.com"
 const NOTICE =
   "manina sends anonymous usage stats: which commands and ways in you use, how tasks and the iPhone's connection go,\n" +
-  "including how often tasks check completion or get stuck, install method and outcome, and doctor's checks. Only counts, times and fixed words\n" +
+  "including Bluetooth retry counts, completion checks, stuck tasks, install method and outcome, and doctor's checks. Only counts, times and fixed words\n" +
   "(such as whether a goal is in Chinese or English); never goals, screens, apps or what you type.\n" +
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
-const NOTICE_VERSION = 4
+const NOTICE_VERSION = 5
 /** The most events one batch may hold: the sender refuses a bigger one. */
 const MOST = 200
 
@@ -66,6 +66,8 @@ interface State {
   epoch?: string
   /** One of Manina's own test machines (`manina telemetry internal`): every event says so, to be left out of the counts. */
   internal?: boolean
+  /** Attempts since Bluetooth first blocked a command or task, shared by the server and short-lived clients. */
+  blocked?: { commands: number; starts: number }
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
@@ -108,6 +110,10 @@ function read(now: number): Read {
   if (Array.isArray(r.funnel)) state.funnel = r.funnel.filter((step): step is string => (FUNNEL as readonly unknown[]).includes(step))
   if (typeof r.day === "string") state.day = r.day
   if (r.internal === true) state.internal = true
+  const blocked = r.blocked as State["blocked"]
+  if (blocked && [blocked.commands, blocked.starts].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    state.blocked = { commands: blocked.commands, starts: blocked.starts }
+  }
   if (typeof r.epoch === "string" && EPOCH.test(r.epoch)) state.epoch = r.epoch
   // An epoch that is not one of ours: as unreadable, off until they are turned on (which begins a new one).
   else if (Object.hasOwn(r, "epoch")) return { broken: true }
@@ -200,7 +206,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
         const file = read(at)
         const state = "state" in file ? file.state : { ...fresh(at), ...("broken" in file ? { upgraded: true } : {}) }
         // Off begins a new epoch: whatever was noted before, here or in another process, is never sent.
-        write({ ...state, off, ...(off ? { epoch: newEpoch() } : {}) })
+        write({ ...state, off, ...(off ? { epoch: newEpoch(), blocked: undefined } : {}) })
       })
     },
     /** Mark this computer as one of Manina's own test machines, or not: its events say so from now on. */
@@ -248,6 +254,8 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
       if (offBecause()) return
+      let repeat = false
+      let retries: State["blocked"]
       let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[]; internal: boolean } | undefined
       try {
         noted = locked(() => {
@@ -259,7 +267,21 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const steps = event === "install_ended" ? [] : funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
           const day = event !== "install_ended" && state.day !== today
-          if (file.repairedId || steps.length || day) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
+          // A single request can fail both as a task start and as a command. Keep the first of
+          // each, then count retries under the same lock, even across separate CLI invocations.
+          const ready = (event === "cli_command" || event === "run_not_started") && properties.failure_stage === "phones.ready"
+          const missing = ready && properties.failure_code === "bluetooth_not_connected"
+          const changed = state.blocked && (ready || event === "phone_used" || (event === "iphone_connected" && properties.link === "bluetooth"))
+          if (missing) {
+            const counts = state.blocked ??= { commands: 0, starts: 0 }
+            const kind = event === "cli_command" ? "commands" : "starts"
+            repeat = counts[kind]++ > 0
+          } else if (changed && state.blocked) {
+            const { commands, starts } = state.blocked
+            if (commands > 1 || starts > 1) retries = { commands: Math.max(0, commands - 1), starts: Math.max(0, starts - 1) }
+            delete state.blocked
+          }
+          if (file.repairedId || steps.length || day || missing || changed) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
           return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps, internal: state.internal === true }
         })
       } catch {
@@ -274,7 +296,9 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       }
       if (noted.day) push("active_day", { days_since_first: Math.floor(noted.since / DAY_MS), new_install: noted.fresh })
       for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh, ...(options.installedBy ? { installed_by: options.installedBy() } : {}) })
-      push(event, properties)
+      if (retries) push("bluetooth_retries", retries)
+      if (!repeat) push(event, properties)
+      if (!queue.length) return
       if (queue.length > MOST) queue.splice(0, queue.length - MOST)
       // The server lives on: what it noted goes out a little later. A command sends at its end.
       timer ??= setTimeout(flush, 10_000)

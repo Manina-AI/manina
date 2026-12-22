@@ -16,7 +16,7 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
-    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks and device checks, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
+    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks, device checks and Bluetooth retry counts, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.
@@ -43,7 +43,7 @@
         try {
             $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
             if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
-            $env:MANINA_INSTALL_NOTICE = '4'
+            $env:MANINA_INSTALL_NOTICE = '5'
             & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
         } catch {} # An install must work even when stats do not.
         finally { $env:MANINA_INSTALL_NOTICE = $previousNotice }

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Repeated attempts while the iPhone is waiting for Bluetooth now count as retries in anonymous usage stats.
+  They no longer start a separate stats sender for each identical failure.
+
 ## 0.2.41 · 2026-12-22
 
 - If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the
