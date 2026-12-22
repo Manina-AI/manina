@@ -4,6 +4,11 @@
 
 - Manina no longer asks for confirmation just to submit a search. A bare “Tap Submit” still asks.
 
+- Anonymous usage stats now say with each command whether an account is signed in, whether it had credit when last
+  read, and whether the installed skill is this version's; and with `tap X Y`, whether the help, `doctor`, `find` or
+  `run` came before it. Yes, no and fixed words only. The notice is shown once more, and `manina telemetry off` or
+  `DO_NOT_TRACK=1` turns stats off as before.
+
 - Windows gives a paired iPhone time to connect before replacing a closed Bluetooth session. While the phone
   is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately.
 

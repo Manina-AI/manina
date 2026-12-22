@@ -3,7 +3,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { CREDIT_HELP, MODES, type DeviceList, type LiveRun } from "@manina/contracts"
-import { keypadKey, stat, VERSION, writePrivate } from "@manina/core"
+import { keypadKey, VERSION, writePrivate } from "@manina/core"
+import { noteCommand } from "./command-context.ts"
 import { commandFailure, commandStat } from "./command-stats.ts"
 import { Output } from "./output.ts"
 import { ran } from "./ran.ts"
@@ -287,7 +288,7 @@ export function counted(command: Command): Command {
     const started = performance.now()
     const code = await command(argv, out)
     const event = commandStat(argv.filter((arg) => arg !== "--json"), { code, ms: performance.now() - started, via: "mcp", failed: out.failed ?? (code !== 0 ? ran.failed : undefined), run: argv[0] === "run" ? runFailure() : undefined })
-    if (event && !out.uncounted) stat("cli_command", event)
+    if (event && !out.uncounted) noteCommand(argv, event)
     return code
   }
 }

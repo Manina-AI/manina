@@ -6,6 +6,7 @@ import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, CHECK_RESULTS, conf
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
+import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
@@ -434,6 +435,7 @@ async function accountCheck(api: Connection): Promise<Check> {
 
   try {
     const account = await api.get<Account>("/account")
+    creditRead(account)
     const { text, status, price } = credit(account)
     const saw = `signed in to Manina, ${text}`
     if (account.renewal) return { name: "account", ok: false, saw: `${saw}, but ${account.renewal}`, next: "then run `manina doctor` again" }

@@ -20,18 +20,19 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { compiled } from "@manina/server"
 import { howInstalled } from "./update.ts"
-import { base, configDir, FUNNEL, type InstallWord, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Value } from "@manina/core"
+import { base, configDir, FUNNEL, type InstallWord, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Props, type Value } from "@manina/core"
 
 declare const MANINA_TELEMETRY_KEY: string
 const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
 const HOST = "https://us.i.posthog.com"
 const NOTICE =
   "manina sends anonymous usage stats: which commands and ways in you use, how tasks and the iPhone's connection go,\n" +
-  "including Bluetooth retry counts, completion checks, stuck tasks, install method and outcome, and doctor's checks. Only counts, times and fixed words\n" +
+  "including Bluetooth retry counts, completion checks, stuck tasks, install method and outcome, doctor's checks, and whether\n" +
+  "you are signed in, have credit and have the current skill. Only counts, times and fixed words\n" +
   "(such as whether a goal is in Chinese or English); never goals, screens, apps or what you type.\n" +
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
-const NOTICE_VERSION = 5
+const NOTICE_VERSION = 6
 /** The most events one batch may hold: the sender refuses a bigger one. */
 const MOST = 200
 
@@ -68,14 +69,20 @@ interface State {
   internal?: boolean
   /** Attempts since Bluetooth first blocked a command or task, shared by the server and short-lived clients. */
   blocked?: { commands: number; starts: number }
+  /** Whether the account could pay for a call when a command last read it; gone when it is signed out. */
+  credit?: "has" | "none"
+  /** This stretch of use (no pause of SESSION_MS): when its last command was, and which kinds it has had. */
+  session?: { at: number; help?: boolean; doctor?: boolean; model?: boolean }
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
 type Read = { missing: true } | { broken: true } | { state: State; repairedId: boolean }
 
 const DAY_MS = 86_400_000
+/** A pause this long between commands begins a new stretch of use. */
+const SESSION_MS = 30 * 60_000
 const file = () => join(configDir(), "telemetry.json")
-const seen = (state: State) => (state.noticed === true ? 1 : typeof state.noticed === "number" ? state.noticed : 0)
+const shown = (state: State) => (state.noticed === true ? 1 : typeof state.noticed === "number" ? state.noticed : 0)
 const EPOCH = /^[0-9a-f]{12}$/
 const newEpoch = () => randomBytes(6).toString("hex")
 const epochOf = (state: State) => state.epoch ?? ""
@@ -114,6 +121,9 @@ function read(now: number): Read {
   if (blocked && [blocked.commands, blocked.starts].every(n => Number.isSafeInteger(n) && n >= 0)) {
     state.blocked = { commands: blocked.commands, starts: blocked.starts }
   }
+  if (r.credit === "has" || r.credit === "none") state.credit = r.credit
+  const session = r.session as State["session"]
+  if (session && Number.isSafeInteger(session.at)) state.session = { at: session.at, help: session.help === true, doctor: session.doctor === true, model: session.model === true }
   if (typeof r.epoch === "string" && EPOCH.test(r.epoch)) state.epoch = r.epoch
   // An epoch that is not one of ours: as unreadable, off until they are turned on (which begins a new one).
   else if (Object.hasOwn(r, "epoch")) return { broken: true }
@@ -206,7 +216,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
         const file = read(at)
         const state = "state" in file ? file.state : { ...fresh(at), ...("broken" in file ? { upgraded: true } : {}) }
         // Off begins a new epoch: whatever was noted before, here or in another process, is never sent.
-        write({ ...state, off, ...(off ? { epoch: newEpoch(), blocked: undefined } : {}) })
+        write({ ...state, off, ...(off ? { epoch: newEpoch(), blocked: undefined, credit: undefined, session: undefined } : {}) })
       })
     },
     /** Mark this computer as one of Manina's own test machines, or not: its events say so from now on. */
@@ -233,16 +243,45 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       const at = now()
       try {
         const file = read(at)
-        if ("broken" in file || ("state" in file && (file.state.off || seen(file.state) >= NOTICE_VERSION))) return
+        if ("broken" in file || ("state" in file && (file.state.off || shown(file.state) >= NOTICE_VERSION))) return
         // Only the installer that already printed this revision covers first use.
         if (installerNotice !== String(NOTICE_VERSION)) say(NOTICE)
         locked(() => {
           const file = read(at)
           if ("broken" in file) return
           const state = "state" in file ? file.state : fresh(at)
-          if (seen(state) < NOTICE_VERSION) write({ ...state, noticed: NOTICE_VERSION })
+          if (shown(state) < NOTICE_VERSION) write({ ...state, noticed: NOTICE_VERSION })
         })
       } catch {}
+    },
+    /**
+     * What the commands before this one say of it, for its own event: the credit last read and, for `tap X Y`,
+     * whether the help, doctor or the model came before it. Kept in the file, so it holds across processes.
+     */
+    recall(command: Props<"cli_command">, seen: { signedIn: boolean; help: boolean; credit?: "has" | "none" }): Props<"cli_command"> {
+      const at = now()
+      if (offBecause()) return {}
+      return locked(() => {
+        const file = read(at)
+        if (!("state" in file) || file.state.off || shown(file.state) < NOTICE_VERSION) return {}
+        const { state } = file
+        const last = state.session
+        const session = last && at >= last.at && at - last.at < SESSION_MS ? last : { at }
+        const before = { help_before: session.help === true, doctor_before: session.doctor === true, model_before: session.model === true }
+        // Another account's credit says nothing of the one just signed in to.
+        const credit = seen.signedIn ? seen.credit ?? (command.command === "login" ? undefined : state.credit) : undefined
+        write({
+          ...state,
+          credit,
+          session: {
+            at,
+            help: session.help || seen.help,
+            doctor: session.doctor || (command.command === "doctor" && !seen.help),
+            model: session.model || ((command.command === "find" || command.command === "run") && !seen.help),
+          },
+        })
+        return { ...(seen.signedIn ? { credit: credit ?? "unknown" } : {}), ...(command.form === "tap_xy" && !seen.help ? before : {}) }
+      })
     },
     /**
      * Note one event that `stat` checked, with the steps of the way in it marks the first time, and the first
@@ -262,7 +301,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const file = read(at)
           if (!("state" in file)) return undefined
           const state = file.state
-          if (state.off || seen(state) < NOTICE_VERSION) return undefined
+          if (state.off || shown(state) < NOTICE_VERSION) return undefined
           const done = new Set(state.funnel ?? [])
           const steps = event === "install_ended" ? [] : funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
@@ -321,7 +360,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
 export function checkBatch(body: string, o: { key: string; env?: Record<string, string | undefined>; now?: number }): string | undefined {
   if (!o.key || statsOffByEnv(o.env)) return undefined
   const file = read(o.now ?? Date.now())
-  if (!("state" in file) || file.state.off || seen(file.state) < NOTICE_VERSION) return undefined
+  if (!("state" in file) || file.state.off || shown(file.state) < NOTICE_VERSION) return undefined
   const id = file.state.id
   let parsed: unknown
   try {
@@ -381,7 +420,7 @@ export function installEnded(kind: string, script: string, failure?: string) {
   stats.flush()
 }
 
-export const { offBecause, setOff, notice, flush, setInternal, internal } = stats
+export const { offBecause, setOff, notice, flush, setInternal, internal, recall } = stats
 
 /**
  * This process sends its stats, the server's among them when it is the server. Its requests to a server say

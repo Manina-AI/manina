@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { pollDelay } from "./poll.ts"
-import { stat } from "@manina/core"
+import { noteCommand } from "./command-context.ts"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
@@ -46,7 +46,7 @@ const code = await main(argv)
 const ms = performance.now() - started
 if (command === "telemetry" && sub === "on") notice()
 const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
-if (event) stat("cli_command", event)
+if (event) noteCommand(args, event)
 flush()
 updateNotice(args, json(argv))
 await written
