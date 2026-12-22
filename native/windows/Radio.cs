@@ -64,7 +64,7 @@ sealed class Radio
     readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
     const int LostLinks = 3;
-    /// When an owner whose last links ended before it listened is reached for again: 1 s after the first such link,
+    /// Next attempt for an owner. If a link ended before it listened, wait 1 s after the first such link,
     /// doubling to 30 s, until it listens. Reached for every second, an iPhone without this PC's bond took the link and
     /// dropped it about once a second for hours on our test PC. One that listened is reached for at once.
     readonly Dictionary<string, DateTime> reachAfter = new(StringComparer.OrdinalIgnoreCase);
@@ -113,6 +113,7 @@ sealed class Radio
         {
             sessions[id]?.Dispose();
             sessions.Remove(id);
+            reachAfter.Remove(id);
         }
         foreach (var id in devices.Keys.Where(id => !owners.Contains(id)).ToList())
         {
@@ -330,6 +331,7 @@ sealed class Radio
     /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
     void ReachPhones()
     {
+        if (State() != 5) return;
         foreach (var id in owners.ToList())
         {
             if (reachAfter.TryGetValue(id, out var after) && DateTime.UtcNow < after) continue;
@@ -342,6 +344,10 @@ sealed class Radio
                 sessions.Remove(id);
                 Program.Log($"reach {id}: the link Windows kept was closed, making a new one");
             }
+            // A new session can still say Closed while Windows reaches an absent phone.
+            // Give MaintainConnection time to work across state polls. ReportState clears
+            // this wait as soon as HID is ready, and LinkEnded handles actual link loss.
+            reachAfter[id] = DateTime.UtcNow.AddSeconds(10);
             sessions[id] = null!;
             _ = Task.Run(async () =>
             {
@@ -551,7 +557,13 @@ sealed class Radio
                 if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
                     Program.Emit(new JsonObject { ["event"] = "advertising" });
             }
-            lock (gate) { ReachPhones(); ReportState(always: true); }
+            lock (gate)
+            {
+                // Bluetooth just came on. Retry now without shortening the backoff for a lost bond.
+                foreach (var id in owners) if (!lost.ContainsKey(id)) reachAfter.Remove(id);
+                ReachPhones();
+                ReportState(always: true);
+            }
             return true;
         }
         finally { advertiseGate.Release(); }
