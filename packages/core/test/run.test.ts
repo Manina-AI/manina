@@ -1723,9 +1723,9 @@ async function withoutModelPlans(f: () => Promise<void>) {
   }
 }
 
-// On an iPhone the wait after an action ends as soon as the screen changed and held still: a page that went on moving
-// after that picture (still on its way in) must not have the answer about it acted on.
-test("iPhone: an answer about a picture taken early is not acted on when the screen moved since", async () => {
+// On an iPhone the wait after an action can end while the page still moves: an answer about a place that moved
+// after that picture (a page still on its way in) must not be acted on, nor one at the place tapped last.
+async function earlyRun(second: { x: number; y: number }) {
   const { device, did } = phone(false, "iphone")
   const early: boolean[] = []
   device.settle = async (_most, _signal, _keypad, asked) => (early.push(Boolean(asked)), asked ? "early" : "limit")
@@ -1734,7 +1734,7 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   device.frame = async () => png(540, 1170, (x, y) => (y < 300 * (page + 1) ? 255 : 0))
   const script = [
     answer({ step_text: "Tap A", point: { x: 100, y: 800 }, present_prob: 0.9 }),
-    answer({ step: "step 2", step_text: "Tap B", point: { x: 300, y: 500 }, present_prob: 0.9 }),
+    answer({ step: "step 2", step_text: "Tap B", point: second, present_prob: 0.9 }),
     answer({ step: "step 2", step_text: "Tap B", point: { x: 200, y: 600 }, present_prob: 0.9 }),
     answer({ op: "DONE", step: "done" }),
   ]
@@ -1743,9 +1743,22 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   const actor: Actor = { id: "a", act: async () => (++asked === 2 && page++, script.shift()!), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   process.env.MANINA_EARLY_SETTLE = "1"
   const result = await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 }).finally(() => delete process.env.MANINA_EARLY_SETTLE)
+  return { did, early, result }
+}
+
+test("iPhone: an answer about a picture taken early is not acted on when the place it taps moved since", async () => {
+  const { did, early, result } = await earlyRun({ x: 300, y: 700 })
   expect(did).toEqual(["tap 100 800", "tap 200 600"])
-  // Once a picture moved, the run waits the whole time after every action: a page that keeps moving (a banner) would
-  // have each answer thrown away.
-  expect(early).toEqual([true, false, false])
+  expect(early).toEqual([true, true, true])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
+})
+
+test("iPhone: an answer about a picture taken early is acted on when only other parts of the screen moved", async () => {
+  const { did } = await earlyRun({ x: 300, y: 500 })
+  expect(did).toEqual(["tap 100 800", "tap 300 500"])
+})
+
+test("iPhone: an answer read early at the place tapped last waits for the screen and is asked again", async () => {
+  const { did } = await earlyRun({ x: 100, y: 810 })
+  expect(did).toEqual(["tap 100 800", "tap 200 600"])
 })
