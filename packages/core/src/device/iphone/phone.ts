@@ -2549,7 +2549,7 @@ export class IPhone implements Device {
     const end = path.at(-1)!
     const dy = Math.abs(end[1] - start[1])
     const scroll = settle && dy > Math.abs(end[0] - start[0])
-    if (scroll) duration = Math.max(duration, 200 + (1750 * dy) / height)
+    if (scroll) duration = Math.max(duration, 120 + (900 * dy) / height)
     const nodes = path.map(([x, y]) => [Math.round(((x - start[0]) * across) / width), Math.round(((y - start[1]) * down) / height)] as const)
     let length = 0
     for (let i = 1; i < nodes.length; i++) length += Math.hypot(nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1])
@@ -2579,7 +2579,7 @@ export class IPhone implements Device {
         }
         gone += dist
       }
-      if (scroll) await Bun.sleep(180)
+      if (scroll) await Bun.sleep(100)
       else if (carry) await Bun.sleep(90)
     } finally {
       await this.input("release")
