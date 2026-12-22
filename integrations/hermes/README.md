@@ -88,7 +88,7 @@ mcp_servers:
 ```
 
 The read-only tools (`devices`, `screen`, `wait`, `runs`) are marked `readOnlyHint`. Those that touch a control in an app
-(`tap`, `press`, `drag`, `type`, `find`, `find_tap`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
+(`tap`, `press`, `drag`, `type`, `swipe`, `back`, `push`, `find`, `find_tap`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
 buy or delete.
 
 ## Development

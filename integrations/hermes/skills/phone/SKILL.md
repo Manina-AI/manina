@@ -1,6 +1,6 @@
 ---
 name: phone
-description: Use a real phone (iPhone or Android) yourself through the manina command line - look at its screen, tap, type, swipe, open apps. Use when the user asks you to do or check something on their phone, to test an app or a page on a real phone, or to read something off the phone's screen.
+description: Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. The manina CLI can open apps, type and swipe on a connected phone.
 license: BUSL-1.1
 compatibility: Needs the manina command line (npm i -g manina, or npx -y manina) on the computer the phone is connected to; an iPhone pairs from a Mac or Windows PC with manina iphone pair, an Android phone connects over adb.
 metadata:
@@ -25,9 +25,8 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 
 ## Sign in first
 
-If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` (eligible new
-accounts get $0.10 signup credit) and end your turn. Wait for them to sign in. If they explicitly choose to continue without an
-account, go [step by step](#step-by-step) and do not ask again.
+If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` and end your turn.
+Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
 
@@ -60,7 +59,7 @@ the file of its picture, so you need no `manina screen` after them, and never ne
 
    Manina's model looks at the screen, decides and does each step, and checks the end. One app or outcome per
    run; carry values from one run to the next yourself. A long task is several milestone runs (open the app and
-   find the item; add it; reach the checkout screen), each ended on a screen you check before the next one.
+   find a city, open its forecast, read the temperature), each ended on a screen you check before the next one.
 3. **Read the end in run's answer**: it ends with the text on the screen (`screen` in `--json`) and the file of
    its picture (`picture`). Open that file only when text cannot tell (an icon, a switch's state). Not done: write new
    steps from where the phone is and run again, or tap one thing with `manina find "WHAT" --tap`. If an app resumed on a subpage, check the heading and navigate from there.
@@ -115,10 +114,8 @@ on screen, swipe or go back and try again (or `manina run "GOAL" --steps -` with
 tap misses, describe the target more exactly (its text as the screen reads it, its kind, colour, place) and try
 again. A miss is not a reason to tap X Y: a place read off a picture misses more often than the model.
 
-`find` needs a signed-in Manina account (the free credits or a balance). When it says nothing is connected
-or the account is signed out, ask the person to sign up or sign in with `manina login`, then try again; when it
-credit is insufficient, stop and show the billing instructions. After payment, check the balance with `manina auth`,
-inspect the current phone screen and retry only the remaining steps. Only if they choose to continue without an account, use
+`find` needs a signed-in Manina account. If the model is unavailable, stop and tell the person.
+Only if they choose to continue without the model, use
 `manina tap --text "Label"` for text (with an account it is found by the model too), or `manina screen` and
 `manina tap X Y`.
 

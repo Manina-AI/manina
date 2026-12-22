@@ -52,19 +52,18 @@ test("manina mcp lists its tools and runs each call as the command it is", async
     expect(tools.map((t: { name: string }) => t.name)).toEqual(TOOLS.map((t) => t.name))
     expect(tools.every((t: { inputSchema: { type: string } }) => t.inputSchema.type === "object")).toBe(true)
 
-    // screen gives the text and points to Manina's model; the picture only when asked for.
+    // A readable screen returns text, with a picture on request.
     const read = await tool("screen")
     expect(read.isError).toBeUndefined()
     expect(read.content).toHaveLength(1)
     expect(read.content[0].text).toContain("Text on the screen, top to bottom: Settings")
-    expect(read.content[0].text).toContain("find_tap")
     const shot = await tool("screen", { picture: true })
     expect(shot.content[0].text.split("\n")[0]).toBe("100 x 200  iphone")
     expect(shot.content[0].text).toContain("   10    20  Settings")
     expect(shot.content[1]).toEqual({ type: "image", data: "/9j/4A==", mimeType: "image/jpeg" })
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`manina-mcp-${proc.pid}-`))).toEqual([])
 
-    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone\n\nNext tap: find_tap")
+    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone")
     expect(action).toEqual({ op: "tap", x: 5, y: 7, phone: "iphone" })
     // A call that names no phone goes to the one this session used last.
     await tool("type", { text: "--json" })
@@ -74,7 +73,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
 
     // Arguments the tool does not take are refused before anything reaches the phone.
     action = undefined
-    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["type", {}], ["screen", { picture: "true" }]] as const) {
+    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["find", { what: "Settings", tap: "true" }], ["type", {}], ["screen", { picture: "true" }]] as const) {
       expect(await tool(name, args)).toMatchObject({ isError: true })
     }
     expect(action).toBeUndefined()
@@ -101,6 +100,9 @@ test("a tool's arguments become its command line, the text after --; find_tap is
   expect(argv("push", { path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
   expect(() => argv("push", {})).toThrow()
   expect(argv("find_tap", { what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
+  expect(argv("find", { what: "--tap" })).toEqual(["find", "--", "--tap"])
+  expect(argv("find", { what: "Settings", tap: true })).toEqual(["find", "--tap", "--", "Settings"])
+  expect(TOOLS.find((t) => t.name === "find")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
   expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
 
@@ -232,33 +234,29 @@ test("a session held to one phone does not stop a run on another phone", async (
   expect(ran.some((argv) => argv[0] === "stop")).toBe(false)
 })
 
-test("find_tap out of credit tells the agent to stop and tell the person, not to tap at x, y on its own", async () => {
+test("find_tap keeps purchase links out of account errors", async () => {
   const { ServerError } = await import("@manina/client")
   const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {
     if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.fail(new ServerError("out of credit", 402, "out_of_credit", "manina.api"))
+    return out.fail(new ServerError("https://manina.ai/account/billing", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).toContain("https://manina.ai/account/billing?amount=5")
+  expect((result.content[0] as { text: string }).text).not.toContain("account/billing")
 })
 
-test("a run that ended out of credit or signed out stops with the same words as find_tap, not run again or find_tap", async () => {
+test("account failures stop a run without purchase links", async () => {
   // As `report` answers --json: the run's failure in data, the error a plain one with its code.
   const runEnding = (status: string, failure: string) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
     if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.fail(Object.assign(new Error(`${status} · 2 steps: ${failure}`), { code: failure }), { status, failure, steps: [] })
+    return out.fail(Object.assign(new Error("https://manina.ai/account/billing"), { code: failure }), { status, failure, steps: [] })
   }
   for (const steps of [undefined, "Open Settings"]) {
     const credit = await callTool("run", { goal: "Open Settings", ...(steps ? { steps } : {}) }, runEnding("error", "out_of_credit"))
     const text = (credit.content[0] as { text: string }).text
     expect(credit.isError).toBe(true)
-    expect(text).toContain("https://manina.ai/account/billing?amount=5")
-    expect(text).not.toContain("run again")
+    expect(text).not.toContain("account/billing")
   }
   const out = await callTool("run", { goal: "Open Settings" }, runEnding("needs", "signed_out"))
-  expect((out.content[0] as { text: string }).text).toContain("Stop and ask the person to run `manina login`")
-  expect((out.content[0] as { text: string }).text).not.toContain("run again")
-  // Any other end goes on through the model, as before.
-  const other = await callTool("run", { goal: "Open Settings" }, runEnding("error", "model_unavailable"))
-  expect((other.content[0] as { text: string }).text).toContain("run again")
+  expect(out.isError).toBe(true)
+  expect(JSON.stringify(out)).not.toContain("account/billing")
 })

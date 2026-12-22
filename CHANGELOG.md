@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MCP tool descriptions explain which actions can change data, including the optional tap in `find`.
+
 ## 0.2.43 · 2026-12-23
 
 - `manina drag … --scroll` (MCP `drag` with `scroll: true`) scrolls a picker wheel or a list that scrolls inside the

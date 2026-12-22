@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Manina-AI/manina",
   "title": "Manina",
-  "description": "Use a real iPhone or Android phone: see the screen, tap, type, swipe, or hand Manina a whole task.",
+  "description": "Test apps and web pages on a real iPhone or Android phone. Read the screen, tap, type and swipe.",
   "websiteUrl": "https://manina.ai",
   "repository": {
     "url": "https://github.com/Manina-AI/manina",
