@@ -76,6 +76,10 @@ reads encrypted, the iPhone would start the pairing itself, and Windows would wa
 A device whose Bluetooth appearance is not unknown or a phone (a computer nearby) is never asked to pair. Windows does not let an app publish the Device Information service (0x180A); iOS takes the
 keyboard and pointer without it.
 
+The Windows helper keeps a GATT session for each paired phone with `MaintainConnection` enabled. While it waits for
+the phone, a new session can report `Closed`. The helper gives it ten seconds before replacing it, even though
+`state` arrives every second. A phone that was listening and disconnects can be reached again immediately.
+
 **Reports**, by the server's numbers (`hid.ts` builds the bytes):
 
 | `report` | What | Bytes |

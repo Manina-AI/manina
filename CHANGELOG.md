@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Windows gives a paired iPhone time to connect before replacing a closed Bluetooth session. While the phone
+  is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately.
+
 - Repeated attempts while the iPhone is waiting for Bluetooth now count as retries in anonymous usage stats.
   They no longer start a separate stats sender for each identical failure.
 
