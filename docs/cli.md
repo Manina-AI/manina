@@ -569,7 +569,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - The actor's own gestures and keys are made as it gives them (`MANINA_ACT_V2=0` asks it for the older set only): a
   drag with both of its ends on the screen goes from one to the other with no further look (a slider, a progress bar
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
-  after, or after 3 s over another icon, where iOS makes a folder); a scroll at a place (a
+  after, or after 3 s over another icon, where iOS makes a folder; a slide to a time or a percent the plan or the
+  goal names is read back on this computer and, short of it, slid once more, never twice); a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
   Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with

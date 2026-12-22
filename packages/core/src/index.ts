@@ -37,3 +37,4 @@ export { describeOthers, maninasNow, runningManinas, stopCommand, versionsRunnin
 export { keptPids } from "./device/iphone/keep.ts"
 export * from "./stats.ts"
 export { describeFailure, errorClass, unreachable, UnreachableError } from "./failure.ts"
+export * from "./slide.ts"
