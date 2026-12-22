@@ -45,6 +45,8 @@ export const flowSchema = z
     start: z.object({ app: z.string().trim().min(1).max(100), home: what.optional() }).strict().optional(),
     phases: z.record(name, z.array(flowStep).min(1)).refine((phases) => Object.keys(phases).length > 0, "a flow has at least one phase"),
     approval: name.optional(),
+    /** A step that is not done gets one run, planned from the screen, to where it can go on (at most 3 in a phase). */
+    recover: z.boolean().optional(),
   })
   .strict()
   .superRefine((flow, ctx) => {

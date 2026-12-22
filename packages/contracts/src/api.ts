@@ -70,6 +70,8 @@ export const runBody = z.object({
   goal,
   /** The person's own steps, one per line; empty: the planner writes them. */
   steps: z.string().optional(),
+  /** What the planner is told about the app (its pages, its pop-ups, the way back), never shown to the actor. */
+  guide: z.string().trim().max(700).optional(),
   phone: z.string().optional(),
   maxSteps: z.number().int().min(0).optional(),
   /** Someone is following the run and can answer questions. */

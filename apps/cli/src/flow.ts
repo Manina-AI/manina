@@ -166,6 +166,8 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     const yes = approvals()[key]?.yes
     if (yes === undefined || now() - yes > APPROVAL_MS) throw new Error(`${phase} runs only in the 15 minutes after a person approved ${flow.approval} on this phone: run --phase ${flow.approval}, then manina intents approve "${o.intent.title}"`)
   }
+  /** Runs left to get back on the way; none after the approval, where the screen is the one the person approved. */
+  let recoveries = flow.recover && !afterApproval ? 3 : 0
   // Before the approval, no tap may land on what a later phase publishes, sends or pays with.
   const finalTargets = approvalAt >= 0 && !afterApproval ? names.slice(approvalAt + 1).flatMap((p) => flow.phases[p]!.flatMap(finalWhats)).map(fill) : []
 
@@ -272,7 +274,10 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   let doing = "start"
   const step = async (s: FlowStep): Promise<void> => {
     doing = s.do
-    if (s.do !== "use") return record(s.do, ...done(await act(s)))
+    if (s.do !== "use") {
+      const why = await act(s)
+      return record(s.do, ...done(why && (await recovered(s)) ? "" : why))
+    }
     const used = findFlow(s.intent)!
     inside++
     try {
@@ -281,6 +286,21 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
     } finally {
       inside--
     }
+  }
+  /**
+   * A tap or a look that was not done: one run, planned from the screen as it is, to what the step leads to (its
+   * check) or else to what it looks for, then the step once more. A `once` tap is not made again.
+   */
+  const recovered = async (s: FlowStep): Promise<boolean> => {
+    if ((s.do !== "tap" && s.do !== "see") || (s.do === "tap" && s.then) || inside > 0 || recoveries === 0) return false
+    recoveries--
+    const target = fill(s.check ?? s.what)
+    const keepOff = finalTargets.length ? ` Never tap ${finalTargets.join(" or ")}.` : ""
+    const app = flow.start ? `In ${flow.start.app}, ` : ""
+    o.say?.(`    off the way: a run to get to ${target}`)
+    await phone.run({ goal: `${app}get to the screen that shows ${target}, and stop there.${keepOff}`, maxSteps: 12 })
+    if (s.check && (await look(target, LOOK.times, true))) return true
+    return !(s.do === "tap" && s.once) && !(await act(s))
   }
   const done = (why: string): [boolean, string] => [!why, why || "done"]
   const start = async (st: NonNullable<Flow["start"]>) => {

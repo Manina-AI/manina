@@ -142,3 +142,15 @@ test("a final target that the planner says is not on the screen does not keep a 
   const result = await run(intent, phone, { phase: "prepare" })
   expect([result.status, done]).toEqual(["done", ["tap checkmark"]])
 })
+
+test("with recover, a step that is not done gets one run to where it leads, and the flow goes on", async () => {
+  // The editor hides "new note" until a run gets back to the list.
+  const goal = "In Notes, get to the screen that shows the note editor, and stop there."
+  const phases = { write: [{ do: "tap", what: "new note", check: "the note editor" }, { do: "type", text: "{{text}}" }] }
+  for (const recover of [true, false]) {
+    const { phone, done } = fakePhone(new Set(["notes list"]), { [goal]: (s) => void s.add("the note editor") })
+    const result = await run(notes(phases, { recover, start: { app: "Notes", home: "notes list" } }), phone)
+    expect(result.status).toBe(recover ? "done" : "needs")
+    expect(done.slice(1)).toEqual(recover ? ["run " + goal, "type hi"] : [])
+  }
+})

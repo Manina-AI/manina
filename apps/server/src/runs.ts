@@ -246,6 +246,7 @@ export class Runs {
         id: live.id,
         goal: request.goal,
         steps: request.steps,
+        guide: request.guide,
         maxSteps: request.maxSteps,
         ask: request.attended ? ask : undefined,
         mode,

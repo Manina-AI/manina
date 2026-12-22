@@ -18,6 +18,8 @@ export function readSteps(spec?: string): string {
 export interface Task {
   goal: string
   steps?: string
+  /** What the planner is told about the app. */
+  guide?: string
   phone?: string
   maxSteps?: number
   intentId?: string
@@ -369,8 +371,8 @@ export async function modelPhone(api: Connection, out: Output, named?: string): 
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--guide FILE] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", guide: "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
   // Checked, as the goal, before anything is saved or sent.
@@ -380,6 +382,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   const mode = modeFlag(a, usage)
   const goal = goalFrom(a.rest)
   const steps = readSteps(a.value("steps"))
+  const guide = readSteps(a.value("guide")) || undefined
   const title = a.value("save")
   if (title) {
     // The same name replaces the intent, as `intents add` does, keeping its schedule; --phone is its platform.
@@ -391,7 +394,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
     await save().catch((error) => out.need(`not saved as "${title}": ${(error as Error).message}; running it anyway`))
   }
   const phone = await modelPhone(api, out, a.value("phone"))
-  const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
+  const result = await follow(api, out, { goal, steps, guide, phone, maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.
   return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined)
 }
@@ -479,7 +482,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents add NAME --flow FILE
-manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
+manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--guide FILE] [--phone P] [--mode ask|auto|always]
 manina intents approve NAME [--phone P]
 manina intents rm NAME|ID`
 
@@ -546,11 +549,11 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     approveFlow(flow, a.value("phone") ?? "")
     out.print({ approved: flow.id, phase: flow.flow.approval }, `Approved ${flow.title} ${flow.flow.approval}: the phases after it may run in the next 15 minutes.`)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value", guide: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
     const flow = findFlow(a.rest[0]!)
-    if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
-    if (a.value("phase") || a.value("set")) throw new UsageError(`--phase and --set are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
+    if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), guide: readSteps(a.value("guide")) || undefined, mode: modeFlag(a, INTENTS_USAGE) })
+    if (a.value("phase") || a.value("set") || a.value("guide")) throw new UsageError(`--phase, --set and --guide are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
     const intent = findIntent((await listed()).intents, a.rest[0]!)
     const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: await modelPhone(api, out, a.value("phone") || (intent.platform === "any" ? undefined : intent.platform)), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
@@ -572,7 +575,7 @@ function sets(args: string[]): Record<string, string> {
 }
 
 /** One phase of a flow, step by step; the exit code is 0 only when every step was done. */
-async function flowCommand(api: Connection, out: Output, intent: FlowIntent, args: string[], o: { phone?: string; phase?: string; mode?: Mode }): Promise<number> {
+async function flowCommand(api: Connection, out: Output, intent: FlowIntent, args: string[], o: { phone?: string; phase?: string; guide?: string; mode?: Mode }): Promise<number> {
   const result = await runFlow({
     intent,
     phase: o.phase,
@@ -590,7 +593,7 @@ async function flowCommand(api: Connection, out: Output, intent: FlowIntent, arg
           throw error
         }),
       // Unattended: nobody answers "not sure" on the way. Approval and final steps are the gate.
-      run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode ?? "auto" }),
+      run: (task) => follow(api, out, { ...task, guide: o.guide, phone: o.phone, mode: o.mode ?? "auto" }),
       sleep: (ms) => Bun.sleep(ms),
     },
   })

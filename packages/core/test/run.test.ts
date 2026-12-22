@@ -1749,3 +1749,17 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
 })
+
+test("the app's guide goes to the planner with the goal, not to the actor", async () => {
+  const goals: string[] = []
+  const seen: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ goal, ask }) => (goals.push(goal), ask.kind === "check" ? "DONE" : "1. Tap Post") }
+  const actor: Actor = {
+    id: "a",
+    act: async ({ goal }) => (seen.push(goal), answer({ op: "DONE", step: "done" })),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  await run({ actor, planner }, phone().device, { goal: "Save the draft", guide: "Drafts is at the bottom left.", maxSteps: 3 })
+  expect(goals[0]).toContain("Drafts is at the bottom left.")
+  expect(new Set(seen)).toEqual(new Set(["Save the draft"]))
+})

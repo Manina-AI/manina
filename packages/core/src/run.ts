@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
+import { goalTooLong } from "@manina/contracts"
 import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction } from "./act.ts"
 import { appFromGoal, appFromStep, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
@@ -46,6 +47,8 @@ export interface RunOptions {
   goal: string
   /** The person's own steps, one per line; empty: the planner writes them. */
   steps?: string
+  /** What the planner is told about the app with the goal, when the two fit in what it takes. */
+  guide?: string
   maxSteps?: number
   /**
    * Asked before an action the actor is unsure of, and when the phone needs the person (false stops the run).
@@ -1107,6 +1110,12 @@ class Loop {
   private get goal(): string {
     return goalWith(this.o.goal, this.said)
   }
+  /** The goal as the planner gets it: with the app's guide, left out when both are longer than a goal may be. */
+  private get guided(): string {
+    if (!this.o.guide) return this.goal
+    const both = `${this.goal}\n\n(About the app, not part of the goal: ${this.o.guide})`
+    return goalTooLong(both) ? this.goal : both
+  }
   private get stopped() {
     return Boolean(this.o.signal?.aborted)
   }
@@ -1433,7 +1442,7 @@ class Loop {
       if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       // What this phone does its own way goes with a check: the loop does not read it.
       if (ask.kind === "check" && this.device.ways) ask = { ...ask, ways: this.device.ways }
-      const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
+      const answer = await this.brain.planner.plan({ goal: this.guided, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
