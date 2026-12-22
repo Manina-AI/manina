@@ -70,7 +70,7 @@ test("an install reports only its outcome and leaves first use to the first comm
   const s = stats()
   const notices: string[] = []
   const show = (text: string) => notices.push(text)
-  s.notice(show, "5")
+  s.notice(show, "6")
   s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])
@@ -213,4 +213,25 @@ test("separate commands share Bluetooth retries with the server until readiness 
   server.flush()
   expect(server.sent().filter(e => e.event === "bluetooth_retries")).toHaveLength(1)
   expect(attempt()).toEqual(["cli_command"])
+})
+
+test("a tap at x, y says whether the help, doctor or the model came before it, until half an hour's pause or stats are turned off", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const signedIn = { signedIn: true, help: false }
+  const tap = { command: "tap", form: "tap_xy" } as const
+  expect(s.recall(tap, { signedIn: false, help: false })).toEqual({ help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "doctor" }, { ...signedIn, credit: "has" })).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  expect(s.recall({ command: "find", form: "find" }, signedIn)).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  // Another process, from the file alone.
+  expect(stats({ now: () => now }).recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: true, model_before: true })
+  now += 31 * 60_000
+  expect(s.recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "login" }, signedIn)).toEqual({ credit: "unknown" })
+  s.setOff(true)
+  expect(s.recall(tap, signedIn)).toEqual({})
+  expect(state().session).toBeUndefined()
 })

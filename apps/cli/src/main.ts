@@ -2,7 +2,7 @@ import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
-import { hint, parse, UsageError } from "./args.ts"
+import { hint, parse, UsageError, optionsOf } from "./args.ts"
 import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
@@ -429,12 +429,6 @@ async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Prom
   const info = await running()
   if (!info) throw coded(new Error("the manina server did not start"), "server_not_started", "server.start")
   return info
-}
-
-/** What comes before any "--": after it everything is typed text, "--json" too. */
-function optionsOf(argv: string[]): string[] {
-  const end = argv.indexOf("--")
-  return end < 0 ? argv : argv.slice(0, end)
 }
 
 /** Whether JSON was asked for, before any "--". */
