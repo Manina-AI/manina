@@ -8,6 +8,10 @@
   that left the phone mirroring with no picture until someone chose the receiver again on it. It is now kept in a
   temporary file, up to 2 GB. While the new server catches up with it the phone is said to be catching up, and
   `manina wait --ready` waits for it (47-60 s after nine minutes of runs, 5 restarts of 5).
+- iPhone: an app is opened when Spotlight comes up with the last search still in its field. Spotlight was taken as
+  up only with its suggestions on the screen, and with that search's results in their place every open failed with
+  "Spotlight did not come up" (on our test 13 Pro). Now a keyboard up after Cmd+Space on the Home Screen is
+  Spotlight's; the field is cleared and the name typed.
 - `screen --text` after a command found Manina's model could not be used (signed out, out of credit) leads with the
   account and `manina auth` for 30 minutes, instead of with `find --tap`, which would fail the same way.
 - A command that needs no phone (`history`, `runs`, `auth`, `login`, `model`, `mode`) never starts or replaces a

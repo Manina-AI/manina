@@ -3115,6 +3115,12 @@ export class IPhone implements Device {
       }
       if (!named) app = await this.named(app, shown, signal)
       named = true
+      // From the Home Screen, Cmd+Space (or its Search button) brings up Spotlight and nothing else: a keyboard up
+      // after it is Spotlight's, also when it came back with the last search kept in its field, selected, and that
+      // search's results under it, no heading of suggestions to read (on our test 13 Pro every open then failed with
+      // "Spotlight did not come up"). What is in the field is cleared before the name is typed, as always.
+      const fromHome = homeScreen(read)
+      const up = (tokens: Token[]) => spotlightUp(tokens) || (fromHome && keyboardUp(tokens) && !homeScreen(tokens))
       const before = await this.gray(shown, true)
       await this.sendInput("key cmd+space", signal)
       // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
@@ -3127,14 +3133,14 @@ export class IPhone implements Device {
         seen = await this.changes(before, signal, SPOTLIGHT_MS + this.pictureLag)
       }
       // Up, and the focus seen in its field; changed to something else (no Spotlight there), Home and again.
-      if (seen.changed && (focus = await this.focusSeen(spotlightUp, signal))) break
+      if (seen.changed && (focus = await this.focusSeen(up, signal))) break
       if (seen.changed) continue
       const after = seen.frame
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
       await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)), signal)
-      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(spotlightUp, signal))) break
+      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(up, signal))) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).

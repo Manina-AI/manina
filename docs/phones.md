@@ -111,7 +111,9 @@ Search button read above the Dock), or on a phone where the Home key was seen to
   every time, and the next one opened it; it never closes Spotlight, and typing on the Home Screen does not open it.
   A screen read as neither the Home Screen nor Spotlight right after the run's Home, and seen moving, is looked at
   again once it stands still, so Spotlight coming back is not closed by another Home. Nothing is typed before the focus is seen
-  (`focusSeen`): Spotlight up with its keyboard, or for `type` a keyboard up, read on the screen, and a picture taken
+  (`focusSeen`): Spotlight up with its keyboard (after Cmd+Space or the Search button on the Home Screen, any keyboard
+  up: Spotlight that came back with the last search kept in its field shows that search's results, not suggestions),
+  or for `type` a keyboard up, read on the screen, and a picture taken
   right after shows the same screen; one that changed is read again, and with no focus seen nothing is typed (`open`:
   Home and Spotlight again; `type`: `no_focus`). Before typing it clears the field with Cmd+A and Backspace
   (*tried* on the iPhone X): iOS 16 keeps the last query when Spotlight comes up again soon after, so a second
