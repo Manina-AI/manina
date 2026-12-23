@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
+  for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
+  it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or
+  `MANINA_AUTO_UPDATE=0` turns it off.
 - An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock

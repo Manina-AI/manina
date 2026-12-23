@@ -9,7 +9,7 @@ import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
 import { UpdateLine } from "../src/tui/index.ts"
-import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, ASK, update, updateHint, updateNotice, type UpdateDeps } from "../src/update.ts"
+import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, ASK, update, updateHint, updateNotice, type UpdateDeps } from "../src/update.ts"
 import { callTool, counted, mcpHint } from "../src/mcp.ts"
 import { hintWith } from "../src/output.ts"
 import { withUpdate } from "@manina/server"
@@ -226,6 +226,29 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   expect(said).toHaveLength(6)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
+})
+
+test("an install made by the installer updates itself after an hour unused, not with an agent's session open or turned off, and once per release", async () => {
+  const { root, exe, dir } = managed()
+  const file = join(dir, "update-check.json")
+  writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
+  const started: string[][] = []
+  let sessions = 0
+  const tick = (idle: number, o: { env?: Record<string, string>; auto?: boolean; program?: string; now?: number } = {}) =>
+    autoUpdate(idle, { env: o.env ?? { MANINA_MANAGED_INSTALL_ROOT: root }, compiled: true, program: o.program ?? exe, file, now: o.now ?? 2000, ask: () => {}, auto: o.auto ?? true, sessions: async () => sessions, start: (argv) => void started.push(argv) })
+  expect(await tick(AUTO_IDLE_MS - 1)).toBeUndefined()
+  sessions = 1
+  expect(await tick(AUTO_IDLE_MS)).toBeUndefined()
+  sessions = 0
+  expect(await tick(AUTO_IDLE_MS, { auto: false })).toBeUndefined()
+  expect(await tick(AUTO_IDLE_MS, { env: { MANINA_MANAGED_INSTALL_ROOT: root, MANINA_AUTO_UPDATE: "0" } })).toBeUndefined()
+  expect(await tick(AUTO_IDLE_MS, { program: "/somewhere/manina" })).toBeUndefined()
+  expect(started).toEqual([])
+  expect(await tick(AUTO_IDLE_MS)).toBe(NEWER)
+  expect(started).toEqual([[exe, "update", "--json"]])
+  // The same release is not started again a few minutes later (an update that failed).
+  expect(await tick(AUTO_IDLE_MS, { now: 2000 + 5 * 60_000 })).toBeUndefined()
+  expect(started).toHaveLength(1)
 })
 
 test("an agent hears of a newer release once an hour on each way (--json, MCP) and at each MCP session's first result, and GET /devices says it while it is out, from the cached check only", async () => {

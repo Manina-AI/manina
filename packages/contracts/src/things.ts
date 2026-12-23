@@ -177,6 +177,8 @@ export interface Config {
   mode?: import("./run.ts").Mode
   /** Minutes unused after which a server that a command started ends itself; 0 is never. Default: 30, or 120 while an iPhone mirrors. */
   idle?: number
+  /** false: an install made by the installer is not updated by its server after an hour with nothing asked of it. Default: on. */
+  autoUpdate?: boolean
   /** Providers that are not in the catalogue: an API root and its models. */
   provider?: Record<string, ProviderConfig>
 }

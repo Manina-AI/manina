@@ -15,7 +15,7 @@ import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
 import { skydive } from "./skydive.ts"
-import { serverUpdate, update } from "./update.ts"
+import { autoUpdate, serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
@@ -154,7 +154,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   remote disconnect                return this computer's CLI to its local server
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
                                    and made the one in use; --check only says which is the newest; --install
-                                   installs a manina unpacked by hand the official way
+                                   installs a manina unpacked by hand the official way; the server does it by itself
+                                   after an hour unused (--auto off stops that)
   version
 
   --json on any command prints JSON.
@@ -266,7 +267,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           out.print({ idle: idle ?? null }, idle === undefined ? "A server that a command started ends itself after 30 minutes unused (2 hours while an iPhone mirrors)." : idle ? `A server that a command started ends itself after ${idle} minutes unused.` : "A server that a command started stays until `manina serve --stop`.")
           return 0
         }
-        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate })
+        // Not one a person runs in their terminal: updating restarts the server, and theirs would end.
+        const unattended = args.includes(BACKGROUND) || !process.stdin.isTTY
+        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate, autoUpdate: unattended ? autoUpdate : undefined })
         return 0
       }
       case "skydive": {
