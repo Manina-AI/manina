@@ -1,16 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.2.44 · 2026-12-23
+
+- In a run, a drag the model gives with both ends is now made as it asked: before, its end point was dropped and a
+  drag to a time or a percent usually ended stuck. A slide (slider, progress bar) is let go quickly, and a row moved
+  among others is held and carried; a drop onto another thing keeps its long hold (#659).
+
+- After a slide to a value the goal names (a progress bar to 1:17, a slider to 37%), the run reads the value reached
+  and, if it stopped short, slides once more by the rest. A done after such a drag is always checked (#660).
+
+- Tapping one button again and again to flip through cards (Next on a quiz or a photo viewer) is no longer taken for
+  taps that change nothing: on our test 13 Pro, “tap Next until the card shows Kai” now finishes, about 1.5–1.8 s a
+  step (#661).
 
 - The MCP server leads an agent to Manina's model: its instructions and tool descriptions put `run` first for a goal
   and `find_tap` for one control, and `tap` at x, y, `press`, `drag` and `swipe` end with a line naming them for the
   next step. `screen` with places says the x y are for reading, and a `run` that stopped short says how to go on with
-  the model. No tool or argument changed.
+  the model. No tool or argument changed (#664).
 
 - Typing on iPhone no longer says no keyboard is up when the screen's text reads its keys several to a box
-  (`QWERT`, `ASDFGH`, `XCVBNM`): on our test 13 Pro in Notes, `type` and a run's typed step failed that way.
+  (`QWERT`, `ASDFGH`, `XCVBNM`): on our test 13 Pro in Notes, `type` and a run's typed step failed that way (#665).
 
-- MCP tool descriptions explain which actions can change data, including the optional tap in `find`.
+- MCP tool descriptions explain which actions can change data, including the optional tap in `find` (#658).
 
 ## 0.2.43 · 2026-12-23
 

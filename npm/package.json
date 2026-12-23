@@ -1,6 +1,6 @@
 {
   "name": "manina",
-  "version": "0.2.43",
+  "version": "0.2.44",
   "mcpName": "io.github.Manina-AI/manina",
   "description": "Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. Control the phone from the command line or run a task with Manina’s model.",
   "license": "BUSL-1.1",
