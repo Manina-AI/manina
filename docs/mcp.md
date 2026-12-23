@@ -13,7 +13,8 @@ same commands: use the one your agent takes; both together work but say the same
 Install the command line and connect a phone, as in the [README](../README.md#install): pairing an iPhone
 (`manina iphone pair`) and signing in (`manina login`) happen in a terminal, not through MCP. `manina doctor` says
 what is missing. The server starts and lists its tools with no phone: each call then says what is missing (for
-example `no phone available: see manina devices and connect a phone`).
+example `no phone available: see manina devices and connect a phone`). A phone that is there but not ready yet (Bluetooth
+not linked, not mirroring) ends its answer with `Next: the wait tool with ready: true`, one call that waits for it.
 
 ## Add it
 
@@ -81,7 +82,7 @@ They are listed in this order, the model first.
 | `swipe` | `manina swipe DIRECTION` | `direction`: `up`, `down`, `left` or `right` |
 | `type` | `manina type -- TEXT` | `text` |
 | `back`, `home` | `manina back`, `manina home` | none |
-| `wait` | `manina wait [--gone] [--timeout S] -- TEXT` | `text`, `gone` (boolean), `timeout` (1 to 120 seconds, default 10) |
+| `wait` | `manina wait [--gone] [--timeout S] -- TEXT`, or `manina wait --ready [--timeout S]` | `text`, `gone` (boolean), `ready` (boolean), `timeout` (1 to 120 seconds, default 10; with `ready`, up to 600, default 60) |
 | `find` | `manina find [--tap] -- WHAT` | `what`, `tap` (boolean) |
 | `push` | `manina push -- PATH` | `path`: the file on this computer, best given as an absolute path (a relative one is taken from where the server started). Android: into Download; iPhone: Files (Safari: Downloads; Chrome: On My iPhone → Chrome), over the local Wi-Fi; Simulator: a photo or video into Photos |
 | `devices` | `manina devices` | none |
@@ -176,11 +177,12 @@ Hints: `idempotentHint`.
 
 ### `wait`: Wait for text on the phone screen
 
-Check whether text appears or disappears as a page loads. Reads the screen about once a second and matches substrings ignoring case and spaces. Returns the match and position or confirms disappearance. Fails on timeout. Cannot detect an unlabeled icon.
+Check whether text appears or disappears as a page loads. Reads the screen about once a second and matches substrings ignoring case and spaces. Returns the match and position or confirms disappearance. Fails on timeout. Cannot detect an unlabeled icon. With ready: true, waits instead until the phone can be used, after a call said it is not ready.
 
-- `text` (string, required): The text to wait for, as it reads on the screen, e.g. "Sent".
+- `text` (string): The text to wait for, as it reads on the screen, e.g. "Sent".
 - `gone` (boolean): true: wait until the text is no longer on the screen (default false: until it is).
-- `timeout` (integer): Seconds to wait before failing (default 10, at most 120).
+- `ready` (boolean): true, with no text: wait until the phone can be used (paired, linked over Bluetooth, mirroring), after a call said it is not ready. Default timeout 60, at most 600.
+- `timeout` (integer): Seconds to wait before failing (default 10, at most 120; with ready, 60 and 600).
 
 Hints: `readOnlyHint`, `idempotentHint`.
 

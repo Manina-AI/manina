@@ -757,6 +757,14 @@ export function createApp(options: AppOptions) {
     const calibration = device.calibration?.()
     if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "tap", calibration })
   }
+  // Whether the phone can be used now, made ready as any command that uses it makes it (Bluetooth linked again, the
+  // picture chosen again): its --phone value, or the error that says what it still lacks (`manina wait --ready`).
+  app.post("/phones/ready", async (c) => {
+    const body = phoneBody.parse(await jsonBody(c, true))
+    const { phone } = await pickOne(c, body.phone)
+    return c.json({ phone, ready: true })
+  })
+
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await jsonBody(c))
     const { phone, device } = await pickOne(c, body.phone)

@@ -8,8 +8,10 @@
 // interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once an hour, an
 // `update` field in --json output, a line on stderr off a terminal, and a line in an MCP tool's result (the first
 // in each MCP session too) (updateHint); and while one is out, an `update` field in the server's GET /devices.
-// Old versions miss fixes for driving the phone, so the agent is told to tell the person; nothing is installed
-// without them. GitHub is asked about every four hours, in the background (doctor asks each time).
+// Old versions miss fixes for driving the phone, so the agent is told to tell the person. An install made by the
+// installer is also updated by its server once nothing was asked of it for an hour, no task runs and no agent's
+// `manina mcp` is open (autoUpdate); `manina update --auto off` or MANINA_AUTO_UPDATE=0 stops that. GitHub is
+// asked about every four hours, in the background (doctor asks each time).
 // What asks GitHub which release is the newest carries nothing but a user agent that says "manina": no account,
 // device or use. It is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
 
@@ -19,8 +21,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
-import { compiled, readServerInfo } from "@manina/server"
+import { agentSessions, compareVersions, configDir, readConfig, VERSION, versionsRunning, writeConfig, writePrivate } from "@manina/core"
+import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -155,6 +157,8 @@ export interface UpdateDeps {
   now: () => number
   /** The versions something on this computer runs from now (a server, an agent's `manina mcp`): kept by an update. */
   running: () => Promise<string[]>
+  /** The server on this computer: none, one with no task (restarted as the new version), or one with a task going on. */
+  server?: () => Promise<"idle" | "busy" | undefined>
 }
 
 export const realDeps = (): UpdateDeps => ({
@@ -174,6 +178,7 @@ export const realDeps = (): UpdateDeps => ({
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
   running: async () => [...(await versionsRunning()), readServerInfo()?.version ?? ""],
+  server: async () => ((await idleServer()) ? "idle" : (await running()) ? "busy" : undefined),
 })
 
 /** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
@@ -362,10 +367,20 @@ function prune(root: string, keep: string[]): string[] {
 }
 
 const USAGE =
-  "manina update [VERSION] [--check] [--install]   install the newest release, or VERSION (--check: only say which is the newest; --install: a manina unpacked by hand is installed the official way)"
+  "manina update [VERSION] [--check] [--install] [--auto on|off]   install the newest release, or VERSION (--check: only say which is the newest; --install: a manina unpacked by hand is installed the official way; --auto: whether the server updates by itself after an hour unused)"
 
 export async function update(out: Output, args: string[], deps: UpdateDeps = realDeps()): Promise<number> {
-  const a = parse(args, { check: true, install: true }, USAGE)
+  const a = parse(args, { check: true, install: true, auto: "value" }, USAGE)
+  const auto = a.value("auto")
+  if (auto !== undefined) {
+    if (auto !== "on" && auto !== "off") throw new UsageError(USAGE)
+    const config = readConfig()
+    if (auto === "off") config.autoUpdate = false
+    else delete config.autoUpdate
+    writeConfig(config)
+    out.print({ auto: auto === "on" }, auto === "on" ? "The server updates an install made by the installer by itself, once nothing was asked of it for an hour and no task or agent session is going on." : "The server no longer updates manina by itself: `manina update` does.")
+    return 0
+  }
   if (a.rest.length > 1 || (a.rest[0] !== undefined && !VERSION_NAME.test(a.rest[0].replace(/^v/, "")))) throw new UsageError(USAGE)
   const asked = a.rest[0]?.replace(/^v/, "")
   const install = howInstalled(deps.env, deps.compiled, deps.program, deps.home)
@@ -416,7 +431,15 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
       notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
     }
-  out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  // The server is the new version's from now, but not in the middle of a task: commands of agents and scripts no
+  // longer replace an older one (each replacement restarts Bluetooth), so the update does.
+  const server = await deps.server?.().catch(() => undefined)
+  let restarted: boolean | undefined
+  if (server === "idle") {
+    restarted = (await deps.capture([program, "serve", "--restart", "--json"])).code === 0
+    notes.push(restarted ? `The server was started again as ${target}: an iPhone links again over Bluetooth, and goes on mirroring.` : `The server is still ${current}: \`manina serve --restart\` starts ${target}.`)
+  } else if (server === "busy") notes.push(`The server goes on as ${current} while its task runs: \`manina serve --restart\` after it starts ${target}.`)
+  out.print({ current, newest: target, updated: true, removed, skills, ...(server ? { server: restarted ? "restarted" : server === "busy" ? "busy" : "kept" } : {}) }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
 
@@ -484,10 +507,11 @@ function parsed(text: string): any {
 }
 
 /**
- * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; and when the
- * hint (updateHint) was last given on each way that is not a terminal.
+ * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; when the
+ * hint (updateHint) was last given on each way that is not a terminal; and the release the server last started an
+ * update to by itself, and when (autoUpdate).
  */
-type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>> }
+type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>>; autoTried?: { version: string; at: number } }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -608,6 +632,42 @@ export function updateHint(way: HintWay, args: string[] = [], o: Parameters<type
   } catch {
     return undefined
   }
+}
+
+/** How long nothing was asked of the server before it updates the install by itself (autoUpdate): an hour. */
+export const AUTO_IDLE_MS = 3_600_000
+/** An update the server started by itself for a release is not started again for it sooner than this: one that failed is not retried every few minutes. */
+const AUTO_AGAIN_MS = 6 * 3_600_000
+
+/**
+ * Asked by the server every few minutes while no task runs, with how long nothing was asked of it: once that is an
+ * hour, an install made by the installer, with a newer release out, is updated in a process of its own (`manina
+ * update`, which then starts the server again as the new version); not while an agent's `manina mcp` is open, and not
+ * with `manina update --auto off` or MANINA_AUTO_UPDATE=0. The release it updates to, when it started one.
+ */
+export async function autoUpdate(idleMs: number, o: Parameters<typeof newerRelease>[0] & { sessions?: () => Promise<number>; start?: (argv: string[]) => void; auto?: boolean } = {}): Promise<string | undefined> {
+  const env = o.env ?? process.env
+  const off = env.MANINA_AUTO_UPDATE
+  if (idleMs < AUTO_IDLE_MS || (off !== undefined && /^(0|off|false|no)$/i.test(off)) || (o.auto ?? readConfig().autoUpdate) === false) return undefined
+  const program = o.program ?? process.execPath
+  if (howInstalled(env, o.compiled ?? compiled, program).kind !== "managed") return undefined
+  const newer = newerRelease(o)
+  if (!newer) return undefined
+  const file = o.file ?? checkFile()
+  const now = o.now ?? Date.now()
+  const tried = readCheck(file).autoTried
+  if (tried?.version === newer.latest && tried.at <= now && now - tried.at < AUTO_AGAIN_MS) return undefined
+  if ((await (o.sessions ?? agentSessions)()) > 0) return undefined
+  noteCheck(file, { autoTried: { version: newer.latest, at: now } })
+  ;(o.start ?? startApart)([program, "update", "--json"])
+  return newer.latest
+}
+
+/** A program started in a process of its own, which goes on after this one ends. */
+function startApart(argv: string[]): void {
+  const child = spawn(argv[0]!, argv.slice(1), { stdio: "ignore", detached: true, windowsHide: true })
+  child.on("error", () => {})
+  child.unref()
 }
 
 /** For the server's GET /devices: the newer release, each time while one is out (a program reads it, not a person). */

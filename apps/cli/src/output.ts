@@ -29,6 +29,18 @@ function hinted(): { update?: unknown } {
   }
 }
 
+/** The codes of a phone that is there but cannot be used yet: waited out by `wait --ready`. */
+export const NOT_READY = ["not_paired", "bluetooth_not_connected", "bluetooth_off", "bluetooth_permission", "not_mirroring"]
+
+/**
+ * The one command to run next after a failure with `code`, when there is one: for a phone not ready yet, the wait
+ * for it, so that an agent runs that instead of writing a loop of retries. Not paired: the pairing first.
+ */
+export function nextAfter(code: string | undefined): string | undefined {
+  if (code === "not_paired") return "manina iphone pair (in a terminal, with the person at the iPhone), then manina wait --ready"
+  return code && NOT_READY.includes(code) ? "manina wait --ready" : undefined
+}
+
 /** How a command answers: text for a person, or JSON with --json. */
 export class Output {
   /**
@@ -73,7 +85,8 @@ export class Output {
     const message = error instanceof Error ? error.message : String(error)
     // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.
     const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined
-    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), data, ...hinted() }))
+    const next = nextAfter(code)
+    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), ...(next ? { next } : {}), data, ...hinted() }))
     // Only the name is red: the message is what to read, and often says what to do next.
     else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1
