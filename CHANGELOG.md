@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
+  picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
+  iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
+  screen, or a call, is not taken for locked (#617).
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old
@@ -20,6 +25,12 @@
   within the same 30 s, and both tries are in the server's log. On our test PC one `find` in six had its answer
   lost, and waited the whole 30 s; such an answer normally comes in about 1.5 s. A run's step (act, 15 s) keeps its
   single try: there an answer often came after more than 8 s.
+
+- The first look at an Android phone with the video stream (`manina screen`, a run's first step) no longer waits
+  for the phone's own touch screen to be made and for the phone to be asked whether it refuses input: the picture
+  comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
+  together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
+  older phones (#637).
 
 ## 0.2.45 · 2026-12-23
 

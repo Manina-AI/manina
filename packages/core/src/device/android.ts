@@ -230,7 +230,10 @@ export function pictureSize(bytes: Uint8Array): [number, number] | undefined {
 
 class Android implements Device {
   readonly source = "adb"
+  /** The live link once its touch screen is made and input asked about: what every action waits for. */
   private link?: Promise<Link | undefined>
+  /** The same link as soon as it is connected: a picture needs nothing more. */
+  private view?: Promise<Link | undefined>
   private failedAt = -Infinity
   private noStream = false
   /** Why the last stream did not start. */
@@ -298,36 +301,53 @@ class Android implements Device {
     return this.sdk
   }
 
-  /** The live link, started when first wanted; undefined when there is none and screenshots and `input` are used. */
-  private async stream(): Promise<Link | undefined> {
+  /**
+   * The live link, started when first wanted; undefined when there is none and screenshots and `input` are used.
+   * `look` takes it as soon as it is connected, while its touch screen is still being made: only actions wait for that.
+   */
+  private async stream(look = false): Promise<Link | undefined> {
     if (!this.connect || this.noStream) return undefined
     clearTimeout(this.idle)
     this.idle = setTimeout(() => void this.close(), IDLE_MS)
     this.idle.unref?.()
+    const seen = look ? await this.view : undefined
+    if (seen?.alive) return seen
     const current = await this.link
     if (current?.alive) return current
     if (performance.now() - this.failedAt < RETRY_MS) return undefined
-    this.link = this.start()
-    return this.link
+    const connected = this.connect(this.serial).then(
+      (link) => {
+        if (!link) this.noStream = true
+        return link
+      },
+      (error: Error) => this.failed(error),
+    )
+    this.view = connected
+    this.link = connected.then((link) => link && this.ready(link))
+    return look ? this.view : this.link
   }
 
-  private async start(): Promise<Link | undefined> {
+  private failed(error: Error): undefined {
+    this.failedAt = performance.now()
+    this.failure = error.message
+    console.error(`android ${this.serial}: ${error.message}; using screenshots`)
+    return undefined
+  }
+
+  /** Asks whether the phone refuses input and makes the link's touch screen, both at once; a link the latter ended is started again. */
+  private async ready(link: Link): Promise<Link | undefined> {
     try {
-      let link = await this.connect!(this.serial)
-      if (!link) {
-        this.noStream = true
-        return undefined
-      }
       this.touchscreen = false
-      this.refusing = await this.refuses()
-      if (!this.noTouchscreen && (await this.makeTouchscreen(link))) return link
-      if (!link.alive) link = await this.connect!(this.serial)
-      return link
+      const [refusing, touch] = await Promise.all([this.refuses(), !this.noTouchscreen && this.makeTouchscreen(link)])
+      this.refusing = refusing
+      if (touch || link.alive) return link
+      const again = await this.connect!(this.serial)
+      this.view = Promise.resolve(again)
+      return again
     } catch (error) {
-      this.failedAt = performance.now()
-      this.failure = (error as Error).message
-      console.error(`android ${this.serial}: ${(error as Error).message}; using screenshots`)
-      return undefined
+      this.view = undefined
+      void link.close().catch(() => {})
+      return this.failed(error as Error)
     }
   }
 
@@ -397,7 +417,7 @@ class Android implements Device {
    * not given (`Link.fresh`); a screenshot always is taken now.
    */
   async frame(signal?: AbortSignal, since = 0) {
-    const link = await this.stream()
+    const link = await this.stream(true)
     const streamed = link && (await link.fresh(since, FRESH_MS, signal)) ? await link.frame(3000, signal) : undefined
     // No picture when asked is a stream that sends no video at all: the phone's video encoder can get stuck so that
     // even its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited again. It is
@@ -412,8 +432,10 @@ class Android implements Device {
     this.failedAt = performance.now()
     this.failure = "the phone sent no picture when asked; if it stays so, restarting the phone frees its video encoder"
     console.error(`android ${this.serial}: ${this.failure}; using screenshots`)
-    this.link = undefined
-    void link.close().catch(() => {})
+    // A touch screen still being made on it is let finish first: closed under it, the phone would be taken as having none.
+    const ready = this.link
+    this.link = this.view = undefined
+    void Promise.resolve(ready).then((made) => Promise.all([link.close(), made?.close()])).catch(() => {})
   }
 
   private async screenshot(signal?: AbortSignal) {
@@ -670,6 +692,33 @@ class Android implements Device {
     return parseDump(out)
   }
 
+  /**
+   * Whether a PIN, pattern or password lock screen shows, which only the person gets past; a screen asleep (or
+   * dozing) is woken first, and "woke" said when it is not locked. A lock screen with no secure lock is swiped away
+   * (also "woke"). The keyguard shown but occluded (the camera opened from it, a call, an alarm) is not locked. Asked only where the run is stuck or checks the screen. Anything adb cannot
+   * say counts as not locked.
+   */
+  async locked(signal?: AbortSignal): Promise<boolean | "woke"> {
+    try {
+      const woke = /mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))
+      if (woke) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
+      const out = await this.shell(["dumpsys", "window"], signal)
+      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`, `secure=`), on Android 6 as on newer ones.
+      const at = out.indexOf("KeyguardServiceDelegate")
+      const keyguard = at < 0 ? "" : out.slice(at, at + 800)
+      if (/\bshowing=true\b/.test(keyguard) && !/\boccluded=true\b/.test(keyguard)) {
+        if (/\bsecure=true\b/.test(keyguard)) return true
+        // A lock screen with no PIN, pattern or password is swiped away (`wm dismiss-keyguard` is Android 7 on).
+        const [w, h] = await this.screen(signal)
+        await this.swipe("up", w, h, signal)
+        return "woke"
+      }
+      return woke ? "woke" : false
+    } catch {
+      return false
+    }
+  }
+
   /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
@@ -690,7 +739,7 @@ class Android implements Device {
     clearTimeout(this.idle)
     await this.restoring
     const link = this.link && (await this.link)
-    this.link = undefined
+    this.link = this.view = undefined
     await link?.close()
   }
 }
