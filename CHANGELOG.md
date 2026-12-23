@@ -8,6 +8,11 @@
   entry there kept a Windows PC out of Settings > Bluetooth even with nothing under My Devices; once it was
   forgotten there, the PC was listed at once and paired.
 
+- `find` and `tap --text`: a request to Manina's model that finds with no answer after 8 s is sent once more,
+  within the same 30 s, and both tries are in the server's log. On our test PC one `find` in six had its answer
+  lost, and waited the whole 30 s; such an answer normally comes in about 1.5 s. A run's step (act, 15 s) keeps its
+  single try: there an answer often came after more than 8 s.
+
 ## 0.2.45 · 2026-12-23
 
 - The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
