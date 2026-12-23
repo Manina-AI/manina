@@ -43,7 +43,7 @@
         try {
             $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
             if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
-            $env:MANINA_INSTALL_NOTICE = '6'
+            $env:MANINA_INSTALL_NOTICE = '7'
             & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
         } catch {} # An install must work even when stats do not.
         finally { $env:MANINA_INSTALL_NOTICE = $previousNotice }

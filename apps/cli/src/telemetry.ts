@@ -27,12 +27,12 @@ const KEY = typeof MANINA_TELEMETRY_KEY === "string" ? MANINA_TELEMETRY_KEY : ""
 const HOST = "https://us.i.posthog.com"
 const NOTICE =
   "manina sends anonymous usage stats: which commands and ways in you use, how tasks and the iPhone's connection go,\n" +
-  "including Bluetooth retry counts, completion checks, stuck tasks, install method and outcome, doctor's checks, and whether\n" +
+  "including Bluetooth retry counts, how its helper ended, completion checks, stuck tasks, install method and outcome, doctor's checks, and whether\n" +
   "you are signed in, have credit and have the current skill. Only counts, times and fixed words\n" +
   "(such as whether a goal is in Chinese or English); never goals, screens, apps or what you type.\n" +
   "Turn them off with `manina telemetry off` or DO_NOT_TRACK=1.\n"
 /** The notice as it was last changed: one seen before that is shown again, since more is sent now. */
-const NOTICE_VERSION = 6
+const NOTICE_VERSION = 7
 /** The most events one batch may hold: the sender refuses a bigger one. */
 const MOST = 200
 
