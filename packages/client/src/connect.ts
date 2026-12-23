@@ -88,6 +88,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const steps: ConnectStep[] = []
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
+  // Whom macOS asks about Bluetooth for: the app the server was started from, or Manina itself.
+  const bluetoothApp = s?.bluetoothOwn ? "Manina" : app
   steps.push(
     btOn
       ? { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "done" }
@@ -96,7 +98,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
           ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth on", mark: "now" }
           : { key: "bluetooth", where, what: "Control Centre → Bluetooth → turn it on", mark: "now", pane: "bluetooth" }
         : bt === "permission denied"
-          ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${app}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
+          ? { key: "bluetooth", where: "Mac", what: `System Settings → Privacy & Security → Bluetooth → turn on ${bluetoothApp}`, mark: "now", pane: "bluetooth-privacy", stuck: "Turned it on and it still says so? Run `manina serve --stop`, then open manina again." }
           : pc && notAdvertised(bt)
             ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth off, then on again", mark: "now", aside: bt, stuck: "Still says so? Restart this PC." }
           : pc && noKeyboardRadio(bt)
@@ -109,8 +111,8 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
                 what: "Bluetooth on, permission given",
                 mark: "now",
                 // Unknown on a Mac: macOS may be asking right now whether the app may use Bluetooth.
-                aside: bt === "unknown" && !pc ? `checking — if the Mac asks whether ${app} may use Bluetooth, click Allow` : bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt,
-                stuck: `${bt === "unknown" && !pc ? `If the Mac asks whether ${app} may use Bluetooth, click Allow. ` : ""}Bluetooth does not start? Run \`manina serve --stop\`, then open manina again.`,
+                aside: bt === "unknown" && !pc ? `checking — if the Mac asks whether ${bluetoothApp} may use Bluetooth, click Allow` : bt === "starting" || bt === "unknown" || bt === "resetting" ? "checking" : bt,
+                stuck: `${bt === "unknown" && !pc ? `If the Mac asks whether ${bluetoothApp} may use Bluetooth, click Allow. ` : ""}Bluetooth does not start? Run \`manina serve --stop\`, then open manina again.`,
               },
   )
   // The Mac's own prompt comes while a phone pairs: it is clicked for the person when the app may click.

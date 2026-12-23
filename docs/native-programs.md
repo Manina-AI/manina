@@ -43,6 +43,14 @@ started the server, and the task stays "running" while any process of its job do
 no next server. `radio.json` in the config dir says its pid, pipe and the SHA-256 of its program; a server of another
 build sends it `stop` and starts its own, and `manina serve --stop` ends it.
 
+**`radio --own`** (macOS): the same, asking for Bluetooth as Manina.app. macOS puts the question for the app a process
+was started from (its responsible process). A terminal says what it uses Bluetooth for; a coding agent's own program
+may not, and macOS then ends the helper (SIGABRT, before it says anything) instead of asking. The server starts it
+again at once with `--own`, for as long as the server lives: the helper replaces itself (same pid, stdin and stdout)
+as a process that answers for itself (`responsibility_spawnattrs_setdisclaim`), and macOS asks for "Manina", with the
+words of its `Info.plist`. Not so from the start: a person who allowed their terminal would be asked again. The
+iPhone's status then has `bluetoothOwn`, and the steps name Manina in System Settings.
+
 **In:**
 
 | Line | Meaning |

@@ -231,6 +231,14 @@ export type Missing = (typeof MISSING)[number]
 export const RADIO_STATES = ["unknown", "resetting", "unsupported", "starting", "helper_stopped", "helper_outdated", "no_adapter", "no_peripheral_role", "not_advertised", "other"] as const
 export type RadioState = (typeof RADIO_STATES)[number]
 
+/**
+ * How this computer's Bluetooth helper ended by itself: macOS ended it for asking for Bluetooth on behalf of an app
+ * that does not say why it uses it (`privacy`), it crashed, something killed it, it exited, or it could not be started.
+ * "unknown": one that stays between servers (Windows), whose end is only seen as its pipe closing.
+ */
+export const HELPER_ENDS = ["privacy", "crashed", "killed", "exited", "not_started", "unknown"] as const
+export type HelperEnd = (typeof HELPER_ENDS)[number]
+
 /** How long something lasted, or how long ago it was. */
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
 export type Span = (typeof SPANS)[number]
@@ -444,13 +452,18 @@ export const EVENTS = {
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
    * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
    * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
-   * Bluetooth not usable: what the helper said of it (RADIO_STATES).
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES). "stopped": the server stopped meanwhile.
    */
   pairing_ended: {
-    result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
+    result: word(["succeeded", "timed_out", "forgotten", "stopped"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
     bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
   },
+  /**
+   * This computer's Bluetooth helper ended by itself, once per server for each way (HELPER_ENDS): how long it had run,
+   * whether it had said the state of Bluetooth yet, and whether it asked for Bluetooth as Manina itself (`own`, a Mac).
+   */
+  helper_ended: { how: word(HELPER_ENDS), ran: word(SPANS), radio_seen: boolean, own: boolean },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
    * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
