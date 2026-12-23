@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Windows: a PC with no Bluetooth is told to look in Device Manager first (turned off, or without its driver, it is
+  not found), and one whose Bluetooth cannot be a keyboard is told what works instead: an Android phone over USB, or
+  the iPhone on another computer through `manina remote`. Of USB adapters, it names one reported to work and the kind
+  reported not to. Before, both were told only that some adapter may work.
+
 - An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock

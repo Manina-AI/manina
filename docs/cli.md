@@ -606,9 +606,14 @@ What the phone and the computer must be:
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
   PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
-- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
-  computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
-  apart by neither the phone nor Manina.
+- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years). A PC without it
+  can use an Android phone over USB, or an iPhone held by another Mac or PC
+  ([Remote access over Tailscale](#remote-access-over-tailscale)); a USB Bluetooth adapter with the LE peripheral role
+  may work too: the ASUS USB-BT500 is
+  [reported to](https://github.com/abhishek-raj/windows-ble-hid#adapter-compatibility), generic CSR 4.0 ones are not
+  (neither tried by us).
+- On Windows: one computer called Manina on the network. Two receivers of the same name (a Mac and a PC both running
+  Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
 - AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button
