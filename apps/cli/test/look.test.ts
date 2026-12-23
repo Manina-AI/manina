@@ -240,6 +240,8 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({})).toEqual([])
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
+  // An old entry under AssistiveTouch hides this computer from Settings → Bluetooth: where to forget it is said too.
+  expect(failing({ paired: false, keyboard: false })[0]?.[1]).toContain("AssistiveTouch → Devices → Bluetooth Devices")
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("unlocked near")])
   // Several iPhones: what to choose on each, by its own name.
   expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring → Manina twelve")]])
@@ -263,4 +265,39 @@ test("each way the iPhone can be not ready has its own next step", () => {
   // The pointer travel still another iPhone's: a note (not a FAIL), with the command that measures it.
   expect(failing({ pointer: { travel: [-71, 543, 1177], from: "default" } })).toEqual([["pointer", "on the iPhone, go to the Home Screen, then run `manina iphone pointer main measure`"]])
   expect(failing({ pointer: { travel: [-50, 481, 1034], from: "measured" } })).toEqual([])
+})
+
+// Each answer that leaves the next action to the agent says the way through the model, in --json too, where only
+// stdout is read.
+test("screen --text, tap X Y, press, drag and swipe say how to go on through the model, in --json as next", async () => {
+  looks = [[piece("General", 361, 459)]]
+  const screen = JSON.parse((await manina("screen", join(dir, "s.jpg"), "--text", "--json")).out)
+  expect(screen.data.next).toContain('manina find "LABEL" --tap')
+  // The text leads with how to act on it; its places only with --places.
+  const text = (await manina("screen", join(dir, "s.jpg"), "--text")).out
+  expect(text).toContain('manina find "LABEL" --tap')
+  expect(text).toContain("\n  General")
+  expect(text).not.toContain("361")
+  expect((await manina("screen", join(dir, "s.jpg"), "--text", "--places")).out).toContain("  361   459  General")
+  expect(screen.data.text[0]).toMatchObject({ text: "General", x: 361, y: 459 })
+  for (const command of [["tap", "1", "2"], ["press", "1", "2"], ["drag", "1", "2", "3", "4"], ["swipe", "up"]]) {
+    const said = await manina(...command)
+    expect(said.code).toBe(0)
+    expect(said.err).toContain("without Manina's model")
+    expect(JSON.parse((await manina(...command, "--json")).out).data.next).toContain('manina run "GOAL"')
+  }
+  // Back, home and type need no model: nothing more is said.
+  expect((await manina("back")).err).not.toContain("Manina's model")
+  expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
+})
+
+// An agent that finds without --tap and then taps the place found is told to tap through the model instead.
+test("find without --tap that found the thing ends with the same find with --tap, in --json as next", async () => {
+  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97 }
+  expect((await manina("find", "the Calculator app")).out).toContain('To tap it: manina find "the Calculator app" --tap')
+  expect(JSON.parse((await manina("find", "the Calculator app", "--json")).out).data.next).toContain('manina find "the Calculator app" --tap')
+  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97, tapped: true }
+  expect((await manina("find", "Continue", "--tap")).out).not.toContain("To tap it")
+  findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1 }
+  expect(JSON.parse((await manina("find", "Continue", "--json")).out).data.next).toBeUndefined()
 })

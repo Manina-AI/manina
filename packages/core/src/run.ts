@@ -16,7 +16,8 @@ import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { ocr, sameText, textReader } from "./device/view.ts"
+import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
+import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 
 /** Lets the screen settle after an action before the next frame. */
@@ -243,8 +244,8 @@ function onlyGoes(step: string): boolean {
 
 /**
  * The rules before 2026-12-04 (main at d86caa3), word for word: a final step's words by kind, which are also the
- * goal's words that let "auto" do it, and the words that said not to. The rules above and below only add questions
- * to them, never take one away (see asksFirst).
+ * goal's words that let "auto" do it, and the words that said not to. Search submissions are the one exception
+ * to the old confirmation check (see asksFirst).
  */
 const BEFORE = {
   post: /\b(?:publish(?:es|ed|ing)?|post(?:s|ed|ing)?)\b|发布|发表/i,
@@ -252,9 +253,17 @@ const BEFORE = {
   pay: /\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing))\b|付款|支付(?!宝)|下单/i,
   delete: /\bdelet(?:es?|ed|ing)\b|删除/i,
 }
+
+/**
+ * Match only a search submission. Keep any other action in the step visible to FINAL, and require the phrase
+ * to end before punctuation, another clause or a planner tag. "Submit the search feedback form" still asks.
+ */
+const SEARCH_SUBMIT =
+  /(?:\bsubmit(?:s|ted|ting)?\s+(?:the\s+)?(?:search|query)(?:\s+(?:button|key))?|\b(?:search|query)(?:\s+(?:button|key))?(?:\s+or\s+press\s+(?:return|enter))?\s+to\s+submit(?:\s+(?:it|the\s+(?:search|query)))?|(?:提交|确认)(?:本次|这次)?(?:搜索|查询))(?=\s*(?:$|[,.!?;，。！？；]|\[risk:)|\s+(?:and|then)\b)/gi
+
 const NOT_BEFORE = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
 function finalBefore(text: string): boolean {
-  return CONFIRM.test(text) || Object.values(BEFORE).some((kind) => kind.test(text))
+  return CONFIRM.test(text.replace(SEARCH_SUBMIT, " ")) || Object.values(BEFORE).some((kind) => kind.test(text))
 }
 function goalAskedBefore(goal: string, step: string): boolean {
   if (NOT_BEFORE.test(goal)) return false
@@ -279,9 +288,9 @@ const CALC_CLEAR =
 /** A field's clear button written with its sign in brackets ("the clear (x) button"), read as without it. */
 const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
 
-/** A final step by the words above: any of them, unless it only goes to a place or only clears a field's or a calculator's text. */
+/** A final step by the words above: any of them, unless it only goes to a place, submits a search, or only clears a field's or a calculator's text. */
 function finalNow(step: string): boolean {
-  const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ")
+  const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ").replace(SEARCH_SUBMIT, " ")
   return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
 
@@ -388,7 +397,7 @@ function riskOf(lines: readonly string[], risks: readonly (Risk | undefined)[], 
  * Whether a plan step is asked about before anything is done for it, in a mode ("auto" with a message sent since the
  * goal is "ask": a message may have taken back what the goal asked for, and words alone do not tell). "always" asks
  * nothing. In "ask" and "auto" a step is asked about whenever the rules before asked about it, and also whenever
- * the rules now do: so none is done unasked that was asked about before. A test holds the two to it.
+ * the rules now do. Both checks exempt submitting a search.
  *
  * The words are read on the step, and on `written`, the planner's line for it as it came, tag and all: whatever
  * was taken off it as a tag, a step asked about before is asked about. `risk`, the planner's tag for the step, only
@@ -623,6 +632,31 @@ const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
 export const PRESS_MS = 1000
 export const DRAG_HOLD_MS = 1000
 export const DRAG_DWELL_MS = 3000
+/**
+ * How a drag is made. "slide": a thing that moves as soon as it is touched (a slider's knob, a video's progress bar,
+ * a map, a canvas), pressed a moment, moved and let go soon after: held half a second or more, iOS takes the press for
+ * a long press, and a knob whose track changes colour under it is not followed (a slider's knob is never seen where it
+ * went), so it is not pressed again either. "carry": a thing picked up by a long press (an app icon, a row of a list)
+ * and moved to a place among the others. "drop": one carried onto another thing, held over it DRAG_DWELL_MS (an icon
+ * onto an icon makes a folder only then). A HOLD_DRAG is never a slide: the model said it is picked up.
+ */
+export type DragKind = "slide" | "carry" | "drop"
+/**
+ * Slides made for one line of the plan before the model's next drag on it goes to the planner: on our test 13 Pro, a
+ * knob let go at 36% for 37% was dragged again and again, a percent at a time, until the run's last step.
+ */
+const SLIDES_A_LINE = 3
+export const SLIDE_HOLD_MS = 120
+export const SLIDE_DWELL_MS = 200
+export const CARRY_DWELL_MS = 600
+/** After a slide to a value, how long the screen is given before the value is read back (a player redraws its time). */
+const SLIDE_READ_MS = 300
+const SLIDES = /slider|progress|scrub|seek|timeline|playhead|knob|volume|brightness|\d\s*%|\b\d{1,2}:\d{2}\b|\bmap\b|\bpan\b|canvas|\bdraw|滑块|滑杆|进度|音量|亮度|地图|画布/i
+const REORDER = /\b(?:after|before|above|below|between|to the (?:top|bottom|end|start)|reorder|position)\b|之后|后面|之前|前面|上面|下面|顶部|底部|排序/i
+export function dragKind(text: string, held = false): DragKind {
+  if (!held && SLIDES.test(text)) return "slide"
+  return REORDER.test(text) ? "carry" : "drop"
+}
 /** The longest a press or a drag the model asks for is held: past it, a press is no longer a press. */
 const MAX_HOLD_MS = 3000
 /** How sure the model must be that a place is on the screen to act there (act.ts decide's bar). */
@@ -677,6 +711,12 @@ const BACKWARD = 2
 const PRESSED = 4
 /** Actions in a row for one step of the plan before the planner checks the screen. */
 const SAME_STEP = 8
+/**
+ * Flips in a row (a tap at the place of the last one that showed new text where it was, on the same page: the next
+ * card, photo or question) that the checks for taps going nowhere leave alone; past it they count again. Far above
+ * a flip through a few dozen cards; a carousel that comes round again is checked then.
+ */
+const FLIPS = 40
 /**
  * A tap at a confidence under this is unsure (GUESSING is lower: a guess). An actor that taps two places in turn,
  * each unsure, changes the screen at every tap, and nothing else here notices it for many steps.
@@ -873,6 +913,11 @@ class Loop {
   /** The phone's own way back was taken for those taps; and the last tap made. */
   private stillBack = false
   private lastTap?: { x: number; y: number }
+  /** Flips in a row (FLIPS), and the screen of the flip before the last, whose text a flip is not to come back to. */
+  private flips = 0
+  private flippedFrom?: Shot
+  /** The text read on each shot, read once. */
+  private texts = new WeakMap<Shot, Promise<Token[] | undefined>>()
   /** The last taps in a row (none between them), each with the plan step it was for and whether it was unsure. */
   private taps: { x: number; y: number; step: string; low: boolean }[] = []
   /**
@@ -901,7 +946,14 @@ class Loop {
   /** The plan's last step, tapped: the plan it was in, and the actions made before the tap. */
   private lastStep?: { plan: string; acted: number }
   /** The plan line a long press or drag was last made for: made once, the next action for that line is the actor's. */
-  private gesturedLine?: { plan: string; no: number }
+  private gesturedLine?: { plan: string; no: number; times: number }
+  /**
+   * A drag whose end was not read back as what was asked: a DONE after it is checked by the planner, never taken on
+   * the model's word. And the line whose slide was read back at the value asked for: another drag the model asks
+   * for on it is a check of the screen instead.
+   */
+  private dragUnread = false
+  private slidTo?: { plan: string; no: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
   private checkedAt = -1
@@ -1103,11 +1155,14 @@ class Loop {
     return Boolean(this.o.signal?.aborted)
   }
 
+  /** When the run started: no picture from before it is looked at (`Device.frame`). */
+  private startedAt = 0
+
   async run(): Promise<RunResult> {
     // The phone's lookups are this run's until it ends, however it ends: let go as the run's own end, with no step
     // of its own between the run's last line and the caller.
     try {
-      const started = Date.now()
+      const started = (this.startedAt = Date.now())
       this.spentAtStart = { calibrate: this.device.calibrateMs ?? 0, link: this.device.linkWaitMs ?? 0 }
       const max = this.o.maxSteps ?? DEFAULT_MAX_STEPS
       // The sign-in and the connection to the model made ready while the phone goes Home.
@@ -1216,6 +1271,43 @@ class Loop {
       this.counts.screen_ms += Date.now() - started
     }
     return this.sameWords(before, now)
+  }
+
+  /**
+   * Whether the action just made was a flip: a tap at the place of the tap before, on the same page (OTHER_PAGE),
+   * that left new text on the screen (`newText`), new also against the screen before the flip before (so not a menu
+   * opened and closed in turn). Read only for such a tap; false where this computer cannot read text. A message from
+   * the person or another page ends the flips (they are counted again from the next).
+   */
+  private async flipped(shot: Shot): Promise<boolean> {
+    const tap = this.action?.action === "tap" ? this.action : undefined
+    if (!tap || !this.lastTap || !near(this.lastTap, tap) || this.said.length !== this.saidAtFlip || screenMoved(this.last!, shot) >= OTHER_PAGE) {
+      this.saidAtFlip = this.said.length
+      return false
+    }
+    const read = (s: Shot) => {
+      let got = this.texts.get(s)
+      if (!got) this.texts.set(s, (got = this.readText(s)))
+      return got
+    }
+    const [now, was, before] = await Promise.all([read(shot), read(this.last!), this.flippedFrom ? read(this.flippedFrom) : undefined])
+    if (!now || !was) return false
+    return newText(was, now) && (!before || newText(before, now))
+  }
+  private saidAtFlip = 0
+
+  /** The text on a shot, read on this computer; undefined where it cannot read text, or the reading failed. */
+  private async readText(shot: Shot): Promise<Token[] | undefined> {
+    const reader = textReader()
+    if (!reader) return undefined
+    const started = Date.now()
+    try {
+      return await ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
+    } catch {
+      return undefined
+    } finally {
+      this.counts.screen_ms += Date.now() - started
+    }
   }
 
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
@@ -1658,7 +1750,7 @@ class Loop {
     this.confidence = undefined
     let shot: Shot
     try {
-      shot = await makeShot(await this.device.frame(this.o.signal))
+      shot = await makeShot(await this.device.frame(this.o.signal, this.startedAt))
     } catch (error) {
       throw new Error("couldn't read the screen: " + (error as Error).message, { cause: error })
     } finally {
@@ -1716,6 +1808,11 @@ class Loop {
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
     if (this.last && this.action) {
+      const flip = await this.flipped(shot)
+      this.flippedFrom = flip ? this.last : undefined
+      this.flips = flip ? this.flips + 1 : 0
+      // What a flip changed is often a few pixels of a card: it changed the screen all the same.
+      if (flip) this.changed = true
       this.same = this.changed ? 0 : this.same + 1
       const done = historyLine(this.action, this.changed)
       this.history.push(done)
@@ -1734,7 +1831,7 @@ class Loop {
       // their count: the next tap there goes to the planner.
       const tapped = this.action.action === "tap" ? this.action : undefined
       const again = tapped && ((tapped.x <= BACK_SPOT.x && tapped.y <= BACK_SPOT.y) || (this.lastTap && near(this.lastTap, tapped)))
-      const pressed = tapped && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
+      const pressed = tapped && !flip && (screenMoved(this.last, shot) <= SAME_PAGE || (again && (await this.sameWords(this.last, shot)))) ? tapped : undefined
       if (!this.stillBack || this.action.action !== "back") {
         this.stillTaps = pressed ? (this.stillSpot && near(this.stillSpot, pressed) ? this.stillTaps + 1 : 1) : 0
         this.stillSpot = pressed
@@ -2084,7 +2181,9 @@ class Loop {
     const samePlace = there?.action === "tap" && this.pressedAt && near(this.pressedAt, there) && answer.step === this.planStep
     this.pressed = there?.action === "tap" ? (samePlace ? this.pressed + 1 : 1) : 0
     this.pressedAt = there?.action === "tap" ? there : undefined
-    const pressing = this.pressed > PRESSED
+    // Taps that each flip to something new are not a button that opens and closes one thing.
+    const flipping = this.flips > 0 && this.flips <= FLIPS
+    const pressing = this.pressed > PRESSED && !flipping
     this.kind = STAT_KIND[decision.kind] ?? (decision.kind as ActionKind) // keys counted with typing
     this.confidence = answer.confidence ?? undefined
     // A new plan can replace a swipe with a tap at the same step number.
@@ -2093,7 +2192,7 @@ class Loop {
     this.planStep = answer.step
     // One step of the plan chosen SAME_STEP times in a row, and about to be acted on once more: it gets no further
     // (on the real phone, a plan of the one line "swipe up", swiped 45 times on an empty page until max_steps).
-    const dwelling = this.streak > SAME_STEP && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
+    const dwelling = this.streak > SAME_STEP && !(flipping && decision.kind === "tap") && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
     // Its line as written and its tag, in that plan; with none found, the line itself and no tag.
     const tag = { written: shown.written[at] ?? line, risk: riskOf(lines, shown.risks, line) }
     // Back to an earlier step than the one before, a second time in this plan: it is going round the plan, wherever
@@ -2128,15 +2227,20 @@ class Loop {
     const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
+    const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
-    // of either end (each locate is another call and another second before the drag).
-    const direct = !gestureDone && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
-    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step) : gesture ? await this.gesture(gesture, shot, step) : undefined
+    // of either end (each locate is another call and another second before the drag). A slide the model asks for
+    // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
+    const reached = this.slidTo?.plan === shown.plan && this.slidTo.no === no && answer.gesture === "drag"
+    const direct = !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
     if (direct) this.counts.v2_native++
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
     if (gestured) {
-      this.gesturedLine = { plan: shown.plan, no }
+      this.gesturedLine = { plan: shown.plan, no, times: gestureDone ? this.gesturedLine!.times + 1 : 1 }
+      this.slidTo = direct && !this.dragUnread && kind === "slide" ? { plan: shown.plan, no } : undefined
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
       if (!this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
@@ -2146,6 +2250,8 @@ class Loop {
     try {
       if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
+      // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
+      else if (reached) more = await this.checkInstead(shot, step, "again", "The slide was read back at the value asked for and Manina asks for another drag")
       // A drag with no place to drag to is no tap (a tap opens the app it was to move): the plan is looked at again.
       else if (answer.gesture === "drag" && decision.kind === "tap") more = await this.unstick("the model asked for a drag Manina could not place", false, answer, shot, step, line)
       // One Home may only dismiss a sheet. After two, let the planner see where they led before another.
@@ -2296,15 +2402,59 @@ class Loop {
     }
   }
 
-  /** A drag from `from` to `to`, both in the shot's pixels, held `ms` before it moves (at least DRAG_HOLD_MS). */
-  private async dragTo(from: { x: number; y: number }, to: { x: number; y: number }, ms: number | undefined, shot: Shot, step: Step): Promise<true> {
-    const hold = Math.min(MAX_HOLD_MS, Math.max(DRAG_HOLD_MS, ms ?? 0))
-    await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, DRAG_DWELL_MS)
+  /**
+   * A drag from `from` to `to`, both in the shot's pixels, made as `kind` says (DragKind): a slide pressed briefly, a
+   * thing carried held `ms` before it moves (at least DRAG_HOLD_MS).
+   */
+  private async dragTo(from: { x: number; y: number }, to: { x: number; y: number }, ms: number | undefined, shot: Shot, step: Step, kind: DragKind = "drop", about: string[] = []): Promise<true> {
+    const slide = kind === "slide"
+    const hold = slide ? SLIDE_HOLD_MS : Math.min(MAX_HOLD_MS, Math.max(DRAG_HOLD_MS, ms ?? 0))
+    const dwell = slide ? SLIDE_DWELL_MS : kind === "carry" ? CARRY_DWELL_MS : DRAG_DWELL_MS
+    // A slide to a value the line, the model or the goal names: the screen before it is read meanwhile, to see after
+    // it which number it moved.
+    const target = slide ? slideTarget(...about) : undefined
+    const before = target && this.readText(shot)
+    await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, dwell, slide)
     step.op = "DRAG"
     const [a, b] = [pointOf(from, shot), pointOf(to, shot)]
     step.at = a
     this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
+    this.dragUnread = !(target && before && (await this.slideBack(from, to, target, before, shot, about[0] || about[1] || "")))
     return true
+  }
+
+  /**
+   * A slide to `target` read back once the knob is let go: the number it moved, and when that stopped short of the
+   * target (on our test 13 Pro, a long move of the pointer goes 10 to 15% short), one slide more from where the knob
+   * is now, by what the first move did for what is left (`correction`). Never a second: what is still off after it
+   * is the model's to see on its next look, as is everything when no number moved or none could be read.
+   */
+  private async slideBack(from: { x: number; y: number }, to: { x: number; y: number }, target: SlideTarget, before: Promise<Token[] | undefined>, shot: Shot, what: string): Promise<boolean> {
+    const show = (v: number) => (target.kind === "time" ? `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}` : `${v}%`)
+    const look = async () => {
+      await sleep(SLIDE_READ_MS, this.o.signal)
+      const now = await makeShot(await this.device.frame(this.o.signal))
+      return { now, text: await this.readText(now) }
+    }
+    const [was, { now, text: is }] = await Promise.all([before, look()])
+    if (!was || !is) return false
+    const went = moved(readings(was, target.kind), readings(is, target.kind), target)
+    if (!went) return (this.note(`after the slide to ${show(target.value)}: no number on the screen moved`), false)
+    if (went.to === target.value) return (this.note(`after the slide: ${show(went.to)} read back, as asked`), true)
+    const [sx, sy] = [now.width / shot.width, now.height / shot.height]
+    const more = correction({ x: (to.x - from.x) * sx, y: (to.y - from.y) * sy }, went.from, went.to, target.value)
+    if (!more) return (this.note(`after the slide: ${show(went.to)} read back for ${show(target.value)}, not slid again`), false)
+    // The knob is found by the model where it was let go; not found, it is taken to be where the pointer let go.
+    const knob = (what && (await this.findOn(now, what))) || { x: to.x * sx, y: to.y * sy }
+    const end = { x: Math.min(now.width - 1, Math.max(0, knob.x + more.x)), y: Math.min(now.height - 1, Math.max(0, knob.y + more.y)) }
+    await this.device.drag!(...toDevice(now, knob.x, knob.y), ...toDevice(now, end.x, end.y), SLIDE_HOLD_MS, this.o.signal, SLIDE_DWELL_MS, true)
+    const [a, b] = [pointOf(knob, now), pointOf(end, now)]
+    this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
+    const after = await look()
+    const last = after.text && moved(readings(is, target.kind), readings(after.text, target.kind), target)
+    const value = last ? last.to : went.to
+    this.note(`after the slide: ${show(went.to)} read back for ${show(target.value)}, slid once more: ${last ? show(value) : "no number moved"}`)
+    return value === target.value
   }
 
   /**
@@ -2376,14 +2526,14 @@ class Loop {
    * A long press or a drag (`gestureOf`), its targets found with the model's locate: true once made, undefined when
    * a target is not on the screen (or the phone cannot make it), and the actor's own choice is made instead.
    */
-  private async gesture(g: Gesture, shot: Shot, step: Step): Promise<boolean | undefined> {
+  private async gesture(g: Gesture, shot: Shot, step: Step, kind: DragKind): Promise<boolean | undefined> {
     const from = await this.findOn(shot, `Tap ${g.kind === "press" ? g.target : g.from}`)
     if (!from) return undefined
     if (g.kind === "press") return this.pressAt(from, shot, step)
     if (!this.device.drag) return undefined
     const to = await this.findOn(shot, `Tap ${g.to}`)
     if (!to) return undefined
-    return this.dragTo(from, to, undefined, shot, step)
+    return this.dragTo(from, to, undefined, shot, step, kind)
   }
 
   /** A long press at `at`, in the shot's pixels. */
@@ -2736,7 +2886,8 @@ class Loop {
     if (d.kind === "done") {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
       // the planner not asked (on our test phone, two of every three planner calls were this check).
-      const sure = !this.dueDone && !this.own ? trustedDone(answer, this.goal) : undefined
+      // Not after a drag whose end was not read back: a drag let go short looks much like one let go where asked.
+      const sure = !this.dueDone && !this.own && !this.dragUnread ? trustedDone(answer, this.goal) : undefined
       if (sure) {
         this.note("Manina's model is sure the screen shows the goal reached")
         return this.end("done", sure)

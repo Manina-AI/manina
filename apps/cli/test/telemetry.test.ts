@@ -70,7 +70,7 @@ test("an install reports only its outcome and leaves first use to the first comm
   const s = stats()
   const notices: string[] = []
   const show = (text: string) => notices.push(text)
-  s.notice(show, "4")
+  s.notice(show, "6")
   s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])
@@ -183,4 +183,89 @@ test("the sender posts a batch it has checked, made again from what it checked, 
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(true)
   expect(received).toEqual([`POST /batch/ ${checkBatch(body, { key: "test-key", env: {} })}`])
   expect(received[0]!.slice("POST /batch/ ".length)).toBe(posted(body))
+})
+
+test("separate commands share Bluetooth retries with the server until readiness changes", () => {
+  const server = stats()
+  server.notice(() => {})
+  const missing = { failure_stage: "phones.ready", failure_code: "bluetooth_not_connected" }
+  const attempt = () => {
+    server.track("run_not_started", { via: "run", ...missing })
+    const cli = stats()
+    cli.track("cli_command", { ...command, ok: false, ...missing })
+    cli.flush()
+    return cli.sent().map(e => e.event)
+  }
+  expect(attempt()).toEqual(["cli_command"])
+  server.track("iphone_connected", { link: "mirroring" })
+  expect(attempt()).toEqual([])
+  expect(attempt()).toEqual([])
+  server.track("iphone_connected", { link: "bluetooth" })
+  server.flush()
+  expect(server.sent().filter(e => e.event === "run_not_started")).toHaveLength(1)
+  expect(server.sent().filter(e => e.event === "bluetooth_retries").map(e => e.properties)).toMatchObject([{ commands: 2, starts: 2 }])
+  expect(checkBatch(server.bodies[0]!, { key: "test-key", env: {} })).toBeDefined()
+  expect(attempt()).toEqual(["cli_command"])
+  expect(attempt()).toEqual([])
+  server.setOff(true)
+  server.setOff(false)
+  server.track("phone_used", { via: "phone" })
+  server.flush()
+  expect(server.sent().filter(e => e.event === "bluetooth_retries")).toHaveLength(1)
+  expect(attempt()).toEqual(["cli_command"])
+})
+
+test("screen reads between Bluetooth failures change nothing; a pause of half an hour reports the failure again", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const server = stats({ now: () => now })
+  server.notice(() => {})
+  const tap = { ...command, command: "tap", ok: false, failure_stage: "phones.ready", failure_code: "bluetooth_not_connected" } as const
+  // An agent reading the screen (works without Bluetooth) and tapping (fails), one process per command.
+  const loop = (times: number) => {
+    const events: string[] = []
+    for (let i = 0; i < times; i++) {
+      for (const [event, props] of [["phone_used", { via: "phone", acted: false }], ["cli_command", tap]] as const) {
+        const cli = stats({ now: () => now })
+        cli.track(event, props)
+        cli.flush()
+        events.push(...cli.sent().map((e) => e.event))
+        now += 10_000
+      }
+    }
+    return events.filter((e) => e === "cli_command")
+  }
+  expect(loop(20)).toEqual(["cli_command"])
+  now += 30 * 60_000
+  const cli = stats({ now: () => now })
+  cli.track("cli_command", tap)
+  cli.flush()
+  expect(cli.sent().map((e) => [e.event, e.properties.commands, e.properties.lasted])).toEqual([["bluetooth_retries", 19, "5_15m"], ["cli_command", undefined, undefined]])
+  // A tap that reached the phone is a change: the next failure is said again.
+  expect(loop(3)).toEqual([])
+  const acted = stats({ now: () => now })
+  acted.track("phone_used", { via: "phone", acted: true })
+  acted.flush()
+  expect(acted.sent().filter((e) => e.event === "bluetooth_retries").map((e) => [e.event, e.properties.commands])).toEqual([["bluetooth_retries", 3]])
+  expect(loop(2)).toEqual(["cli_command"])
+})
+
+test("a tap at x, y says whether the help, doctor or the model came before it, until half an hour's pause or stats are turned off", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const signedIn = { signedIn: true, help: false }
+  const tap = { command: "tap", form: "tap_xy" } as const
+  expect(s.recall(tap, { signedIn: false, help: false })).toEqual({ help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "doctor" }, { ...signedIn, credit: "has" })).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  expect(s.recall({ command: "find", form: "find" }, signedIn)).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  // Another process, from the file alone.
+  expect(stats({ now: () => now }).recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: true, model_before: true })
+  now += 31 * 60_000
+  expect(s.recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "login" }, signedIn)).toEqual({ credit: "unknown" })
+  s.setOff(true)
+  expect(s.recall(tap, signedIn)).toEqual({})
+  expect(state().session).toBeUndefined()
 })

@@ -6,11 +6,12 @@ export interface ExecResult {
   stderr: string
 }
 
-export type ExecFn = (command: string[]) => Promise<ExecResult>
+/** `timeoutMs`: the command is killed then, and what it printed so far is returned (with a non-zero exit). */
+export type ExecFn = (command: string[], timeoutMs?: number) => Promise<ExecResult>
 
 /** Default command runner using Bun.spawn. */
-export async function defaultExec(command: string[]): Promise<ExecResult> {
-  const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", windowsHide: true })
+export async function defaultExec(command: string[], timeoutMs?: number): Promise<ExecResult> {
+  const proc = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", windowsHide: true, ...(timeoutMs ? { timeout: timeoutMs } : {}) })
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -118,7 +119,8 @@ export async function tailscaleServeOn(
   exec: ExecFn = defaultExec,
 ): Promise<TailscaleServeResult> {
   const args = [bin, "serve", "--bg", ...(httpsPort === 443 ? [] : [`--https=${httpsPort}`]), `http://127.0.0.1:${localPort}`]
-  const res = await exec(args)
+  // When Serve is not enabled on the tailnet, tailscale prints the link that enables it and waits until it is.
+  const res = await exec(args, 15_000)
   if (res.exitCode === 0) {
     const url = httpsPort === 443 ? `https://${dnsName}` : `https://${dnsName}:${httpsPort}`
     return { ok: true, url }

@@ -2,7 +2,7 @@ import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
-import { hint, parse, UsageError } from "./args.ts"
+import { hint, parse, UsageError, optionsOf } from "./args.ts"
 import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
 import { doctor } from "./doctor.ts"
@@ -66,8 +66,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    it goes on: manina runs, then manina history show latest)
       --steps FILE|-                 your own steps, one action per line (- reads stdin)
                                      focus a field first, then a line like type "hello", type hello or 输入 你好
-      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: the only one connected;
-                                     with several it has to be said)
+      --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: Android, then iPhone,
+                                     then simulator. Name one if the preferred kind has several)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
       --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
@@ -87,23 +87,28 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   skydive check                    whose ChatGPT sign-in a session would use, or how to sign in; starts nothing
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
                                    (Manina's model finds it; signed in to the Manina account)
-  screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
-                                   with where each piece is, for reading the screen (tap with find --tap). No model
+  screen [FILE] [--text [--places]]  the phone's screen now, as a picture for you to look at; --text lists the text on it
+                                   (--places: with where each piece is, for reading; tap with find --tap). No model
                                    sees it, and none decides what the next ones do:
   tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
                                    when find cannot be used
   tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
                                    when signed in, else by the text read on this computer
-  drag X Y TO_X TO_Y [--hold MS] [--slider]
+  drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll]
                                    on iPhone, press at X Y, hold (300 ms), move to TO_X TO_Y and let go: moves a slider or a
-                                   floating button, where swipe moves the content. Drag a system slider with --slider
+                                   floating button. Use --slider for a system slider, --scroll for a picker or scrollable list
+                                   (paced slow drag with brake and release settle, no patch snap-back or retry)
+  storyboard --steps FILE.json [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]
+                                   combine step screenshots into one side-by-side replay image with tap/drag markers (EN & ZH)
+  storyboard IMG1 IMG2 ... [--out OUT.png|.svg]
+                                   the same from pictures alone, in that order (docs/cli.md has the manifest's fields)
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
                                    its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
-                                   (all take --phone; with several phones it has to be said)
+                                   (all take --phone; with several, name one except for tap --text)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
                                    once on the local Wi-Fi and saved by its browser in Files
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
@@ -113,8 +118,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    how where Claude Code and Codex read skills (--to DIR: somewhere else; skill show prints it)
   skill uninstall [claude] [codex]  take out what install wrote (--to DIR as well). A skill of that name Manina did not
                                    write, or one changed since, is left as it is, unless --force
-  mcp                              the same commands as an MCP server on stdin and stdout, for agents that take one
-                                   (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md)
+  mcp [--phone P]                  the same commands as an MCP server on stdin and stdout, for agents that take one
+                                   (Claude Code: claude mcp add manina -- manina mcp; docs/mcp.md). --phone P (or
+                                   MANINA_PHONE=P): this agent drives only P, every call without a phone goes to it
   intents [list]                   your saved intents (your account's when signed in to Manina)
   intents add NAME "GOAL" [--steps FILE] [--every 30m | --daily 08:30 | --weekly mon,wed@09:00] [--off]
   intents add NAME --flow FILE     an intent as steps, kept on this computer (docs/cli.md#intents-as-steps)
@@ -180,7 +186,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -291,11 +297,21 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
       case "skill":
         skillCommand(out, args)
         return 0
+      case "storyboard": {
+        const { storyboard } = await import("./storyboard.ts")
+        await storyboard(out, args)
+        return 0
+      }
       case "mcp": {
-        if (args.length) throw new UsageError("manina mcp   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)")
+        const usage = "manina mcp [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)\n  --phone P (or MANINA_PHONE=P): every call goes to P, and a call naming another phone is refused"
+        const a = parse(args, { phone: "value" }, usage)
+        // One agent, one phone: a session held to it never drifts to another agent's phone.
+        const pinned = a.value("phone") ?? (process.env.MANINA_PHONE?.trim() || undefined)
+        if (a.rest.length || (pinned !== undefined && !/^(iphone(:.+)?|android(:.+)?|simulator(:.+)?)$/.test(pinned))) throw new UsageError(usage)
+        if (pinned && /^iphone:(any|all)$/i.test(pinned)) throw new UsageError(`manina mcp --phone ${pinned}: pin one phone, e.g. iphone:NAME (manina devices lists them): iphone:any and iphone:all choose among iPhones, which a session's taps cannot\n${usage}`)
         // Each tool call is one of the commands here, run as this function runs it, and counted as one.
         const { mcp, counted } = await import("./mcp.ts")
-        await mcp(counted((line, kept) => main(line, connectTo, kept)))
+        await mcp(counted((line, kept) => main(line, connectTo, kept)), pinned)
         return 0
       }
       case "feedback":
@@ -423,12 +439,6 @@ async function ensureServer(connectTo: (way?: Way) => Promise<Connection>): Prom
   const info = await running()
   if (!info) throw coded(new Error("the manina server did not start"), "server_not_started", "server.start")
   return info
-}
-
-/** What comes before any "--": after it everything is typed text, "--json" too. */
-function optionsOf(argv: string[]): string[] {
-  const end = argv.indexOf("--")
-  return end < 0 ? argv : argv.slice(0, end)
 }
 
 /** Whether JSON was asked for, before any "--". */

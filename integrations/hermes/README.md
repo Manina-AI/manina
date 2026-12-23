@@ -61,7 +61,7 @@ MCP tools. With several phones connected, the tools take `phone` (`iphone:NAME`,
 - `push` reads the file the agent names on this computer and copies it onto the phone: over adb on Android; on an
   iPhone this computer serves it once on the local Wi-Fi at an address no one can guess and the phone's browser
   saves it.
-- The plugin starts the server with usage stats and the daily check for a newer release off
+- The plugin starts the server with usage stats and the check for a newer release off
   (`MANINA_TELEMETRY=0`, `MANINA_NO_UPDATE_CHECK=1` in `mcp.json`). A server started this way sends no stats, also
   for commands you type yourself until it restarts. Nothing updates itself: the version is the one pinned in
   `mcp.json`. What the command line sends when you run it yourself: [docs/data.md](../../docs/data.md).
@@ -81,14 +81,14 @@ To approve every action yourself, override the server in `config.yaml` (a same-n
 mcp_servers:
   manina:
     command: npx
-    args: [-y, manina@0.2.39, mcp]
+    args: [-y, manina@0.2.45, mcp]
     env: { MANINA_TELEMETRY: "0", MANINA_NO_UPDATE_CHECK: "1" }
     timeout: 1800
     trust: untrusted   # Hermes asks before each tool call
 ```
 
 The read-only tools (`devices`, `screen`, `wait`, `runs`) are marked `readOnlyHint`. Those that touch a control in an app
-(`tap`, `press`, `drag`, `type`, `find`, `find_tap`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
+(`tap`, `press`, `drag`, `type`, `swipe`, `back`, `push`, `find`, `find_tap`, `run`) and `stop` are marked `destructiveHint`: what they touch can send,
 buy or delete.
 
 ## Development

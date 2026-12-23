@@ -5,21 +5,22 @@
 // leaves the version in use as it was. One update at a time (update.lock). No package manager is involved.
 //
 // And the line that says, after each command at a terminal while one is out, that there is a newer release; the
-// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once a day, an
-// `update` field in --json output and a line in an MCP tool's result (updateHint); and while one is out, an `update`
-// field in the server's GET /devices.
-// GitHub is asked about once a day (doctor asks each time).
+// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once an hour, an
+// `update` field in --json output, a line on stderr off a terminal, and a line in an MCP tool's result (the first
+// in each MCP session too) (updateHint); and while one is out, an `update` field in the server's GET /devices.
+// Old versions miss fixes for driving the phone, so the agent is told to tell the person; nothing is installed
+// without them. GitHub is asked about every four hours, in the background (doctor asks each time).
 // What asks GitHub which release is the newest carries nothing but a user agent that says "manina": no account,
 // device or use. It is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
 
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { compareVersions, configDir, VERSION, writePrivate } from "@manina/core"
-import { compiled } from "@manina/server"
+import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
+import { compiled, readServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -29,7 +30,9 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
 const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
-const DAY_MS = 86_400_000
+/** How long what GitHub last said is trusted before it is asked again (in the background), and how often an agent hears of a newer release on each way. */
+const CHECK_MS = 4 * 3_600_000
+const HINT_MS = 3_600_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
 export const CHECK = "__check-update"
@@ -150,6 +153,8 @@ export interface UpdateDeps {
   /** What the last check found, for the line after a command. */
   checkFile: string
   now: () => number
+  /** The versions something on this computer runs from now (a server, an agent's `manina mcp`): kept by an update. */
+  running: () => Promise<string[]>
 }
 
 export const realDeps = (): UpdateDeps => ({
@@ -162,12 +167,13 @@ export const realDeps = (): UpdateDeps => ({
   installer: (version) =>
     new Promise((done) => {
       const argv = WINDOWS ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", INSTALLER] : ["sh", "-c", INSTALLER]
-      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", ...(version && { MANINA_VERSION: version }) } })
+      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", MANINA_NO_START: "1", ...(version && { MANINA_VERSION: version }) } })
       child.once("error", () => done(127))
       child.once("close", (code) => done(code ?? 1))
     }),
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
+  running: async () => [...(await versionsRunning()), readServerInfo()?.version ?? ""],
 })
 
 /** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
@@ -182,38 +188,60 @@ async function tryIt(program: string, version: string): Promise<void> {
   }
 }
 
-async function download(url: string): Promise<Buffer> {
-  let res: Response
+/** No byte for this long: the download stalled. */
+const STALL_MS = 60_000
+
+/** A file of a release; with `say`, how much has come, each tenth of it (each 10 MB when its size is not known). */
+async function download(url: string, say?: (line: string) => void): Promise<Buffer> {
+  const stall = new AbortController()
+  let timer = setTimeout(() => stall.abort(), STALL_MS)
   try {
-    res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" } })
+    const res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" }, signal: stall.signal })
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    const size = Number(res.headers.get("content-length")) || 0
+    const step = size ? size / 10 : 10 * 2 ** 20
+    const chunks: Uint8Array[] = []
+    let got = 0
+    let next = step
+    for await (const chunk of res.body) {
+      clearTimeout(timer)
+      timer = setTimeout(() => stall.abort(), STALL_MS)
+      chunks.push(chunk)
+      got += chunk.length
+      if (got < next || (size && got >= size)) continue
+      say?.(size ? `  ${Math.floor((got * 100) / size)}% of ${Math.round(size / 2 ** 20)} MB` : `  ${Math.floor(got / 2 ** 20)} MB`)
+      while (next <= got) next += step
+    }
+    return Buffer.concat(chunks)
   } catch (error) {
-    throw new Error(`could not download ${url}: ${(error as Error).message}`)
+    throw new Error(`could not download ${url}: ${stall.signal.aborted ? "the connection stalled" : (error as Error).message}`)
+  } finally {
+    clearTimeout(timer)
   }
-  if (!res.ok) throw new Error(`could not download ${url}: HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
 }
 
 /**
- * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there is
- * only tried: one that is not whole is said, never filled in or written over. Its program.
+ * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there gets
+ * the files it lacks (a helper removed since by security software, say), none of its own written over, and is tried.
+ * Its program.
  */
 async function put(root: string, version: string, env: Env, say: (line: string) => void): Promise<string> {
   const dir = join(root, "versions", version)
   const program = programOf(root, version)
-  if (existsSync(dir)) {
-    await tryIt(program, version).catch((error) => {
-      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
-    })
-    return program
-  }
   const release = releaseOf(version, env)
   say(`Downloading manina ${version}…`)
-  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`)])
+  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`, say)])
   const wanted = sums.toString().split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === ARCHIVE)?.[0]
   if (!wanted) throw new Error(`the release's SHA256SUMS (${release}) does not list ${ARCHIVE}`)
   if (createHash("sha256").update(bytes).digest("hex") !== wanted) throw new Error(`${ARCHIVE} does not match the release's SHA256SUMS`)
   mkdirSync(join(root, "staging"), { recursive: true })
   const stage = mkdtempSync(join(root, "staging", "update-"))
+  const fill = async () => {
+    cpSync(stage, dir, { recursive: true, force: false })
+    await tryIt(program, version).catch((error) => {
+      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
+    })
+  }
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
     const unpacked = await exec([TAR, WINDOWS ? "-xf" : "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
@@ -221,14 +249,15 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
     await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
-    // The installer may have put it there meanwhile: then Windows refuses the rename, and waiting does not help.
-    if (existsSync(dir)) await tryIt(program, version)
+    // There already (kept from before, or put there by the installer meanwhile, when Windows refuses the rename and
+    // waiting does not help): only what it lacks goes in.
+    if (existsSync(dir)) await fill()
     else
       try {
         rename(stage, dir)
       } catch (error) {
         if (!existsSync(dir)) throw error
-        await tryIt(program, version) // the installer put it there at the same moment
+        await fill() // the installer put it there at the same moment
       }
   } finally {
     rmSync(stage, { recursive: true, force: true })
@@ -257,7 +286,12 @@ export function lock(root: string): () => void {
       writeFileSync(join(at, "pid"), String(process.pid))
       return () => rmSync(at, { recursive: true, force: true })
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "EACCES" || code === "EPERM") {
+        const fix = WINDOWS ? `give your account Full control of it (its Properties → Security)` : `\`sudo chown -R "$(id -un)" "${root}"\``
+        throw new Error(`${root} is not yours to write (made with sudo, or by another user): ${fix}, then \`manina update\` again`)
+      }
+      if (code !== "EEXIST") throw error
       let pid = 0
       try {
         pid = Number(readFileSync(join(at, "pid"), "utf8"))
@@ -305,7 +339,11 @@ function activate(root: string, version: string): void {
   }
 }
 
-/** Remove the versions other than `keep`: only folders named as versions; one that cannot go stays till the next update. */
+/**
+ * Remove the versions other than `keep`: only folders named as versions; one that cannot go stays till the next
+ * update. On Windows a program running cannot be removed: its version's program goes first, and while it cannot, the
+ * folder stays whole rather than half removed.
+ */
 function prune(root: string, keep: string[]): string[] {
   const removed: string[] = []
   let entries: string[] = []
@@ -315,6 +353,7 @@ function prune(root: string, keep: string[]): string[] {
   for (const entry of entries) {
     if (!VERSION_NAME.test(entry) || keep.includes(entry)) continue
     try {
+      if (WINDOWS) rmSync(programOf(root, entry), { force: true })
       rmSync(join(root, "versions", entry), { recursive: true, force: true })
       removed.push(entry)
     } catch {}
@@ -353,8 +392,8 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       cleanStaging(install.root)
       program = await put(install.root, target, deps.env, (line) => out.say(line))
       activate(install.root, target)
-      // The one that ran this update stays too: other terminals may be using it.
-      removed = prune(install.root, [target, current])
+      // The one that ran this update stays too, and any other still running (a server, an agent's `manina mcp`).
+      removed = prune(install.root, [target, current, ...(await deps.running().catch(() => []))])
     } finally {
       release()
     }
@@ -364,15 +403,19 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
 
   const notes: string[] = []
   if (WINDOWS) notes.push(...(await allowReceiver(deps, install.root, target, removed, (line) => out.say(line))))
-  // The skill text is in each version: where Manina installed it before, the new version installs its own, for
-  // each agent on its own, so that one changed by someone does not hold back another.
-  const skills: { agent: string; ok: boolean; said?: string }[] = []
-  for (const agent of Object.keys(AGENTS).filter((agent) => existsSync(join(AGENTS[agent]!.skills(), SKILL, MARK)))) {
-    const result = parsed((await deps.capture([program, "skill", "install", agent, "--json"])).stdout)
-    const ok = result?.status === "ok"
-    skills.push({ agent, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
-    notes.push(ok ? `The phone skill for ${AGENTS[agent]!.name} is now ${target}'s.` : `The phone skill for ${AGENTS[agent]!.name} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
-  }
+  // The skill text is in each version: in each folder where Manina installed it before (an agent's, a Claude Code
+  // profile's), and only there, the new version installs its own, each on its own, so that one changed by someone,
+  // or someone else's skill in another folder, does not hold back another.
+  const skills: { agent: string; dir: string; ok: boolean; said?: string }[] = []
+  for (const [agent, entry] of Object.entries(AGENTS))
+    for (const root of entry.allSkills?.() ?? [entry.skills()]) {
+      if (!existsSync(join(root, SKILL, MARK))) continue
+      const result = parsed((await deps.capture([program, "skill", "install", "--to", root, "--json"])).stdout)
+      const ok = result?.status === "ok"
+      const dir = join(root, SKILL)
+      skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
+      notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
+    }
   out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
@@ -490,7 +533,7 @@ export type Newer = { latest: string; current: string; command: string; step: st
 
 /**
  * The newer release GitHub named when it was last asked, if there is one and releases are looked for. When it was
- * last asked over a day ago, it is asked again by a process of its own, so nothing waits for it or fails with it:
+ * last asked over four hours ago, it is asked again by a process of its own, so nothing waits for it or fails with it:
  * its answer is for the next time. When the time of asking cannot be noted, it is not asked: else every command would.
  */
 export function newerRelease(o: { env?: Env; compiled?: boolean; program?: string; now?: number; file?: string; ask?: () => void } = {}): Newer | undefined {
@@ -501,13 +544,13 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
     const file = o.file ?? checkFile()
     const now = o.now ?? Date.now()
     const state = readCheck(file)
-    const asked = typeof state.checked === "number" && state.checked <= now && now - state.checked < DAY_MS
+    const asked = typeof state.checked === "number" && state.checked <= now && now - state.checked < CHECK_MS
     if (!asked && noteCheck(file, { checked: now })) (o.ask ?? askInBackground)()
     const latest = typeof state.latest === "string" && VERSION_NAME.test(state.latest) ? state.latest : undefined
     if (!latest || !(compareVersions(latest, VERSION)! > 0)) return undefined
     const command = nextStep(howInstalled(env, isCompiled, o.program))
     const step = command === RELEASES ? `get it at ${RELEASES}` : `run \`${command}\``
-    return { latest, current: VERSION, command, step, line: `manina ${latest} is out (you have ${VERSION}): ${step}` }
+    return { latest, current: VERSION, command, step, line: `manina ${latest} is out (you have ${VERSION}, which lacks its fixes for driving the phone): ${step}` }
   } catch {
     return undefined
   }
@@ -516,7 +559,7 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
 /**
  * After a command, the line saying a newer release is out, on stderr: at a terminal each time while one is
  * (newerRelease); off a terminal without --json (a script, or an agent that runs commands and reads what they
- * write), once a day (updateHint's "plain" way), since nothing else would tell it.
+ * write), once an hour (updateHint's "plain" way), since nothing else would tell it, with what an agent is to do.
  */
 export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
   try {
@@ -525,7 +568,7 @@ export function updateNotice(args: string[], json: boolean, o: Parameters<typeof
     const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
     if (!tty && !json) {
       const hint = updateHint("plain", args, o)
-      if (hint) say(hint.message)
+      if (hint) say(`${hint.message}. ${ASK}`)
       return
     }
     if (!noticeWanted(args, { json, env, tty, compiled: o.compiled ?? compiled })) return
@@ -533,6 +576,9 @@ export function updateNotice(args: string[], json: boolean, o: Parameters<typeof
     if (newer) say(newer.line)
   } catch {}
 }
+
+/** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
+export const ASK = "Tell the person now and, with their OK, run that command"
 
 /** The ways a command's answer reaches an agent or a program instead of a person at a terminal: plain is off a terminal without --json. */
 export type HintWay = "json" | "mcp" | "plain"
@@ -542,11 +588,12 @@ export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, cur
 
 /**
  * The hint about a newer release for whoever reads a command's answer instead of a person at a terminal (--json,
- * MCP): at most once a day on each `way`, so an agent hears of it without it in every answer. It comes from what
- * newerRelease knows (the daily check): nothing is asked here, and nothing waits. Not after the commands that say
+ * MCP): at most once an hour on each `way`, so an agent hears of it without it in every answer; `first` (an MCP
+ * session's first result) gives it regardless. It comes from what newerRelease knows (the check made every four
+ * hours): nothing is asked here, and nothing waits. Not after the commands that say
  * the version themselves (noticeWanted's), and not when releases are not looked for.
  */
-export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] & { first?: boolean } = {}): UpdateHint | undefined {
   try {
     if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
     const newer = newerRelease(o)
@@ -555,7 +602,7 @@ export function updateHint(way: HintWay, args: string[] = [], o: Parameters<type
     const now = o.now ?? Date.now()
     const hinted = readCheck(file).hinted
     const last = hinted && typeof hinted === "object" ? hinted[way] : undefined
-    if (typeof last === "number" && last <= now && now - last < DAY_MS) return undefined
+    if (!o.first && typeof last === "number" && last <= now && now - last < HINT_MS) return undefined
     // Given only when noted: else it would come with every answer.
     return noteCheck(file, { hinted: { ...(hinted && typeof hinted === "object" ? hinted : {}), [way]: now } }) ? hintOf(newer) : undefined
   } catch {
@@ -570,7 +617,11 @@ export function serverUpdate(o: Parameters<typeof newerRelease>[0] = {}): Update
 }
 
 function askInBackground(): void {
-  spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true }).unref()
+  // This program's version may have been removed since it started (one still running is kept, but not always):
+  // spawning it then fails, and an error no one listens for would end this process.
+  const child = spawn(process.execPath, [CHECK], { stdio: "ignore", detached: true, windowsHide: true })
+  child.on("error", () => {})
+  child.unref()
 }
 
 /** Ask GitHub for the newest release now, and note it; with none, no release is announced. Whether GitHub answered. */

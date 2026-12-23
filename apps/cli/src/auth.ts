@@ -1,6 +1,7 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import { credit, emailSignInUrl, type Connection } from "@manina/client"
 import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
+import { creditRead } from "./command-context.ts"
 import { preferEmail } from "./login-route.ts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
@@ -50,6 +51,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     // The Manina account's balance, when it is signed in and reachable.
     const manina = saved.some((p) => p.id === "manina")
     const account = manina ? await api.get<Account>("/account").catch(() => undefined) : undefined
+    creditRead(account)
     const balance = manina ? credit(account) : undefined
     const lines = saved.map((p) => {
       let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
@@ -131,6 +133,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
           if (now.state === "done") {
             if (!manina) break
             const account = await api.get<Account>("/account", AbortSignal.timeout(10_000)).catch(() => undefined)
+            creditRead(account)
             const balance = credit(account)
             out.print({ provider: provider.id, email: now.email, account, creditStatus: balance.status }, `Signed in as ${now.email ?? "your account"} · ${balance.summary}`)
             return

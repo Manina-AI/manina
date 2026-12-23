@@ -80,10 +80,21 @@ export interface Pairing {
 export const THIS_COMPUTER = process.platform === "win32" ? "this PC" : "this Mac"
 
 /**
- * The name an iPhone lists this computer under in Settings > Bluetooth: Manina from a Mac; Windows advertises the
- * PC's own name, which the helper cannot change.
+ * The name the helper advertises: Manina from a Mac (an iPhone still lists the Mac under its computer name:
+ * `listedName`); Windows advertises the PC's own name, which the helper cannot change.
  */
 export const BLUETOOTH_NAME = process.platform === "win32" ? (process.env.COMPUTERNAME || "this PC's name") : "Manina"
+
+let computer: string | undefined
+/** This Mac's computer name (System Settings > General > Sharing), read once; undefined on another system. */
+export function macName(): string | undefined {
+  if (process.platform !== "darwin") return undefined
+  computer ??= Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"], { stderr: "ignore" }).stdout.toString().trim()
+  return computer || undefined
+}
+
+/** The name an iPhone lists this computer under in Settings > Bluetooth, for what Manina says to tap there. */
+export const listedName = () => macName() ?? (process.platform === "darwin" ? "this Mac's computer name" : BLUETOOTH_NAME)
 
 const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos, win32: windows }
 

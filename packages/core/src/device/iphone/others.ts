@@ -121,6 +121,14 @@ export async function maninasNow(self = process.pid): Promise<OtherManina[]> {
   return otherManinas(await read(), self)
 }
 
+/**
+ * The versions (`…/versions/0.2.6/…`) that a process on this computer runs from now, any of Manina's (a server, an
+ * agent's `manina mcp`, a helper): what an update must not remove. Empty when the processes cannot be listed.
+ */
+export async function versionsRunning(): Promise<string[]> {
+  return [...new Set([...(await read()).matchAll(/[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/\s"]*)[\\/]/g)].map((m) => m[1]!))]
+}
+
 /** The one command that stops them. */
 export const stopCommand = (others: OtherManina[]): string =>
   process.platform === "win32" ? `taskkill /F ${others.map((o) => `/PID ${o.pid}`).join(" ")}` : `kill ${others.map((o) => o.pid).join(" ")}`

@@ -11,7 +11,7 @@ import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, NotReadyError, Phones, SeveralError } from "./phones.ts"
 import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
-import { BusyError, calibrated, EndedError, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
+import { BusyError, calibrated, EndedError, phoneSpecsOf, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { NoSkydiveError, Skydives, type SkydiveDeps } from "./skydive.ts"
 import { webFile } from "./web.ts"
@@ -49,7 +49,7 @@ export interface AppOptions extends Partial<RunDeps> {
   readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
   /** What a Skydive session is opened with (tests give their own). */
   skydive?: SkydiveDeps
-  /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
+  /** A newer release than this one, while one is out, for GET /devices (the CLI's check every four hours); none by default. */
   update?: () => UpdateHint | undefined
   /** Called when an intent is saved or deleted (the scheduler reads them again). */
   intentsChanged?: () => void
@@ -230,10 +230,7 @@ export function createApp(options: AppOptions) {
     return !allowed || matchesAllowedPhone(phone, allowed)
   }
   /** Whether the caller may reach the run `live`, by the phone it holds ("iphone" is the first iPhone, "android-SERIAL" android:SERIAL). */
-  const maySeeRun = (c: Ctx, live: { device: string }) => {
-    const specs = live.device === "iphone" ? ["iphone", `iphone:${firstIphone()}`] : [live.device.replace(/^(android|simulator)-/, "$1:")]
-    return specs.some((phone) => maySee(c, phone))
-  }
+  const maySeeRun = (c: Ctx, live: { device: string }) => phoneSpecsOf(live.device).some((phone) => maySee(c, phone))
   /** The run a request names in its path, for a caller that may reach its phone (else 403). */
   const liveRun = (c: Ctx) => {
     const live = runs.get(c.req.param("id")!)
@@ -481,7 +478,7 @@ export function createApp(options: AppOptions) {
       const problems = missing.map(
         (p) => `${p} is not connected to this computer now (not paired, or not mirroring): on the computer, \`manina devices\` says which`,
       )
-      return c.json({ ...list, devices, problems: [...list.problems, ...problems] })
+      return c.json({ ...list, defaultPhone: undefined, devices, problems: [...list.problems, ...problems] })
     }
     return c.json(list)
   })
@@ -784,7 +781,10 @@ export function createApp(options: AppOptions) {
     else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
       const frame = await size()
-      await device.drag(...toFrame(body.x, body.y, ...frame), ...toFrame(body.toX, body.toY, ...frame), body.hold ?? 300, undefined, undefined, body.slider === true)
+      const from = toFrame(body.x, body.y, ...frame)
+      const to = toFrame(body.toX, body.toY, ...frame)
+      if (body.scroll === true && device.stroke) await device.stroke([from, to], body.hold ?? 0, 0, undefined, false, true)
+      else await device.drag(...from, ...to, body.hold ?? 300, undefined, undefined, body.slider === true)
     } else if (body.op === "swipe") await device.swipe(body.direction, ...(await size()))
     else if (body.op === "back") await device.back()
     else if (body.op === "home") await device.home()

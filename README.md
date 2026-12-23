@@ -8,7 +8,7 @@
 
 Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
-**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro)**
+**[Hosted API & pricing → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-top-api)**: send a phone screenshot and a sentence, get where to tap in 100~300 ms. $0.30 per 1,000 calls, $0.10 signup credit if eligible. [Try it in your browser](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@ Control one real phone or many with Manina's own phone-use model — sign in and
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
+[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md) · [Tiếng Việt](README.vi.md)
 
 </div>
 
@@ -137,7 +137,7 @@ Connect your iPhone
 After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring.
 If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
 its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
-pick under Screen Mirroring. A Windows PC asks too: accept the code on the PC. The phone and the computer are on the
+pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the
 same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
 `iPhone ready`, or what it lacks and what to do next.
@@ -158,10 +158,12 @@ manina android connect HOST:PORT
 
 ### iOS Simulator
 
-On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command.
+On a Mac with Xcode, a booted simulator is a phone too: add `--phone simulator` to a command. When it is the only
+phone here, a command or a run without `--phone` goes to it. The Xcode in /Applications is used even when
+`xcode-select` points at the Command Line Tools.
 
 `manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
-Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). Not on a simulator: drag the file onto its window.
+Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). On a simulator, a photo or a video goes into Photos; another file, drag it onto its window.
 
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.
@@ -210,7 +212,14 @@ manina skill install      # for Claude Code and Codex; `manina skill install cla
 
 Then start a new Claude Code or Codex session and ask, “Open Settings on my iPhone and tell me the iOS version.”
 
+Codex runs commands in a sandbox without network, and `manina` talks to its local server: add
+`network_access = true` under `[sandbox_workspace_write]` in `~/.codex/config.toml`, or use the MCP server below.
+
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
+
+After a task of two steps or more, the skill shows one replay picture of the steps side by side, made with
+`manina storyboard` (each step's screenshot, with its tap or drag marked; English or Chinese labels). Say “no
+storyboard” to skip it. For a picker wheel or a list that scrolls inside a page, it drags with `manina drag … --scroll`.
 
 In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
 agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).
@@ -234,11 +243,19 @@ On Claude Code 2.1.275 or later, one line does both: `/plugin install manina --m
 <summary>Or add it as an MCP server (Claude Code, Codex, Cursor and others)</summary>
 
 `manina mcp` gives the same commands as MCP tools, Manina's model first: `run` a task, `find_tap` a thing described
-in words, read the `screen` as text, then type, swipe, back, home, wait, put a file on the phone and list the phones. Use it or the skill, not both.
+in words, read the `screen` as text, then type, swipe, back, home, wait, put a file on the phone and list the phones. Use it or the skill; both together work but say the same twice.
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
-codex mcp add manina -- manina mcp       # Codex
+```
+
+Codex, in `~/.codex/config.toml` (a run takes minutes, and Codex stops waiting for a tool after 60 s by default):
+
+```toml
+[mcp_servers.manina]
+command = "manina"
+args = ["mcp"]
+tool_timeout_sec = 600
 ```
 
 Cursor: [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D), or in `.cursor/mcp.json`; other clients take the same JSON:
@@ -269,6 +286,8 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 
 3. Once the agent confirms it is connected, give it a task (for example: *"Open Messages and tell me the latest 6-digit verification code. Send me a screenshot when done."*). The agent uses **Planner mode (`POST /runs`)** by default so multi-step tasks run locally without per-step network latency, and sends back a final screenshot when finished.
 
+- The agent has to run on a machine in your tailnet (a VPS or a computer with Tailscale): Tailscale Serve is not open to the internet, so an agent in a browser chat, whose requests come from its provider's servers, cannot reach it.
+- Without `--phone`, the agent can do all you can on this computer (settings, signing out, stopping the server); `manina remote setup --phone NAME` limits it to that phone.
 - `manina remote link` mints a fresh temporary link; `manina remote status`, `rotate`, and `off` manage access; `manina remote connect URL TOKEN` points another machine's CLI at this server.
 - **Your data stays on your own tailnet**: `manina remote` does **not** relay traffic, screenshots, or bearer tokens through Manina AI's servers. The temporary `manina.ai/r/<code>` link stores only a short-lived redirect (never your token) and expires automatically; pass `--direct` to skip the redirect altogether ([details](docs/cli.md#remote-access-over-tailscale)).
 

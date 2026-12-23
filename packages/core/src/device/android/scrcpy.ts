@@ -58,19 +58,48 @@ export const message = {
   uhidDestroy: (id: number) => Buffer.concat([be.u8(14), be.u16(id)]),
   /** A package name, or "?" and words of the app's label: the server finds the app itself. */
   startApp: (name: string) => { const n = Buffer.from(name).subarray(0, 255); return Buffer.concat([be.u8(16), be.u8(n.length), n]) },
+  /** Starts the screen's capture and encoding again: a keyframe of the screen as it is now comes next. */
+  resetVideo: () => be.u8(17),
 }
 
-/** One H.264 packet as the server frames it: config (parameter sets), keyframe, payload. */
+/** Messages that change nothing on the phone: a picture from before them still shows the screen as it is. */
+const ONLY_ASKS = new Set([8, 12, 14, 17])
+
+/** One H.264 packet as the server frames it: config (parameter sets), keyframe, payload, and its PTS (µs, the phone's clock). */
 export interface Packet {
   config: boolean
   key: boolean
   data: Uint8Array
+  pts: number
+}
+
+/**
+ * When the stream's pictures were taken, on this computer's clock (Date.now()), from their PTS: a picture still on its
+ * way when an action was sent was taken before it, though it comes after. The phone's clock is put on ours by the
+ * picture that came quickest; an encoder started again (its PTS going back) is put on it anew.
+ */
+export class Taken {
+  private offset = Infinity
+  private last = -Infinity
+  /** When the newest picture was taken; 0 before the first. */
+  newest = 0
+
+  /** A picture with this PTS came in at `now`. */
+  saw(pts: number, now = Date.now()): void {
+    const ms = pts / 1000
+    if (ms < this.last) this.offset = Infinity
+    this.last = ms
+    this.offset = Math.min(this.offset, now - ms)
+    this.newest = ms + this.offset
+  }
 }
 
 /**
  * Reads the video socket: a dummy byte, the device's name (64 bytes), the codec and the size (12), then packets of
  * a 12-byte header (pts and flags, size) and the payload. Exported for tests.
  */
+/** How long a newer picture is waited for before one is asked for (`fresh`): three of the Mi Note's repeated ones. */
+const ASK_MS = 300
 /** How long a screen that changed must send no new picture to be taken as settled early (`settle`), in ms. */
 const EARLY_QUIET_MS = 150
 
@@ -100,7 +129,8 @@ export class VideoReader {
       const size = this.buffer.readUInt32BE(8)
       if (this.buffer.length < 12 + size) return
       const flags = this.buffer.readUInt8(0)
-      this.onPacket({ config: (flags & 0x80) !== 0, key: (flags & 0x40) !== 0, data: new Uint8Array(this.buffer.subarray(12, 12 + size)) })
+      const pts = Number(this.buffer.readBigUInt64BE(0) & 0x3fff_ffff_ffff_ffffn)
+      this.onPacket({ config: (flags & 0x80) !== 0, key: (flags & 0x40) !== 0, data: new Uint8Array(this.buffer.subarray(12, 12 + size)), pts })
       this.buffer = this.buffer.subarray(12 + size)
     }
   }
@@ -167,6 +197,11 @@ export class Scrcpy {
   private closed = false
   private lastBusy = 0
   private lastPacket = 0
+  /** When the pictures were taken; and when something that may change the screen was last sent (Date.now()). */
+  private taken = new Taken()
+  private sentAt = 0
+  /** A keyframe was asked for: it is no change of the screen (`settle`, `changed`). */
+  private resetting = false
   private sequence = 1n
   private acks = new Map<bigint, () => void>()
   private clipboardWaiters: ((text: string) => void)[] = []
@@ -249,8 +284,11 @@ export class Scrcpy {
   private packet(packet: Packet) {
     const now = performance.now()
     this.lastPacket = now
-    if (packet.config || packet.data.length > QUIET_BYTES) this.lastBusy = now
+    const asked = this.resetting && (packet.config || packet.key)
+    if (packet.key) this.resetting = false
+    if (!asked && (packet.config || packet.data.length > QUIET_BYTES)) this.lastBusy = now
     this.decoder.push(packet.data)
+    if (!packet.config) this.taken.saw(packet.pts)
   }
 
   private line(line: string) {
@@ -289,6 +327,7 @@ export class Scrcpy {
   send(bytes: Uint8Array): void {
     if (this.closed) throw new Error("the phone's stream has ended")
     this.control.write(bytes)
+    if (!ONLY_ASKS.has(bytes[0]!)) this.sentAt = Date.now()
   }
 
   /** The latest picture as a JPEG, waiting up to `ms` for the first one. */
@@ -301,6 +340,32 @@ export class Scrcpy {
       if (picture || performance.now() > until) return picture
       await Bun.sleep(30)
     }
+  }
+
+  /**
+   * Whether the latest picture was taken after `since` (Date.now()) and after the last action sent, within `ms`. On
+   * our test Mi Note, a run started 3 s after another was otherwise given the page that one ended on, from before the
+   * Home key, and was taken as done at once. A phone that repeats its picture while the screen stands still (the
+   * Mi Note, 10 a second) sends a newer one by itself; one that sends nothing then is asked for one (`resetVideo`)
+   * after ASK_MS. Asked at once, the Mi Note's encoder stopped altogether a second later in 3 runs of 30.
+   */
+  async fresh(since: number, ms: number, signal?: AbortSignal): Promise<boolean> {
+    const after = Math.max(since, this.sentAt)
+    // Before the first picture: the first comes when the stream has started, after anything asked before.
+    if (this.taken.newest === 0 || this.taken.newest >= after) return true
+    const start = performance.now()
+    let asked = false
+    while (this.taken.newest < after) {
+      signal?.throwIfAborted()
+      const waited = performance.now() - start
+      if (this.closed || waited > ms) return false
+      if (!asked && waited >= ASK_MS) {
+        asked = this.resetting = true
+        this.send(message.resetVideo())
+      }
+      await Bun.sleep(10)
+    }
+    return true
   }
 
   /**

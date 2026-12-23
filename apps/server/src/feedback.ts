@@ -128,9 +128,12 @@ export function phonesSummary(list: DeviceList, phone?: string, o: { problemsNam
   return { phones, problems, iphonesFromHere: Boolean(list.mac), ...(list.mac ? { terminal: list.mac.app, terminalMayClick: list.mac.accessibility, windows: Boolean(list.mac.windows) } : {}) }
 }
 
-/** The run as it is kept, as JSON, without the name the person gave their iPhone; steps are left out from the middle of one too long. */
+/**
+ * The run as it is kept, as JSON, without the name the person gave their iPhone or the text each step typed (the
+ * account's History leaves it out too); steps are left out from the middle of one too long.
+ */
 function details(run: RunResult, phones?: Record<string, unknown>): string {
-  const kept = { ...run, local: undefined, steps: [...run.steps], ...(phones ? { phones } : {}) }
+  const kept = { ...run, local: undefined, steps: run.steps.map((step) => ({ ...step, value: undefined })), ...(phones ? { phones } : {}) }
   let text = JSON.stringify(kept)
   while (text.length > MAX.details && kept.steps.length > 0) {
     kept.steps.splice(Math.floor(kept.steps.length / 2), Math.max(1, Math.ceil(kept.steps.length / 10)))

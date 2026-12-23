@@ -4,7 +4,7 @@ import { networkInterfaces } from "node:os"
 import { basename, resolve } from "node:path"
 import type { Connection } from "@manina/client"
 import type { Acted, Screen } from "@manina/contracts"
-import { adbCommand, adbSaid, coded } from "@manina/core"
+import { adbCommand, adbSaid, addToSimulator, coded } from "@manina/core"
 import { remoteEndpoint } from "@manina/server"
 import { adbRun } from "./android.ts"
 import { parse, UsageError } from "./args.ts"
@@ -13,6 +13,9 @@ import { pushPage } from "./push-page.ts"
 import { phoneUsed } from "./tasks.ts"
 
 export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files, through its browser)"
+
+/** The files `simctl addmedia` puts in a simulator's Photos. */
+const SIMULATOR_MEDIA = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|bmp|mov|mp4|m4v)$/i
 
 /** How long the iPhone gets to fetch the file once its browser is asked for it: 2 minutes, and more for a big file. */
 const fetchSeconds = (bytes: number) => 120 + Math.ceil(bytes / 1_000_000)
@@ -83,14 +86,27 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     const serial = phone.includes(":") ? phone.slice(phone.indexOf(":") + 1) : undefined
     const target = `/sdcard/Download/${name}`
     await adb([...(serial ? ["-s", serial] : []), "push", file, target])
-    // The phone's gallery and file apps see it without a restart.
-    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${target}`]).catch(() => {})
+    // The phone's gallery and file apps see it without a restart. adb hands the words to the phone's shell joined by
+    // spaces, so the address is one quoted word there: a space, a bracket or a `;` in the name stays part of it.
+    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", shellWord(`file://${target}`)]).catch(() => {})
     phoneUsed(true)
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
   }
-  if (!phone.startsWith("iphone")) throw coded(new Error(`push takes an Android phone or an iPhone, not ${phone}: on a Simulator, drag the file onto its window`), "other", "cli")
+  if (phone.startsWith("simulator:") && SIMULATOR_MEDIA.test(name)) {
+    // A photo or a video goes into the simulator's Photos, as dropping it on its window does.
+    await addToSimulator(phone.slice("simulator:".length), file)
+    phoneUsed(true)
+    out.print({ phone, file: name, on: "Photos" }, `ok  ${phone}  ${name} is in Photos`)
+    return
+  }
+  if (!phone.startsWith("iphone")) throw coded(new Error(`push takes an Android phone, an iPhone, or a photo or video for a Simulator, not ${name} on ${phone}: on a Simulator, drag the file onto its window`), "other", "cli")
   await toIphone(api, out, phone, file, name)
+}
+
+/** `text` as one word for a POSIX shell, such as the phone's under `adb shell`: in single quotes, a `'` as `'\''`. */
+export function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`
 }
 
 async function adb(args: string[]): Promise<void> {

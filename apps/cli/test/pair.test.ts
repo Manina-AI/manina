@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
+import { connectSteps } from "@manina/client"
 import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
@@ -229,6 +230,15 @@ test("connected with no picture: what is wrong on this computer comes first, wit
   expect(lines.at(-1)).toContain("Control Centre → Screen Mirroring → “Manina”")
 })
 
+test("connected with no picture on a Mac: a receiver the firewall blocks, a look that heard nothing and a VPN are each said", async () => {
+  const { mirrorDiagnosis } = await import("../src/mirrorcheck.ts")
+  const text = mirrorDiagnosis({ windows: false, receiver: "Manina", unheard: true, app: "Terminal", addresses: [], blockAll: false, firewallOff: false, receiverBlocked: true, vpn: true }, 12).join("\n")
+  expect(text).toContain("✕ The Mac's firewall blocks the receiver")
+  expect(text).toContain("Local Network → turn on Terminal")
+  expect(text).toContain("✕ A VPN is on")
+  expect(text).not.toContain("does not block all incoming connections")
+})
+
 test("state: the window closed while Manina may not use this Mac's Bluetooth: that is said, not the hint to tap the Mac", () => {
   const text = screen(view(phone({ ...waiting, bluetooth: "permission denied", pairingSeconds: 0 })))
   expect(text).toContain("Manina may not use this Mac's Bluetooth, so no iPhone could pair. System Settings → Privacy & Security → Bluetooth → turn on Terminal")
@@ -254,6 +264,13 @@ test("pair --json that ends without a phone is an error with its code and the wo
 test("a PC whose Bluetooth could not advertise is told to turn Bluetooth off and on, not to restart the server again", () => {
   const pc = { app: "Windows Terminal", windows: { name: "TEST-PC" } }
   expect(bluetoothBlocked(view(phone({ paired: false, keyboard: false, bluetooth: "could not advertise: Aborted" }), { mac: pc }))?.said).toBe("This PC's Bluetooth could not show Manina to phones (could not advertise: Aborted), so no iPhone could pair. Settings → Bluetooth & devices → turn Bluetooth off, then on again, then run `manina iphone pair demo` again. If it says this again, restart this PC, then run it again.")
+})
+
+test("a PC whose Bluetooth cannot act as a keyboard ends the pairing at once, with its own code", () => {
+  const pc = { app: "Windows Terminal", windows: { name: "TEST-PC" } }
+  const s = phone({ paired: false, keyboard: false, bluetooth: "this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)" })
+  expect(connectSteps(s, pc)[0]!.mark).toBe("fail")
+  expect(bluetoothBlocked(view(s, { mac: pc }))?.code).toBe("bluetooth_unsupported")
 })
 
 test("an iPhone paired before and not connected, with Bluetooth not allowed: the pairing stops and names the setting", () => {

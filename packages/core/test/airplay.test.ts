@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createCipheriv, createHash, createPublicKey, generateKeyPairSync, diffieHellman, sign, verify } from "node:crypto"
-import { mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync, statSync } from "node:fs"
 import { connect } from "node:net"
 import { networkInterfaces, tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,7 +8,12 @@ import { AirPlay, type AirPlayEvent } from "../src/device/iphone/airplay.ts"
 import { hasNative, iphoneHost, nativePath } from "../src/device/iphone/host.ts"
 
 const program = iphoneHost()?.receiver
-const built = Boolean(program && hasNative(program))
+const found = program && hasNative(program) ? nativePath(program) : undefined
+// A receiver built before its source last changed is the old receiver: its tests wait until it is built again.
+const sources = ["receiver.c", "peer.patch", "CMakeLists.txt"].map((name) => join(import.meta.dir, "../../../native/airplay", name))
+const stale = found !== undefined && sources.some((source) => existsSync(source) && statSync(source).mtimeMs > statSync(found).mtimeMs)
+if (stale) console.warn(`skipping the receiver's tests: ${found} is older than native/airplay; run native/build.sh to test it`)
+const built = found !== undefined && !stale
 
 const raw = (key: import("node:crypto").KeyObject) => key.export({ type: "spki", format: "der" }).subarray(-32)
 const publicKey = (type: "ed25519" | "x25519", bytes: Uint8Array) =>

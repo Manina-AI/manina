@@ -1,11 +1,12 @@
-import { credit, ServerError, turnedAway, usd, type Connection } from "@manina/client"
+import { credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
 import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
-import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, BLUETOOTH_NAME, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
+import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, listedName, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
+import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
@@ -63,7 +64,7 @@ function failureOf(c: Check): FailureCode {
   if (c.name === "phone" && / is offline$/.test(c.saw)) return "offline"
   if (c.name === "phone") return c.saw.startsWith("several") ? "several_phones" : c.saw.startsWith("could not list") ? "server_refused" : "no_phone"
   if (c.name === "iphone") return c.saw.startsWith("not paired") ? "not_paired" : c.saw.startsWith("paired, not connected") ? "bluetooth_not_connected" : "phone_error"
-  if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : "bluetooth_not_connected"
+  if (c.name === "bluetooth") return c.saw === HELPER_OUTDATED_SAW ? "helper_missing" : process.platform === "win32" && noKeyboardRadio(c.saw) ? "bluetooth_unsupported" : "bluetooth_not_connected"
   if (c.name === "pointer" && c.saw.includes(UNMEASURED)) return "uncalibrated"
   if (c.name === "mirroring") return c.saw.startsWith("the picture on") ? "other_device" : "not_mirroring"
   if (c.name === "account") return c.code ?? "account_unavailable"
@@ -206,7 +207,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     checks.push(
       chosen.startsWith("android") && adbMissing
         ? NO_ADB
-        : { name: "phone", ok: false, saw: `${chosen} was not found`, next: chosen.startsWith("android") ? ANDROID_STEPS : "check the phone name and connection with `manina devices`" },
+        : { name: "phone", ok: false, saw: `${chosen} was not found`, next: chosen.startsWith("android") ? ANDROID_STEPS : chosen.startsWith("simulator") ? simulatorStep(list.problems) : "check the phone name and connection with `manina devices`" },
     )
   } else if (devices.length === 0) {
     // Where no iPhone can be driven, an Android phone is the only way: its steps, from adb on.
@@ -320,6 +321,11 @@ export function adbProblem(problems: string[]): Check | undefined {
 }
 
 /** An Android phone adb lists, not ready: what it lacks and what gives it. */
+/** A simulator asked for and not listed: why simctl did not run, when the server said so; else boot one. */
+function simulatorStep(problems: string[]): string {
+  return problems.find((p) => p.startsWith("simulator: "))?.slice("simulator: ".length) ?? "boot one in Xcode or with `xcrun simctl boot NAME`, then see `manina devices`"
+}
+
 function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
   if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }
@@ -360,6 +366,13 @@ export function localAddresses(nets: ReturnType<typeof networkInterfaces> = netw
 }
 
 /**
+ * Said with the step to pair: an iPhone that paired this computer before can keep it under AssistiveTouch's
+ * Bluetooth Devices, and then leaves it out of Settings → Bluetooth even after it was forgotten there (reproduced on
+ * our test iPhone with a Windows PC: it appeared at once once forgotten there).
+ */
+const NOT_LISTED = "; not listed there: forget it first under Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices"
+
+/**
  * The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. `lan`:
  * this computer's addresses on a local network, when the server runs here (undefined when not known).
  */
@@ -367,14 +380,14 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
     // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${BLUETOOTH_NAME} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.keyboard) {
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
@@ -429,6 +442,7 @@ async function accountCheck(api: Connection): Promise<Check> {
 
   try {
     const account = await api.get<Account>("/account")
+    creditRead(account)
     const { text, status, price } = credit(account)
     const saw = `signed in to Manina, ${text}`
     if (account.renewal) return { name: "account", ok: false, saw: `${saw}, but ${account.renewal}`, next: "then run `manina doctor` again" }

@@ -9,7 +9,7 @@ import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
 import { UpdateLine } from "../src/tui/index.ts"
-import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, update, updateHint, updateNotice, type UpdateDeps } from "../src/update.ts"
+import { compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, ASK, update, updateHint, updateNotice, type UpdateDeps } from "../src/update.ts"
 import { callTool, counted, mcpHint } from "../src/mcp.ts"
 import { hintWith } from "../src/output.ts"
 import { withUpdate } from "@manina/server"
@@ -62,7 +62,7 @@ function managed(o: { marker?: string } = {}) {
 }
 
 /** The made-up world for `update`: the install, GitHub and the agents' skills; what each was asked. */
-function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object; installer?: number } = {}) {
+function fake(o: { latest?: string | Error; marker?: string; env?: Record<string, string>; skill?: (agent: string) => object; installer?: number; running?: string[] } = {}) {
   const install = managed({ marker: o.marker })
   // The agents' skills are looked for here, never in this computer's own.
   process.env.CLAUDE_CONFIG_DIR = join(install.dir, "claude")
@@ -82,6 +82,7 @@ function fake(o: { latest?: string | Error; marker?: string; env?: Record<string
     installer: async (version) => (did.installed.push(version ?? ""), o.installer ?? 0),
     checkFile: join(install.dir, "update-check.json"),
     now: () => 0,
+    running: async () => o.running ?? [],
   }
   return { ...install, deps, did }
 }
@@ -117,6 +118,14 @@ test("an update fetches the newest release, tries it in staging, moves it in, an
   expect(existsSync(join(root, "update.lock"))).toBe(false)
   // Already the newest: nothing to do.
   expect(await updated({ ...deps, latest: async () => VERSION })).toMatchObject({ code: 0, data: { updated: false } })
+})
+
+test("an update removes the old versions but keeps one still running (a server, an agent's manina mcp)", async () => {
+  const { root, deps } = fake({ running: ["0.0.2"] })
+  for (const old of [OLDER, "0.0.2"]) mkdirSync(join(root, "versions", old, NAME), { recursive: true })
+  const said = await updated(deps)
+  expect(said.data.removed).toEqual([OLDER])
+  expect(versions(root)).toEqual(["0.0.2", VERSION, NEWER].sort())
 })
 
 test("a failed download or a bad checksum leaves the version in use and current-version as they were, and says the real error", async () => {
@@ -183,7 +192,7 @@ test("a manina unpacked by hand: --install runs the official installer once, for
   expect(own.did.installed).toEqual([])
 })
 
-test("while a newer release is known, every command at a terminal says so; GitHub is asked at most once a day", () => {
+test("while a newer release is known, every command at a terminal says so; GitHub is asked at most every four hours", () => {
   const { root, exe, dir } = managed()
   const file = join(dir, "update-check.json")
   const env = { MANINA_MANAGED_INSTALL_ROOT: root }
@@ -196,21 +205,21 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   for (const now of [1000, 2000, 3000]) after(["tap", "1", "2"], { now })
   expect(asked).toBe(1)
-  expect(said).toEqual(Array(3).fill(`manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``))
-  // A day on, GitHub is asked again in the background, and the line still comes now.
-  after(["devices"], { now: 1000 + 86_400_000 })
+  expect(said).toEqual(Array(3).fill(`manina ${NEWER} is out (you have ${VERSION}, which lacks its fixes for driving the phone): run \`manina update\``))
+  // Four hours on, GitHub is asked again in the background, and the line still comes now.
+  after(["devices"], { now: 1000 + 4 * 3_600_000 })
   expect([asked, said.length]).toEqual([2, 4])
   // Not with --json, off a terminal, in CI, when turned off, from source, or after `manina update` and `doctor` (it has its own check).
   for (const o of [{ json: true }, { env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) after(["devices"], o)
   after(["update"])
   after(["doctor"])
   expect(said).toHaveLength(4)
-  // Off a terminal (a script, an agent's shell): once a day.
+  // Off a terminal (a script, an agent's shell): once an hour, with what the agent is to do.
   for (const now of [5000, 6000]) after(["screen", "--text"], { tty: false, now })
   expect(said).toHaveLength(5)
-  after(["screen", "--text"], { tty: false, now: 5000 + 86_400_000 })
+  after(["screen", "--text"], { tty: false, now: 5000 + 3_600_000 })
   expect(said).toHaveLength(6)
-  expect(said[5]).toBe(said[0])
+  expect(said[5]).toBe(`${said[0]}. ${ASK}`)
   // This version or older is nothing to say; an npm install is told its own command.
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: VERSION }))
   after(["devices"])
@@ -219,25 +228,29 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
 })
 
-test("an agent hears of a newer release once a day on each way (--json, MCP), and GET /devices says it while it is out, from the daily check only", async () => {
+test("an agent hears of a newer release once an hour on each way (--json, MCP) and at each MCP session's first result, and GET /devices says it while it is out, from the cached check only", async () => {
   const { root, exe, dir } = managed()
   const file = join(dir, "update-check.json")
   const env = { MANINA_MANAGED_INSTALL_ROOT: root }
   let asked = 0
   const o = (now = 1000, more: { env?: Record<string, string>; compiled?: boolean } = {}) => ({ env: more.env ?? env, compiled: more.compiled ?? true, program: exe, file, now, ask: () => void asked++ })
-  const hint = { latest: NEWER, current: VERSION, command: "manina update", message: `manina ${NEWER} is out (you have ${VERSION}): run \`manina update\`` }
+  const hint = { latest: NEWER, current: VERSION, command: "manina update", message: `manina ${NEWER} is out (you have ${VERSION}, which lacks its fixes for driving the phone): run \`manina update\`` }
   // Nothing known yet: no hint, and the check is left to its own process.
   expect(updateHint("json", ["devices"], o())).toBeUndefined()
   expect(asked).toBe(1)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
-  // Once a day on each way, the same release.
+  // Once an hour on each way, the same release; an MCP session's first result has it whenever the last was.
   expect(updateHint("json", ["devices"], o(2000))).toEqual(hint)
   expect(updateHint("json", ["tap", "1", "2"], o(3000))).toBeUndefined()
-  expect(mcpHint(o(3000))).toBe(`${hint.message}. Nothing has to wait for it: tell the person when it suits.`)
+  const line = `${hint.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`
+  expect(mcpHint(o(3000))).toBe(line)
   expect(mcpHint(o(4000))).toBeUndefined()
+  expect(mcpHint({ ...o(5000), first: true })).toBe(line)
   expect(asked).toBe(1)
-  // A day on, it comes again, and the day's check is made in its own process as for any command.
-  expect(updateHint("json", ["devices"], o(2000 + 86_400_000))).toEqual(hint)
+  // An hour on, it comes again, from what is known; four hours on, GitHub is asked again in its own process.
+  expect(updateHint("json", ["devices"], o(2000 + 3_600_000))).toEqual(hint)
+  expect(asked).toBe(1)
+  expect(updateHint("json", ["devices"], o(2000 + 4 * 3_600_000))).toEqual(hint)
   expect(asked).toBe(2)
   // Not after the commands that say the version themselves, and not when release checks are off.
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))

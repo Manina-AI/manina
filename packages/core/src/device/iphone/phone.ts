@@ -13,7 +13,8 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { BLUETOOTH_NAME, iphoneHost, nativePath, THIS_COMPUTER } from "./host.ts"
+import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
@@ -66,6 +67,8 @@ interface Saved {
   approximate?: boolean
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
   ways?: { home?: HomeWay; back?: BackWay }
+  /** Where Screen Mirroring and this phone's receiver are in Control Centre, read while it mirrored (`learnWayBack`). */
+  wayBack?: WayBack
 }
 
 /**
@@ -300,9 +303,10 @@ function pointerHidden(name: string, moving: boolean, still = false): string {
  */
 const STILL = 0.003
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
-export const OTHER_DEVICE =
+/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it (a Mac by its own name). */
+export const otherDevice = () =>
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
-  `run \`manina iphone pair\` and pair the mirroring iPhone with ${BLUETOOTH_NAME} under Settings > Bluetooth`
+  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName()} under Settings > Bluetooth`
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
@@ -535,6 +539,7 @@ export class IPhone implements Device {
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
   lastInput?: number
   private mirroring = false
+  private lastVideoAt = 0
   private model = ""
   private pairingUntil = 0
   /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
@@ -676,8 +681,47 @@ export class IPhone implements Device {
    * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
    */
   private startAir(): AirPlay {
-    const identity = this.saved.identity
-    const options = { ...this.airOptions!, name: this.receiver, identity }
+    this.airStartedAt = Date.now()
+    // The end of a receiver that is no longer this phone's (stopped, or replaced since) is not this one's to mend.
+    const onEvent = (event: AirPlayEvent) => {
+      if (this.air === air) this.heard(event)
+    }
+    const air = this.newAir({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity, onEvent })
+    return air
+  }
+
+  /** When the receiver running now was started, and how often in a row one ended soon after it started. */
+  private airStartedAt = 0
+  private airRestarts = 0
+  private airTimer?: ReturnType<typeof setTimeout>
+  /** The phone was stopped with the server: a receiver that ends then is not started again. */
+  private airStopped = false
+
+  /**
+   * The receiver ended by itself (it crashed, or was killed): started again, else the phone could never mirror here
+   * until the server started again. 1 s after, twice as long each time it ends within a minute of starting, 30 s at most.
+   */
+  private airEnded() {
+    if (this.airStopped || !this.airOptions || this.air === AIR_OFF) return
+    if (Date.now() - this.airStartedAt > 60_000) this.airRestarts = 0
+    const wait = Math.min(30_000, 1000 * 2 ** this.airRestarts++)
+    logLine(`iphone:${this.saved.name}: the receiver ended; started again in ${wait / 1000} s`)
+    clearTimeout(this.airTimer)
+    const ended = this.air
+    this.airTimer = setTimeout(() => {
+      if (this.airStopped || this.air !== ended) return
+      try {
+        this.air = this.startAir()
+      } catch {
+        this.airEnded()
+      }
+    }, wait)
+    this.airTimer.unref?.()
+  }
+
+  /** A receiver started with `options`, or the one the server before this one kept, taken over. */
+  private newAir(options: AirPlayOptions): AirPlay {
+    const identity = options.identity
     // One the server before this one kept running for this one (`stop(true)`): taken over, so the phone mirrors on.
     const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
@@ -1027,7 +1071,7 @@ export class IPhone implements Device {
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
     // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
     this.radio.unpair(devices, "forget")
-    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
+    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()
       for (const device of devices) stored.former[device] = this.saved.name
@@ -1045,6 +1089,8 @@ export class IPhone implements Device {
    * running for the next server to take over (`startAir`), and the mirroring goes on.
    */
   async stop(keep = false): Promise<void> {
+    this.airStopped = true
+    clearTimeout(this.airTimer)
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
@@ -1088,6 +1134,162 @@ export class IPhone implements Device {
     return next
   }
 
+  /** When an AirPlay sender last reached the receiver (ms since the epoch). */
+  private heardAt = 0
+  /** The mirroring session the way back was last read in, or tried (`learnWayBack`): once a session. */
+  private wayBackTried = -1
+
+  /**
+   * The hands `mirrorBack` uses: input, and an aim made from the pointer's corner with its travel alone, as `steer`
+   * makes its first move, with nothing looked at (there is no picture).
+   */
+  private hands(): Hands {
+    return {
+      input: (line) => this.input(line),
+      aim: async (x, y) => {
+        const [x0, width, height] = this.travel()
+        await this.input("home")
+        await Bun.sleep(150)
+        await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+        await Bun.sleep(150)
+      },
+      mirroring: () => this.mirroring,
+      contactedSince: (since) => this.heardAt >= since,
+      receivers: () => receiversNow(() => browseAirPlay(1500, this.lanAddress)),
+      sleep: (ms) => Bun.sleep(ms),
+      now: () => Date.now(),
+    }
+  }
+
+  /** Wi-Fi can be gone for a minute before the receiver notices its socket has died. */
+  pictureIdle(): boolean {
+    return this.mirroring && this.lastVideoAt > 0 && Date.now() - this.lastVideoAt > 8000 && this.measurable()
+  }
+
+  /** A still page can be quiet, too. Moving the pointer should bring a fresh frame without changing pages. */
+  private async checkPicture(): Promise<void> {
+    const at = this.lastVideoAt
+    await this.input("home")
+    await this.input("move 35 35 10")
+    for (let i = 0; i < 20 && this.mirroring && at === this.lastVideoAt; i++) await Bun.sleep(100)
+    if (!this.mirroring || at !== this.lastVideoAt) return
+    logLine(`iphone:${this.saved.name}: no video after moving the pointer, restarting the receiver`)
+    const air = this.air
+    this.air = AIR_OFF
+    this.mirroring = false
+    this.sender = undefined
+    this.session++
+    this.video.reset()
+    await air.stop()
+    if (!this.airStopped && this.air === AIR_OFF && this.saved.owner) {
+      this.air = this.startAir()
+      await Bun.sleep(1500)
+    }
+  }
+
+  /**
+   * Choose this phone's receiver again on the phone, where mirroring stopped and Bluetooth is connected (`mirrorBack`).
+   * Mirroring again, what Control Centre left open is closed. Whoever calls this holds the phone.
+   */
+  async mirrorBack(): Promise<Remirrored> {
+    if (this.pictureIdle()) await this.checkPicture()
+    if (this.mirroring) return { ok: true, ms: 0 }
+    const hands = this.hands()
+    const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
+    if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
+    const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
+    const done = await mirrorBack(way, this.saved.identity, hands)
+    // The list stays open over the screen once mirroring started: closed, looking at the picture now.
+    if (done.ok && done.ms) await this.closeList().catch(() => {})
+    return done
+  }
+
+  /** An optional, local WebDriverAgent screenshot on a wired test phone. No input goes through it. */
+  private async aimReceiver(name: string, port: string, hands: Hands): Promise<boolean> {
+    if (!/^\d{1,5}$/.test(port)) return false
+    const look = async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/screenshot`, { signal: AbortSignal.timeout(3000), redirect: "error" })
+      const { value } = await response.json() as { value: string }
+      const frame = Buffer.from(value, "base64")
+      return { gray: await this.gray(frame), row: rowOf(await this.textOn(frame), name) }
+    }
+    return aimAtReceiver(hands, look)
+  }
+
+  /**
+   * The way back kept may no longer be right (the list changed, or its taps chose nothing): it is still tried, and
+   * read again the next time the phone mirrors.
+   */
+  doubtWayBack(): void {
+    this.wayBackDoubted = true
+  }
+
+  private wayBackDoubted = false
+
+  /**
+   * Whether the way back is still to be read: none kept or doubted, mirroring with the pointer checked and its travel
+   * not the default, once a session.
+   */
+  wayBackDue(): boolean {
+    return (!this.saved.wayBack || this.wayBackDoubted) && !this.pairingUntil && this.measurable() &&
+      this.lastVideoAt > 0 && !this.pictureIdle() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
+  }
+
+  /**
+   * Read where Screen Mirroring and this phone's receiver are, while it mirrors: Control Centre opened as `mirrorBack`
+   * opens it, Screen Mirroring found by its icon or label, tapped, and the receiver's row read
+   * in its list. Remember whether it was the only receiver. Its own row is never tapped here (that
+   * would stop the mirroring), and what was opened is closed. Once a mirroring session, whatever it found.
+   */
+  async learnWayBack(signal?: AbortSignal): Promise<boolean> {
+    this.wayBackTried = this.session
+    const session = this.session
+    const before = await this.look()
+    const hands = this.hands()
+    try {
+      await openControlCentre(hands)
+      this.checkSession(session, signal)
+      const opened = await this.frame()
+      const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened, signal))
+      if (!tile) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: Screen Mirroring not found in Control Centre`), false
+      this.checkSession(session, signal)
+      await hands.aim(...tile)
+      this.checkSession(session, signal)
+      await this.input("click")
+      await Bun.sleep(1500)
+      this.checkSession(session, signal)
+      const labels = await this.textOn(await this.frame(), signal)
+      const row = rowOf(labels, this.listed)
+      if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
+      const receivers = await hands.receivers()
+      const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
+      const alone = !another && receivers.length === 1 && receivers[0]!.deviceId?.toLowerCase() === this.saved.identity.toLowerCase()
+      this.checkSession(session, signal)
+      this.save({ wayBack: { tile, row, alone } })
+      this.wayBackDoubted = false
+      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${receivers.length} listed`)
+      return true
+    } finally {
+      if (this.session === session) await this.closeOver(before.thumb).catch(() => {})
+    }
+  }
+
+  /** Control Centre closed over what was on the screen (`before`): Menu, twice at most, while the screen still differs. */
+  private async closeOver(before: Gray): Promise<void> {
+    for (let i = 0; i < 2; i++) {
+      await Bun.sleep(400)
+      if (changedShare(before, await this.gray(await this.frame(), true)) < 0.15) return
+      await this.input("consumer 64")
+    }
+    await Bun.sleep(500)
+  }
+
+  /** The Screen Mirroring list closed once mirroring started: Menu once, when the list is still read on the screen. */
+  private async closeList(): Promise<void> {
+    await Bun.sleep(800)
+    if (rowOf(await this.textOn(await this.frame()), this.listed)) await this.input("consumer 64")
+  }
+
   /** Keyboard and pointer commands sent since the phone was started, pointer moves aside (they change no page). */
   private sent = 0
   /** `sent` when `home` last ended on the Home Screen: nothing sent since, the phone is still there. */
@@ -1095,6 +1297,7 @@ export class IPhone implements Device {
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
+    if (event.type === "connected" || event.type === "owner" || event.type === "sender") this.heardAt = Date.now()
     if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
@@ -1126,17 +1329,23 @@ export class IPhone implements Device {
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
       this.mirroring = event.on
+      this.lastVideoAt = Date.now()
       this.session++
       this.video.reset()
       if (!event.on) {
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
-    } else if (event.type === "video") this.video.push(event.data)
-    else if (event.type === "exit") {
+    } else if (event.type === "video") {
+      this.lastVideoAt = Date.now()
+      this.video.push(event.data)
+    } else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
+      this.session++
+      this.sender = undefined
       this.video.reset()
+      this.airEnded()
     }
   }
 
@@ -1679,8 +1888,12 @@ export class IPhone implements Device {
    * Nothing is measured here: a command that only looks (`screen`, `wait`) is as quick as before. The pointer's
    * travel is measured, when due, before the first move that aims with it (`point`).
    */
-  verify(timed = false): Promise<boolean> {
-    return this.confirmed(timed)
+  async verify(timed = false): Promise<boolean> {
+    const ok = await this.confirmed(timed)
+    // The first command of a mirroring session that may use the phone, held for it: the way back to mirroring is read
+    // now when it is due (once per phone, a few seconds), so that a later drop of the mirroring is mended without the person.
+    if (ok && !timed && this.wayBackDue()) await this.learnWayBack().catch((error) => logLine(`iphone:${this.saved.name}: way back to mirroring not learned: ${(error as Error).message}`))
+    return ok
   }
 
   /**
@@ -1753,7 +1966,7 @@ export class IPhone implements Device {
         this.checkNote = ""
         this.tried = undefined
         // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
-        if (device === this.saved.pending) this.save({ owner: device, pending: undefined })
+        if (device === this.saved.pending) this.save({ owner: device, pending: undefined, wayBack: undefined })
         // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
         if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
           this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
@@ -1945,7 +2158,7 @@ export class IPhone implements Device {
    * how far off the first round aimed with the travel that was in use), or an InputError saying why nothing was saved.
    */
   async remeasure(): Promise<{ travel: Travel; seconds: number; before: { travel: Travel; off: number[] }; off: number[] }> {
-    if (!(await this.confirmed())) throw coded(new InputError(OTHER_DEVICE), "other_device", "phones.ready")
+    if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
     const { home: _, ...measured } = await this.calibrated({ still: true, when: "command" })
     return measured
   }
@@ -2336,7 +2549,7 @@ export class IPhone implements Device {
     const end = path.at(-1)!
     const dy = Math.abs(end[1] - start[1])
     const scroll = settle && dy > Math.abs(end[0] - start[0])
-    if (scroll) duration = Math.max(duration, 200 + (1750 * dy) / height)
+    if (scroll) duration = Math.max(duration, 120 + (900 * dy) / height)
     const nodes = path.map(([x, y]) => [Math.round(((x - start[0]) * across) / width), Math.round(((y - start[1]) * down) / height)] as const)
     let length = 0
     for (let i = 1; i < nodes.length; i++) length += Math.hypot(nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1])
@@ -2366,7 +2579,7 @@ export class IPhone implements Device {
         }
         gone += dist
       }
-      if (scroll) await Bun.sleep(180)
+      if (scroll) await Bun.sleep(100)
       else if (carry) await Bun.sleep(90)
     } finally {
       await this.input("release")
@@ -3492,7 +3705,7 @@ export class IPhone implements Device {
     // The Chinese read, and its pinyin left as letters, where they are: a run whose candidate was not taken shows here.
     const keyedAs = pieces.filter(([kind]) => kind === "han").map(([, piece]) => letters(piece))
     const ours = (t: Token) => /[㐀-䶿一-鿿]/.test(t.text) || keyedAs.some((keys) => t.text.toLowerCase().replace(/\s+/g, "").includes(keys))
-    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.join(", ")}` : ""}`)
+    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.map(logged).join(", ")}` : ""}`)
     // The Space that took the last candidate was once lost (on our test iPhone 15): its letters still composing, it is
     // pressed again.
     const composed = (tokens: Token[]) => tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
@@ -3539,7 +3752,7 @@ export class IPhone implements Device {
     }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
     if (!held) {
-      logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
+      logLine(`typing: ${[...text].length} characters not read in order on one line${reads === undefined ? "" : `; the field reads ${[...reads].length}`}`)
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     }
     if (held === "near" && !unsure.size) unsure.add(text)
@@ -3735,6 +3948,9 @@ const MISREAD: Record<string, string> = { 王: "亡" }
  * yue): typing said it was not confirmed, or failed, and the text was typed twice.
  */
 const SEEN_AS: Record<string, string> = { 玥: "明圳" }
+/** A part of typed text as server.log has it: its Chinese as it is, any other only by its length. */
+const logged = (piece: string) => (/[㐀-䶿一-鿿]/.test(piece) ? piece : `${[...piece].length} letters`)
+
 /** `text` as it may be read back, each character of SEEN_AS as itself or as what it is read as. */
 function readAs(text: string): RegExp {
   return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${[...SEEN_AS[c]!].map(escape).join("")}]` : escape(c))).join(""), "u")

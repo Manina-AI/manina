@@ -16,7 +16,7 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
-    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks and device checks, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
+    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.
@@ -43,7 +43,7 @@
         try {
             $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
             if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
-            $env:MANINA_INSTALL_NOTICE = '4'
+            $env:MANINA_INSTALL_NOTICE = '6'
             & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
         } catch {} # An install must work even when stats do not.
         finally { $env:MANINA_INSTALL_NOTICE = $previousNotice }
@@ -85,6 +85,13 @@
             New-Item -ItemType Directory "$stage\version" | Out-Null
             Move-Item "$stage\$name" "$stage\version"
             Move-Item "$stage\version" $target
+        } else {
+            # Installed again: the files it lacks (a helper removed by security software, say) are put back, none of its own written over.
+            $from = (Get-Item "$stage\$name").FullName
+            Get-ChildItem -Recurse -File $from | ForEach-Object {
+                $to = Join-Path "$target\$name" $_.FullName.Substring($from.Length)
+                if (-not (Test-Path -LiteralPath $to)) { New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Copy-Item -LiteralPath $_.FullName $to }
+            }
         }
         Set-Content "$stage\current-version" $version -Encoding ascii -NoNewline
         Move-Item -Force "$stage\current-version" (Join-Path $home_ 'current-version')

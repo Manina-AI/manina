@@ -78,6 +78,22 @@ test("a done check is asked about the page once it holds still, not one still ch
   expect(checked[0]).toBeGreaterThan(0)
 })
 
+// On our test Mi Note, a run started 3 s after another ended on Settings > Wallpaper was given that page as its first
+// look (the stream's last picture, from before the run) and was taken as done at once.
+test("a run's first look is a picture taken after the run started, not one kept from before", async () => {
+  const kept = png(540, 1170, () => 0)
+  const now = png(540, 1170, (x, y) => (y > 200 ? 255 : 0))
+  const keptAt = Date.now()
+  await Bun.sleep(5)
+  const { device } = phone()
+  device.frame = async (_signal, since = 0) => (since > keptAt ? now : kept)
+  const seen: number[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ shot }) => (seen.push(shot.thumb.data.reduce((sum, v) => sum + v, 0)), "1. DONE") }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  await run({ actor, planner }, device, { goal: "Tell me what is on the screen", maxSteps: 2 })
+  expect(seen[0]).toBeGreaterThan(0)
+})
+
 // Without asking (once --yes), a target the actor says isn't on screen used to "continue" as if the person had done it, 13
 // times in a real run (MIUI, 关于手机 below the fold), until --max-steps. It replans once, then ends as "needs".
 test("no mode answers for the person", async () => {
@@ -366,6 +382,48 @@ test("clearing what is typed in a field is no final step; clearing a history or 
   expect(["Clear search history", "Clear History", "清除缓存", "点击清除按钮清除聊天记录", "Clear the search field and delete the note", "Tap Clear", "Clear all entries in the log"].filter((step) => !isFinalStep(step))).toEqual([])
   // A field's clear button with its sign in brackets, and a calculator's entry, as plans on our test phones wrote them.
   expect(["Tap the clear (x) button in the search field", "Tap clear if there is any previous entry", 'Tap "AC" to clear the calculator', "Tap AC or C if needed to clear", "点 C 清除输入"].filter(isFinalStep)).toEqual([])
+})
+
+test("only submitting a search can skip confirmation", () => {
+  expect(
+    [
+      "Tap search or press Return to submit",
+      "Submit the search",
+      "Submit search",
+      "Tap the search button to submit the query",
+      "Tap the search key or press Enter to submit it.",
+      "Submit the query and view the results",
+      "Tap search or press Return to submit [risk: none]",
+      "提交搜索",
+      "确认搜索",
+    ].filter(isFinalStep),
+  ).toEqual([])
+  expect(
+    [
+      "Tap Submit",
+      "Submit the order",
+      "Submit payment",
+      "Submit the form",
+      "Press Return to submit",
+      "Search for the order and submit payment",
+      "Submit the search and delete the first result",
+      "Tap Search and submit the form",
+      "Search the shop then tap Place order to submit",
+      "Search for the order then tap Buy now to submit",
+      "Search for Alice and tap Transfer to submit",
+      "Search the cart and tap Checkout to submit",
+      "Search query field: tap Empty Trash to submit",
+      "query the order then confirm to submit",
+      "Submit search results to the form",
+      "Submit the query to the support team",
+      "Submit the search feedback form",
+      "Submit the search request for a refund",
+      "Tap Search to submit the form",
+      "提交查询申请",
+      "点击提交",
+      "点击确认",
+    ].filter((step) => !isFinalStep(step)),
+  ).toEqual([])
 })
 
 /**

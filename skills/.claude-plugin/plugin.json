@@ -1,8 +1,8 @@
 {
   "name": "manina",
   "displayName": "Manina (phone use)",
-  "version": "0.2.39",
-  "description": "Use a real iPhone or Android phone from Claude: look at its screen, tap, type, swipe and open apps through the manina command line, or hand a whole goal to Manina's own phone model. Needs the manina CLI (https://manina.ai/install.sh).",
+  "version": "0.2.45",
+  "description": "Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. Requires the Manina CLI and a connected phone.",
   "author": {
     "name": "Manina AI",
     "email": "support@manina.ai",

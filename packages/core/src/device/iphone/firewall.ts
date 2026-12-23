@@ -10,10 +10,10 @@ export type ReceiverFirewall = "allowed" | "asking" | "not_allowed"
 
 const powershell = () => join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
-/** The receiver this program starts on Windows; undefined where there is none. */
-export function receiverProgram(): string | undefined {
+/** The receiver this program starts (Windows', unless another host's is named); undefined where there is none. */
+export function receiverProgram(receiver = windows.receiver): string | undefined {
   try {
-    return nativePath(windows.receiver)
+    return nativePath(receiver)
   } catch {
     return undefined
   }

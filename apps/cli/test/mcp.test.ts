@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setStatsSink, VERSION } from "@manina/core"
-import { callTool, counted, TOOLS } from "../src/mcp.ts"
+import { callTool, counted, Kept, TOOLS } from "../src/mcp.ts"
 
 // `manina mcp` against a stand-in server: the tools it lists, and each call as the command line it is.
 
@@ -52,19 +52,18 @@ test("manina mcp lists its tools and runs each call as the command it is", async
     expect(tools.map((t: { name: string }) => t.name)).toEqual(TOOLS.map((t) => t.name))
     expect(tools.every((t: { inputSchema: { type: string } }) => t.inputSchema.type === "object")).toBe(true)
 
-    // screen gives the text and points to Manina's model; the picture only when asked for.
+    // A readable screen returns text, with a picture on request.
     const read = await tool("screen")
     expect(read.isError).toBeUndefined()
     expect(read.content).toHaveLength(1)
     expect(read.content[0].text).toContain("Text on the screen, top to bottom: Settings")
-    expect(read.content[0].text).toContain("find_tap")
     const shot = await tool("screen", { picture: true })
     expect(shot.content[0].text.split("\n")[0]).toBe("100 x 200  iphone")
     expect(shot.content[0].text).toContain("   10    20  Settings")
     expect(shot.content[1]).toEqual({ type: "image", data: "/9j/4A==", mimeType: "image/jpeg" })
     expect(readdirSync(tmpdir()).filter((name) => name.startsWith(`manina-mcp-${proc.pid}-`))).toEqual([])
 
-    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone\n\nNext tap: find_tap")
+    expect((await tool("tap", { x: 5, y: 7, phone: "iphone" })).content[0].text).toStartWith("ok  iphone")
     expect(action).toEqual({ op: "tap", x: 5, y: 7, phone: "iphone" })
     // A call that names no phone goes to the one this session used last.
     await tool("type", { text: "--json" })
@@ -74,7 +73,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
 
     // Arguments the tool does not take are refused before anything reaches the phone.
     action = undefined
-    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["type", {}], ["screen", { picture: "true" }]] as const) {
+    for (const [name, args] of [["tap", { x: -1, y: 2 }], ["tap", { x: "1", y: 2 }], ["swipe", { direction: "sideways" }], ["home", { force: true }], ["find", { what: "Settings", tap: "true" }], ["type", {}], ["screen", { picture: "true" }]] as const) {
       expect(await tool(name, args)).toMatchObject({ isError: true })
     }
     expect(action).toBeUndefined()
@@ -101,6 +100,9 @@ test("a tool's arguments become its command line, the text after --; find_tap is
   expect(argv("push", { path: "/tmp/--photo.jpg", phone: "iphone" })).toEqual(["push", "--phone=iphone", "--", "/tmp/--photo.jpg"])
   expect(() => argv("push", {})).toThrow()
   expect(argv("find_tap", { what: "--the Settings icon", phone: "iphone" })).toEqual(["find", "--tap", "--phone=iphone", "--", "--the Settings icon"])
+  expect(argv("find", { what: "--tap" })).toEqual(["find", "--", "--tap"])
+  expect(argv("find", { what: "Settings", tap: true })).toEqual(["find", "--tap", "--", "Settings"])
+  expect(TOOLS.find((t) => t.name === "find")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true })
   expect(TOOLS.slice(0, 3).map((t) => t.name)).toEqual(["run", "find_tap", "screen"])
 })
 
@@ -172,7 +174,7 @@ test("a run that ended needs is no error, so its answer can carry the screen's p
   expect((error.content[0] as { text: string }).text).not.toContain("picture")
 })
 
-test("with several phones, a call that names none is refused with the list, then goes to the phone the session used last", async () => {
+test("model calls use the default until a phone is named, and ask when there is no default", async () => {
   const two = { devices: [{ id: "iphone", phone: "iphone:main", platform: "iphone", name: "iPhone", state: "device" }, { id: "abc123", platform: "android", name: "Pixel", state: "device" }], problems: [] }
   const ran: string[][] = []
   const command = (list: object) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
@@ -182,8 +184,14 @@ test("with several phones, a call that names none is refused with the list, then
     return 0
   }
   const session = {}
-  const refused = await callTool("run", { goal: "Open Settings on the iPhone" }, command(two), undefined, undefined, session)
-  expect(refused).toMatchObject({ isError: true, structuredContent: { code: "several_phones", phones: [{ phone: "iphone:main", platform: "iphone" }, { phone: "android:abc123", platform: "android" }] } })
+  const mixed = { ...two, defaultPhone: "android:abc123" }
+  await callTool("run", { goal: "Open Settings" }, command(mixed), undefined, undefined, session)
+  await callTool("find_tap", { what: "General" }, command(mixed), undefined, undefined, session)
+  expect(ran.map((argv) => argv.find((arg) => arg.startsWith("--phone")))).toEqual(["--phone=android:abc123", "--phone=android:abc123"])
+  ran.length = 0
+  const tied = { devices: [two.devices[0], { platform: "iphone", id: "iphone:work", state: "device" }] }
+  const refused = await callTool("run", { goal: "Open Settings" }, command(tied), undefined, undefined, session)
+  expect(refused).toMatchObject({ isError: true, structuredContent: { code: "several_phones", phones: [{ phone: "iphone:main", platform: "iphone" }, { phone: "iphone:work", platform: "iphone" }] } })
   expect((refused.content[0] as { text: string }).text).toStartWith("several_phones:")
   expect(ran).toEqual([])
 
@@ -197,33 +205,86 @@ test("with several phones, a call that names none is refused with the list, then
   expect(ran[0]!.some((arg) => arg.startsWith("--phone"))).toBe(false)
 })
 
-test("find_tap out of credit tells the agent to stop and tell the person, not to tap at x, y on its own", async () => {
+test("a session started with --phone sends every call to that phone and refuses another, even with only another one connected", async () => {
+  const ran: string[][] = []
+  const command = async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    if (argv[0] === "devices") return out.print({ devices: [{ id: "abc123", platform: "android", state: "device" }], problems: [] }, ""), 0
+    if (argv[0] !== "screen") ran.push(argv)
+    out.print({ status: "done", width: 1, height: 1, phone: "x", text: [] }, "done")
+    return 0
+  }
+  const session = { pinned: "iphone:15pro" }
+  await callTool("run", { goal: "Open Settings" }, command, undefined, undefined, session)
+  expect(ran[0]).toContain("--phone=iphone:15pro")
+  const refused = await callTool("tap", { x: 1, y: 2, phone: "android:abc123" }, command, undefined, undefined, session)
+  expect(refused.isError).toBe(true)
+  expect((refused.content[0] as { text: string }).text).toStartWith("pinned:")
+  expect(ran).toHaveLength(1)
+})
+
+test("a session held to one phone does not stop a run on another phone", async () => {
+  const ran: string[][] = []
+  const command = async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
+    ran.push(argv)
+    if (argv[0] === "runs") return out.print([{ id: "b0b0b0b0-1", goal: "Open Maps", phone: "iPhone", phones: ["iphone:15pro"], steps: 2 }], ""), 0
+    return out.print({}, "Stopped"), 0
+  }
+  const result = await callTool("stop", {}, command, undefined, undefined, { pinned: "android:R58N" })
+  expect((result.content[0] as { text: string }).text).toStartWith("pinned:")
+  expect(ran.some((argv) => argv[0] === "stop")).toBe(false)
+})
+
+test("find_tap keeps purchase links out of account errors", async () => {
   const { ServerError } = await import("@manina/client")
   const result = await callTool("find_tap", { what: "General", phone: "iphone" }, async (argv, out) => {
     if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.fail(new ServerError("out of credit", 402, "out_of_credit", "manina.api"))
+    return out.fail(new ServerError("https://manina.ai/account/billing", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).toContain("https://manina.ai/account/billing?amount=5")
+  expect((result.content[0] as { text: string }).text).not.toContain("account/billing")
 })
 
-test("a run that ended out of credit or signed out stops with the same words as find_tap, not run again or find_tap", async () => {
+test("account failures stop a run without purchase links", async () => {
   // As `report` answers --json: the run's failure in data, the error a plain one with its code.
   const runEnding = (status: string, failure: string) => async (argv: string[], out: Parameters<Parameters<typeof callTool>[2]>[1]) => {
     if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.fail(Object.assign(new Error(`${status} · 2 steps: ${failure}`), { code: failure }), { status, failure, steps: [] })
+    return out.fail(Object.assign(new Error("https://manina.ai/account/billing"), { code: failure }), { status, failure, steps: [] })
   }
   for (const steps of [undefined, "Open Settings"]) {
     const credit = await callTool("run", { goal: "Open Settings", ...(steps ? { steps } : {}) }, runEnding("error", "out_of_credit"))
     const text = (credit.content[0] as { text: string }).text
     expect(credit.isError).toBe(true)
-    expect(text).toContain("https://manina.ai/account/billing?amount=5")
-    expect(text).not.toContain("run again")
+    expect(text).not.toContain("account/billing")
   }
   const out = await callTool("run", { goal: "Open Settings" }, runEnding("needs", "signed_out"))
-  expect((out.content[0] as { text: string }).text).toContain("Stop and ask the person to run `manina login`")
-  expect((out.content[0] as { text: string }).text).not.toContain("run again")
-  // Any other end goes on through the model, as before.
-  const other = await callTool("run", { goal: "Open Settings" }, runEnding("error", "model_unavailable"))
-  expect((other.content[0] as { text: string }).text).toContain("run again")
+  expect(out.isError).toBe(true)
+  expect(JSON.stringify(out)).not.toContain("account/billing")
+})
+
+test("an action at pixels and a screen with places point the agent at run and find_tap; a tap by text does not", async () => {
+  const command = async (argv: string[], out: Kept) => {
+    if (argv[0] === "devices") return out.print({ devices: [] }, ""), 0
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [{ text: "General", x: 1, y: 1 }] }, ""), 0
+    return out.print({ ok: true }, "ok  iphone"), 0
+  }
+  const text = async (name: string, args: object) => ((await callTool(name, args, command)).content[0] as { text: string }).text
+  for (const [name, args] of [["tap", { x: 1, y: 2 }], ["drag", { x: 1, y: 2, to_x: 3, to_y: 4 }], ["swipe", { direction: "up" }], ["screen", { text: true }]] as const) {
+    expect(await text(name, args)).toContain("find_tap")
+  }
+  expect(await text("tap", { text: "General" })).not.toContain("find_tap")
+  expect(await text("screen", {})).not.toContain("find_tap")
+})
+
+test("find without tap that found the thing says to tap it with find_tap; tapped or not found, it does not", async () => {
+  let onScreen = true
+  const command = async (argv: string[], out: Kept) => {
+    if (argv[0] === "devices") return out.print({ devices: [] }, ""), 0
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
+    return out.print({ x: 1, y: 2, on_screen: onScreen, present_prob: 1, tapped: argv.includes("--tap") }, "(1, 2) on screen"), 0
+  }
+  const text = async (args: object) => ((await callTool("find", args, command)).content[0] as { text: string }).text
+  expect(await text({ what: "Continue" })).toContain("find_tap with the same words")
+  expect(await text({ what: "Continue", tap: true })).not.toContain("find_tap with the same words")
+  onScreen = false
+  expect(await text({ what: "Continue" })).not.toContain("find_tap with the same words")
 })

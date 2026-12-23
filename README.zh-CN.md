@@ -8,7 +8,7 @@
 
 用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
-**[浏览器在线试玩 Manina-4B → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)**
+**[托管 API 与价格 → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-top-api)**：发一张手机截图和一句话，100~300 ms 返回该点哪里。每 1,000 次调用 $0.30，符合条件的新账号送 $0.10 额度。[浏览器在线试玩](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)。
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · [English](README.md) · 简体中文
+[manina.ai](https://manina.ai) · [English](README.md) · 简体中文 · [Tiếng Việt](README.vi.md)
 
 </div>
 
@@ -126,7 +126,7 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑也会弹出配对码，在电脑上点接受。手机和电脑要在同一个 Wi-Fi。
+配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑上：在 iPhone 上点配对即可，电脑上不用点任何东西。手机和电脑要在同一个 Wi-Fi。
 配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
@@ -144,9 +144,9 @@ manina android connect HOST:PORT
 
 ### iOS 模拟器
 
-在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。
+在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。它是这里唯一的手机时，不加 `--phone` 的命令和任务都会用它。`xcode-select` 指向 Command Line Tools 时，也会用 /Applications 里的 Xcode。
 
-`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器不支持：把文件拖到模拟器窗口上。
+`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器上，照片或视频会放进“照片”；其他文件请拖到模拟器窗口上。
 
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
@@ -185,7 +185,13 @@ manina skill install      # 给 Claude Code 和 Codex 安装；只给一个用 `
 
 然后新开一个 Claude Code 或 Codex 会话，告诉它：“打开我 iPhone 上的设置，告诉我 iOS 版本。”
 
+Codex 默认在不能联网的沙箱里跑命令，而 `manina` 要连它在本机的服务：在 `~/.codex/config.toml` 的
+`[sandbox_workspace_write]` 下加 `network_access = true`，或者改用下面的 MCP server。
+
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
+
+两步以上的任务做完后，skill 会用 `manina storyboard` 把每一步的截图并排拼成一张回放图（标出点击和拖动的位置，中英文标签自动选择）。
+说“不要拼图”就不拼。滚动选择器（滚轮）或页面里单独滚动的列表时，它用 `manina drag … --scroll` 拖动。
 
 在 ADE / Agent 工作台里用（Claude Code 桌面版、Codex app、Cursor、Cline、Roo Code、Orca、Conductor），包括多个 Agent 在并行 worktree 里时怎么分手机：见 [在 ADE 里使用 Manina](docs/ade.md)（英文）。
 
@@ -206,11 +212,19 @@ Claude Code 2.1.275 及以上一条就够：`/plugin install manina --marketplac
 <details>
 <summary>或者作为 MCP server 接入（Claude Code、Codex、Cursor 等）</summary>
 
-`manina mcp` 把同样的命令作为 MCP 工具提供，Manina 的模型优先：`run` 一个任务，`find_tap` 点一个用文字描述的东西，`screen` 以文字读屏幕，以及输入、滑动、返回、回主屏、等待文字、把文件放到手机上、列出手机。skill 和 MCP 二选一即可。
+`manina mcp` 把同样的命令作为 MCP 工具提供，Manina 的模型优先：`run` 一个任务，`find_tap` 点一个用文字描述的东西，`screen` 以文字读屏幕，以及输入、滑动、返回、回主屏、等待文字、把文件放到手机上、列出手机。skill 和 MCP 用一个就够；两个一起也能用，只是同样的话说两遍。
 
 ```sh
 claude mcp add manina -- manina mcp      # Claude Code
-codex mcp add manina -- manina mcp       # Codex
+```
+
+Codex 写进 `~/.codex/config.toml`（一个任务要跑几分钟，Codex 默认等一个工具 60 秒就不等了）：
+
+```toml
+[mcp_servers.manina]
+command = "manina"
+args = ["mcp"]
+tool_timeout_sec = 600
 ```
 
 Cursor：[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=manina&config=eyJjb21tYW5kIjoibWFuaW5hIiwiYXJncyI6WyJtY3AiXX0%3D)，或写进 `.cursor/mcp.json`；其他客户端用同样的 JSON：`{"mcpServers": {"manina": {"command": "manina", "args": ["mcp"]}}}`。先在终端里配对手机、登录。全部工具见 [docs/mcp.md](docs/mcp.md)（英文）。
@@ -240,6 +254,8 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 
 3. Agent 确认连上后，直接派任务即可（例如：“打开短信告诉我最新的 6 位验证码，完成后发一张截图给我”）。Agent 默认走 **Planner 模式（`POST /runs`）**，多步操作在本机高速执行，完成后自动回传终态截图。
 
+- Agent 必须跑在你 Tailscale 内网里的机器上（装了 Tailscale 的 VPS 或电脑）：Tailscale Serve 不对公网开放，浏览器里的聊天 Agent 从它服务商的服务器发请求，连不到。
+- 不加 `--phone` 时，Agent 能做你在这台电脑上能做的一切（改设置、退出登录、关掉服务）；`manina remote setup --phone NAME` 把它限制在那台手机上。
 - 常用命令：`manina remote link` 重新生成临时短链；`manina remote status` / `rotate` / `off` 管理状态、轮换密钥或关闭；`manina remote connect URL TOKEN` 让另一台电脑的 CLI 直接连过来。
 - **隐私与数据声明**：`manina remote` **不会**通过 Manina AI 的服务器中转你的任何远程流量、截图或 Bearer Token。临时短链 `manina.ai/r/<code>` 仅暂存几分钟过期的跳转地址（**从不存储你的 Token**），到期自动清除；加 `--direct` 可完全跳过短链跳转（[详见](docs/cli.md#remote-access-over-tailscale)）。
 
