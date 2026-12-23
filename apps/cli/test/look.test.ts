@@ -96,7 +96,7 @@ beforeEach(() => {
 
 async function manina(...args: string[]) {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), ...args], {
-    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdout: "pipe", stderr: "pipe",
   })
   const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
   return { code, out, err }

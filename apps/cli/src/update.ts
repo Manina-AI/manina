@@ -22,6 +22,7 @@ import type { UpdateHint } from "@manina/contracts"
 import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
 import { compiled, readServerInfo } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
+import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
 import type { Output } from "./output.ts"
 
 export { compareVersions }
@@ -30,9 +31,8 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
 const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
-/** How long what GitHub last said is trusted before it is asked again (in the background), and how often an agent hears of a newer release on each way. */
+/** How long what GitHub last said is trusted before it is asked again (in the background). */
 const CHECK_MS = 4 * 3_600_000
-const HINT_MS = 3_600_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
 export const CHECK = "__check-update"
@@ -487,7 +487,7 @@ function parsed(text: string): any {
  * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; and when the
  * hint (updateHint) was last given on each way that is not a terminal.
  */
-type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>> }
+type Check = { checked?: number; latest?: string }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -513,16 +513,6 @@ function noteCheck(file: string, change: Check): boolean {
 export function updateCheckOn(env: Env, isCompiled: boolean): boolean {
   const off = env.MANINA_NO_UPDATE_CHECK
   return !env.CI && !(off && off !== "0") && isCompiled
-}
-
-/**
- * Whether a command is followed by the line about a newer release: only for a person at a terminal, not with
- * --json or when releases are not looked for (updateCheckOn), and not after the commands that say the version
- * themselves, or the server.
- */
-export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
-  if (!o.tty || o.json || !updateCheckOn(o.env, o.compiled)) return false
-  return !SAYS_ITSELF.includes(args[0] ?? "")
 }
 
 /** The commands that say the version themselves, or the server: no line or hint after them. */
@@ -557,57 +547,42 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
 }
 
 /**
- * After a command, the line saying a newer release is out, on stderr: at a terminal each time while one is
- * (newerRelease); off a terminal without --json (a script, or an agent that runs commands and reads what they
- * write), once an hour (updateHint's "plain" way), since nothing else would tell it, with what an agent is to do.
+ * After a command, on stderr and while there is something to say: that a newer release is out (newerRelease), and
+ * that nobody is signed in to Manina (login-notice.ts). After every command, at a terminal and off one (a script, or
+ * an agent that runs commands and reads what they write), where each line also says what an agent is to do. Not with
+ * --json, whose answer has both (`hints`).
  */
-export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
-  try {
-    const env = o.env ?? process.env
-    const tty = o.tty ?? Boolean(process.stderr.isTTY)
-    const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
-    if (!tty && !json) {
-      const hint = updateHint("plain", args, o)
-      if (hint) say(`${hint.message}. ${ASK}`)
-      return
-    }
-    if (!noticeWanted(args, { json, env, tty, compiled: o.compiled ?? compiled })) return
-    const newer = newerRelease(o)
-    if (newer) say(newer.line)
-  } catch {}
+export function notices(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void; signedOut?: () => boolean } = {}): void {
+  if (json) return
+  const tty = o.tty ?? Boolean(process.stderr.isTTY)
+  const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
+  const { login, update } = hints(args, o)
+  if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
+  if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
 }
 
 /** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
-export const ASK = "Tell the person now and, with their OK, run that command"
-
-/** The ways a command's answer reaches an agent or a program instead of a person at a terminal: plain is off a terminal without --json. */
-export type HintWay = "json" | "mcp" | "plain"
+export const ASK = "Tell the person now, if you have not yet, and, with their OK, run that command"
 
 /** The hint `newer` is, as it is given in --json output, MCP results and the server's GET /devices. */
 export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, current: newer.current, command: newer.command, message: newer.line })
 
 /**
- * The hint about a newer release for whoever reads a command's answer instead of a person at a terminal (--json,
- * MCP): at most once an hour on each `way`, so an agent hears of it without it in every answer; `first` (an MCP
- * session's first result) gives it regardless. It comes from what newerRelease knows (the check made every four
- * hours): nothing is asked here, and nothing waits. Not after the commands that say
- * the version themselves (noticeWanted's), and not when releases are not looked for.
+ * The hint about a newer release for whoever reads a command's answer, each time while one is out. It comes from
+ * what newerRelease knows (the check made every four hours): nothing is asked here, and nothing waits. Not after the
+ * commands that say the version themselves, and not when releases are not looked for.
  */
-export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] & { first?: boolean } = {}): UpdateHint | undefined {
-  try {
-    if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
-    const newer = newerRelease(o)
-    if (!newer) return undefined
-    const file = o.file ?? checkFile()
-    const now = o.now ?? Date.now()
-    const hinted = readCheck(file).hinted
-    const last = hinted && typeof hinted === "object" ? hinted[way] : undefined
-    if (!o.first && typeof last === "number" && last <= now && now - last < HINT_MS) return undefined
-    // Given only when noted: else it would come with every answer.
-    return noteCheck(file, { hinted: { ...(hinted && typeof hinted === "object" ? hinted : {}), [way]: now } }) ? hintOf(newer) : undefined
-  } catch {
-    return undefined
-  }
+export function updateHint(args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+  if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
+  const newer = newerRelease(o)
+  return newer && hintOf(newer)
+}
+
+/** What goes with a command's answer beside its result: a newer release, and the sign-in that is missing. */
+export function hints(args: string[] = [], o: Parameters<typeof newerRelease>[0] & { signedOut?: () => boolean } = {}): { update?: UpdateHint; login?: LoginHint } {
+  const update = updateHint(args, o)
+  const login = loginHint(args, o.signedOut)
+  return { ...(update ? { update } : {}), ...(login ? { login } : {}) }
 }
 
 /** For the server's GET /devices: the newer release, each time while one is out (a program reads it, not a person). */

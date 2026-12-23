@@ -20,8 +20,9 @@ helper removed by security software, say), leaving the rest as they are. When `~
 `Start manina now? [Y/n]` and starts it right there; with no terminal (CI, an agent) or `MANINA_NO_START=1` it does
 not ask. Later, `manina update` brings it to the newest release. While a newer release is out, a command says so on
 stderr with the command that gets it (``manina X is out (you have Y, which lacks its fixes for driving the phone): run
-`manina update` ``): after every command at a terminal, once an hour in a script or an agent's shell (where it also
-tells the agent to tell you), never instead of the command's own output and never installing anything by itself. The website is
+`manina update` ``): after every command, at a terminal and in a script or an agent's shell (where it also
+tells the agent to tell you), never instead of the command's own output and never installing anything by itself. While nobody is signed in to Manina (and you set no model of your own), every
+command says that too, with `manina login`. The website is
 [manina.ai](https://manina.ai).
 
 On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
@@ -756,7 +757,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). Once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` (the same line ends an MCP tool's result, at a session's first result and then once an hour, and the server's `GET /devices` has the `update` field while one is out) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). While a newer release is out, either also carries `"update":{"latest","current","command","message"}` and, while nobody is signed in, `"login":{"command","message"}` (the same lines end each MCP tool's result, and the server's `GET /devices` has the `update` field) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
