@@ -218,6 +218,8 @@ const MEASURE_BUDGET = 30_000
 const MEASURE_BUDGET_PC = 60_000
 /** After a measurement made by itself failed, the next is not tried before this long, in ms (a later command). */
 const MEASURE_AGAIN = 10 * 60_000
+/** How long after a measurement at a tap failed on a moving screen it is tried once more, in ms. */
+const MOVING_AGAIN_MS = 2_000
 /** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time (on a PC, Settings). */
 const CALIBRATE_TRIES = 3
 /** How far (units) the looks may lie from their line for it to be kept as an approximate travel (`measureOnce`). */
@@ -2140,7 +2142,14 @@ export class IPhone implements Device {
     this.drifted = false
     this.farAims = 0
     try {
-      await this.measure(this.measureBudget, signal)
+      try {
+        await this.measure(this.measureBudget, signal)
+      } catch (error) {
+        // A screen that was moving (an app still opening) is often still a moment later: once more, after 2 s.
+        if ((error as { reason?: string })?.reason !== "screen_moving" || signal?.aborted) throw error
+        await Bun.sleep(MOVING_AGAIN_MS)
+        await this.measure(this.measureBudget, signal)
+      }
     } catch (error) {
       signal?.throwIfAborted()
       if (codeOf(error)?.code === "mirroring_lost") throw error
@@ -2174,7 +2183,7 @@ export class IPhone implements Device {
   }
 
   /** Whether the screen now is the Home Screen (its Search button read); false when it cannot be read. */
-  private async onHomeScreen(): Promise<boolean> {
+  async onHomeScreen(): Promise<boolean> {
     try {
       return homeScreen(await this.read())
     } catch {

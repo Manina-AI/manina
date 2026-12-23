@@ -11,6 +11,9 @@
   for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
   it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or
   `MANINA_AUTO_UPDATE=0` turns it off.
+- iPhone: measuring the pointer at a tap, on a screen that was still moving (an app opening), is tried once more 2 s
+  later instead of 10 minutes later.
+
 - An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
@@ -65,6 +68,10 @@
 
 - A server that does not start says the last lines of its log for a Windows scheduled task too, and a server
   started on Windows has 20 s to answer (10 s elsewhere).
+- Experiments, off by default: `MANINA_SETTLE_DHASH=1` (a still screen told by two pictures' hashes, 350 ms at
+  most), `MANINA_PREAIM=1` and `MANINA_ACTION_CHUNK=1` (the capabilities `preaim` and `action-chunk-v1`: the
+  pointer moved ahead, and up to two actions queued with an answer, each guarded by a hash of the screen),
+  `MANINA_SLIDER_ENDS=1` (a slide to a percent straight to its place on the track). docs/cli.md lists them.
 
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
@@ -90,6 +97,27 @@
   comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
   together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
   older phones (#637).
+- A run's plan with no answer after 10 s is sent once more within its 30 s. Every try of one call to Manina's model
+  (act, plan, find) now carries one Idempotency-Key, so an API that answered the first try can answer the second with
+  the same answer, billed once. A newer release Manina's API names with its answers (`X-Manina-CLI-Latest`) is
+  announced as one GitHub names is.
+
+- A run whose step names an app it opened already no longer goes back through the phone's search for it: on our test
+  phone, the goal "Open Settings and go to General, then Keyboard", named back as the step on General's page, turned
+  two swipes into opening Settings again, back at its first page. A step naming an app is still opened as before
+  when the app was not opened yet, or the Home Screen shows. A step text that is the goal itself is no longer read
+  for an app to open.
+
+- On the Home Screen, an unsure step of a goal that starts in an app ("Settings > General > Keyboard") opens that
+  app, where the run ended unsure before. The same unsure WAIT twice, on a screen that did not change, is handed back
+  at once instead of after five. Each change the run makes to the model's op is a `rewrote OP→OP (why)` line in
+  `server.log`, and counted in the anonymous run stats as a number.
+
+- A slide to a percent or a time read back short of it is slid again up to three times, each while the one before
+  brought it closer; before, once. On our test phone a slide to 37% had ended at 36.
+
+- Keypad keys found ahead on one screen are found three at a time, in the plan's order, or in one call where the API
+  takes several targets (it says when it does not, and they go one by one).
 
 ## 0.2.45 · 2026-12-23
 

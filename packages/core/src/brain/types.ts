@@ -27,6 +27,8 @@ export interface Actor {
   /** `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. */
   act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
+  /** Several targets found on one screen in one call, in their order; undefined where it cannot (then `locate` each). */
+  locateMany?(input: { shot: Shot; texts: string[]; runId?: string; signal?: AbortSignal }): Promise<Located[] | undefined>
   /** Get ready for a call that comes next (sign-in and connection), while the screen is read: nothing waits on it. */
   warm?(): void
   /** The sign-in made ready now, before a run starts: throws what the run's first call would (a network error too). */

@@ -221,7 +221,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   Check the resulting screen before another action. Even without a note, `ok` does not verify what the app did.
   How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
   first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
-  iPhone. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
+  iPhone. Measured at a tap on a screen that was moving, it is tried once more 2 s later. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
   it goes to the Home Screen (on a PC, Settings) and measures there once more. When neither works, the task ends
   before its first step, with no model asked, and says the command to measure it (`manina iphone pointer NAME
   measure`); the next task tries again. `manina iphone status` and
@@ -582,8 +582,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   in the run's calls). Not when Manina's model wrote the plan, which gives its first action with it.
 - Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
   that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
-  it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the
-  tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
+  it was, the run finds each such line after it on that same screen while the tap is made: in one call where the API
+  takes several targets, else one locate per line, three at a time in the plan's order. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
   screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
   as it is.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
@@ -592,7 +592,13 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more). Not for flips: taps at one place on the same page that each leave
   new text on the screen (Next on a stack of cards), read on this computer, count as changing it, up to 40 in a row.
-- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone. The same unsure wait again,
+  at the same confidence on a screen that did not change, is handed back as any unsure step is.
+- A step that names an app ("Open Settings") is opened through the phone's search whatever op the actor gave with
+  it, except for an app the run opened already, unless the Home Screen shows. An unsure step on the Home Screen, for
+  a goal that starts in an app ("Settings > General > Keyboard", "Open Notes and …"), opens that app instead of
+  ending the run. A step text that is the goal itself is no step of a plan. Each such change of the model's op is
+  one `rewrote OP→OP (why)` line in `server.log`.
 - With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
   model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,
   the step is handed back as one Manina is unsure of. Without your own steps such a tap is made where it was chosen.
@@ -613,7 +619,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   drag with both of its ends on the screen goes from one to the other with no further look (a slider, a progress bar
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
   after, or after 3 s over another icon, where iOS makes a folder; a slide to a time or a percent the plan or the
-  goal names is read back on this computer and, short of it, slid once more, never twice); a scroll at a place (a
+  goal names is read back on this computer and, short of it, slid again, up to three times while each slide brings it
+  closer); a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
   Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
@@ -802,6 +809,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
 | `MANINA_AUTO_UPDATE=0` | the server does not update the install by itself after an hour unused (as `manina update --auto off`) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
+| `MANINA_SETTLE_DHASH=1`, `MANINA_PREAIM=1`, `MANINA_ACTION_CHUNK=1`, `MANINA_SLIDER_ENDS=1` | experiments, off by default, set where the server runs: after an action, two pictures 80 ms apart whose hashes differ in 2 bits at most are taken as a still screen (350 ms at most) instead of the phone's own settle; the API is told the client takes `preaim` (an iPhone's pointer moved to where the next tap is likely while the model is asked) and `action-chunk-v1` (up to two actions after an answer's own, each made only while a new picture's hash is within the answer's guard of the screen sent); a slide to a percent finds the knob and both ends of the track in one call and goes straight there, corrected once at most |
 
 ## Advanced: models of your own
 

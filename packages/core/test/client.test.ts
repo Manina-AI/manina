@@ -147,3 +147,59 @@ test("a find with no answer in its first try is sent once more, and both tries a
     slow.stop(true)
   }
 })
+
+test("a plan with no answer in its first try is sent again with the same Idempotency-Key; several finds go in one call where the API takes them, else one by one", async () => {
+  const keys: (string | null)[] = []
+  let plans = 0
+  let many = true
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      const body = (await req.json().catch(() => null)) as { targets?: string[]; text?: string } | null
+      if (path === "/api/playground/plan") {
+        keys.push(req.headers.get("idempotency-key"))
+        if (++plans === 1) await Bun.sleep(2_000)
+        return Response.json({ plan: ["Tap A"] })
+      }
+      if (path === "/api/playground/locate" && body?.targets) {
+        if (!many) return Response.json({ error: { code: "invalid_request" } }, { status: 400 })
+        return Response.json({ results: body.targets.map((target, i) => ({ target, point: { x: i, y: i }, on_screen: true, present_prob: 1 })), count: body.targets.length })
+      }
+      if (path === "/api/playground/act") return Response.json({ op: "TAP", op_prob: 0.9, step: "step 1", step_text: "Open Settings and go to General", point: { x: 1, y: 1 } })
+      return Response.json({})
+    },
+  })
+  try {
+    const quick = new Client(Session.fake(`http://127.0.0.1:${api.port}`), 200, 200)
+    expect(await quick.plan("goal", "img", "run1", { kind: "plan" })).toBe("1. Tap A")
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+    expect((await quick.locateMany("img", ["Tap 1", "Tap 2"]))?.map((r) => r.point)).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }])
+    // The goal named back as the step is no step of a plan: nothing reads an app to open from it.
+    expect((await quick.act("Open Settings and go to General", "img", "", "", "run1")).stepText).toBeNull()
+    many = false
+    // An API before `targets` refuses them, here a fresh process's first call: undefined, and the finds go one by one.
+    expect(await new Client(Session.fake(`http://127.0.0.1:${api.port}`)).locateMany("img", ["Tap 1"])).toBeUndefined()
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("a newer CLI the API names in X-Manina-CLI-Latest is noted where the update line reads it; an older one is not", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-latest-"))
+  process.env.MANINA_CONFIG_DIR = dir
+  let latest = "99.0.0"
+  const api = Bun.serve({ port: 0, fetch: () => Response.json({ plan: ["Tap A"] }, { headers: { "X-Manina-CLI-Latest": latest } }) })
+  try {
+    const c = new Client(Session.fake(`http://127.0.0.1:${api.port}`))
+    await c.plan("goal", "img", "run1", { kind: "plan" })
+    expect(JSON.parse(await Bun.file(join(dir, "update-check.json")).text()).latest).toBe("99.0.0")
+    latest = "0.0.1"
+    await c.plan("goal", "img", "run1", { kind: "plan" })
+    expect(JSON.parse(await Bun.file(join(dir, "update-check.json")).text()).latest).toBe("99.0.0")
+  } finally {
+    api.stop(true)
+  }
+})

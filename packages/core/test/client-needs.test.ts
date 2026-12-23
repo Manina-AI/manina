@@ -15,8 +15,8 @@ const client = new Client(Session.fake(`http://127.0.0.1:${server.port}`))
 
 test("every call says the client can make long presses and drags, and takes the model's V2 ops", async () => {
   await client.plan("goal", "img", "run1", { kind: "plan" })
-  expect(CAPABILITIES).toBe("gestures, act-v2")
-  expect(headers.at(-1)).toBe("gestures, act-v2")
+  expect(CAPABILITIES).toBe("gestures, act-v2, goal-only-no-step-text")
+  expect(headers.at(-1)).toBe("gestures, act-v2, goal-only-no-step-text")
 })
 
 test("a 422 planner_needs is the planner's NEEDS line, for a check and a plan written again", async () => {

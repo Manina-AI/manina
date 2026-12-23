@@ -89,3 +89,36 @@ export function playing(before: Gray, after: Gray): boolean {
   for (let i = start; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 12) count++
   return count >= 0.005 * (a.length - start)
 }
+
+/**
+ * A difference hash of a gray picture, or of its top 45% (`top45`), below the status bar: 8 rows of 9 cells, each
+ * bit whether a cell is brighter than the one right of it. Two pictures of the same screen differ in few bits.
+ */
+export function dhash(gray: Gray, roi: "full" | "top45" = "full"): bigint {
+  const top = Math.ceil(gray.height * 0.04)
+  const bottom = roi === "top45" ? Math.max(top + 8, Math.floor(gray.height * 0.45)) : gray.height
+  const cell = (cx: number, cy: number) => {
+    const [x0, x1] = [Math.floor((cx * gray.width) / 9), Math.max(Math.floor((cx * gray.width) / 9) + 1, Math.floor(((cx + 1) * gray.width) / 9))]
+    const [y0, y1] = [top + Math.floor((cy * (bottom - top)) / 8), Math.max(top + Math.floor((cy * (bottom - top)) / 8) + 1, top + Math.floor(((cy + 1) * (bottom - top)) / 8))]
+    let sum = 0
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += gray.data[y * gray.width + x] ?? 0
+    return sum / ((x1 - x0) * (y1 - y0))
+  }
+  let hash = 0n
+  for (let y = 0; y < 8; y++) {
+    const row = Array.from({ length: 9 }, (_, x) => cell(x, y))
+    for (let x = 0; x < 8; x++) hash = (hash << 1n) | (row[x]! > row[x + 1]! ? 1n : 0n)
+  }
+  return hash
+}
+
+/** How many bits two hashes differ in. */
+export function hamming(a: bigint, b: bigint): number {
+  let x = a ^ b
+  let n = 0
+  while (x) {
+    n += Number(x & 1n)
+    x >>= 1n
+  }
+  return n
+}

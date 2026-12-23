@@ -62,6 +62,8 @@ export interface Device {
    * picture the stream kept from before them.
    */
   frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
+  /** Whether the screen now is the Home Screen, where the phone can tell; false when it cannot be read. */
+  onHomeScreen?(): Promise<boolean>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
