@@ -134,6 +134,12 @@ test("the keyboard's language is read from its keys", () => {
   expect(keyboardLanguage([...KEYS, token("Space", 0.45, 0.885)])).toBe("english")
   expect(keyboardLanguage([...KEYS, token("空白", 0.45, 0.885)])).toBe("other")
   expect(keyboardLanguage([token("备忘录", 0.1, 0.1)])).toBeUndefined()
+  // Keys read several to a box, as on our test 13 Pro in Notes: still the English keyboard, and the phone types.
+  const grouped = [token("QWERT", 0.1, 0.698), token("Y", 0.53, 0.697), token("UIOP", 0.7, 0.698), token("ASDFGH", 0.25, 0.762), token("KL", 0.8, 0.761), token("Z", 0.18, 0.825), token("XCVBNM", 0.4, 0.825)]
+  expect(keyboardLanguage(grouped)).toBe("english")
+  expect(keyboardUp(grouped)).toBe(true)
+  // One row's letters as words (Spotlight's results) are no keyboard.
+  expect(keyboardLanguage([token("your", 0.1, 0.7), token("type", 0.4, 0.7), token("output", 0.6, 0.7)])).toBeUndefined()
 })
 
 test("keys a PC's text recognition misreads still place the keyboard and its bar", () => {

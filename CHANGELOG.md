@@ -7,6 +7,9 @@
   next step. `screen` with places says the x y are for reading, and a `run` that stopped short says how to go on with
   the model. No tool or argument changed.
 
+- Typing on iPhone no longer says no keyboard is up when the screen's text reads its keys several to a box
+  (`QWERT`, `ASDFGH`, `XCVBNM`): on our test 13 Pro in Notes, `type` and a run's typed step failed that way.
+
 - MCP tool descriptions explain which actions can change data, including the optional tap in `find`.
 
 ## 0.2.43 · 2026-12-23
