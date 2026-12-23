@@ -13,6 +13,14 @@
   entry there kept a Windows PC out of Settings > Bluetooth even with nothing under My Devices; once it was
   forgotten there, the PC was listed at once and paired.
 
+- On a Mac with an iPhone paired, Manina clicks Connect on the Mac's Bluetooth pairing prompt only while a pairing
+  window is open and its phone has not paired or linked again yet, or once just after the paired iPhone asks to pair
+  again. Before, it clicked it every 1.5 s whenever an iPhone was paired, whatever device asked: a nearby keyboard
+  asking to pair with the Mac was let in without a word (#618).
+
+- Windows: an iPhone that came near and went while the pairing window was open no longer uses up its ten tries, so
+  the PC's name tapped again after two minutes still pairs (#620).
+
 - `find` and `tap --text`: a request to Manina's model that finds with no answer after 8 s is sent once more,
   within the same 30 s, and both tries are in the server's log. On our test PC one `find` in six had its answer
   lost, and waited the whole 30 s; such an answer normally comes in about 1.5 s. A run's step (act, 15 s) keeps its

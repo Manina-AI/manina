@@ -23,8 +23,8 @@ export const macos: Host = {
   /**
    * Follow bluetoothd's pairing decisions. It denies a pairing request from a phone identity no session is
    * attached to, and names that identity only in its log: the helper is told, attaches, and the phone's next
-   * request is shown. macOS then asks its own user to confirm; when a pairing is wanted, that is answered here
-   * (it needs Accessibility permission; without it, click Connect on the Mac).
+   * request is shown. macOS then asks its own user to confirm; while a pairing is wanted (`Pairing.wanted`), that
+   * is answered here (it needs Accessibility permission; without it, click Connect on the Mac).
    */
   followPairing(pairing) {
     const predicate = 'process == "bluetoothd" AND (eventMessage CONTAINS "Denying pairing request from device" OR eventMessage CONTAINS "Displaying pairing request alert")'
@@ -42,7 +42,9 @@ export const macos: Host = {
         })
     }
     // Newer macOS releases open BluetoothUIServer without logging "Displaying pairing request alert" from bluetoothd:
-    // check for the prompt directly while a pairing window is open, and do nothing at all outside one.
+    // check for the prompt directly, but only while a pairing is wanted (a window is open, or a paired phone has just
+    // asked to pair again). The prompt clicked is whatever window 1 shows, for any device: clicked at other times, a
+    // stranger's keyboard asking to pair would be let into this Mac.
     const poll = setInterval(() => {
       if (pairing.wanted()) runConfirm(1)
     }, 1500)
@@ -157,6 +159,7 @@ async function confirm(pairing: Pairing, tries = 10): Promise<boolean> {
     const done = Bun.spawn(["/usr/bin/osascript", "-e", CONFIRM_PAIRING_SCRIPT], { stdout: "ignore", stderr: "ignore" })
     if ((await done.exited) === 0) {
       pairing.note("confirmed the pairing request on this Mac")
+      pairing.clicked()
       return true
     }
   }

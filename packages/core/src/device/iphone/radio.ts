@@ -199,6 +199,8 @@ export interface RadioOptions {
 export interface RadioPhone {
   /** The Bluetooth identity of the device the reports go to now: the one that paired as this phone, if one has. */
   owner(): string | undefined
+  /** The device seen to be this phone (not one that only paired as it and is still to be checked), if there is one. */
+  verified?(): string | undefined
   /** Whether a device is this phone's: the one it has, or a new one that paired as it and is being checked. */
   has?(id: string): boolean
   /**
@@ -223,6 +225,13 @@ const FAILED = /pairing (?:failed|denied)/i
  * failed or completed, it subscribed to a report, or it had forgotten this computer. Not "advertising as …".
  */
 const CONTACT = /pairing|subscri|forgotten|reached the iPhone/i
+/**
+ * What the helper says when it lets a device's pairing request through: with no window open, only a phone paired
+ * before (an owner) is let through, pairing again after this computer's record of it was removed.
+ */
+const LET_THROUGH = "accepting Bluetooth pairing"
+/** How long after a paired phone asks to pair again this computer's own prompt for it is answered. */
+const REBOND_MS = 30_000
 
 /**
  * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
@@ -268,6 +277,15 @@ export class Radio {
   private spawnedAt = 0
   /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
   private contactAt = 0
+  /** When a paired phone last asked to pair again with no window open (the helper let it through); 0 once answered. */
+  private rebondAt = 0
+  /**
+   * The open window has its phone: a pairing completed in it, or the phone's own device linked again with the pairing
+   * it had. Its prompt is no longer answered (a stranger's would be next).
+   */
+  private windowPaired = false
+  /** The devices listening since before the window opened: one of them says nothing about the phone being paired in it. */
+  private before: string[] = []
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -279,7 +297,10 @@ export class Radio {
     this.child = this.spawn(o.denied ?? [])
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
-      wanted: () => Boolean(this.owners.length || this.accepting),
+      // Never merely because a phone is paired: the prompt answered is whatever device asks, a stranger's keyboard too.
+      wanted: () => Boolean(this.accepting && !this.windowPaired) || Date.now() - this.rebondAt < REBOND_MS,
+      // One prompt per request: the next one may be anyone's.
+      clicked: () => (this.rebondAt = 0),
       note: (stage) => {
         this.status.stage = stage
         if (CONTACT.test(stage)) this.contactAt = Date.now()
@@ -361,6 +382,11 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
+          if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
+          else if (m.stage === "Bluetooth pairing complete" || FAILED.test(String(m.stage))) {
+            this.rebondAt = 0
+            if (m.stage === "Bluetooth pairing complete" && this.accepting) this.windowPaired = true
+          }
           if (typeof m.id === "string") this.stages.set(m.id, m.stage)
           else this.status.stage = m.stage
         }
@@ -369,6 +395,10 @@ export class Radio {
           const was = this.listening
           this.listening = Array.isArray(m.ready) ? m.ready : []
           for (const id of was) if (!this.listening.includes(id)) this.left.set(id, Date.now())
+          // An iPhone on this Mac's Apple Account links again without pairing anew, so nothing says "complete".
+          this.before = this.before.filter((id) => this.listening.includes(id))
+          const own = this.accepting?.phone.verified?.()
+          if (own && this.listening.includes(own) && !this.before.includes(own)) this.windowPaired = true
           for (const id of this.listening) {
             this.stages.delete(id)
             this.left.delete(id)
@@ -486,6 +516,8 @@ export class Radio {
     if (on) {
       if (this.accepting !== view) this.offered = []
       this.accepting = view
+      this.windowPaired = false
+      this.before = [...this.listening]
     } else if (this.accepting === view) this.accepting = undefined
     else return
     this.send({ op: "accept", on })

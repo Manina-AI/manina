@@ -654,6 +654,7 @@ export class IPhone implements Device {
       denied: phones.flatMap((p) => p.denied ?? []),
     }).view({
       owner: () => this.target(),
+      verified: () => this.saved.owner,
       has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id, fresh) => this.offered(id, fresh),
     })
