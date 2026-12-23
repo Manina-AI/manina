@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- While a newer release is out, every command says so to an agent as it does at a terminal: off a terminal, in
+  `--json` (`update`) and at the end of each MCP result, no longer once an hour. While nobody is signed in to Manina and
+  no model of your own is set, every command says that too, with `manina login` (`login` in `--json`).
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old

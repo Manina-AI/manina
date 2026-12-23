@@ -5,7 +5,7 @@ import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, installEnded, notice, send, SEND, sendStats } from "./telemetry.ts"
-import { CHECK, checkInBackground, updateHint, updateNotice } from "./update.ts"
+import { CHECK, checkInBackground, hints, notices } from "./update.ts"
 import { hintWith } from "./output.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
@@ -39,8 +39,8 @@ const [command, sub] = args
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
-// With --json, the answer says once an hour that a newer release is out (the line after a command is for a terminal).
-hintWith(() => updateHint("json", args))
+// With --json, the answer itself says that a newer release is out and that nobody is signed in (`notices` otherwise).
+hintWith(() => hints(args))
 const started = performance.now()
 const code = await main(argv)
 const ms = performance.now() - started
@@ -48,7 +48,7 @@ if (command === "telemetry" && sub === "on") notice()
 const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
 if (event) noteCommand(args, event)
 flush()
-updateNotice(args, json(argv))
+notices(args, json(argv))
 await written
 const delay = event && !process.stdout.isTTY ? pollDelay(event, sub) : 0
 if (delay) await Bun.sleep(delay)
