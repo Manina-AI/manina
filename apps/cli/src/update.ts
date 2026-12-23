@@ -642,8 +642,8 @@ const AUTO_AGAIN_MS = 6 * 3_600_000
 /**
  * Asked by the server every few minutes while no task runs, with how long nothing was asked of it: once that is an
  * hour, an install made by the installer, with a newer release out, is updated in a process of its own (`manina
- * update`, which then starts the server again as the new version); not while an agent's `manina mcp` is open, and not
- * with `manina update --auto off` or MANINA_AUTO_UPDATE=0. The release it updates to, when it started one.
+ * update`, which then starts the server again as the new version); not while an agent's `manina mcp` is open (nor,
+ * the server sees to it, while an iPhone mirrors on it), and not with `manina update --auto off` or MANINA_AUTO_UPDATE=0. The release it updates to, when it started one.
  */
 export async function autoUpdate(idleMs: number, o: Parameters<typeof newerRelease>[0] & { sessions?: () => Promise<number>; start?: (argv: string[]) => void; auto?: boolean } = {}): Promise<string | undefined> {
   const env = o.env ?? process.env

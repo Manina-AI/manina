@@ -161,9 +161,12 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
     console.error(`manina: nothing asked for ${minutes} minutes, the server ends (the next command starts it again)`)
     end()
   }, 5000)
-  // An install made by the installer updates itself once nothing was asked for an hour (`autoUpdate` says when).
+  // An install made by the installer updates itself once nothing was asked for an hour (`autoUpdate` says when), and
+  // not while an iPhone mirrors here: the new version's server starts a receiver of its own, and the phone would have
+  // to choose it again on its screen. An iPhone stops mirroring when it locks, which it may do 10 minutes after it was
+  // last used (`manina iphone awake`): the update comes then, when starting again costs the phone nothing.
   const updating = setInterval(async () => {
-    if (!options.autoUpdate || runs.tasks()) return
+    if (!options.autoUpdate || runs.tasks() || phones.mirroring()) return
     const latest = await options.autoUpdate(Date.now() - asked).catch(() => undefined)
     if (latest) console.error(`${logTime()} manina: nothing asked for an hour and ${latest} is out: updating to it (manina update --auto off stops this)`)
   }, AUTO_UPDATE_EVERY_MS)

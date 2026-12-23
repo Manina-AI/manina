@@ -24,9 +24,9 @@
   prompt too: the button's name in each language (接続, Verbinden, Connecter, 連線, …) is read from macOS's own
   strings. Before, it knew only the English and Simplified Chinese names, and the prompt was left for the person.
 - An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
-  for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
-  it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or
-  `MANINA_AUTO_UPDATE=0` turns it off.
+  for an hour, with no task going on, no agent's `manina mcp` open and no iPhone mirroring on it, the server runs
+  `manina update`, which starts it again as the new version (whose receiver the phone would have to choose again).
+  A server run by hand in a terminal does not. `manina update --auto off` or `MANINA_AUTO_UPDATE=0` turns it off.
 - iPhone: measuring the pointer at a tap, on a screen that was still moving (an app opening), is tried once more 2 s
   later instead of 10 minutes later.
 
