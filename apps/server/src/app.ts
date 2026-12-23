@@ -180,7 +180,7 @@ export function createApp(options: AppOptions) {
   const brain = options.resolveBrain ?? resolveBrain
   const phones = new Phones(brain)
   const pick = options.pickDevice ?? ((spec) => phones.pick(spec))
-  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), anyIphones: options.anyIphones ?? (() => phones.anyIphones()), resolveBrain: brain, pauses: options.pauses }
+  const deps: RunDeps = { pickDevice: (spec) => pick(spec).catch(noPhone), anyIphones: options.anyIphones ?? (() => phones.anyIphones()), resolveBrain: brain, pauses: options.pauses, routes: options.routes }
   const runs = new Runs(deps)
   // A check an iPhone makes by itself while it pairs takes it as any use does.
   phones.holdFor = (device) => runs.hold(device)

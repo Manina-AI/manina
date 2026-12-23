@@ -362,6 +362,8 @@ export const EVENTS = {
     done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
+    /** Taps made where a run before that ended done made them, with no call of the model. */
+    remembered: number,
     /** Action Space V2 ops made as the model gave them, sent to the planner for want of a way to make them, and stops before a final step left to the person. */
     v2_native: number,
     v2_planner: number,

@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, keepModelWarm, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
+import { configDir, keepModelWarm, logTime, readConfig, Routes, runningManinas, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp, type AppOptions } from "./app.ts"
@@ -116,7 +116,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const started = Date.now()
   let asked = started
   let scheduler: Scheduler | undefined
-  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update, intentsChanged: () => scheduler?.refresh() })
+  const { app, runs, phones, skydives } = createApp({ token, routes: process.env.MANINA_ROUTES === "0" ? undefined : new Routes(join(configDir(), "routes.json")), shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update, intentsChanged: () => scheduler?.refresh() })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {
