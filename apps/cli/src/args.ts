@@ -66,3 +66,9 @@ export const hint = (word: string, names: string[], prefix = "") => {
   const name = closest(word, names)
   return name ? `: did you mean ${prefix}${name}?` : ""
 }
+
+/** What comes before any "--": after it everything is typed text, "--json" too. */
+export function optionsOf(argv: string[]): string[] {
+  const end = argv.indexOf("--")
+  return end < 0 ? argv : argv.slice(0, end)
+}

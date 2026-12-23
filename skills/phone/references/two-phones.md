@@ -18,8 +18,8 @@ names; the phone keeps its pairing and its receiver.
 A place belongs to the phone whose picture it came from: the two screens differ, often in size too. Never use a
 place read on one phone in a command for the other. `wait` and `tap --text` find their place on the phone named.
 
-Each phone does one thing at a time: while a run drives a phone, every command for it (`screen`, `wait`, …) is
-refused as busy. What happens on one phone never waits for the other.
+Each phone does one thing at a time: while a run drives a phone, every command that acts on it (`tap`, `type`,
+another run, …) is refused as busy; `screen` and `wait` still look. What happens on one phone never waits for the other.
 
 ## One side acts, the other receives
 

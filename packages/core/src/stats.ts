@@ -10,6 +10,7 @@
 import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
+import { REMIRROR_STEPS } from "./device/iphone/remirror.ts"
 
 type Words = readonly string[]
 type Spec = { kind: "word"; words: Words } | { kind: "number" } | { kind: "boolean" }
@@ -43,6 +44,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "android", "push", "feedback", "remote", "stop",
   // a task given to ChatGPT's Skydive
   "skydive",
+  // one replay picture of a task's steps, made on this computer
+  "storyboard",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
@@ -277,8 +280,11 @@ export const EVENTS = {
   /**
    * `via`: typed on the command line, or a tool call of `manina mcp` (one event per call); `form`: which form of the
    * command (FORMS), for those that have more than one; `ms`: how long it took, start to end (whole ms).
+   * `signed_in`: whether a Manina account is signed in here; `credit`: whether it could pay for a call when last read
+   * ("unknown": not read since the sign-in); `skill`: the installed skill against this version's.
+   * For `tap X Y` alone, what came before it with no pause of half an hour: the help, `doctor`, a `find` or `run`.
    */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord },
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
@@ -451,12 +457,28 @@ export const EVENTS = {
    */
   iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
   /**
+   * Further commands and task starts blocked by the same Bluetooth readiness failure, and how long it lasted from the
+   * first, said once it changed (or after a pause).
+   */
+  bluetooth_retries: { commands: number, starts: number, lasted: word(SPANS) },
+  /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
    * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
    * lost only once it has been down 45 s; shorter drops it came back from are `drops`. When lost: what was missing
    * then (`reason`), and whether no input had been sent for a minute before (`idle`: the phone may have slept).
    */
   iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
+  /**
+   * A link to the iPhone came back after it dropped. `way`: Manina chose the receiver again on the phone itself
+   * ("manina", mirroring only), or it came back without Manina (the phone linked Bluetooth again, or the person chose
+   * the receiver: "itself"). `result` "failed": Manina tried and the link stayed down, `failed_step` says where.
+   * `seconds`: how long Manina's try took, or how long the link was down; `attempt`: Manina's tries in a row so far.
+   * `reconnects`: how often Bluetooth came back since the server started.
+   */
+  iphone_recovered: {
+    link, way: word(["manina", "itself"]), result: word(["succeeded", "failed"]), failed_step: word(["none", ...REMIRROR_STEPS]),
+    seconds: number, attempt: number, reconnects: number,
+  },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
   funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean, installed_by: word(INSTALLS) },
   /** Who comes back: the first event of each day, with the days since the first run. */

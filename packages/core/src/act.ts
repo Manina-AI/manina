@@ -44,8 +44,10 @@ export interface ActResult {
   stepFromPlan?: boolean
   /** The model's op was a long press or a drag (GESTURE_OPS): `op` is TAP, and a plain tap must not be made for it. */
   gesture?: "press" | "drag"
+  /** The model's drag was a HOLD_DRAG: what is under the finger is picked up by a long press before it moves. */
+  held?: true
   /**
-   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG), given only to a client that says "act-v2": what is new is
+   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG, DRAG), given only to a client that says "act-v2": what is new is
    * done only for these, and an answer of the ops before them goes exactly as it went.
    */
   v2?: true
@@ -101,7 +103,9 @@ export function readAct(body: string | object): ActResult {
   }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
-  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG")
+  // A DRAG is read with its V2 fields too: its to_point is the model's own end of it, as a HOLD_DRAG's is.
+  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG" || r.op === "DRAG")
+  const held = typeof r?.op === "string" && r.op.toUpperCase() === "HOLD_DRAG"
   if (gesture) r = { ...r, op: "TAP" }
   if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
   if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
@@ -124,6 +128,7 @@ export function readAct(body: string | object): ActResult {
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
     ...(gesture ? { gesture } : {}),
+    ...(held ? { held } : {}),
     ...(v2 ? { v2 } : {}),
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
     ...v2Fields(r),

@@ -8,7 +8,7 @@
 
 用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
-**[浏览器在线试玩 Manina-4B → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)**
+**[托管 API 与价格 → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-top-api)**：发一张手机截图和一句话，100~300 ms 返回该点哪里。每 1,000 次调用 $0.30，符合条件的新账号送 $0.10 额度。[浏览器在线试玩](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)。
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · [English](README.md) · 简体中文
+[manina.ai](https://manina.ai) · [English](README.md) · 简体中文 · [Tiếng Việt](README.vi.md)
 
 </div>
 
@@ -144,9 +144,9 @@ manina android connect HOST:PORT
 
 ### iOS 模拟器
 
-在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。
+在装有 Xcode 的 Mac 上，已启动的模拟器也是一部手机：命令后加 `--phone simulator`。它是这里唯一的手机时，不加 `--phone` 的命令和任务都会用它。`xcode-select` 指向 Command Line Tools 时，也会用 /Applications 里的 Xcode。
 
-`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器不支持：把文件拖到模拟器窗口上。
+`manina push FILE` 把这台电脑上的文件放到手机上：Android 放进 Download，iPhone 由默认浏览器存进“文件”（Safari：“下载”；Chrome：“我的 iPhone”→“Chrome”）（手机和电脑要连同一个 Wi-Fi）。模拟器上，照片或视频会放进“照片”；其他文件请拖到模拟器窗口上。
 
 `manina devices` 列出这台电脑能连到的手机，`manina doctor` 说明哪里有问题，以及每一项下一步怎么做。
 
@@ -189,6 +189,9 @@ Codex 默认在不能联网的沙箱里跑命令，而 `manina` 要连它在本�
 `[sandbox_workspace_write]` 下加 `network_access = true`，或者改用下面的 MCP server。
 
 其他能读 skill 的 Agent（Cursor、Gemini CLI、OpenClaw 等）用 `npx skills add Manina-AI/manina` 装同一个 skill。
+
+两步以上的任务做完后，skill 会用 `manina storyboard` 把每一步的截图并排拼成一张回放图（标出点击和拖动的位置，中英文标签自动选择）。
+说“不要拼图”就不拼。滚动选择器（滚轮）或页面里单独滚动的列表时，它用 `manina drag … --scroll` 拖动。
 
 在 ADE / Agent 工作台里用（Claude Code 桌面版、Codex app、Cursor、Cline、Roo Code、Orca、Conductor），包括多个 Agent 在并行 worktree 里时怎么分手机：见 [在 ADE 里使用 Manina](docs/ade.md)（英文）。
 

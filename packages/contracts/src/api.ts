@@ -272,13 +272,15 @@ export interface ModelList {
 
 /** GET /devices */
 export interface DeviceList {
+  /** The unambiguous default for a run or find among several phones. Omitted for a restricted remote. */
+  defaultPhone?: string
   devices: DeviceInfo[]
   /** Why a kind of phone could not be listed. */
   problems: string[]
   /** This computer can drive an iPhone (a Mac): what it has for that. Absent elsewhere, and from an older server. */
   mac?: MacState
   /**
-   * A newer Manina release than the server's, while one is out (from the check made about once a day). Absent when
+   * A newer Manina release than the server's, while one is out (from the check made about every four hours). Absent when
    * there is none, when release checks are off, and from an older server.
    */
   update?: UpdateHint
@@ -442,7 +444,7 @@ export const actBody = z.discriminatedUnion("op", [
     .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })
     .refine((b) => (b.x === undefined) === (b.y === undefined) && (b.x === undefined) !== (b.text === undefined), "a tap is a place (x and y) or a label (text)"),
   z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
-  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), slider: z.boolean().optional(), phone: z.string().optional() }),
+  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), slider: z.boolean().optional(), scroll: z.boolean().optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),

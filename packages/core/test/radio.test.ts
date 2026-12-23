@@ -137,6 +137,33 @@ done
   await a.stop()
 })
 
+test("in an open window, the phone linking again without pairing anew ends the clicking, another device does not", async () => {
+  // Each window opened (`accept` on) makes one more device listen: another one first, then the phone itself.
+  writeFileSync(join(dir, "relink-helper"), `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"accept","on":true'*) n=$((n+1)); if [ $n = 1 ]; then echo '{"event":"hid","ready":["B"]}'; else echo '{"event":"hid","ready":["A","B"]}'; fi ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "relink-helper"), 0o755)
+  let pairing: Pairing | undefined
+  const host = { helper: "relink-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, followPairing: (p: Pairing) => ((pairing = p), () => {}) }
+  const radio = new Radio({ host, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", verified: () => "A", paired: () => {} })
+  a.accept(true)
+  for (let i = 0; i < 500 && !a.listens("B"); i++) await Bun.sleep(10)
+  expect(a.listens("B")).toBe(true)
+  expect(pairing!.wanted()).toBe(true)
+  a.accept(true)
+  for (let i = 0; i < 500 && !a.listens("A"); i++) await Bun.sleep(10)
+  expect(a.listens("A")).toBe(true)
+  expect(pairing!.wanted()).toBe(false)
+  await a.stop()
+})
+
 test("a failed pairing said before is not the stage once the phone pairs and listens", async () => {
   writeFileSync(join(dir, "failed-helper"), `#!/bin/sh
 echo '{"event":"setup","stage":"Bluetooth pairing failed: Unknown error."}'

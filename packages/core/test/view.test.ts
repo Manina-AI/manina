@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { makeView, ocr, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
+import { makeView, newText, ocr, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
 import { png } from "./png.ts"
 
 test("a frame no longer than the limit is shown as it is, a longer one shrunk to it", () => {
@@ -139,3 +139,9 @@ done`)
   expect(await ocr(program, Uint8Array.of(3))).toEqual([])
   expect(existsSync(program + ".resent")).toBe(false)
 }, 30_000)
+
+test("a tap that shows the next card reads new text; one that closes a menu again does not", () => {
+  const t = (...texts: string[]) => texts.map((text, i) => ({ text, left: 0, top: i / 10, right: 1, bottom: i / 10 + 0.05 }))
+  expect(newText(t("Profiles", "Ava · 1 of 21", "Next"), t("Profiles", "Ben · 2 of 21", "Next"))).toBe(true)
+  expect(newText(t("Profiles", "Menu", "Share", "Next"), t("Profiles", "Next"))).toBe(false)
+})

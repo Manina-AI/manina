@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { pollDelay } from "./poll.ts"
-import { stat } from "@manina/core"
+import { noteCommand } from "./command-context.ts"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
@@ -39,14 +39,14 @@ const [command, sub] = args
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
-// With --json, the answer says once a day that a newer release is out (the line after a command is for a terminal).
+// With --json, the answer says once an hour that a newer release is out (the line after a command is for a terminal).
 hintWith(() => updateHint("json", args))
 const started = performance.now()
 const code = await main(argv)
 const ms = performance.now() - started
 if (command === "telemetry" && sub === "on") notice()
 const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
-if (event) stat("cli_command", event)
+if (event) noteCommand(args, event)
 flush()
 updateNotice(args, json(argv))
 await written

@@ -6,6 +6,7 @@ import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, CHECK_RESULTS, conf
 import { compiled, remoteEndpoint } from "@manina/server"
 import { networkInterfaces } from "node:os"
 import { join } from "node:path"
+import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
@@ -365,6 +366,13 @@ export function localAddresses(nets: ReturnType<typeof networkInterfaces> = netw
 }
 
 /**
+ * Said with the step to pair: an iPhone that paired this computer before can keep it under AssistiveTouch's
+ * Bluetooth Devices, and then leaves it out of Settings → Bluetooth even after it was forgotten there (reproduced on
+ * our test iPhone with a Windows PC: it appeared at once once forgotten there).
+ */
+const NOT_LISTED = "; not listed there: forget it first under Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices"
+
+/**
  * The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. `lan`:
  * this computer's addresses on a local network, when the server runs here (undefined when not known).
  */
@@ -377,9 +385,9 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
     // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.keyboard) {
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
@@ -434,6 +442,7 @@ async function accountCheck(api: Connection): Promise<Check> {
 
   try {
     const account = await api.get<Account>("/account")
+    creditRead(account)
     const { text, status, price } = credit(account)
     const saw = `signed in to Manina, ${text}`
     if (account.renewal) return { name: "account", ok: false, saw: `${saw}, but ${account.renewal}`, next: "then run `manina doctor` again" }

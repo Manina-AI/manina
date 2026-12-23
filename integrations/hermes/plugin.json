@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "manina",
-  "version": "0.2.39",
-  "description": "Use a real iPhone or Android phone from Hermes with the manina command line: the manina MCP server (screen, tap, type, swipe, back, home, wait, or a whole goal run by Manina's own model) and the phone skill. No extra hardware.",
+  "version": "0.2.45",
+  "description": "Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. Includes the phone skill and a local MCP server.",
   "author": { "name": "Manina AI", "url": "https://manina.ai" },
   "homepage": "https://manina.ai",
   "repository": "https://github.com/Manina-AI/manina",

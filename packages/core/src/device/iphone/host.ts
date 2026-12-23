@@ -73,7 +73,7 @@ export interface Pairing {
   /**
    * Whether this computer's own pairing prompt may be answered now: a pairing window is open, or a phone paired
    * before has just asked to pair again (the helper let it through). Not merely because a phone is paired, nor once
-   * the window's pairing completed or the request's prompt was clicked.
+   * the window's pairing completed, its phone linked again without pairing anew, or the request's prompt was clicked.
    */
   wanted(): boolean
   /** A prompt was clicked: the request of a paired phone asking again is answered. */
