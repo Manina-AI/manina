@@ -14,6 +14,8 @@ export interface Remirrored {
   seconds?: number
   /** Why it did not, when it did not. */
   why?: string
+  /** The phone still mirrors, with no picture: it stops mirroring before choosing the receiver again. */
+  stop?: boolean
 }
 
 const api = (info: ServerInfo) => new Connection({ url: `http://127.0.0.1:${info.port}`, token: info.token })
@@ -22,6 +24,7 @@ const spec = (s: IPhoneStatus) => `iphone:${s.name}`
 /** One line for a person. */
 export function remirroredLine(r: Remirrored): string {
   if (r.seconds !== undefined) return `${r.phone} mirrors on: its picture was back ${r.seconds.toFixed(1)} s after the restart.`
+  if (r.stop) return `${r.phone} has no picture (${r.why}): on the iPhone, Control Centre → Screen Mirroring → Stop Mirroring, then “${r.receiver}” again.`
   return `${r.phone} stopped mirroring (${r.why}): on the iPhone, Control Centre → Screen Mirroring → “${r.receiver}”.`
 }
 
@@ -37,7 +40,7 @@ async function after(server: Connection, s: IPhoneStatus, since: number): Promis
     const picture = await server.bytes(`/iphone/screen?${query}`).catch(() => undefined)
     if (picture?.length) return { ...out, seconds: (Date.now() - since) / 1000 }
   }
-  return { ...out, why: now?.receiverKept === "taken" ? "its picture did not come back" : "its receiver was not kept" }
+  return { ...out, why: now?.receiverKept === "taken" ? "its picture did not come back" : "its receiver was not kept", ...(now?.mirroringLost === "no_picture" ? { stop: true } : {}) }
 }
 
 /**

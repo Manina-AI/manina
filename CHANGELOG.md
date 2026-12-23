@@ -6,6 +6,19 @@
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
   screen, or a call, is not taken for locked (#617).
+- iPhone: while a phone is in use, Manina keeps it from locking by itself, which stopped the mirroring: for 10
+  minutes after the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left
+  alone longer, it locks as set on the iPhone. `manina iphone awake [NAME] MINUTES|off` changes or turns it off.
+- iPhone pairing: once the phone mirrors, `manina iphone pair` measures its pointer when it is new to this computer and
+  reads where Screen Mirroring is in Control Centre, while the person is still at the phone. Before, both waited for
+  the first command that moved the pointer, so a mirroring lost before it could not be chosen again by Manina.
+- iPhone: a dropped mirroring is chosen again by Manina where the phone's own list showed its receiver alone and the
+  network still lists the same receivers that can show a screen (speakers that only play sound are not counted).
+  Before, any other AirPlay device on the network, also one the phone never listed, stopped it. With several rows on
+  the phone it is still never chosen blind: their order changes.
+- iPhone: a phone that mirrors with no picture coming is said to be off ("the iPhone mirrors here, but no picture
+  arrives"), with Stop Mirroring and the receiver again as the step, instead of "on" (#495, status part).
+
 - iPhone pairing: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the
   same steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold), each ticked as it is
   done, so there is no looking back and forth between the terminal and the phone. The page is served by this computer

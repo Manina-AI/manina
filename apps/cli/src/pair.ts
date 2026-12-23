@@ -306,6 +306,35 @@ const CONNECT_NOW = "The Mac is about to ask to connect this iPhone: click Conne
 /** The same with Accessibility given: the click can still miss (a Mac in another language, System Events not allowed). */
 const CONNECT_MAYBE = "The Mac is about to ask to connect this iPhone: Manina clicks Connect on its prompt when it can; if the prompt is still there, click Connect, before the iPhone gives up and says the pairing took too long."
 
+/** What the server did right after pairing (POST /iphone/pointer "settle"). */
+interface Settled {
+  measured?: { travel: number[]; seconds: number }
+  measureFailed?: string
+  wayBack?: boolean
+}
+
+/**
+ * Right after the phone mirrors, while the person is still at it: its pointer's travel measured when it is still the
+ * default, and where Screen Mirroring is in Control Centre read, so a later drop of the mirroring can be mended
+ * without the person. A server from before this, or a failure, leaves both to the first command, as before.
+ */
+async function settle(api: Connection, status: IPhoneStatus, out: Output): Promise<{ data: Settled; line?: string }> {
+  if (status.pointer?.from === "default") out.say(`Measuring the pointer on iphone:${status.name}: leave the iPhone as it is (10 to 60 s)…`)
+  let settled: Settled
+  try {
+    settled = await api.post<IPhoneStatus & Settled>("/iphone/pointer", { phone: `iphone:${status.name}`, travel: "settle" })
+  } catch {
+    return { data: {} }
+  }
+  const data: Settled = { ...(settled.measured ? { measured: { travel: [...settled.measured.travel], seconds: settled.measured.seconds } } : {}), ...(settled.measureFailed ? { measureFailed: settled.measureFailed } : {}), ...(settled.wayBack !== undefined ? { wayBack: settled.wayBack } : {}) }
+  const line = settled.measured
+    ? `The pointer is measured (${settled.measured.seconds} s): taps land where they aim from the first command.`
+    : settled.measureFailed
+      ? `The pointer was not measured (${settled.measureFailed.replace(/\.$/, "")}): it is tried again at the first task.`
+      : undefined
+  return { data, ...(line ? { line } : {}) }
+}
+
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
   // Another Manina on this computer holds the Bluetooth name: said first, and on a terminal waited out (the server
@@ -438,7 +467,10 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     const over = now?.mark === "fail" || status.pairingSeconds === 0 || gaveUp
     // Piped, the last line goes to stdout below: it is not said twice.
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
-    if (done) return out.print(status, doneLine(view, tty, Boolean(process.stdout.isTTY))), 0
+    if (done) {
+      const settled = await settle(api, status, out)
+      return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line].filter(Boolean).join("\n")), 0
+    }
     if (over) break
     await Bun.sleep(1000)
     try {

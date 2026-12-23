@@ -393,6 +393,8 @@ export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean; ad
  * Answered with its status: `receiver` is still the one it mirrors to.
  */
 export const renameBody = z.object({ phone: z.string().optional(), name: z.string() })
+/** POST /iphone/awake: minutes an iPhone is kept from locking after its last use (0: never). */
+export const awakeBody = z.object({ phone: z.string().optional(), minutes: z.number().int().min(0).max(240) })
 
 /**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
@@ -408,7 +410,8 @@ export const inputBody = z.object({ line: z.string().min(1), phone: z.string().o
  */
 export const pointerBody = z.object({
   phone: z.string().optional(),
-  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure")]).nullable(),
+  // "settle": right after pairing, measured when still the default, and the way back to mirroring read when due.
+  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure"), z.literal("settle")]).nullable(),
 })
 
 /**

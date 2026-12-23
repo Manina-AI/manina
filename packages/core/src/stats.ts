@@ -262,7 +262,7 @@ export type CalibrationReason = (typeof CALIBRATION_REASONS)[number]
  * iPhone: when the travel was measured, or aimed with unmeasured: before a task's first step, by itself at a tap
  * (or a swipe, any move that aims), or asked for (`manina iphone pointer NAME measure`).
  */
-export const CALIBRATION_WHEN = ["run", "tap", "command"] as const
+export const CALIBRATION_WHEN = ["run", "tap", "command", "pair"] as const
 
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const

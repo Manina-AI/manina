@@ -37,6 +37,8 @@ export interface Device {
   readonly ways?: string
   /** When input and screen use separate connections, check that they reach the same phone. */
   verify?(): Promise<boolean>
+  /** iPhone: a command or a look took the phone now: it is kept from locking for a while after (`IPhone.used`). */
+  used?(): void
   /**
    * iPhone: before a task's first step, the pointer's travel measured when it is still the default (another
    * iPhone's); an InputError when it could not be, and the run goes on with the default travel.

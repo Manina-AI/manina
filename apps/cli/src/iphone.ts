@@ -18,12 +18,15 @@ manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer comm
 manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
 manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
                               how far the pointer travels on each iPhone, and where that comes from (Manina measures
-                              it by itself); set it by hand, go back to measuring (default), or measure it now`
+                              it by itself); set it by hand, go back to measuring (default), or measure it now
+manina iphone awake [NAME] [MINUTES | off]
+                              keep the iPhone from locking for MINUTES after it was last used while it mirrors (10 unless
+                              set; the pointer moves one unit and back every 20 s), or never (off)`
 
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer"]
+const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer", "awake"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -42,6 +45,9 @@ function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
 const measureFirst = (name: string) =>
   `not measured yet: taps aim with another iPhone's travel and may land off. On the iPhone, go to the Home Screen, then run \`manina iphone pointer ${name} measure\` (a task or a tap also tries to measure it first, by itself)`
 
+/** How long the phone is kept from locking after its last use, as `iphone status` says it. */
+const awakeLine = (minutes: number) => (minutes ? `kept from locking for ${minutes} min after its last use, while it mirrors` : "off: it locks as set on the iPhone (Auto-Lock)")
+
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
@@ -55,6 +61,7 @@ function describe(s: IPhoneStatus): string {
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
     ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.awake !== undefined ? [`Awake       ${awakeLine(s.awake)}`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
 }
@@ -83,6 +90,20 @@ async function allIphones(api: Connection): Promise<IPhoneStatus[]> {
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
+  if (sub === "awake") {
+    // [NAME] [MINUTES|off]: a word that is no number and not "off" is a name.
+    const value = (word?: string) => word !== undefined && (word === "off" || /^\d+$/.test(word))
+    const [name, setting] = rest.length === 2 ? [rest[0], rest[1]] : rest.length === 1 && !value(rest[0]) ? [rest[0], undefined] : [undefined, rest[0]]
+    if (rest.length > 2 || (setting !== undefined && !value(setting))) throw new UsageError(USAGE)
+    const minutes = setting === undefined ? undefined : setting === "off" ? 0 : Number(setting)
+    if (minutes !== undefined && minutes > 240) throw new UsageError(USAGE)
+    const status =
+      minutes === undefined
+        ? await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams(name ? { phone: named(name)! } : {}))
+        : await api.post<IPhoneStatus>("/iphone/awake", { phone: named(name), minutes })
+    if (status.awake === undefined) throw new Error("the server is older than this command: run `manina serve --restart`")
+    return out.print({ name: status.name, awake: status.awake }, `iphone:${status.name}  ${awakeLine(status.awake)}`), 0
+  }
   if (sub === "rename") {
     if (rest.length !== 2) throw new UsageError(USAGE)
     const status = await api.post<IPhoneStatus>("/iphone/rename", { phone: named(rest[0]), name: rest[1] })

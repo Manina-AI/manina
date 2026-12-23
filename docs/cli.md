@@ -147,6 +147,10 @@ Account. Only a phone pairing now can be turned away: one paired before keeps it
 From Windows the PC is listed on the iPhone under its own name (the steps and `manina iphone status` say which),
 and Manina confirms the pairing on the PC by itself.
 
+Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
+stays as it is for 10 to 60 s) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
+so taps land from the first command and a dropped mirroring can be chosen again without you (below).
+
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
@@ -154,7 +158,9 @@ is chosen again on the phone after the server starts again; the line under the b
 If the receiver exits, Manina starts it again. If mirroring stops while Bluetooth stays connected, the next
 command that needs the screen tries to reconnect. When the first command uses a calibrated phone, Manina opens
 Control Centre for a few seconds, finds Screen Mirroring and the receiver on the picture locally, and closes it.
-If that was the only receiver and still is, it can use the saved positions to choose it again. If the controls
+If the phone's list showed that receiver alone, and the network still lists the same receivers that can show a
+screen (a speaker that only plays sound is not counted, nor is one the phone did not list, such as another Apple
+Account's Mac, as long as the set stays the same), it uses the saved positions to choose it again. If the controls
 move or the phone is locked, you may have to unlock it and select the receiver yourself. Manina never enters a
 passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
 doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
@@ -165,6 +171,14 @@ for `iphone:work` where the server starts (uppercase the phone name and replace 
 Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
 to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina
 aims once more and repeats the check. All input still uses Bluetooth. If verification fails, select the receiver yourself.
+
+While a phone is in use, Manina keeps it from locking by itself, which would stop the mirroring: for 10 minutes after
+the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left alone longer,
+it locks as set on the iPhone (Auto-Lock). `manina iphone awake [NAME] MINUTES` changes the 10 minutes (up to 240),
+`manina iphone awake [NAME] off` turns it off, and `manina iphone awake [NAME]` says what is set.
+
+A phone that mirrors with no picture coming (a session whose first keyframe never arrived) is said to be off, "the
+iPhone mirrors here, but no picture arrives", with Stop Mirroring and the receiver again as the step, instead of on.
 
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.
@@ -195,6 +209,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; on a Windows PC it also removes the PC's own Bluetooth pairing with it (forget the PC on the iPhone too) |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
+| `manina iphone awake [NAME] [MINUTES\|off]` | how long the iPhone is kept from locking after its last use while it mirrors (10 minutes unless set; `off`: never) |
 
 ### How the iPhone is driven
 
