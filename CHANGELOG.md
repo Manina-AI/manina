@@ -1,28 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.2.45 · 2026-12-23
 
-- `find` without `--tap` that found the thing ends with the same `find` with `--tap` as the way to tap it (`next` in
-  `--json`), and the MCP `find` tool without `tap` names `find_tap`: on our test iPhone, agents tapped the place found at x y instead.
+- The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
+  end with a line naming `run` and `find --tap` for the next step, and `screen --text` leads with that line and lists
+  the text without places (`--places` adds them; `--json` keeps them as before). The line is in `--json` as `next`
+  too (before, only a terminal's stderr had it). The phone skill puts a slider's value in the run's goal, keeps
+  `drag` as the fallback, and builds the step storyboard from the pictures `run` and `find --tap` already give,
+  instead of a `screen` before each action. `tap X Y` and every other command work as before (#670).
+
 - Windows: a server restart no longer removes a good Bluetooth pairing with the iPhone. The helper took three
   links dropped without listening as a sign that the iPhone had lost the pairing and removed Windows' half, but
   an iPhone that still has it can drop the link a few times right after a start: on our test PC, three drops
   1.3 s apart within 4 s of a restart removed it, and the iPhone stayed "not connected" until it forgot the PC
   and paired again. The drops must now go on for a minute (three at least) before the pairing is removed and
   `manina iphone status` says to forget the PC; an iPhone that really lost it keeps dropping, so that case works
-  as before.
+  as before (#667).
+
+- `find` without `--tap` that found the thing ends with the same `find` with `--tap` as the way to tap it (`next` in
+  `--json`), and the MCP `find` tool without `tap` names `find_tap`: on our test iPhone, agents tapped the place
+  found at x y instead (#671).
+
+- A newer release is said to an agent once an hour off a terminal and in `--json`, and in an MCP session's first
+  result and then hourly, with what to do: tell the person, update with their OK, restart the MCP server. GitHub is
+  asked every four hours, in the background (#668).
 
 - Anonymous usage stats: a Bluetooth readiness failure is sent once until it changes. Reading the screen between
-  failed taps (which works without Bluetooth) no longer starts it over; a tap that reaches the phone, Bluetooth
-  linking again, another readiness failure or half an hour without attempts does. The retry count now says how long
-  the failure lasted. On our harness, an agent reading the screen and tapping against a paired iPhone with Bluetooth
-  off sent about 2 failure events a minute; now it sends one.
-- The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
-  end with a line naming `run` and `find --tap` for the next step, and `screen --text` leads with that line and lists
-  the text without places (`--places` adds them; `--json` keeps them as before). The line is in `--json` as `next`
-  too (before, only a terminal's stderr had it). The phone skill puts a slider's value
-  in the run's goal, keeps `drag` as the fallback, and builds the step storyboard from the pictures `run` and
-  `find --tap` already give, instead of a `screen` before each action. `tap X Y` and every other command work as before.
+  failed taps no longer starts it over; a tap that reaches the phone, Bluetooth linking again, another readiness
+  failure or half an hour without attempts does. The retry count now says how long the failure lasted (#669).
 
 ## 0.2.44 · 2026-12-23
 
