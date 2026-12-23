@@ -176,7 +176,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
   })
   const receiver = s?.receiver ?? "Manina"
-  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
+  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "catching_up" ? "its picture is coming back after the server started again: wait for it" : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
   steps.push({
     key: "mirroring",
     where: "iPhone",

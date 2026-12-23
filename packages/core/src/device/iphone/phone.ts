@@ -560,6 +560,13 @@ export class IPhone implements Device {
   private air: Pick<AirPlay, "admit" | "close" | "stop"> & { pid?: number }
   /** What became of a receiver the server before this one kept (`keptReceiver`). */
   private receiverKept?: "taken" | "replaced"
+  /**
+   * A receiver taken over is still giving the video it kept since the phone began mirroring, and the decoder going
+   * through it: the picture decoded meanwhile is an old one, not the screen now.
+   */
+  private catchingUp = false
+  /** The receiver taken over has sent all it kept: a mirroring that starts or ends after that is the phone's own. */
+  private replayed = false
   /** The receiver program as it was when the receiver running now started (`keepReceiver`). */
   private airStamp?: Stamp
   private video: Video
@@ -798,9 +805,11 @@ export class IPhone implements Device {
     // One the server before this one kept running for this one (`stop(true)`): taken over, so the phone mirrors on.
     const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
+    this.catchingUp = Boolean(kept)
+    this.replayed = false
     if (kept) {
       this.airStamp = { sha256: kept.sha256 }
-      const fallback = () => ((this.receiverKept = undefined), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
+      const fallback = () => ((this.receiverKept = undefined), (this.catchingUp = false), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
       return new AirPlay({ ...options, adopt: { socket: kept.socket, pid: kept.pid, fallback } })
     }
     // On Windows a receiver ends when its server goes, unless kept: one is left only when kept for another build
@@ -1003,7 +1012,7 @@ export class IPhone implements Device {
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
       // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
       // else one before it started (its address is known).
-      ...(this.showing() ? {} : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      ...(this.showing() ? {} : this.mirroring && this.catchingUp ? { mirroringLost: "catching_up" as const } : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
@@ -1027,7 +1036,7 @@ export class IPhone implements Device {
    * just began). A session whose picture never comes (a receiver taken over with no keyframe kept) is not mirroring.
    */
   private showing(): boolean {
-    return this.mirroring && (this.decodable || Date.now() - this.mirrorSince < PICTURE_WAIT_MS)
+    return this.mirroring && !this.catchingUp && (this.decodable || Date.now() - this.mirrorSince < PICTURE_WAIT_MS)
   }
 
   /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
@@ -1402,6 +1411,12 @@ export class IPhone implements Device {
     if (event.type === "connected" || event.type === "owner" || event.type === "sender") this.heardAt = Date.now()
     if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
+      // Taken over: caught up once the decoder has gone through all the video the receiver kept (a picture asked for
+      // now comes after it), not when the receiver has only sent it (on our test Mac, 30 s later for 35 MB).
+      if (this.catchingUp) {
+        this.replayed = true
+        void this.video.frame().catch(() => {}).finally(() => (this.catchingUp = false))
+      }
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()
       if (this.pairingUntil) this.air.admit("any")
@@ -1430,6 +1445,7 @@ export class IPhone implements Device {
     } else if (event.type === "sender") this.senderIs(event.id)
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
+      if (this.replayed) this.catchingUp = false
       this.mirroring = event.on
       this.lastVideoAt = Date.now()
       this.mirrorSince = Date.now()

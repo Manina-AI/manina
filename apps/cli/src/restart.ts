@@ -3,8 +3,13 @@ import type { IPhoneStatus } from "@manina/contracts"
 import { restartServer, running, type ServerInfo } from "@manina/server"
 import type { Output } from "./output.ts"
 
-/** How long the new server is given to show an iPhone's picture again before the phone is said to need a choice. */
+/**
+ * How long the new server is given to show an iPhone's picture again before the phone is said to need a choice:
+ * 15 s, and while it catches up with the video its receiver kept since the phone began mirroring, as long as that
+ * takes, up to 5 minutes (on our test Mac, 47-60 s for 40-50 MB, about nine minutes of runs).
+ */
 const PICTURE_MS = 15_000
+const CATCH_UP_MS = 300_000
 
 /** What became of one iPhone's mirroring across the restart. */
 export interface Remirrored {
@@ -33,10 +38,12 @@ async function after(server: Connection, s: IPhoneStatus, since: number): Promis
   const out = { phone: spec(s), receiver: s.receiver }
   const query = `phone=${encodeURIComponent(spec(s))}`
   let now: IPhoneStatus | undefined
-  for (const until = Date.now() + PICTURE_MS; Date.now() < until; await Bun.sleep(100)) {
+  for (let until = Date.now() + PICTURE_MS; Date.now() < until; await Bun.sleep(100)) {
     now = await server.get<IPhoneStatus>(`/iphone?${query}`).catch(() => undefined)
+    if (now?.mirroringLost === "catching_up") until = Math.max(until, since + CATCH_UP_MS)
     if (now?.receiverKept === "replaced") return { ...out, why: "the receiver was replaced by a new build, so it could not be kept" }
-    if (now?.receiverKept !== "taken") continue
+    // Taken over, and caught up with what the receiver kept: the picture now is the phone's screen, not an old one.
+    if (now?.receiverKept !== "taken" || !now.mirroring) continue
     const picture = await server.bytes(`/iphone/screen?${query}`).catch(() => undefined)
     if (picture?.length) return { ...out, seconds: (Date.now() - since) / 1000 }
   }

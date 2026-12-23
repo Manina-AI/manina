@@ -183,7 +183,9 @@ A phone that mirrors with no picture coming (a session whose first keyframe neve
 iPhone mirrors here, but no picture arrives", with Stop Mirroring and the receiver again as the step, instead of on.
 
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
-command after `manina update`, when the update did not change the AirPlay receiver.
+command after `manina update`, when the update did not change the AirPlay receiver. The new server first goes through
+the video the receiver kept since the phone began mirroring: until then `doctor` says the picture is coming back, and
+`manina wait --ready` waits for it (on our test Mac, 47-60 s after nine minutes of runs).
 
 **More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (up to 20 letters, digits and
 `-`), the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is

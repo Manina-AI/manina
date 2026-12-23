@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- iPhone: `manina serve --restart` brings the picture back by itself after any length of mirroring. The receiver
+  kept for the new server the video since mirroring started (an iPhone sends a picture to start from only then) in
+  at most 24 MB of memory, which on our test 13 Pro was gone after about eight minutes of runs: every restart after
+  that left the phone mirroring with no picture until someone chose the receiver again on it. It is now kept in a
+  temporary file, up to 2 GB. While the new server catches up with it the phone is said to be catching up, and
+  `manina wait --ready` waits for it (47-60 s after nine minutes of runs, 5 restarts of 5).
 - `screen --text` after a command found Manina's model could not be used (signed out, out of credit) leads with the
   account and `manina auth` for 30 minutes, instead of with `find --tap`, which would fail the same way.
 - A command that needs no phone (`history`, `runs`, `auth`, `login`, `model`, `mode`) never starts or replaces a

@@ -216,3 +216,30 @@ test("a phone that mirrors here with no picture to decode is not said to mirror,
   expect(phone.status()).toMatchObject({ mirroring: true })
   expect(phone.status().mirroringLost).toBeUndefined()
 })
+
+test("a receiver taken over after serve --restart is said to catch up until the decoder has gone through what it kept", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  let decoded!: () => void
+  Object.assign(phone, {
+    saved: { name: "main", owner: "A", phoneIp: "192.168.1.9" },
+    receiver: "Manina",
+    session: 0,
+    checkNote: "",
+    radio: { status: { ready: true, radio: "powered on", advertising: true, stage: "" } },
+    lookAround: () => {},
+    admitKnown: () => {},
+    secondsLeft: () => 0,
+    travelNow: () => ({}),
+    catchingUp: true,
+    video: { push: () => {}, reset: () => {}, frame: () => new Promise<void>((resolve) => (decoded = resolve)) },
+  })
+  const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
+  // The receiver's replay: the session, the video it kept from the session's start, then ready.
+  heard({ type: "mirror", on: true })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3) })
+  heard({ type: "ready", port: 7000 })
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "catching_up" })
+  decoded()
+  await Bun.sleep(0)
+  expect(phone.status()).toMatchObject({ mirroring: true })
+})

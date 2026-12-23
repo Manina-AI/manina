@@ -142,7 +142,7 @@ rewrites each SPS to say so (`native/windows/H264.cs`): no frame of a mirrored s
 
 A `video` that ends while the server runs (a crash, security software, Task Manager) is started again at the next request,
 and is first sent the video since the last unit with parameter sets, which the server keeps as the receiver does for
-a takeover (up to 24 MB; an iPhone sends them only when mirroring starts, turns or resumes): at once, then after 1 s,
+a takeover (up to 24 MB in memory; an iPhone sends them only when mirroring starts, turns or resumes): at once, then after 1 s,
 doubling to 30 s while it keeps ending within a minute of its start. Meanwhile asking for a picture fails with "the video helper stopped" (`video.ts`).
 
 ### `manina-helper sim UDID`
@@ -252,8 +252,13 @@ little-endian), the payload.
 from then on (the same lines and events); the socket or pipe is removed, and the next end of the input ends the receiver
 (`keep` is said again for each restart). First comes what the new server missed, as a new session would bring it: `P`
 with the owner, `D` and `M` of the last sender, then, while a phone mirrors, `B` and the access units since the last
-one with a sequence parameter set (at most 24 MB, else none: the picture then waits for the phone's next keyframe),
-and last `R` with the port it has listened on all along. The server that went writes `kept-IDENTITY.json` in the
+one with a sequence parameter set, and last `R` with the port it has listened on all along. An iPhone sends parameter
+sets and a keyframe only when mirroring starts or turns (*tried* on our test 13 Pro: one in ten minutes of runs), so
+those units are the whole session: kept in a temporary file of the receiver's own, deleted when it ends, up to 2 GB
+(80-100 KB a second while runs go on: about six hours; past it none is kept, and the phone is said to have no
+picture). Until the server's decoder has gone through them, the phone is reported as catching up (`mirroringLost`
+`catching_up`), not mirroring, so that no command acts on an old picture: on our test Mac 47-60 s for 40-50 MB,
+about nine minutes of runs. The server that went writes `kept-IDENTITY.json` in the
 config dir (pid, socket, and the receiver program's path and SHA-256 when it started); the next one takes the
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),
 and ends it otherwise (`packages/core/src/device/iphone/keep.ts`).
