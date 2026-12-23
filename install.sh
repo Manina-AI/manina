@@ -106,7 +106,7 @@ install_ended() {
 }
 
 main() {
-  say "Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
+  say "Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts, how its helper ended and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
