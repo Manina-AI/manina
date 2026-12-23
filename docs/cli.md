@@ -115,7 +115,7 @@ the second.
    Mac) is left for you. Without it, click Connect on the prompt: `manina iphone pair`
    says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
-   can miss (it knows only the buttons of a Mac in English or Chinese). Only the standalone
+   can miss (System Events not allowed; the button's name in each language is read from macOS's own strings). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),

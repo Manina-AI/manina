@@ -7,6 +7,9 @@
   the iPhone on another computer through `manina remote`. Of USB adapters, it names one reported to work and the kind
   reported not to. Before, both were told only that some adapter may work.
 
+- On a Mac in a language other than English or Chinese, Manina now clicks Connect on the Mac's Bluetooth pairing
+  prompt too: the button's name in each language (接続, Verbinden, Connecter, 連線, …) is read from macOS's own
+  strings. Before, it knew only the English and Simplified Chinese names, and the prompt was left for the person.
 - An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
   for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
   it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or

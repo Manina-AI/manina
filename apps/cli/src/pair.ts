@@ -303,7 +303,7 @@ const BLOCKED_MS = 10_000
 /** The helper's words as an iPhone begins to pair: the Mac's own prompt to connect it comes next. */
 const PAIRING_NOW = /requesting Bluetooth pairing|accepting Bluetooth pairing/
 const CONNECT_NOW = "The Mac is about to ask to connect this iPhone: click Connect on its prompt as soon as it shows, before the iPhone gives up and says the pairing took too long."
-/** The same with Accessibility given: the click can still miss (a Mac in another language, System Events not allowed). */
+/** The same with Accessibility given: the click can still miss (System Events not allowed). */
 const CONNECT_MAYBE = "The Mac is about to ask to connect this iPhone: Manina clicks Connect on its prompt when it can; if the prompt is still there, click Connect, before the iPhone gives up and says the pairing took too long."
 
 /** What the server did right after pairing (POST /iphone/pointer "settle"). */
