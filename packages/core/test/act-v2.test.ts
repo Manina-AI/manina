@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { decide, DRAG_DWELL_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -68,11 +68,30 @@ test("a drag with both of its ends on the screen is made from one to the other, 
   expect(located).toEqual([])
 })
 
-test("a server with no V2 ops is answered as before: its DRAG, even with a to_point, finds its ends with locate", async () => {
-  const { device } = phone()
+test("the model's plain DRAG with both ends on the screen is made from one to the other too, with no locate", async () => {
+  const { device, did } = phone()
   const { actor, located } = scripted([answer({ op: "DRAG", step_text: 'Drag "Maps" onto "Health"', point: { x: 100, y: 200 }, present_prob: 0.99, to_point: { x: 400, y: 600 }, to_present_prob: 0.99 })])
   await run({ actor }, device, { goal: "g", steps: 'Drag "Maps" onto "Health"', mode: "auto", maxSteps: 2 })
-  expect(located.length).toBeGreaterThan(0)
+  expect(did[0]).toBe(`drag 100 200 400 600 ${DRAG_HOLD_MS} ${DRAG_DWELL_MS}`)
+  expect(located).toEqual([])
+})
+
+test("a DRAG to a time or a percent, which has no name to locate, is a short slide to the model's end", async () => {
+  const slides: boolean[] = []
+  const { device, did, act } = phone({ drag: async (x, y, toX, toY, hold, _s, dwell, slider) => (slides.push(Boolean(slider)), act(`drag ${x} ${y} ${toX} ${toY} ${hold} ${dwell}`)) })
+  const { actor, located } = scripted([answer({ op: "DRAG", step_text: "Drag the progress bar to 1:17", point: { x: 100, y: 700 }, present_prob: 0.97, to_point: { x: 420, y: 700 }, to_present_prob: 0.9 })])
+  await run({ actor }, device, { goal: "g", steps: "Drag the progress bar to 1:17", mode: "auto", maxSteps: 2 })
+  expect(did[0]).toBe(`drag 100 700 420 700 ${SLIDE_HOLD_MS} ${SLIDE_DWELL_MS}`)
+  expect(slides[0]).toBe(true)
+  expect(located).toEqual([])
+})
+
+test("a HOLD_DRAG that moves a row among the others is held to pick it up, and let go soon over its place", async () => {
+  const { device, did } = phone()
+  const { actor } = scripted([answer({ op: "HOLD_DRAG", step_text: 'Move "B" after "D"', point: { x: 500, y: 300 }, present_prob: 0.97, to_point: { x: 500, y: 520 }, to_present_prob: 0.9, duration_ms: 600 })])
+  await run({ actor }, device, { goal: "g", steps: 'Move "B" after "D"', mode: "auto", maxSteps: 2 })
+  expect(did[0]).toBe(`drag 500 300 500 520 ${DRAG_HOLD_MS} ${CARRY_DWELL_MS}`)
+  expect(dragKind("Drag the slider to 37%", true)).toBe("drop")
 })
 
 test("a drag whose end the model is unsure of finds its ends with locate, as before", async () => {
@@ -192,4 +211,14 @@ test("the beta model's answer with an op this client cannot make hands back inst
   expect(decide(note)).toEqual({ kind: "handback", reason: "unsure" })
   expect(note.think).toBe("Step 2/3")
   expect(readAct(fromBeta({ op: "FLICK_UP", op_prob: 0.9, step: "step 1" })).op).toBe("SWIPE_UP")
+})
+
+test("a slide the model asks for again on its line is made again from where it says, not taken for a drag it cannot place", async () => {
+  const { device, did } = phone()
+  const slide = (x: number, to: number) => answer({ op: "DRAG", step_text: "Drag the slider to 37%", point: { x, y: 400 }, present_prob: 0.97, to_point: { x: to, y: 400 }, to_present_prob: 0.9 })
+  const { actor } = scripted([slide(100, 250), slide(240, 262), slide(260, 263), slide(262, 264), slide(263, 265)])
+  await run({ actor }, device, { goal: "Set the slider to 37%", steps: "Drag the slider to 37%", mode: "auto", maxSteps: 5 })
+  expect(did.slice(0, 2)).toEqual([`drag 100 400 250 400 ${SLIDE_HOLD_MS} ${SLIDE_DWELL_MS}`, `drag 240 400 262 400 ${SLIDE_HOLD_MS} ${SLIDE_DWELL_MS}`])
+  // Not on and on, a percent at a time: after three, the next is the planner's.
+  expect(did.filter((d) => d.startsWith("drag"))).toHaveLength(3)
 })

@@ -1,4 +1,5 @@
 {
   "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "description": "Test apps and web pages on a real iPhone or Android phone. Read the screen, tap, type and swipe.",
   "maintainers": ["onehumanbeing"]
 }

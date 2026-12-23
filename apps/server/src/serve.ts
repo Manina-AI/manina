@@ -130,12 +130,13 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   try {
     server = Bun.serve({ ...serveOptions, port: preferredPort })
   } catch (error) {
-    // If the saved remote localPort is already taken, fall back to an ephemeral port rather than failing to start.
+    // Remote access forwards to the saved port whoever listens there: another port would leave every remote request,
+    // with its token, going to the program that holds it.
     if (!options.port && !process.env.MANINA_PORT && preferredPort !== 0) {
-      server = Bun.serve({ ...serveOptions, port: 0 })
-    } else {
-      throw error
+      held.close()
+      throw new Error(`port ${preferredPort}, where remote access sends remote agents' requests and their token, is held by another program, so this server does not start. Stop that program, or run \`manina remote off\` and then \`manina remote setup\` for another port and a new token`)
     }
+    throw error
   }
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })

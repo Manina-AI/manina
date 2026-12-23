@@ -67,7 +67,7 @@ export function keyboardLanguage(tokens: Token[]): "pinyin" | "english" | "other
   if (["空白", "改行", "かな"].some((word) => words.has(word))) return "other" // Japanese
   // The English space bar says "space" in some apps and nothing in others: letter keys with no other
   // language's marks are English.
-  if (!pc && [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5) return undefined
+  if (!pc && [..."qwertyuiopasdfghjklzxcvbnm"].filter((key) => words.has(key)).length < 5 && !threeRows(tokens)) return undefined
   // Letter keys under a bar of Chinese words: pinyin, where no key says so (on the real phone, an app whose Return
   // key is its own send arrow, and the small grey 拼 of the space bar not read: the keyboard was taken for English,
   // changed seven times and given up on).
@@ -124,6 +124,17 @@ function letterRows(tokens: Token[]): { top: number; keys: number }[] {
 /** How many different letter keys the screen shows, read on their rows: 5 or more is a keyboard with letters. */
 export function letterKeys(tokens: Token[]): number {
   return letterRows(tokens).reduce((n, row) => n + row.keys, 0)
+}
+
+/**
+ * Keys read several to a box ("QWERT", "UIOP", "ASDFGH", "XCVBNM" on our test 13 Pro), on three rows of letters
+ * one under another: a keyboard. Each of the three rows is needed, so a line of words made of one row's letters
+ * ("your type", Spotlight's results over a keyboard) is not one.
+ */
+function threeRows(tokens: Token[]): boolean {
+  const [top, middle, bottom] = letterRows(tokens) as [{ top: number; keys: number }, { top: number; keys: number }, { top: number; keys: number }]
+  const pitch = (a: number, b: number) => b - a > 0.03 && b - a < 0.1
+  return top.keys >= 3 && middle.keys >= 3 && bottom.keys >= 3 && pitch(top.top, middle.top) && pitch(middle.top, bottom.top)
 }
 
 /** The top of the keyboard's top row of letters; undefined when no such row is read. */

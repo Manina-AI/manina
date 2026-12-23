@@ -213,6 +213,13 @@ export function sameText(before: Token[], after: Token[]): boolean {
   return both / (a.size + b.size - both) >= 0.8
 }
 
+/** Whether `now` reads a piece of text (two characters or more) that `was` does not: the next card's name, its number. */
+export function newText(was: Token[], now: Token[]): boolean {
+  const pieces = (tokens: Token[]) => new Set(tokens.map((t) => t.text.replace(/\s+/g, " ").trim().toLowerCase()).filter((t) => t.length >= 2))
+  const before = pieces(was)
+  return [...pieces(now)].some((t) => !before.has(t))
+}
+
 /**
  * The text on a view, top to bottom, in the view's pixels: read off the picture by this computer's helper, or, where
  * there is none, as a phone that can list its own text (Android) says.

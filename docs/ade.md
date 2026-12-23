@@ -190,10 +190,9 @@ The phone is the one thing the worktrees do not copy. **One phone is driven by o
   server's environment. Every call without `phone` then goes to that phone, a call naming another phone is
   refused, and its `stop` stops only a run on that phone, so the agent cannot drift to a phone another agent is
   using, even while it is the only one connected. Pin one phone: `iphone:any` is refused there.
-- With several phones connected and none named, a command is refused: on MCP the result starts with
-  `several_phones:` and lists each phone, and the CLI says `several phones: say which with --phone`. Over MCP, a
-  call without `phone` goes to the phone that agent's session named last; with one phone connected it goes to that
-  phone, but the session is not held to it.
+- Without a phone named or pinned, model calls prefer Android, then iPhone, then a booted simulator.
+  With several phones they announce the choice. A tie in the preferred kind requires a phone, as do direct
+  actions such as coordinate taps with several phones. MCP remembers the last phone explicitly named.
 - Several iPhones: `manina run --phone iphone:any` takes the first paired iPhone that is ready and free, and says
   which.
 
@@ -208,7 +207,9 @@ task (a message sent from one, seen on the other), give both to one agent
   Cursor, Cline all ask before a new command or MCP tool). Approve, or allow `manina` as above. Cursor also asks
   once before it loads a new MCP server at all: until then the tools are missing.
 - **`signed out` or no credit**: run `manina login` yourself; the agent cannot. `run` and `find --tap` need the account.
-- **iPhone not connected over Bluetooth, or not mirroring**: only you can fix it on the phone (Control Centre →
+- **iPhone not connected over Bluetooth, or not mirroring**: with Bluetooth connected, Manina can try to restore
+  mirroring on the next command ([cli.md](cli.md#pairing-an-iphone)). If it cannot verify the receiver,
+  choose it again on the phone (Control Centre →
   Screen Mirroring → this computer; Settings → Bluetooth). `manina doctor` says which. The agent should stop and ask,
   not retry.
 - **Android: no phone, `unauthorized`**: plug it in and tap Allow on the phone's USB debugging prompt; `manina
