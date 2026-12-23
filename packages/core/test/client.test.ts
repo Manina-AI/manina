@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
+import { CHECK, CHECK_AGAIN, CHECK_BOUNCING, Client, isDonePlan, logLines, Session, credential, credentials, removeCredential, saveCredential } from "../src/index.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
 // sets its own leaves neither it nor an unset one (the real folder) to the tests after it.
@@ -22,6 +22,7 @@ const server = Bun.serve({
     if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings" })
     if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
     if (path === "/api/account") return new Response("", { status: 402 })
+    if (path.startsWith("/api/intents/") && seen.at(-1)!.body?.title === "slow" && seen.filter((r) => r.path === path).length === 1) await Bun.sleep(300)
     if (path.startsWith("/api/intents/")) return Response.json({ intent: { ...seen.at(-1)!.body, id: path.split("/").pop() } })
     return Response.json({})
   },
@@ -79,6 +80,12 @@ test("a new intent gets an id and a platform", async () => {
   expect(saved.platform).toBe("any")
 })
 
+test("a new intent's save that gets no answer in time is sent once more with the same id", async () => {
+  const saved = await client.saveIntent({ title: "slow", goal: "g", steps: null, platform: "", schedule: null, enabled: true }, undefined, 100)
+  const puts = seen.filter((r) => r.method === "PUT" && r.body?.title === "slow")
+  expect(puts.map((r) => r.path)).toEqual(["/api/intents/" + saved.id, "/api/intents/" + saved.id])
+})
+
 test("an intent saved to the account for one iPhone is saved for iPhones", async () => {
   const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "iphone:work", schedule: null, enabled: true })
   expect(saved.platform).toBe("iphone")
@@ -98,4 +105,45 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
   expect(removeCredential("manina")).toBe(true)
   expect(credential("manina")).toBeUndefined()
   delete process.env.MANINA_CONFIG_DIR
+})
+
+// A model call whose answer is lost on the way is sent again after the first try's time, not after the whole 30 s.
+test("a find with no answer in its first try is sent once more, and both tries are logged; an act is not", async () => {
+  const tries: string[] = []
+  const slow = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const path = new URL(req.url).pathname
+      const body = (await req.json().catch(() => null)) as { text?: string } | null
+      tries.push(path + (body?.text ? ":" + body.text : ""))
+      // The first ask for "lost" never answers in time; every other one answers at once.
+      if (body?.text === "lost" && tries.filter((t) => t.endsWith(":lost")).length === 1) await Bun.sleep(2_000)
+      if (path === "/api/playground/act" && tries.filter((t) => t === path).length === 1) await Bun.sleep(2_000)
+      if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
+      return Response.json({ point: [1, 2], text: body?.text ?? "" })
+    },
+  })
+  const lines: string[] = []
+  const error = console.error
+  console.error = (line: string) => void lines.push(String(line))
+  logLines(true)
+  try {
+    const quick = new Client(Session.fake(`http://127.0.0.1:${slow.port}`), 200)
+    const started = Date.now()
+    expect(await quick.locate("img", "lost")).toMatchObject({ text: "lost" })
+    expect(Date.now() - started).toBeLessThan(1_500)
+    expect(tries.filter((t) => t.endsWith(":lost"))).toHaveLength(2)
+    // An answer within the first try is asked for once.
+    await quick.locate("img", "found")
+    expect(tries.filter((t) => t.endsWith(":found"))).toHaveLength(1)
+    // An act keeps its one try of 15 s: a slow answer (2 s here) is waited for, not asked for again.
+    expect((await quick.act("goal", "img", "", "", "run1")).op).toBe("BACK")
+    expect(tries.filter((t) => t === "/api/playground/act")).toHaveLength(1)
+    expect(lines.filter((l) => l.includes("no answer in 0.2 s, sent again"))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes("answered on the second try"))).toHaveLength(1)
+  } finally {
+    logLines(false)
+    console.error = error
+    slow.stop(true)
+  }
 })

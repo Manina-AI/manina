@@ -384,6 +384,48 @@ test("clearing what is typed in a field is no final step; clearing a history or 
   expect(["Tap the clear (x) button in the search field", "Tap clear if there is any previous entry", 'Tap "AC" to clear the calculator', "Tap AC or C if needed to clear", "点 C 清除输入"].filter(isFinalStep)).toEqual([])
 })
 
+test("only submitting a search can skip confirmation", () => {
+  expect(
+    [
+      "Tap search or press Return to submit",
+      "Submit the search",
+      "Submit search",
+      "Tap the search button to submit the query",
+      "Tap the search key or press Enter to submit it.",
+      "Submit the query and view the results",
+      "Tap search or press Return to submit [risk: none]",
+      "提交搜索",
+      "确认搜索",
+    ].filter(isFinalStep),
+  ).toEqual([])
+  expect(
+    [
+      "Tap Submit",
+      "Submit the order",
+      "Submit payment",
+      "Submit the form",
+      "Press Return to submit",
+      "Search for the order and submit payment",
+      "Submit the search and delete the first result",
+      "Tap Search and submit the form",
+      "Search the shop then tap Place order to submit",
+      "Search for the order then tap Buy now to submit",
+      "Search for Alice and tap Transfer to submit",
+      "Search the cart and tap Checkout to submit",
+      "Search query field: tap Empty Trash to submit",
+      "query the order then confirm to submit",
+      "Submit search results to the form",
+      "Submit the query to the support team",
+      "Submit the search feedback form",
+      "Submit the search request for a refund",
+      "Tap Search to submit the form",
+      "提交查询申请",
+      "点击提交",
+      "点击确认",
+    ].filter((step) => !isFinalStep(step)),
+  ).toEqual([])
+})
+
 /**
  * A run of one final step, `step`: the questions asked, and the taps made. The person's own step, or with `tag` a
  * planner's, which ends the line with that tag ("" for none).

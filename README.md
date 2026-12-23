@@ -8,7 +8,7 @@
 
 Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
-**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro)**
+**[Hosted API & pricing → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-top-api)**: send a phone screenshot and a sentence, get where to tap in 100~300 ms. $0.30 per 1,000 calls, $0.10 signup credit if eligible. [Try it in your browser](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -216,6 +216,10 @@ Codex runs commands in a sandbox without network, and `manina` talks to its loca
 `network_access = true` under `[sandbox_workspace_write]` in `~/.codex/config.toml`, or use the MCP server below.
 
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
+
+After a task of two steps or more, the skill shows one replay picture of the steps side by side, made with
+`manina storyboard` (each step's screenshot, with its tap or drag marked; English or Chinese labels). Say “no
+storyboard” to skip it. For a picker wheel or a list that scrolls inside a page, it drags with `manina drag … --scroll`.
 
 In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
 agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import { UsageError } from "../src/args.ts"
 import { Output } from "../src/output.ts"
-import { history, intents, runCommand, stopCommand } from "../src/tasks.ts"
+import { find, history, intents, runCommand, stopCommand } from "../src/tasks.ts"
 
 /** A server that keeps what it was sent and goes no further. */
 function stops() {
@@ -14,6 +14,19 @@ function stops() {
   } as never
   return { api, sent }
 }
+
+test("run and find --tap with no --phone send the default announced to the caller", async () => {
+  const { api, sent } = stops()
+  const devices = [{ platform: "iphone", id: "iphone" }, { platform: "android", id: "R5", state: "device" }]
+  Object.assign(api, { get: async () => ({ devices, defaultPhone: "android:R5" }) })
+  const out = new Output(true)
+  const notices: string[] = []
+  out.need = (line) => notices.push(line)
+  await runCommand(api, out, ["Open Settings"]).catch(() => {})
+  await find(api, out, ["Wallpaper", "--tap"]).catch(() => {})
+  expect(sent.map((r) => r.body.phone)).toEqual(["android:R5", "android:R5"])
+  expect(notices).toHaveLength(2)
+})
 
 // The bug hunt of 2026-12-04: `--max-steps=` (an empty $N in a script) was read as 0, which is no limit at all.
 test("--max-steps takes digits only", async () => {

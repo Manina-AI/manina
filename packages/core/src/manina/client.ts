@@ -3,6 +3,7 @@ import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, typ
 import { coded, type FailureCode } from "../stats.ts"
 import { VERSION } from "../version.ts"
 import { keep } from "../calls.ts"
+import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
 import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 
@@ -208,7 +209,14 @@ let answeredAt = 0
 const WARM_MS = 30_000
 
 export class Client {
-  constructor(readonly session: Session) {}
+  /**
+   * `firstTryMs`: how long a call to the model that finds (locate) waits for its first answer before it is sent once
+   * more, within the same 30 s. Such an answer comes in about 1.5 s; one that is lost on the way cost the whole 30 s
+   * before (on our test PC, one `find` in six). The first try is let go, and may still have been answered and billed:
+   * only a call with no answer after 8 s is sent twice. A step's act is not: on the same PC an act often took more
+   * than 8 s and arrived within its 15 s, and split into 8 s and 7 s it failed instead.
+   */
+  constructor(readonly session: Session, readonly firstTryMs = 8_000) {}
 
   /** The ID token being made ready (`warm`): a call waits for it rather than refreshing it a second time. */
   private warming?: Promise<unknown>
@@ -232,6 +240,32 @@ export class Client {
     void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
       .then((res) => res.arrayBuffer())
       .catch(() => {})
+  }
+
+  /**
+   * A call to the model that finds: the first try may take `firstTryMs`, and one with no answer by then is
+   * sent again with the rest of `timeoutMs`. Both tries are in the server's log.
+   */
+  private async retried(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+    const started = Date.now()
+    if (this.firstTryMs >= timeoutMs) return this.call("POST", path, body, timeoutMs, signal)
+    const first = AbortSignal.timeout(this.firstTryMs)
+    try {
+      return await this.call("POST", path, body, timeoutMs, signal ? AbortSignal.any([signal, first]) : first)
+    } catch (error) {
+      if (!first.aborted || signal?.aborted) throw error
+    }
+    const left = timeoutMs - (Date.now() - started)
+    logLine(`${path}: no answer in ${this.firstTryMs / 1000} s, sent again (${Math.round(left / 100) / 10} s left)`)
+    try {
+      const text = await this.call("POST", path, body, left, signal)
+      logLine(`${path}: answered on the second try, ${Date.now() - started} ms after the first`)
+      return text
+    } catch (error) {
+      logLine(`${path}: the second try failed too: ${(error as Error)?.message ?? error}`)
+      if (error instanceof ApiError && error.timedOut) throw new ApiError("unavailable", 0, true, undefined, `${path}, waited ${Math.round(timeoutMs / 1000)} s, sent twice`)
+      throw error
+    }
   }
 
   /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
@@ -388,7 +422,7 @@ export class Client {
   /** Find one element on a screen (billed as one call). */
   async locate(image: string, text: string, runId = "", signal?: AbortSignal): Promise<Located> {
     const body = { image, text, ...(runId ? { run_id: runId } : {}) }
-    const ask = () => this.call("POST", "/api/playground/locate", body, 30_000, signal)
+    const ask = () => this.retried("/api/playground/locate", body, 30_000, signal)
     // A connection kept from minutes before, closed by the other end meanwhile: the request never reached it, and is
     // sent again once on a new one (on our test Mac, the first find after a pause ended with ECONNRESET).
     return JSON.parse(await ask().catch((error: { code?: string }) => ((error?.code === "ECONNRESET" || /ECONNRESET/.test(String((error as Error)?.message))) && !signal?.aborted ? ask() : Promise.reject(error))))
@@ -398,12 +432,17 @@ export class Client {
     return JSON.parse(await this.call("GET", "/api/intents", undefined, 30_000, signal)).intents ?? []
   }
 
-  /** Create (no id) or replace an intent. */
-  async saveIntent(intent: Intent, signal?: AbortSignal): Promise<Intent> {
+  /**
+   * Create (no id) or replace an intent. A save with no answer in time, or lost on the way, is sent once more with
+   * the same id: the account replaces by id, so a first try it finished after all does not leave a second intent.
+   */
+  async saveIntent(intent: Intent, signal?: AbortSignal, timeoutMs = 15_000): Promise<Intent> {
     const id = intent.id || crypto.randomUUID().replaceAll("-", "")
     const { title, goal, steps, schedule, enabled } = intent
     const body = { title, goal, steps, platform: platformKind(intent.platform), schedule, enabled }
-    return JSON.parse(await this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, 30_000, signal)).intent
+    const put = () => this.call("PUT", "/api/intents/" + encodeURIComponent(id), body, timeoutMs, signal)
+    const lost = (error: unknown) => !signal?.aborted && (error instanceof ApiError ? error.timedOut : !(error instanceof PlannerNeeds))
+    return JSON.parse(await put().catch((error) => (lost(error) ? put() : Promise.reject(error)))).intent
   }
 
   async deleteIntent(id: string, signal?: AbortSignal): Promise<void> {
