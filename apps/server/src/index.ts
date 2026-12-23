@@ -41,4 +41,4 @@ export {
   type TailscaleStatus,
 } from "./tailscale.ts"
 export { compiled } from "./web.ts"
-export { deleteFeedback, draftFeedback, phonesSummary, sendFeedback, systemWords, type FeedbackBody } from "./feedback.ts"
+export { deleteFeedback, draftConnection, draftFeedback, phonesSummary, sendFeedback, systemWords, type FeedbackBody } from "./feedback.ts"

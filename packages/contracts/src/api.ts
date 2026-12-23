@@ -546,6 +546,8 @@ export interface FeedbackDraft {
   screenshot: boolean
   /** The state of the phones goes with it (kind, paired, mirroring, …; no names or addresses). */
   phones?: boolean
+  /** About a phone that does not connect, not about a run: `logLines` are the log's about that, with the crashes of Manina's own programs. */
+  connection?: { crashes: number }
 }
 /**
  * How feedback was sent: to the developers (`feedback`, deleted with `manina feedback --delete ID`), as a report of

@@ -44,6 +44,14 @@ themselves are in [cli.md](cli.md).
   feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
   signed out as a GitHub issue in your browser that only you send, by submitting it there; `--github` always does
   that.
+- **`manina feedback --connection`** is about a phone that does not connect, not about a run, and sends nothing until
+  you send it either. It holds your words and `--contact`, Manina's version, the OS, the state of the phones as above,
+  the last 400 lines of `server.log` about the connection (the Bluetooth helper's, the receiver's connections and
+  errors, the links dropping and coming back; no line of a run), the usage stats' random id when the stats are on, and
+  on a Mac what the reports macOS wrote of Manina's own crashed programs in the last three days say of why (three at
+  most: the program, when, the signal, who ended it and the reason, and the app it was started from). No picture. The
+  names of your phones, your computer and you, your home folder, email and network addresses, and Bluetooth identities
+  are replaced first; `--show` prints all of it.
 - **`manina doctor --ask` and `/diagnose`** send Manina's service what you say is wrong and the result of each
   check its model asks for, eight at most, and nothing before you run them: what `manina doctor` prints (which can
   name the phone as it is listed), each phone's kind, state and an iPhone's links (not its name, serial or address),

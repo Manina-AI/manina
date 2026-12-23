@@ -24,6 +24,15 @@ export function feedbackHint(result: RunResult, command = "manina feedback"): st
 
 /** What feedback sends, in a few lines, for the person to read before it goes. */
 export function draftLines(d: FeedbackDraft): string {
+  if (d.connection)
+    return [
+      `  your words: ${d.words ? `"${d.words}"` : "(none)"}`,
+      `  the state of the phones ${d.phones ? "now (paired, mirroring, Bluetooth)" : "(not known: Manina's server is not running)"}`,
+      `  ${d.logLines} lines of the server's log about the connection (Bluetooth and mirroring; none of a run)`,
+      `  ${d.connection.crashes ? `how Manina's own programs crashed lately (${d.connection.crashes})` : "no crash of Manina's own programs"}`,
+      "  no picture; names, addresses and Bluetooth identities are taken out",
+      `  ${d.about}`,
+    ].join("\n")
   return [
     `  your words: ${d.words ? `"${d.words}"` : "(none)"}`,
     d.run ? `  run ${d.run.id.slice(0, 8)}: "${clip(d.run.goal, 60)}", ${d.run.status}, ${d.run.steps} steps, ${d.run.notes} notes` : "  no run (there is none on this computer yet)",

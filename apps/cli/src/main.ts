@@ -136,6 +136,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    here, its lines of server.log and its last screen; shown first, sent on Enter (--yes
                                    sends, --show prints all of it, --no-screenshot, --contact EMAIL, --github opens a
                                    GitHub issue instead); feedback --delete ID deletes what was sent
+  feedback --connection ["WORDS"]  tell the developers why a phone does not connect: its links, the log's lines about
+                                   them and crashes of Manina's own programs, no names or addresses; shown first
   mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
                                    pays or deletes (ask, the default); sends, posts and deletes the goal names, never
                                    payments (auto); all (always)

@@ -1,19 +1,19 @@
 // `manina feedback`: tell the developers about a run. It sends them the person's words with the run as this
 // computer keeps it, the server's log lines of that run and its last screen, once the person has seen what goes
-// and said so (`--github`: a GitHub issue filled in, opened in the browser for the person to submit).
+// and said so. `--connection`: about a phone that does not connect, with no run (connection.ts of the server; `--github`: a GitHub issue filled in, opened in the browser for the person to submit).
 
 import { draftLines, feedbackUrl } from "@manina/client"
 import type { RunResult } from "@manina/contracts"
 import { listRuns, readConfig, VERSION } from "@manina/core"
 import type { Connection } from "@manina/client"
 import type { DeviceList } from "@manina/contracts"
-import { deleteFeedback, draftFeedback, phonesSummary, running, sendFeedback, systemWords, type FeedbackBody } from "@manina/server"
+import { deleteFeedback, draftConnection, draftFeedback, phonesSummary, running, sendFeedback, systemWords, type FeedbackBody } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
 export { systemWords }
 
-const USAGE = 'manina feedback [RUN_ID] ["what went wrong"] [--contact EMAIL] [--no-screenshot] [--show] [--yes] [--github [--no-open]] | --delete ID'
+const USAGE = 'manina feedback [RUN_ID] ["what went wrong"] [--contact EMAIL] [--no-screenshot] [--show] [--yes] [--github [--no-open]] | --connection ["what went wrong"] [--contact EMAIL] [--show] [--yes] | --delete ID'
 
 /** Enter (true) or Esc (false), read as one key from the terminal. */
 function enterOrEsc(): Promise<boolean> {
@@ -50,12 +50,18 @@ function github(out: Output, run: RunResult | undefined, words: string, open: bo
 }
 
 export async function feedback(out: Output, args: string[], connectTo?: () => Promise<Connection>, open: (url: string) => void = openBrowser): Promise<void> {
-  const a = parse(args, { "no-open": true, github: true, show: true, yes: true, "no-screenshot": true, contact: "value", delete: "value" }, USAGE)
+  const a = parse(args, { "no-open": true, github: true, show: true, yes: true, "no-screenshot": true, contact: "value", delete: "value", connection: true }, USAGE)
   const gone = a.value("delete")
   if (gone) {
     if (a.rest.length) throw new UsageError(USAGE)
     if (!(await deleteFeedback(gone))) throw new Error(`no feedback has the id ${gone}`)
     return out.print({ deleted: gone }, `Deleted feedback ${gone}.`)
+  }
+  const contact = a.value("contact")
+  if (a.flag("connection")) {
+    if (a.flag("github")) throw new UsageError(USAGE)
+    const list = await phonesNow(connectTo)
+    return send(out, draftConnection({ words: a.rest.join(" "), contact, ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) }), a, (why) => github(out, undefined, a.rest.join(" "), !a.flag("no-open"), open, why))
   }
   const runs = listRuns()
   // An id first, when one run's id starts with it (or "latest"); then what the person says went wrong. Something
@@ -70,10 +76,18 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
   if (a.flag("github")) return github(out, run, words, !a.flag("no-open"), open)
 
   if (!run && !words.trim()) throw new UsageError('there is no run on this computer yet: say what went wrong, manina feedback "WORDS"')
-  const contact = a.value("contact")
-  // The phones as the running server sees them (none is started for this): what goes wrong before any run is there.
-  const list = connectTo && (await running()) ? await connectTo().then((api) => api.get<DeviceList>("/devices")).catch(() => undefined) : undefined
-  const { body, draft } = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot"), ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
+  const list = await phonesNow(connectTo)
+  const draft = draftFeedback(run, { words, contact, screenshot: !a.flag("no-screenshot"), ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
+  return send(out, draft, a, (why) => github(out, run, words, !a.flag("no-open"), open, why), run)
+}
+
+/** The phones as the running server sees them (none is started for this): what goes wrong before any run is there. */
+async function phonesNow(connectTo?: () => Promise<Connection>): Promise<DeviceList | undefined> {
+  return connectTo && (await running()) ? await connectTo().then((api) => api.get<DeviceList>("/devices")).catch(() => undefined) : undefined
+}
+
+/** Show what goes, and send it once the person says so (`--yes`); `elsewhere`: Manina does not take it, a GitHub issue does. */
+async function send(out: Output, { body, draft }: ReturnType<typeof draftFeedback>, a: { flag(name: "show" | "yes"): boolean }, elsewhere: (why: string) => void, run?: RunResult): Promise<void> {
   if (a.flag("show")) return out.print(shown(body), JSON.stringify(shown(body), null, 2))
   const asking = !out.json && Boolean(process.stdin.isTTY && process.stdout.isTTY)
   if (!a.flag("yes")) {
@@ -82,10 +96,13 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
     if (!(await enterOrEsc())) return out.print({ sent: false, draft }, "Not sent.")
   }
   const sent = await sendFeedback(body, run)
-  if (sent.via === "github") return github(out, run, words, !a.flag("no-open"), open, sent.why)
+  if (sent.via === "github") return elsewhere(sent.why)
   if (sent.via === "report") return out.print({ sent: true, ...sent }, `Sent to the developers with your Manina account: ${sent.id}. Thank you.`)
   out.print({ sent: true, ...sent }, `Sent to the developers: ${sent.id}. Thank you.\n\`manina feedback --delete ${sent.id}\` deletes it.`)
 }
+
+/** Said where a phone does not connect: the command that shows and sends why, for the person to agree to. */
+export const CONNECTION_FEEDBACK = "Still not connecting? `manina feedback --connection` shows the details that say why, and sends them to the developers once the person agrees."
 
 /** All that is sent, with the picture said by its size. */
 function shown(body: FeedbackBody): Record<string, unknown> {
