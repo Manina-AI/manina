@@ -692,6 +692,33 @@ class Android implements Device {
     return parseDump(out)
   }
 
+  /**
+   * Whether a PIN, pattern or password lock screen shows, which only the person gets past; a screen asleep (or
+   * dozing) is woken first, and "woke" said when it is not locked. A lock screen with no secure lock is swiped away
+   * (also "woke"). The keyguard shown but occluded (the camera opened from it, a call, an alarm) is not locked. Asked only where the run is stuck or checks the screen. Anything adb cannot
+   * say counts as not locked.
+   */
+  async locked(signal?: AbortSignal): Promise<boolean | "woke"> {
+    try {
+      const woke = /mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))
+      if (woke) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
+      const out = await this.shell(["dumpsys", "window"], signal)
+      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`, `secure=`), on Android 6 as on newer ones.
+      const at = out.indexOf("KeyguardServiceDelegate")
+      const keyguard = at < 0 ? "" : out.slice(at, at + 800)
+      if (/\bshowing=true\b/.test(keyguard) && !/\boccluded=true\b/.test(keyguard)) {
+        if (/\bsecure=true\b/.test(keyguard)) return true
+        // A lock screen with no PIN, pattern or password is swiped away (`wm dismiss-keyguard` is Android 7 on).
+        const [w, h] = await this.screen(signal)
+        await this.swipe("up", w, h, signal)
+        return "woke"
+      }
+      return woke ? "woke" : false
+    } catch {
+      return false
+    }
+  }
+
   /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)

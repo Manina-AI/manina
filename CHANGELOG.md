@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
+  picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
+  iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
+  screen, or a call, is not taken for locked (#617).
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old
