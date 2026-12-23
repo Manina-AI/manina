@@ -9,7 +9,8 @@ import { join } from "node:path"
 import { format } from "node:util"
 import { describeRun } from "@manina/client"
 import type { FeedbackDraft, FeedbackSent, RunResult, DeviceList } from "@manina/contracts"
-import { account, Client, configDir, envNamed, logLines, readConfig, Session, VERSION } from "@manina/core"
+import { computerNames, connectionLines, crashes, hider } from "./connection.ts"
+import { account, Client, configDir, envNamed, iphoneNames, logLines, macName, readConfig, Session, VERSION } from "@manina/core"
 
 const MAX = { details: 300_000, log: 100_000, image: 1_500_000, told: 8000 }
 
@@ -68,6 +69,13 @@ function logOf(run: string): string {
   const lines = text.split("\n").filter((line) => line.startsWith(run.slice(0, 8) + " "))
   const all = lines.join("\n")
   return all.length > MAX.log ? all.slice(all.length - MAX.log) : all
+}
+
+/** The last lines of server.log about the phones' connection, and the names to leave out of all that is sent with them. */
+function connectionLog(names: string[]): string {
+  const path = join(configDir(), "server.log")
+  const text = connectionLines(tail(path + ".1") + "\n" + tail(path), names)
+  return text.length > MAX.log ? text.slice(text.length - MAX.log) : text
 }
 
 /** The last 8 MB of a file (the run's lines are among the last ones), or nothing. */
@@ -168,6 +176,23 @@ export function draftFeedback(run: RunResult | undefined, o: { words?: string; c
     phones: Boolean(o.phones),
   }
   return { body, draft }
+}
+
+/**
+ * What feedback about a phone that does not connect holds: the phones' links as the running server sees them, the
+ * log's lines about them, and how Manina's own programs last crashed. No run, no picture, no name or address.
+ */
+export function draftConnection(o: { words?: string; contact?: string; phones?: Record<string, unknown> } = {}): { body: FeedbackBody; draft: FeedbackDraft } {
+  const { body, draft } = draftFeedback(undefined, o)
+  // "main" is the first iPhone's name before the person gives it one, and a word of the log's.
+  const names = [...iphoneNames().filter((name) => name !== "main"), macName() ?? "", ...computerNames()]
+  const hide = hider(names)
+  const log = connectionLog(names)
+  const crashed = crashes().map((crash) => ({ ...crash, ...(crash.why ? { why: hide(crash.why) } : {}) }))
+  return {
+    body: { ...body, status: "connection", details: hide(JSON.stringify({ kind: "connection", ...(o.phones ? { phones: o.phones } : { server: "not running" }), crashes: crashed })), ...(log ? { log } : {}) },
+    draft: { ...draft, logLines: log ? log.split("\n").length : 0, connection: { crashes: crashed.length } },
+  }
 }
 
 /** Where the Manina API is: the address set for it, or the signed-in account's, or manina.ai's. */

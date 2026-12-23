@@ -15,6 +15,14 @@
 
 - Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
 
+- `manina feedback --connection ["WORDS"]` tells the developers why a phone does not connect: the phones' links, the
+  lines of the server's log about Bluetooth and mirroring, and why Manina's own programs crashed lately. Names,
+  addresses and Bluetooth identities are taken out, and nothing goes before it was shown and agreed to. A pairing that
+  ends without the iPhone connected and `manina doctor` with a link down name it. Until now feedback held details of a
+  run only, so a phone that never connected could not be told about.
+
+- `manina doctor` no longer says to turn Bluetooth on when it is Manina's Bluetooth helper that stopped.
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old

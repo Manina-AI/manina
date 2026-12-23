@@ -7,6 +7,7 @@ import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/co
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
+import { CONNECTION_FEEDBACK } from "./feedback.ts"
 import { factWords, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
 
@@ -412,7 +413,9 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
           // A phone this computer knows (its device checked, its address kept) is let in after the window too.
           ? `The pairing window closed before mirroring. iphone:${status.name} is already known to ${here(mac)}, so there is no need to pair again: ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone, ")}`
         : `The pairing window closed before mirroring, and the iPhone is not let in until it opens again: run \`${retry}\`, then ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone: ")}`
-  return pairFailed(out, status, code, said)
+  // Bluetooth off or not allowed says all there is to say: no one needs its details.
+  const clear = code === "bluetooth_off" || code === "bluetooth_permission"
+  return pairFailed(out, status, code, clear ? said : `${said}\n${CONNECTION_FEEDBACK}`)
 }
 
 /**

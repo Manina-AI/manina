@@ -8,6 +8,7 @@ import { networkInterfaces } from "node:os"
 import { join } from "node:path"
 import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
+import { CONNECTION_FEEDBACK } from "./feedback.ts"
 import { failedAs } from "./ran.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
 
@@ -105,6 +106,9 @@ export function macosCheck(productVersion = macosVersion()): Check | undefined {
   }
 }
 
+/** The checks of an iPhone's links: when one fails, its details can be sent to the developers. */
+const LINKS: Check["name"][] = ["bluetooth", "iphone", "mirroring"]
+
 /** What is in the way of using the phone, one check at a time, each failure with the next thing to do. */
 export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Connection>, chosen?: string, version = () => versionCheck()): Promise<number> {
   const [checks, latest] = await Promise.all([diagnose(connectTo, chosen), version()])
@@ -125,7 +129,7 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
       failed
         ? phoneReady
           ? "Phone checks passed. Direct commands still work. Skydive uses a separate ChatGPT sign-in (`manina skydive check`)."
-          : `Fix the first FAIL, then run \`manina doctor\` again.${checks.some((c) => c.name === "account" && !c.ok) ? "" : " Not clear what to do? `manina doctor --ask` has Manina's model look into it."}`
+          : `Fix the first FAIL, then run \`manina doctor\` again.${checks.some((c) => c.name === "account" && !c.ok) ? "" : " Not clear what to do? `manina doctor --ask` has Manina's model look into it."}${checks.some((c) => LINKS.includes(c.name) && !c.ok && !c.optional) ? ` ${CONNECTION_FEEDBACK}` : ""}`
         : checks.some((c) => c.busy)
           ? "Nothing is broken: a task is using the phone (see above)."
           : 'Ready. Run `manina` and type a goal, or `manina run "GOAL"`.',
@@ -380,7 +384,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
   const checks: Check[] = []
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : s.bluetooth.includes("helper stopped") ? "it is started again by itself: wait half a minute, then run `manina doctor` again; still so, `manina serve --stop`, then `manina iphone pair`" : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
