@@ -63,7 +63,19 @@ sealed class Radio
     /// subscribing, and Windows makes a new one at once: without counting, it says "reaching the iPhone" forever.
     readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
+    /// When the first of those links ended, and the owners whose pairing was already given up on this run of drops.
+    readonly Dictionary<string, DateTime> lostSince = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> givenUp = new(StringComparer.OrdinalIgnoreCase);
     const int LostLinks = 3;
+    /// How long the links must go on dropping without listening before the bond counts as gone on the phone. An
+    /// iPhone that still has it can take and drop the link a few times while the helper starts: on our test PC,
+    /// three drops 1.3 s apart within 4 s of a server start, which removed a good pairing. One that lost it keeps
+    /// dropping for as long as it is near.
+    static readonly TimeSpan LostFor = TimeSpan.FromSeconds(60);
+
+    /// Whether `links` links in a row, the first ended `since` ago, all dropped without listening say that the
+    /// phone no longer has this PC's pairing: several of them, and over a minute, not only in a quick burst.
+    internal static bool BondGone(int links, TimeSpan since) => links >= LostLinks && since >= LostFor;
     /// Next attempt for an owner. If a link ended before it listened, wait 1 s after the first such link,
     /// doubling to 30 s, until it listens. Reached for every second, an iPhone without this PC's bond took the link and
     /// dropped it about once a second for hours on our test PC. One that listened is reached for at once.
@@ -168,7 +180,7 @@ sealed class Radio
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var key = string.Join("\n", now);
-        foreach (var id in now) { listened.Add(id); lost.Remove(id); reachAfter.Remove(id); }
+        foreach (var id in now) { listened.Add(id); lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id); }
         foreach (var id in now) if (classicChecked.Add(id)) _ = DropClassic(id);
         Explain(now);
         if (!always && lastReady == key) return;
@@ -256,13 +268,23 @@ sealed class Radio
     /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
     void LinkEnded(string id)
     {
-        if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); reachAfter.Remove(id); return; }
+        if (!owners.Contains(id) || listened.Remove(id))
+        {
+            lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id);
+            return;
+        }
+        var now = DateTime.UtcNow;
         lost[id] = lost.GetValueOrDefault(id) + 1;
-        reachAfter[id] = DateTime.UtcNow.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
+        if (lost[id] == 1) lostSince[id] = now;
+        reachAfter[id] = now.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
+        if (!BondGone(lost[id], now - lostSince[id])) return;
         // Said for this phone alone: the PC's other phones may be fine.
-        if (lost[id] < LostLinks) return;
         Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
-        if (lost[id] == LostLinks) _ = Unpair(id, "unbonded");
+        if (givenUp.Add(id))
+        {
+            Program.Log($"{Short(id)} dropped {lost[id]} links without listening over {(now - lostSince[id]).TotalSeconds:0} s");
+            _ = Unpair(id, "unbonded");
+        }
     }
 
     /**

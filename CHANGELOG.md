@@ -4,6 +4,14 @@
 
 - `find` without `--tap` that found the thing ends with the same `find` with `--tap` as the way to tap it (`next` in
   `--json`), and the MCP `find` tool without `tap` names `find_tap`: on our test iPhone, agents tapped the place found at x y instead.
+- Windows: a server restart no longer removes a good Bluetooth pairing with the iPhone. The helper took three
+  links dropped without listening as a sign that the iPhone had lost the pairing and removed Windows' half, but
+  an iPhone that still has it can drop the link a few times right after a start: on our test PC, three drops
+  1.3 s apart within 4 s of a restart removed it, and the iPhone stayed "not connected" until it forgot the PC
+  and paired again. The drops must now go on for a minute (three at least) before the pairing is removed and
+  `manina iphone status` says to forget the PC; an iPhone that really lost it keeps dropping, so that case works
+  as before.
+
 - Anonymous usage stats: a Bluetooth readiness failure is sent once until it changes. Reading the screen between
   failed taps (which works without Bluetooth) no longer starts it over; a tap that reaches the phone, Bluetooth
   linking again, another readiness failure or half an hour without attempts does. The retry count now says how long
