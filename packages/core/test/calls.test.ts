@@ -96,14 +96,14 @@ test("a run that ends early keeps what it used: an error, a stop, a step left fo
   const failing: Actor = { id: "manina", act: async () => (++calls === 2 ? Promise.reject(new Error("the model went away")) : tapped(calls)), locate: nowhere }
   const error = await run({ actor: failing, planner }, phone(), { goal: "g" })
   expect(error.status).toBe("error")
-  expect(error.calls).toEqual({ ...none, act: 2, plan: 1, act_ids: [id(1)], balance_micro_usd: { first: 999, last: 999 } })
+  expect(error.calls).toEqual({ ...none, act: 2, locate: 1, plan: 1, act_ids: [id(1)], balance_micro_usd: { first: 999, last: 999 } })
 
   const stop = new AbortController()
   let n = 0
   const stopping: Actor = { id: "manina", act: async () => (++n === 3 && stop.abort(), tapped(n)), locate: nowhere }
   const stopped = await run({ actor: stopping, planner }, phone(), { goal: "g", signal: stop.signal })
   expect(stopped.status).toBe("stopped")
-  expect(stopped.calls).toEqual({ ...none, act: 3, plan: 1, act_ids: [id(1), id(2), id(3)], balance_micro_usd: { first: 999, last: 997 } })
+  expect(stopped.calls).toEqual({ ...none, act: 3, locate: 1, plan: 1, act_ids: [id(1), id(2), id(3)], balance_micro_usd: { first: 999, last: 997 } })
 
   const unsure: Actor = { id: "manina", act: async () => paid({ ...tap, op_prob: 0.3 }, { id: id(9) }), locate: nowhere }
   const needs = await run({ actor: unsure, planner }, phone(), { goal: "g", steps: "Tap OK" })

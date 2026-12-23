@@ -1128,7 +1128,7 @@ test("own steps: an unsure TYPE does the line the run is at, and types only on a
   const script = [unsure(3), unsure(2), unsure(3), unsure(4), answer({ op: "DONE", step: "done" })]
   const { device, did } = phone(true, "iphone")
   device.pressKey = async (key) => void did.push("key " + key)
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.9 }) }
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 270, y: 120 }, on_screen: true, present_prob: 0.8 }) }
   const result = await run({ actor }, device, { goal: "g", steps: 'Open Safari\nTap the address bar\ntype "hummingbird"\nPress Enter', maxSteps: 10 })
   expect([result.status, did]).toEqual(["done", ["open Safari", "tap 270 120", "type hummingbird", "key enter"]])
 })
@@ -1636,7 +1636,7 @@ test("when the first plan only opens an app, plan the next action from its scree
 // Keys of a calculator (each press changes the screen a little): the keys after the first are found on its screen at
 // once and tapped there without asking the actor for each; a tap that changes the screen more (a sheet comes up) ends
 // that, and the actor is asked again.
-test("iPhone: keys in a row are found ahead and tapped without the actor, until a tap changes more than a key does", async () => {
+test("iPhone: keys in a row are found ahead and tapped without the actor, and found again once a tap changes more than a key does", async () => {
   const { device, did } = phone(true, "iphone")
   const quick: boolean[] = []
   device.settle = async (_, _signal, keypad) => void quick.push(Boolean(keypad))
@@ -1654,10 +1654,11 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
   expect(result.status).toBe("done")
   expect(did).toHaveLength(6)
   expect(quick).toEqual([false, true, true, true, false, false])
-  // The actor: the first key, and the first key after the tap that brought the sheet up ("=" is found ahead from there).
-  expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
-  // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
-  expect(result.calls?.locate).toBe(6)
+  // The actor: the first key only. The first key after the tap that brought the sheet up is found on the new screen
+  // ("=" is found ahead from there).
+  expect(shown).toEqual(["1. Tap 3"])
+  // Each key after the first found once: 7, ×, 4, 8, = from the first screen, 8 and = again from the sheet.
+  expect(result.calls?.locate).toBe(7)
 })
 
 test("the plan's next tap is made where the model finds it on the new screen, and the actor is asked only where it is not there", async () => {

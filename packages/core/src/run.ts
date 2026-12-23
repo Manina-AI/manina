@@ -1733,8 +1733,12 @@ class Loop {
     // A plan's first line follows no line of it: only one written from this very screen.
     if (at === 0 && this.plannedAt !== this.acted) return undefined
     const line = lines[at]
+    if (this.notThere?.plan === shown && this.notThere.at === at) return undefined
     return line && plainTap(line) && !shown.risks[at] && line !== lines[at - 1] ? at : undefined
   }
+
+  /** The plan's line whose target was looked for and not found: the actor has it from there. */
+  private notThere?: { plan: Tagged; at: number }
 
   /** The answer for the plan's line `at`, its target found on this screen; none where the model is not sure it is there. */
   private async chained(shown: Tagged, at: number, shot: Shot): Promise<ActResult | undefined> {
@@ -1743,7 +1747,10 @@ class Loop {
     try {
       const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
       this.tally.answered(got)
-      if (!got.on_screen || got.present_prob < CHAINED) return undefined
+      if (!got.on_screen || got.present_prob < CHAINED) {
+        this.notThere = { plan: shown, at }
+        return undefined
+      }
       this.note(`next in the plan, found on the new screen: ${line}`)
       return readAct({ op: "TAP", op_prob: 1, step: `step ${at + 1}`, step_text: line, point: got.point, present_prob: got.present_prob })
     } catch {
