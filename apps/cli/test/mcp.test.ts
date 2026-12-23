@@ -22,7 +22,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
   } })
   writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), "mcp"], {
-    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdin: "pipe", stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdin: "pipe", stdout: "pipe", stderr: "pipe",
   })
   const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader()
   let buffered = ""
