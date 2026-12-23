@@ -568,6 +568,8 @@ export class IPhone implements Device {
   private seenAt = 0
   /** macOS refused the last look at the network: the server, and the receiver it started, are kept off it. */
   private offNetwork = false
+  /** This computer was paired with an iPhone before (iphone.json names a forgotten one, or another phone): read at each window. */
+  private pairedHere?: boolean
   private lanAddress?: string
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
@@ -923,6 +925,7 @@ export class IPhone implements Device {
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
+      ...(!this.saved.owner && !this.saved.pending && this.pairedBefore() ? { pairedBefore: true } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
@@ -938,6 +941,15 @@ export class IPhone implements Device {
       pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
     }
+  }
+
+  /** Whether this computer was paired with an iPhone before, read once per pairing window (`pair` clears it). */
+  private pairedBefore(): boolean {
+    if (this.pairedHere === undefined) {
+      const stored = readFile()
+      this.pairedHere = Object.keys(stored.former).length > 0 || stored.phones.some((p) => p.name !== this.saved.name && (p.owner || p.pending))
+    }
+    return this.pairedHere
   }
 
   /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
@@ -963,6 +975,7 @@ export class IPhone implements Device {
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
     this.pairingOpened = Date.now()
+    this.pairedHere = undefined
     this.heldUntil = 0
     this.contacted = false
     this.candidates = []

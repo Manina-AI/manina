@@ -148,7 +148,12 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+            aside: [
+              pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
+              // entry is under AssistiveTouch's devices: said from the start, not after the wait.
+              ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
+            ].join("; "),
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false

@@ -70,3 +70,10 @@ test("the first-run guide waits for Bluetooth before showing the mirroring steps
   expect(hintAfterMs(mirror[1]!)).toBe(5000)
   expect(hintAfterMs(pairing[0]!)).toBe(20000)
 })
+
+test("an iPhone not paired with a computer that was paired before: the AssistiveTouch devices to forget it under are said from the start", () => {
+  const pc = { app: "Windows Terminal", windows: { name: "DESK-7" } }
+  const pair = (s: IPhoneStatus) => connectSteps(s, pc).find((step) => step.key === "pair")!
+  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100, pairedBefore: true })).aside).toContain("AssistiveTouch → Devices → Bluetooth Devices")
+  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100 })).aside).not.toContain("AssistiveTouch")
+})

@@ -70,6 +70,12 @@ export interface IPhoneStatus {
    * not announced, and the iPhone does not list it. Absent when it is let through, or not known.
    */
   localNetwork?: "denied"
+  /**
+   * Not paired now, and this computer was paired with an iPhone before (a phone forgotten, or another phone of its):
+   * the iPhone may still list it under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, which
+   * hides it from Settings → Bluetooth until it is forgotten there.
+   */
+  pairedBefore?: boolean
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean

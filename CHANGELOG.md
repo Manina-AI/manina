@@ -6,6 +6,30 @@
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
   screen, or a call, is not taken for locked (#617).
+- iPhone pairing: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the
+  same steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold), each ticked as it is
+  done, so there is no looking back and forth between the terminal and the phone. The page is served by this computer
+  on the local network, only while the command waits, at an address no one can guess; nothing goes through Manina's
+  servers. When it opens, the terminal says the iPhone reached this computer over Wi-Fi; when Bluetooth has connected
+  and the page was never opened in a minute, it says the iPhone is likely not on this computer's Wi-Fi. With `--json`,
+  piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is printed as one line
+  instead (#420).
+- iPhone pairing: when this computer was paired with an iPhone before, the step to tap it under Settings > Bluetooth
+  says from the start to forget it first under Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices if
+  it is not listed (before, only after 20 s of waiting).
+- Windows: a phone seen and gone while the pairing window is open no longer uses up its pairing tries, so a tap on
+  the PC's name after two minutes still pairs (#620).
+- Windows: an iPhone that holds the Bluetooth link to the PC without listening to the keyboard is said so after 20 s,
+  with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
+  iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone held such a link across six server
+  restarts; nothing on the PC drops it short of removing the pairing (#440).
+- Windows: `install.ps1` says at the end of the install when this PC's Bluetooth cannot act as a keyboard (no adapter,
+  or no LE peripheral role), so an iPhone cannot be connected, and that an Android phone over USB works.
+- iPhone from a Mac: connected over Bluetooth with no picture, the steps say when the Mac itself keeps the picture away.
+  macOS 15 and later keep an app not allowed under Privacy & Security > Local Network off the Wi-Fi, so started from
+  iTerm, an editor or a coding agent's app the receiver is not listed on the iPhone: the step names that app and opens
+  Local Network. With the Mac's firewall on and the receiver denied on macOS's prompt, Manina asks for your password
+  once to let it in, and `manina iphone pair` and `manina doctor` say so (#410).
 
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
@@ -763,12 +787,6 @@
   the PC. Reproduced on our test PC with an iPhone 15 that held the link without listening to the keyboard: `pair`
   removed the pairing, the link dropped at once and the iPhone still listed the PC under My Devices. A phone that has
   lost the pairing links and drops without listening, and that pairing is still removed as before.
-- Windows: an iPhone that holds the Bluetooth link to the PC without listening to the keyboard is said so after 20 s,
-  with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
-  iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone was the link's central and ignored the
-  PC's "service changed" as coming from a device it did not know, across six server restarts. Nothing on the PC drops
-  that link short of removing the pairing. The usage stats say it of a pairing that ended paired but not connected
-  (`link`: a link held unused, an old pairing of the PC's, or neither).
 
 - The planner checks the screen against the goal only once the page holds still, as for an app just opened: up to
   six looks half a second apart (3 s at most; a still page costs 1 s). On our test iPhone 13 Pro, a Calendar day
@@ -794,20 +812,6 @@
 - A newer release is said in a script or an agent's shell too: off a terminal and without `--json`, a command adds
   ``manina X is out (you have Y): run `…` `` on stderr once a day, after its own output. Before, only a terminal (each
   command), `--json` and MCP (once a day) said it, so a script or an agent that ran plain commands never heard of one.
-
-## Unreleased
-
-- iPhone: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the same
-  four steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold, with a drawing of the
-  Screen Mirroring tile), each ticked as it is done, so there is no looking back and forth between the terminal and
-  the phone. The page is served by this computer on the local network, only while the command waits, at an address
-  no one can guess; nothing goes through Manina's servers. When it opens, the terminal says the iPhone reached this
-  computer over Wi-Fi; when Bluetooth has connected and the page was never opened in a minute, it says the iPhone is
-  likely not on this computer's Wi-Fi (or the network keeps devices apart). The anonymous stats say whether the QR code was
-  shown and opened. With `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is
-  printed as one line instead.
-- `manina iphone pair --json`: a pairing that ends without the iPhone mirroring answers `"status":"error"`, with the
-  error's code (`not_paired`, `not_mirroring`, ...), as the exit status 1 says. It answered `"status":"ok"`.
 
 ## 0.2.20 · 2026-12-15
 
@@ -854,12 +858,6 @@
   is not done is made once more, on a new look at the screen, before the run ends as needs (the tap is still not
   made twice). The same Instagram run ended "the page it opened asks for the same step again" with the Home feed on
   the screen in 2 of 5 runs.
-- iPhone from a Mac: connected over Bluetooth with no picture, the steps now say when the Mac itself keeps the
-  picture away. macOS 15 and later keep an app not allowed under Privacy & Security → Local Network off the Wi-Fi, so
-  started from iTerm, an editor or a coding agent's app the receiver was never listed on the iPhone: the step names
-  that app and opens Local Network. With the Mac's firewall on and the receiver (a program called "receiver", new with
-  each version) denied on macOS's prompt, Manina now asks for your password once to let it in, and `manina iphone
-  pair` and `manina doctor` say so, with the command to run by hand.
 - Runs with your own steps: once every line is done and the model finds nothing more to tap, the screen is checked
   against the goal, and the run ends as done when it is. On our test iPhone 15 on a PC, Instagram's editor with
   `Tap "Next" at the bottom right`: the caption page came up (with its own Next), the model then gave a tap with no
