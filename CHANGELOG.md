@@ -11,6 +11,43 @@
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
   screen, or a call, is not taken for locked (#617).
+- iPhone: while a phone is in use, Manina keeps it from locking by itself, which stopped the mirroring: for 10
+  minutes after the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left
+  alone longer, it locks as set on the iPhone. `manina iphone awake [NAME] MINUTES|off` changes or turns it off.
+- iPhone pairing: once the phone mirrors, `manina iphone pair` measures its pointer when it is new to this computer and
+  reads where Screen Mirroring is in Control Centre, while the person is still at the phone. Before, both waited for
+  the first command that moved the pointer, so a mirroring lost before it could not be chosen again by Manina.
+- iPhone: a dropped mirroring is chosen again by Manina where the phone's own list showed its receiver alone and the
+  network still lists the same receivers that can show a screen (speakers that only play sound are not counted).
+  Before, any other AirPlay device on the network, also one the phone never listed, stopped it. With several rows on
+  the phone it is still never chosen blind: their order changes.
+- iPhone: a phone that mirrors with no picture coming is said to be off ("the iPhone mirrors here, but no picture
+  arrives"), with Stop Mirroring and the receiver again as the step, instead of "on" (#495, status part).
+
+- iPhone pairing: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the
+  same steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold), each ticked as it is
+  done, so there is no looking back and forth between the terminal and the phone. The page is served by this computer
+  on the local network, only while the command waits, at an address no one can guess; nothing goes through Manina's
+  servers. When it opens, the terminal says the iPhone reached this computer over Wi-Fi; when Bluetooth has connected
+  and the page was never opened in a minute, it says the iPhone is likely not on this computer's Wi-Fi. With `--json`,
+  piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is printed as one line
+  instead (#420).
+- iPhone pairing: when this computer was paired with an iPhone before, the step to tap it under Settings > Bluetooth
+  says from the start to forget it first under Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices if
+  it is not listed (before, only after 20 s of waiting).
+- Windows: a phone seen and gone while the pairing window is open no longer uses up its pairing tries, so a tap on
+  the PC's name after two minutes still pairs (#620).
+- Windows: an iPhone that holds the Bluetooth link to the PC without listening to the keyboard is said so after 20 s,
+  with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
+  iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone held such a link across six server
+  restarts; nothing on the PC drops it short of removing the pairing (#440).
+- Windows: `install.ps1` says at the end of the install when this PC's Bluetooth cannot act as a keyboard (no adapter,
+  or no LE peripheral role), so an iPhone cannot be connected, and that an Android phone over USB works.
+- iPhone from a Mac: connected over Bluetooth with no picture, the steps say when the Mac itself keeps the picture away.
+  macOS 15 and later keep an app not allowed under Privacy & Security > Local Network off the Wi-Fi, so started from
+  iTerm, an editor or a coding agent's app the receiver is not listed on the iPhone: the step names that app and opens
+  Local Network. With the Mac's firewall on and the receiver denied on macOS's prompt, Manina asks for your password
+  once to let it in, and `manina iphone pair` and `manina doctor` say so (#410).
 
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
@@ -537,14 +537,24 @@ export function createApp(options: AppOptions) {
     using _ = await changing(from, "renamed")
     return c.json(phones.rename(from, body.name))
   })
+  app.post("/iphone/awake", async (c) => {
+    const { phone, minutes } = awakeBody.parse(await jsonBody(c))
+    const iphone = phones.iphone(phones.named(iphoneFor(c, phone)))
+    iphone.setAwake(minutes)
+    return c.json(iphone.status())
+  })
   app.post("/iphone/pointer", async (c) => {
     const { phone, travel } = pointerBody.parse(await jsonBody(c))
     const asked = iphoneFor(c, phone)
-    if (travel !== "measure") return c.json(phones.pointer(asked, travel))
+    if (travel !== "measure" && travel !== "settle") return c.json(phones.pointer(asked, travel))
     // Measured now: the pointer moves, so the phone is held as for any command (its keyboard is checked by it).
     const name = phones.named(asked)
     using _ = await runs.hold({ id: iphoneId(name) })
     const iphone = phones.iphone(name)
+    if (travel === "settle") {
+      const settled = await iphone.settleAfterPairing()
+      return c.json({ ...iphone.status(), ...settled })
+    }
     const measured = await iphone.remeasure()
     return c.json({ ...iphone.status(), measured })
   })

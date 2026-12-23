@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Pairing } from "../src/device/iphone/host.ts"
-import { Radio, stopResident } from "../src/device/iphone/radio.ts"
+import { Radio, stopResident, UNUSED_LINK } from "../src/device/iphone/radio.ts"
 
 // A stand-in for the helper's `radio`: it writes down every line it is sent, says phones A and B listen, takes
 // every report, and when a window opens says that A (a phone already) and then C paired. A stand-in started while
@@ -162,6 +162,31 @@ done
   expect(a.listens("A")).toBe(true)
   expect(pairing!.wanted()).toBe(false)
   await a.stop()
+})
+
+test("a link the iPhone holds unused is that phone's stage, with the step that brings it back, until it listens", async () => {
+  writeFileSync(join(dir, "unused-helper"), `#!/bin/sh
+echo '{"event":"setup","stage":"reaching the iPhone"}'
+echo '{"event":"hid","ready":["A"]}'
+echo '{"event":"unused","id":"B"}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"accept","on":true'*) echo '{"event":"hid","ready":["A","B"]}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "unused-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "unused-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  const b = radio.view({ owner: () => "B", paired: () => {} })
+  for (let i = 0; i < 500 && b.status.stage !== UNUSED_LINK; i++) await Bun.sleep(10)
+  expect([a.status.stage, b.status.stage]).toEqual(["reaching the iPhone", UNUSED_LINK])
+  expect(UNUSED_LINK).toContain("turn Bluetooth off, then on again")
+  b.accept(true)
+  for (let i = 0; i < 100 && !b.status.ready; i++) await Bun.sleep(10)
+  expect(b.status.stage).toBe("reaching the iPhone")
+  await Promise.all([a.stop(), b.stop()])
 })
 
 test("a failed pairing said before is not the stage once the phone pairs and listens", async () => {

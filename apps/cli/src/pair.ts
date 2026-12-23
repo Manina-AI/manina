@@ -1,14 +1,17 @@
 // `manina iphone pair`: one block that is redrawn in place while the phone pairs and starts mirroring. It names
 // exactly what to choose on the iPhone (the Bluetooth name, and the receiver as the network lists it now), what
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
-// without colour or cursor moves, the steps said once and each new status line once.
-import { allDone, connectSteps, currentStep, hintAfterMs, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME, receiverProgram, receiverRuleCommand } from "@manina/core"
+// without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
+// opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
+import { allDone, appName, connectSteps, currentStep, hintAfterMs, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
 import { factWords, MIRROR_CHECK_MS, mirrorDiagnosis, mirrorFacts } from "./mirrorcheck.ts"
 import { remoteEndpoint } from "@manina/server"
+import { PairPage, pageState, qrLines } from "./pair-page.ts"
+import { lanHost } from "./push.ts"
 
 /** How the block is drawn: colours and bold on a terminal, plain when piped. */
 export interface Style {
@@ -56,6 +59,8 @@ export interface PairView {
   retry: string
   /** The pairing window counts down in the status line (a terminal: it is redrawn every second). */
   clock?: boolean
+  /** The iPhone opened the page this computer serves: it is on this computer's Wi-Fi. */
+  reached?: boolean
 }
 
 const here = (mac?: MacState) => (mac?.windows ? "this PC" : "this Mac")
@@ -119,8 +124,15 @@ export function hintFor(v: PairView, st: Style): string | undefined {
 const FIREWALL_ASKING = "Windows Firewall does not let the receiver in yet: Windows asks for an administrator once, to make its rule (Yes on its prompt)."
 const FIREWALL_MADE = "The firewall rule for the receiver is made: the iPhone's screen can come in."
 
-/** Windows: what the server found of the firewall rule that lets the iPhone's screen in to the receiver, as a note. */
+const MAC_FIREWALL_ASKING = "This Mac's firewall does not let the receiver in yet: macOS asks for your password once, to let it in."
+
+/** What the server found of the firewall in front of the receiver, and did about it, as a note. */
 export function firewallNote(mac?: MacState): string | undefined {
+  if (mac && !mac.windows) {
+    if (mac.firewall === "asking") return MAC_FIREWALL_ASKING
+    if (mac.firewall === "not_allowed") return "This Mac's firewall was not changed, so the iPhone's screen cannot come in. Run `manina iphone pair` again and enter your password on the Mac's prompt."
+    return undefined
+  }
   const firewall = mac?.windows?.firewall
   if (firewall === "asking") return FIREWALL_ASKING
   if (firewall === "allowed") return FIREWALL_MADE
@@ -176,9 +188,16 @@ export function statusLine(v: PairView, st: Style): string {
   return st.turn("◐ ") + doing + window
 }
 
-/** The notes under the block: a note of several lines (the mirroring checks) goes on under its first. */
+/** The notes under the block: a note of several lines (the mirroring checks) goes on under its first. One that says what went right begins with ✓. */
 const noteLines = (notes: string[] = [], st: Style) =>
-  notes.flatMap((note) => note.split("\n").map((line, i) => (i ? line : st.turn("! ") + line.charAt(0).toUpperCase() + line.slice(1))))
+  notes.flatMap((note) => note.split("\n").map((line, i) => (i ? line : line.startsWith("✓ ") ? st.good("✓ ") + line.slice(2) : st.turn("! ") + line.charAt(0).toUpperCase() + line.slice(1))))
+
+/** The iPhone opened the pairing page: it reached this computer over Wi-Fi. */
+export const REACHED = "✓ The iPhone reached this computer over Wi-Fi."
+/** The QR code was up a minute, Bluetooth connected, and the page never asked for. */
+export const NOT_REACHED = "If Safari could not open the page, the iPhone is not on this computer's Wi-Fi (or the network keeps devices apart): put both on the same Wi-Fi."
+/** After this long with the QR code up, Bluetooth connected and the page never asked for, NOT_REACHED is said. */
+const QR_HINT_MS = 60_000
 
 /** The whole block. */
 export function render(v: PairView, st: Style): string[] {
@@ -219,7 +238,7 @@ export function render(v: PairView, st: Style): string[] {
         ]
       : []),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Touch → AssistiveTouch on")}`,
-    `3  ${mark(s.mirroring ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
+    `3  ${mark(s.mirroring || v.reached ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
     "",
@@ -287,6 +306,35 @@ const CONNECT_NOW = "The Mac is about to ask to connect this iPhone: click Conne
 /** The same with Accessibility given: the click can still miss (a Mac in another language, System Events not allowed). */
 const CONNECT_MAYBE = "The Mac is about to ask to connect this iPhone: Manina clicks Connect on its prompt when it can; if the prompt is still there, click Connect, before the iPhone gives up and says the pairing took too long."
 
+/** What the server did right after pairing (POST /iphone/pointer "settle"). */
+interface Settled {
+  measured?: { travel: number[]; seconds: number }
+  measureFailed?: string
+  wayBack?: boolean
+}
+
+/**
+ * Right after the phone mirrors, while the person is still at it: its pointer's travel measured when it is still the
+ * default, and where Screen Mirroring is in Control Centre read, so a later drop of the mirroring can be mended
+ * without the person. A server from before this, or a failure, leaves both to the first command, as before.
+ */
+async function settle(api: Connection, status: IPhoneStatus, out: Output): Promise<{ data: Settled; line?: string }> {
+  if (status.pointer?.from === "default") out.say(`Measuring the pointer on iphone:${status.name}: leave the iPhone as it is (10 to 60 s)…`)
+  let settled: Settled
+  try {
+    settled = await api.post<IPhoneStatus & Settled>("/iphone/pointer", { phone: `iphone:${status.name}`, travel: "settle" })
+  } catch {
+    return { data: {} }
+  }
+  const data: Settled = { ...(settled.measured ? { measured: { travel: [...settled.measured.travel], seconds: settled.measured.seconds } } : {}), ...(settled.measureFailed ? { measureFailed: settled.measureFailed } : {}), ...(settled.wayBack !== undefined ? { wayBack: settled.wayBack } : {}) }
+  const line = settled.measured
+    ? `The pointer is measured (${settled.measured.seconds} s): taps land where they aim from the first command.`
+    : settled.measureFailed
+      ? `The pointer was not measured (${settled.measureFailed.replace(/\.$/, "")}): it is tried again at the first task.`
+      : undefined
+  return { data, ...(line ? { line } : {}) }
+}
+
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
   // Another Manina on this computer holds the Bluetooth name: said first, and on a terminal waited out (the server
@@ -316,10 +364,14 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   let otherPhones: PairView["otherPhones"] = []
   /** What was found on this computer while the phone did not mirror, as words for the usage stats. */
   let found: ReturnType<typeof factWords> | undefined
+  // The page for the iPhone, and when its QR code was drawn.
+  let page: PairPage | undefined
+  let qrAt: number | undefined
+  const qr = () => (page?.opened ? "opened" : qrAt ? "shown_not_opened" : "not_shown")
   const poll = async () => {
     // Still waiting: the window stays open (up to ten minutes), and closes soon after this command stops. A server
     // from before the hold says 404, and closes it at three minutes as it did.
-    await api.post("/iphone/pair/hold", { phone: `iphone:${status.name}`, ...found }).catch(() => {})
+    await api.post("/iphone/pair/hold", { phone: `iphone:${status.name}`, ...found, qr: qr() }).catch(() => {})
     const list = await api.get<DeviceList>("/devices")
     mac = list.mac
     otherPhones = list.devices.flatMap((d) => (d.iphone && d.iphone.name !== status.name ? [{ receiver: d.iphone.receiver, name: d.iphone.name, keyboard: d.iphone.keyboard }] : []))
@@ -331,6 +383,33 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   if (tty && !out.json) process.stderr.write("\x1b[2K")
   await poll().catch(() => {})
   const listedFirst = status.receiver
+  // The same steps on the iPhone, from a QR code: served on this computer's LAN address only, while this command
+  // waits. Not with a server on another computer: the iPhone is to reach that one, not this one.
+  let served: ReturnType<typeof Bun.serve> | undefined
+  // The address the receiver is announced on, so that the page loading means the iPhone reaches what it mirrors to.
+  const host = remoteEndpoint() ? undefined : (iphoneHost()?.lanAddress() ?? (await lanHost().catch(() => undefined)))
+  if (host) {
+    const made = new PairPage(pageState(status, mac, bluetoothName(mac)), () => note(REACHED))
+    try {
+      served = Bun.serve({ hostname: host, port: 0, fetch: (request) => made.handle(request) })
+      page = made
+    } catch {}
+  }
+  using _served = { [Symbol.dispose]: () => (page?.close(), served?.stop(true)) }
+  if (page && served) {
+    const url = `http://${host}:${served.port}${page.path}`
+    const wall = mac?.windows ? [st.dim("Windows may ask whether manina may use private networks: Allow, so the iPhone can open the page."), ""] : []
+    const code = [st.bold("Scan this with the iPhone's Camera: the same steps open on the iPhone, ticked as they are done."), ...qrLines(url), "", ...wall]
+    // Drawn only where it fits whole above the block (and a few notes): a code cut off at the top cannot be scanned.
+    const width = process.stderr.columns || 80
+    const block = render({ status, mac, otherPhones, notes, retry, clock: tty }, st).reduce((n, line) => n + Math.max(1, Math.ceil(Bun.stringWidth(shown(line)) / width)), 0)
+    const fits = (process.stderr.rows ?? 0) >= code.length + block + 4
+    // On stderr, never in the JSON on stdout.
+    if (tty && !out.json && fits) {
+      process.stderr.write(code.map(shown).join("\n") + "\n")
+      qrAt = Date.now()
+    } else process.stderr.write(`The same steps on the iPhone, in Safari: ${url}${tty && !out.json ? " (make this window taller for a QR code to scan)" : ""}\n`)
+  }
   // Another of this computer's phones that connects while this one waits to pair is most likely this iPhone, paired
   // before under that name: its device is that phone's, and no new name's window takes it.
   const connectedBefore = new Set(otherPhones.filter((p) => p.keyboard).map((p) => p.name))
@@ -356,7 +435,10 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     // Windows: the server makes the receiver's firewall rule as the window opens, asking for an administrator.
     const wall = firewallNote(mac)
     if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)
+    if (notes.includes(MAC_FIREWALL_ASKING) && mac?.firewall === "allowed") note(FIREWALL_MADE)
     if (!status.paired) for (const p of otherPhones.filter((p) => p.keyboard && !connectedBefore.has(p.name))) note(connectedAs(p.name, status.name))
+    page?.show(pageState(status, mac, bluetoothName(mac)))
+    if (qrAt && !page?.opened && status.keyboard && Date.now() - qrAt >= QR_HINT_MS) note(NOT_REACHED)
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
@@ -367,7 +449,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (now?.key === "mirroring" && waiting && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
       checked = "checking"
       const since = waiting.since
-      void mirrorFacts(status.receiver, Boolean(mac?.windows), mac?.app).then((facts) => {
+      void mirrorFacts(status.receiver, Boolean(mac?.windows), appName(mac)).then((facts) => {
         checked = "done"
         found = factWords(facts)
         if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))
@@ -378,14 +460,17 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       opened.add(pane)
       await api.post("/mac/settings", { pane }).catch(() => {})
     }
-    const view: PairView = { status, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty }
+    const view: PairView = { status, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty, reached: page?.opened }
     const done = allDone(steps)
     blockedSince = bluetoothOff(status) ? (blockedSince ?? Date.now()) : undefined
     gaveUp = Boolean((!tty0 || out.json) && blockedSince !== undefined && Date.now() - blockedSince >= BLOCKED_MS)
     const over = now?.mark === "fail" || status.pairingSeconds === 0 || gaveUp
     // Piped, the last line goes to stdout below: it is not said twice.
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
-    if (done) return out.print(status, doneLine(view, tty, Boolean(process.stdout.isTTY))), 0
+    if (done) {
+      const settled = await settle(api, status, out)
+      return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line].filter(Boolean).join("\n")), 0
+    }
     if (over) break
     await Bun.sleep(1000)
     try {

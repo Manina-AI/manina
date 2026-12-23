@@ -13,6 +13,7 @@
     "@manina/client": "workspace:*",
     "@manina/contracts": "workspace:*",
     "@manina/core": "workspace:*",
-    "@manina/server": "workspace:*"
+    "@manina/server": "workspace:*",
+    "uqr": "0.1.2"
   }
 }

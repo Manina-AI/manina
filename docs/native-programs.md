@@ -102,6 +102,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
 | `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. With `"id":ID`, it is about that phone alone, and stays its stage until it listens (the Windows helper says so when a paired phone keeps dropping the link without listening). |
 | `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
+| `{"event":"unused","id":ID}` | Windows only: an owner has held its link 20 s, with the keyboard published, without reading, writing or subscribing anything on it. The iPhone keeps such a link by itself and its keyboard host never uses it; nothing on the PC drops it short of removing the pairing. Said once per link; the server makes it that phone's stage until it listens, with the step that brings it back. |
 | `{"event":"bond","id":ID,"removed":B,"status":S}` | Windows only: the PC held its own pairing with a phone that did not listen, and removed it (or could not: `status` says why). Windows keeps a pairing the iPhone has lost, and then drops the iPhone's new pairing request without a word, so the phone could never pair again. Said after `unpair` with `pair`, and by the helper itself when an owner links and drops without listening at least three times and for at least a minute (a quick burst of drops while the helper starts is not a lost pairing). |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. With `"fresh":true`, the pairing was made now on the iPhone (not a device bonded before that began to listen): the newest pairing, which the phone takes in place of an old device that only listens, and whatever was remembered of it when another phone was forgotten. |
 | `{"event":"ack","ticket":N,"ok":B}` | The report with this ticket was sent, or was not. The server waits four seconds. |
@@ -217,7 +218,12 @@ receiver that is ended by force cannot take back what its responder announced (f
 TTL, which `peer.patch` lowers from UxPlay's 75 so that phones drop a receiver ended by force soon). Its input closed, it sends goodbyes before anything else, three times, so the phones on the network stop
 listing it within a second or two. Windows Firewall has to let it in
 (`install.ps1` and `manina update` make the rule; when there is none, the server asks Windows for an administrator to
-make it as an iPhone pairs, or connects over Bluetooth without mirroring).
+make it as an iPhone pairs, or connects over Bluetooth without mirroring). On a Mac it listens on a port the system
+chooses, so it never takes the Mac's own AirPlay Receiver's (7000), and is announced under its own name and device
+id. A Mac's firewall, when on, must not block it: it is signed ad hoc, so "automatically allow signed software" does
+not cover it, and when it is listed as blocked (macOS's prompt answered Deny) the server asks macOS for an
+administrator to let it in (`socketfilterfw --add --unblockapp`). Not in the list, it was let in on a real Mac. Its Bonjour announcement needs the Local Network permission of the
+app the server was started from (macOS 15 and later; Terminal has it by itself).
 
 **In:** lines.
 

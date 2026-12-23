@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
+import { PairPage, pageState } from "../src/pair-page.ts"
 import { connectSteps } from "@manina/client"
 import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
@@ -283,4 +284,31 @@ test("an iPhone paired before and not connected, with Bluetooth not allowed: the
   expect(bluetoothBlocked(view(away))?.said).toBe("Manina may not use this Mac's Bluetooth, so iphone:demo cannot connect. System Settings → Privacy & Security → Bluetooth → turn on Terminal, then run `manina serve --stop` and `manina iphone pair demo` again.")
   // Connected, it is not in the way.
   expect(bluetoothOff(phone({ bluetooth: "permission denied" }))).toBe(false)
+})
+
+test("the pairing page opens only at its own token and only while the window is open, and says once that the iPhone reached it", () => {
+  let reached = 0
+  const page = new PairPage(pageState(phone({ paired: false, keyboard: false }), mac, "Test Mac"), () => reached++)
+  const get = (path: string) => page.handle(new Request(`http://192.168.1.9:5000${path}`))
+  expect(page.token.length).toBeGreaterThanOrEqual(22)
+  expect(new PairPage(pageState(phone(), mac, "Test Mac")).token).not.toBe(page.token)
+  expect(get(`/p/${page.token.slice(1)}x`).status).toBe(404)
+  expect(reached).toBe(0)
+  expect(get(page.path).status).toBe(200)
+  expect(get(page.path).status).toBe(200)
+  expect(reached).toBe(1)
+  expect(page.opened).toBe(true)
+  page.close()
+  expect(get(page.path).status).toBe(404)
+  expect(get(page.path + "/state").status).toBe(404)
+})
+
+test("the pairing page ticks the steps as the phone does them", async () => {
+  const page = new PairPage(pageState(phone({ paired: false, keyboard: false }), mac, "Test Mac"))
+  const state = async () => (await page.handle(new Request(`http://192.168.1.9:5000${page.path}/state`)).json()) as Record<string, unknown>
+  expect(await state()).toEqual({ bluetooth: "Test Mac", receiver: "Manina demo", here: "this Mac", pair: false, assistive: false, mirroring: false })
+  page.show(pageState(phone(), mac, "Test Mac"))
+  expect(await state()).toMatchObject({ pair: true, assistive: false, mirroring: false })
+  page.show(pageState(phone({ mirroring: true, pointerSeen: true }), mac, "Test Mac"))
+  expect(await state()).toMatchObject({ pair: true, assistive: true, mirroring: true })
 })

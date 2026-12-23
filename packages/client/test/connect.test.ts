@@ -53,6 +53,12 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
 })
 
+test("a Mac that keeps the server off the local network: the mirroring step names the app and opens Local Network", () => {
+  const offNetwork = iphone({ mirroring: false, localNetwork: "denied" })
+  expect(connectSteps(offNetwork, { app: "iTerm" }).find((step) => step.key === "mirroring")).toMatchObject({ mark: "now", pane: "local-network" })
+  expect(iphoneChecks(offNetwork, { app: "iTerm" }).next).toContain("Privacy & Security → Local Network → turn on iTerm")
+})
+
 test("the first-run guide waits for Bluetooth before showing the mirroring steps and offers help sooner there", () => {
   const mac = { app: "Terminal", accessibility: false }
   const show = (s?: IPhoneStatus) => guideSteps(connectSteps(s, mac), mac)
@@ -63,4 +69,11 @@ test("the first-run guide waits for Bluetooth before showing the mirroring steps
   expect(mirror.map((s) => s.key)).toEqual(["assistive", "mirroring"])
   expect(hintAfterMs(mirror[1]!)).toBe(5000)
   expect(hintAfterMs(pairing[0]!)).toBe(20000)
+})
+
+test("an iPhone not paired with a computer that was paired before: the AssistiveTouch devices to forget it under are said from the start", () => {
+  const pc = { app: "Windows Terminal", windows: { name: "DESK-7" } }
+  const pair = (s: IPhoneStatus) => connectSteps(s, pc).find((step) => step.key === "pair")!
+  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100, pairedBefore: true })).aside).toContain("AssistiveTouch → Devices → Bluetooth Devices")
+  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100 })).aside).not.toContain("AssistiveTouch")
 })
