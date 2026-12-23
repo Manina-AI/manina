@@ -67,6 +67,8 @@ export interface IPhoneStatus {
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean
+  /** The ESP32 board that is the keyboard and pointer in place of the computer's Bluetooth: its name on the iPhone. */
+  board?: string
   /** A phone has paired with this computer. */
   paired: boolean
   /** The phone is listening to the keyboard and pointer now. */

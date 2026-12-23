@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
-import { InputError } from "./hid.ts"
+import { boardHelper, macPlug, windowsPlug, type Plug } from "./board.ts"
+import { checkKeys, InputError } from "./hid.ts"
 import { forgetResident, launchOutside, noteResident, resident, stamp, type Resident } from "./keep.ts"
 import { coded } from "../../stats.ts"
 
@@ -11,7 +12,7 @@ import { coded } from "../../stats.ts"
  * The helper as this server talks to it: its own child on stdin and stdout, or one that stays between servers
  * (`Host.residentRadio`) on its pipe. Lines in, lines out.
  */
-interface Helper {
+export interface Helper {
   write(line: string): void
   /** This server lets go of it: a child ends, one that stays waits for the next server. */
   end(): void
@@ -167,6 +168,13 @@ const LEFT_MS = 45_000
 /** A helper that ran this long before it ended was working: the next restart waits 1 s again (ms). */
 const HELPER_SETTLED_MS = 60_000
 
+/** The helper's words for a PC whose own Bluetooth cannot be a keyboard: an ESP32 board plugged in is used instead. */
+const NO_RADIO = /no Bluetooth adapter|cannot act as a keyboard/
+
+/** MANINA_BOARD: use the ESP32 board though this computer has Bluetooth (on a Mac, the board's serial port). */
+const plugOf = (host: Host): Plug | undefined =>
+  process.platform === "win32" ? windowsPlug(host.helper) : process.env.MANINA_BOARD ? macPlug(process.env.MANINA_BOARD) : undefined
+
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper says `ready` as true or false: one built before there could be several phones. */
 export const HELPER_OUTDATED =
@@ -182,6 +190,8 @@ export interface RadioStatus {
   stage: string
   /** The Bluetooth identity of the device the reports go to, when one listens. */
   phone?: string
+  /** The ESP32 board that is the keyboard and pointer in place of this computer's Bluetooth: its name on the iPhone. */
+  board?: string
 }
 
 export interface RadioOptions {
@@ -245,7 +255,7 @@ export class Radio {
   private unfollow?: () => void
   private poll: ReturnType<typeof setInterval>
   private ticket = 0
-  private pending = new Map<number, (ok: boolean) => void>()
+  private pending = new Map<number, (ok: boolean, error?: string) => void>()
   private owners: string[]
   private views = new Set<RadioView>()
   /** The phone whose window for a new device is open. */
@@ -263,7 +273,11 @@ export class Radio {
    * of a phone with no device, which another phone's stages would hide at once.
    */
   private bond?: string
-  readonly status = { radio: "starting", advertising: false, stage: "starting" }
+  readonly status: { radio: string; advertising: boolean; stage: string; board?: string } = { radio: "starting", advertising: false, stage: "starting" }
+  /** The ESP32 board is the helper, not this computer's own Bluetooth. */
+  private onBoard = Boolean(process.env.MANINA_BOARD)
+  /** A board is waited for, on a PC whose own Bluetooth cannot be a keyboard. */
+  private seeking?: AbortController
   /** Stopped on purpose (`stop`): a helper that ends then is not started again. */
   private stopped = false
   /** The devices refused when the helper was last started, for starting it again. */
@@ -317,8 +331,12 @@ export class Radio {
   private spawn(denied: string[]): Helper {
     this.denied = [...denied]
     this.spawnedAt = Date.now()
-    const program = nativePath(this.o.host.helper)
-    const child = (this.child = this.o.host.residentRadio ? residentHelper(program) : spawned(program))
+    const plug = this.onBoard ? plugOf(this.o.host) : undefined
+    const start = () => {
+      const program = nativePath(this.o.host.helper)
+      return this.o.host.residentRadio ? residentHelper(program) : spawned(program)
+    }
+    const child = (this.child = plug ? boardHelper(plug) : start())
     this.send({ op: "init", name: this.o.name, owners: this.owners, accepting: Boolean(this.accepting), denied })
     void this.read(child)
     return child
@@ -329,15 +347,29 @@ export class Radio {
    * one that was refused and forgotten since is let pair again. The phones reconnect by themselves.
    */
   static async restart(owners: string[], denied: string[]): Promise<void> {
-    const radio = Radio.one
-    if (!radio) return
-    await radio.end({ op: "stop" })
-    radio.owners = [...owners]
-    radio.offered = []
-    radio.stages.clear()
-    radio.leftAll()
-    Object.assign(radio.status, { radio: "starting", advertising: false, stage: "starting" })
-    radio.spawn(denied)
+    await Radio.one?.again(owners, denied)
+  }
+
+  private async again(owners: string[], denied: string[]): Promise<void> {
+    await this.end({ op: "stop" })
+    this.owners = [...owners]
+    this.offered = []
+    this.stages.clear()
+    this.leftAll()
+    Object.assign(this.status, { radio: "starting", advertising: false, stage: "starting" })
+    this.spawn(denied)
+  }
+
+  /** This PC's own Bluetooth cannot be a keyboard: once an ESP32 board is plugged in, it is, from then on. */
+  private async seekBoard(): Promise<void> {
+    const plug = this.onBoard || this.seeking ? undefined : plugOf(this.o.host)
+    if (!plug) return
+    const { signal } = (this.seeking = new AbortController())
+    await plug.wait(signal)
+    this.seeking = undefined
+    if (signal.aborted || this.stopped) return
+    this.onBoard = true
+    await this.again(this.owners, this.denied)
   }
 
   /**
@@ -377,9 +409,11 @@ export class Radio {
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
         } else if (m.event === "advertising") this.status.advertising = true
+        else if (m.event === "board") this.status.board = m.name
         else if (m.event === "error") {
           this.status.radio = m.message
           this.status.advertising = false
+          if (NO_RADIO.test(m.message)) void this.seekBoard().catch(() => (this.seeking = undefined))
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
           if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
@@ -420,7 +454,7 @@ export class Radio {
           this.paired(m.id, m.fresh === true)
         }
         else if (m.event === "ack") {
-          this.pending.get(m.ticket)?.(m.ok)
+          this.pending.get(m.ticket)?.(m.ok, m.error)
           this.pending.delete(m.ticket)
         }
       }
@@ -528,7 +562,7 @@ export class Radio {
    * "pair" and "unbonded" leave one that listens; "forget" removes it all the same.
    */
   unpair(ids: string[], why: "pair" | "forget"): void {
-    if (this.o.host.unpairs && ids.length) this.send({ op: "unpair", ids, why })
+    if ((this.o.host.unpairs || this.status.board) && ids.length) this.send({ op: "unpair", ids, why })
   }
 
   /** A device that listens to the reports but is not a phone that mirrors: it gets none from now on. */
@@ -570,6 +604,27 @@ export class Radio {
     if (!ok) throw coded(new InputError("Bluetooth report was not accepted"), "bluetooth_report_refused", "iphone.radio")
   }
 
+  /**
+   * Have the ESP32 board carry out one command, as `Pointer.run` takes it: it paces the reports itself. An InputError
+   * when it did not.
+   */
+  async command(to: string | undefined, command: string, arg: string, owner?: string): Promise<void> {
+    if (!to) throw coded(new InputError(this.notListening(owner)), "bluetooth_lost", "iphone.radio")
+    if (command === "type") checkKeys(arg)
+    const ticket = ++this.ticket
+    const [dx = 0, dy = 0, step = 10] = command === "move" || command === "flick" ? arg.split(/\s+/).map(Number) : []
+    const done = new Promise<{ ok?: boolean; error?: string }>((resolve) => {
+      this.pending.set(ticket, (ok, error) => resolve({ ok, error }))
+      // A move is a report of `step` at most every 8 ms, 20 ms on a slow link; a text takes four seconds at most.
+      setTimeout(() => resolve({}), 8000 + (Math.hypot(dx, dy) / Math.max(1, step)) * 20).unref()
+    })
+    this.send({ op: "command", ticket, line: arg ? `${command} ${arg}` : command })
+    const { ok, error } = await done
+    this.pending.delete(ticket)
+    if (ok === undefined) throw coded(new InputError("the ESP32 board did not answer in time: look with `manina screen` (it may have been done), then try again"), "bluetooth_ack_timeout", "iphone.radio")
+    if (!ok) throw coded(new InputError(error || "the ESP32 board did not take it"), "bluetooth_report_refused", "iphone.radio")
+  }
+
   /** Why a report finds no phone: a moment's drop that outlasted the wait, or a phone gone for longer. */
   private notListening(owner: string | undefined): string {
     const left = owner === undefined ? undefined : this.left.get(owner)
@@ -595,6 +650,7 @@ export class Radio {
    */
   async stop(): Promise<void> {
     this.stopped = true
+    this.seeking?.abort()
     clearInterval(this.poll)
     this.unfollow?.()
     await this.end(this.o.host.residentRadio ? undefined : { op: "stop" })
@@ -640,6 +696,18 @@ export class RadioView {
 
   /** Send one input report to this phone; an InputError when it does not take it. */
   async report(report: 1 | 2 | 3, data: Uint8Array, guard?: () => void): Promise<void> {
+    const [to, owner] = await this.reached(guard)
+    return this.radio.report(to, report, data, owner)
+  }
+
+  /** Have the ESP32 board carry out one command on this phone (`status.board`). */
+  async command(command: string, arg: string, guard?: () => void): Promise<void> {
+    const [to, owner] = await this.reached(guard)
+    return this.radio.command(to, command, arg, owner)
+  }
+
+  /** This phone's device, waited for when it stopped listening a moment ago. */
+  private async reached(guard?: () => void): Promise<[to: string | undefined, owner: string | undefined]> {
     const owner = this.phone.owner()
     let to = this.status.phone
     if (!to) {
@@ -649,7 +717,7 @@ export class RadioView {
     }
     // A queued command can expire while the phone reconnects.
     guard?.()
-    return this.radio.report(to, report, data, owner)
+    return [to, owner]
   }
 
   /** How long reports waited for this phone to listen again, in all, in ms. */

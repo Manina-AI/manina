@@ -75,7 +75,7 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
       : undefined
 
 /** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
-const listedAs = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
+const listedAs = (mac?: MacState) => mac?.board ?? mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
 
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
@@ -133,7 +133,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+            aside: mac?.board ? `the ESP32 board plugged in to ${here}` : pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false

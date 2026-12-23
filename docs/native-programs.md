@@ -117,6 +117,18 @@ while the window is open; `hid` out as `{"event":"hid","ready":B,"id":ID|null,"d
 that subscribed last; and each report to that device. The other way round, a server that gets `ready` as true or
 false drives no phone with that helper, and says to build it again.
 
+**An ESP32 board instead** (`board.ts`): on a PC whose own Bluetooth cannot be a keyboard, [Manina's ESP32
+board](https://github.com/onehumanbeing/esp32-iphone-agent) plugged in by USB takes this program's place, inside the
+server and with the same lines, except that it is sent whole commands, which it paces itself, and no single reports:
+`{"op":"command","ticket":N,"line":"move 300 600"}`, answered with `ack` (and `"error":S` when it was not done). It says
+`{"event":"board","name":S}`, the name the iPhone lists it under. It has one phone, whose identity is the board's own.
+
+### `manina-helper board`
+
+Windows only. The board's USB serial port, found by its USB ids (303A:841F), carried over stdin and stdout byte for
+byte until it is unplugged; ends with 3 when none is plugged in. `board --wait` ends once one is. What is said on the
+port is the board's computer link over USB (`docs/cli-protocol.md` of its repository; firmware 0.2.14 or later).
+
 ### `manina-helper video`
 
 Decodes the mirrored screen as it arrives and keeps the current picture, so a screenshot is one request.

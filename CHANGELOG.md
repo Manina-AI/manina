@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Windows: on a PC with no Bluetooth, or one that cannot be a keyboard, Manina's ESP32 board plugged in by USB is the
+  keyboard and pointer the iPhone pairs with; the screen still comes to the PC. It is found by itself, needs no change
+  to its firmware (0.2.14 or later), and the pairing steps name it.
+
 - An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
   picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock

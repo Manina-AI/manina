@@ -39,6 +39,13 @@ function keyable(char: string): boolean {
   }
 }
 
+/** Refuses a text with a character that has no key. */
+export function checkKeys(text: string): void {
+  const chars = [...text]
+  const unkeyed = chars.find((char) => !keyable(char))
+  if (unkeyed !== undefined) throw new InputError(`typed 0 of ${chars.length}: no key for ${shown(unkeyed)}`)
+}
+
 /** The keyboard report for a combination like "cmd+space" or "ctrl+shift+a". */
 export function keyboardReport(combo: string): Uint8Array {
   let modifiers = 0
@@ -195,8 +202,7 @@ export class Pointer {
       const started = Date.now()
       const chars = [...arg]
       // Nothing is sent unless every character has a key.
-      const unkeyed = chars.find((char) => !keyable(char))
-      if (unkeyed !== undefined) throw new InputError(`typed 0 of ${chars.length}: no key for ${shown(unkeyed)}`)
+      checkKeys(arg)
       for (const [i, char] of chars.entries()) {
         try {
           // One command types for four seconds at most: longer text is sent in parts.

@@ -22,6 +22,9 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>none</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
   <!-- The .NET runtime is inside manina-helper.exe: its licence and notices go beside it, from the runtime pack used. -->
   <Target Name="RuntimeNotices" AfterTargets="Publish">
     <ItemGroup>

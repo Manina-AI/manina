@@ -61,7 +61,7 @@ export interface PairView {
 const here = (mac?: MacState) => (mac?.windows ? "this PC" : "this Mac")
 
 /** The name the iPhone lists this computer under in Settings > Bluetooth: the PC's, or the Mac's computer name. */
-export const bluetoothName = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? BLUETOOTH_NAME
+export const bluetoothName = (mac?: MacState) => mac?.board ?? mac?.windows?.name ?? mac?.bluetoothName ?? BLUETOOTH_NAME
 
 /** This computer's own AirPlay Receiver, as the network lists it: a Mac's; a PC has none. */
 const ownAirPlay = (v: Pick<PairView, "status" | "mac">) => (v.mac?.windows ? undefined : v.status.computerReceiver)

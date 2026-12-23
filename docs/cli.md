@@ -606,6 +606,11 @@ What the phone and the computer must be:
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
   PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
+- On Windows without such Bluetooth: Manina's [ESP32 board](https://github.com/onehumanbeing/esp32-iphone-agent)
+  (firmware 0.2.14 or later), plugged in to the PC by USB, is used in its place (not tried yet). On the iPhone pair with
+  the board (`ESP32 Agent` and four characters) instead of the PC, and still choose **Manina**, not the board, under
+  Screen Mirroring. Pairing a new iPhone makes the board forget those it knew. It holds one iPhone. `MANINA_BOARD=1`
+  uses the board on a PC that has Bluetooth too; on a Mac, `MANINA_BOARD=/dev/cu.usbmodem…`.
 - On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
   computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
   apart by neither the phone nor Manina.

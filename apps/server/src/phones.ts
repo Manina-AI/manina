@@ -676,6 +676,11 @@ export class Phones {
    * looked at only while an iPhone could pair (none has, or a window is open), and at most every few seconds.
    */
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
+    const board = statuses.find((s) => s.board)?.board
+    return { ...(await this.computer(statuses)), ...(board ? { board } : {}) }
+  }
+
+  private async computer(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
     if (process.platform === "win32") {
       return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }

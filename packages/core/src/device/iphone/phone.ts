@@ -919,6 +919,7 @@ export class IPhone implements Device {
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
+      ...(radio.board ? { board: radio.board } : {}),
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,
       stage: this.checkNote || radio.stage,
@@ -1127,7 +1128,10 @@ export class IPhone implements Device {
     const moves = this.moves
     const next = this.busy.then(() => {
       guard?.()
-      return this.pointer.run(command, command === "type" ? rest : rest.trim(), guard)
+      const arg = command === "type" ? rest : rest.trim()
+      if (!this.radio?.status?.board) return this.pointer.run(command, arg, guard)
+      this.lastInput = Date.now()
+      return this.radio.command(command, arg, guard)
     })
     this.busy = next.catch(() => {})
     if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
@@ -1198,7 +1202,7 @@ export class IPhone implements Device {
     const hands = this.hands()
     const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
     if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
-    const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
+    const way = !this.radio.status.board && this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
     const done = await mirrorBack(way, this.saved.identity, hands)
     // The list stays open over the screen once mirroring started: closed, looking at the picture now.
     if (done.ok && done.ms) await this.closeList().catch(() => {})
@@ -1232,7 +1236,8 @@ export class IPhone implements Device {
    * not the default, once a session.
    */
   wayBackDue(): boolean {
-    return (!this.saved.wayBack || this.wayBackDoubted) && !this.pairingUntil && this.measurable() &&
+    // The ESP32 board has no Menu key, which closes Control Centre again.
+    return !this.radio.status.board && (!this.saved.wayBack || this.wayBackDoubted) && !this.pairingUntil && this.measurable() &&
       this.lastVideoAt > 0 && !this.pictureIdle() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
   }
 

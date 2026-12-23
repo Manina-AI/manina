@@ -305,6 +305,8 @@ export interface MacState {
    * own Bluetooth prompt when an iPhone pairs. Looked at only while one could pair; absent otherwise.
    */
   accessibility?: boolean
+  /** The ESP32 board the iPhone pairs with in place of this computer: its name in Settings > Bluetooth. */
+  board?: string
   /** That app, as the person finds it in System Settings: "Terminal", "iTerm", … */
   app: string
   /** Where that app is, when known: what is turned on (or dragged in) under Accessibility. */
