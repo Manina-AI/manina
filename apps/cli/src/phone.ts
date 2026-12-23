@@ -12,7 +12,7 @@ import type { Output } from "./output.ts"
 export const PHONE_COMMANDS = ["screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait"] as const
 
 const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
-  screen: "manina screen [FILE] [--text] [--phone P]",
+  screen: "manina screen [FILE] [--text [--places]] [--phone P]",
   tap: 'manina tap X Y | --text "LABEL" [--phone P]',
   press: "manina press X Y [--for MS] [--phone P]",
   drag: "manina drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll] [--phone P]",
@@ -60,21 +60,26 @@ function place(word: string | undefined, usage: string): number {
 export async function phone(api: Connection, out: Output, command: (typeof PHONE_COMMANDS)[number], args: string[]): Promise<void> {
   const usage = USAGE[command]
   if (command === "screen") {
-    const a = parse(args, { text: true, phone: "value" }, usage)
+    const a = parse(args, { text: true, places: true, phone: "value" }, usage)
     if (a.value("phone") === "" || a.rest.length > 1) throw new UsageError(usage)
     const query = new URLSearchParams()
     if (a.value("phone")) query.set("phone", a.value("phone")!)
-    if (a.flag("text")) query.set("text", "1")
+    if (a.flag("text") || a.flag("places")) query.set("text", "1")
     const { picture, ...screen } = await api.get<Screen>("/phones/screen" + (query.size ? "?" + query : ""))
     // A picture of someone's phone: theirs to read only.
     const file = a.rest[0] ?? screenFile()
     writePrivate(file, Buffer.from(picture, "base64"))
     const lines = [`${file}  ${screen.width} x ${screen.height}  ${screen.phone}${screen.name ? ` · ${screen.name}` : ""}`]
-    for (const seen of screen.text ?? []) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
+    const pieces = screen.text ?? []
+    // x y printed beside each piece read as places to tap, and a place read off a picture is often a little off:
+    // the text comes first with how to act on it through the model, and the places only with --places (--json keeps
+    // them either way).
+    const next = pieces.length && out.aside ? TAP_HINT : undefined
+    if (next) lines.push(next, a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
+    if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
+    else for (const seen of pieces) lines.push(`  ${seen.text}`)
     phoneUsed(false)
-    out.print({ file, ...screen }, lines.join("\n"))
-    // The places are for reading the screen: a tap at one read off a picture is often a little off.
-    if (screen.text?.length && out.aside) out.say(TAP_HINT)
+    out.print({ file, ...screen, ...(next && { next }) }, lines.join("\n"))
     return
   }
   if (command === "wait") return wait(api, out, args)
@@ -124,12 +129,20 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   // Typed but not read back as the text in the field: not said as ok.
   // After typing, the screen's text comes with the answer: what landed in the field, without another look.
   const after = (command === "type" || command === "paste") && out.aside ? (await Bun.sleep(500), await screenNow(api, chosen)) : undefined
-  out.print({ ...done, ...after }, (done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`) + screenParagraph(after))
-  if (command === "tap" && out.aside) out.say(TAP_HINT)
+  // An action at a place or a swipe says what would have gone through the model: agents otherwise keep acting by hand.
+  const next = out.aside && DIRECT.includes(command) ? DIRECT_HINT : undefined
+  out.print({ ...done, ...after, ...(next && { next }) }, (done.note ? `not confirmed  ${done.phone}  ${done.note}` : `ok  ${done.phone}`) + screenParagraph(after))
+  if (next) out.say(next)
 }
 
-/** Said after `screen --text` and `tap X Y`: what to tap with. */
-export const TAP_HINT = 'To tap: manina find "WHAT" --tap (Manina-4B-Lite finds it on the screen now; the x y here are for reading). For a task of several steps: manina run "GOAL" --steps -.'
+/** The commands that act at a place on the picture, or move the content, without the model. */
+const DIRECT: readonly string[] = ["tap", "press", "drag", "swipe"]
+
+/** Said after `screen --text`: the places are for reading, taps go through the model. */
+export const TAP_HINT = 'To act on this screen: manina find "LABEL" --tap for one control (Manina-4B-Lite aims at the screen as it is now), or manina run "GOAL" with the rest of the goal (it opens apps, goes through pages, scrolls, taps, types and moves sliders).'
+
+/** Said after `tap X Y`, `press`, `drag` and `swipe`: that was by hand, the rest can go through the model. */
+export const DIRECT_HINT = 'That was at a place, without Manina\'s model. Next: manina run "GOAL" with the rest of the goal (it finds, scrolls, taps and sets sliders itself), or manina find "WHAT" --tap with the next control\'s words.'
 
 /** The model could not be used for this (signed out, out of credit, none connected or reachable): taps go by OCR. */
 const MODEL_UNUSABLE = /^(model_|signed_out|out_of_credit|plan_limit|account_)/

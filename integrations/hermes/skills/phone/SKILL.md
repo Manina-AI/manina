@@ -66,6 +66,8 @@ the file of its picture, so you need no `manina screen` after them, and never ne
    its picture (`picture`). Open that file only when text cannot tell (an icon, a switch's state). Not done: write new
    steps from where the phone is and run again, or tap one thing with `manina find "WHAT" --tap`. If an app resumed on a subpage, check the heading and navigate from there.
    Do not repeat the same steps. After a typing failure, check what landed and enter only missing text.
+   A value on a slider goes in the goal or a step too (`Set the Brightness slider to about 40%`): the model moves
+   sliders. Going on after a run by hand (`tap X Y`, `drag`, `swipe`) is the fallback, not the next step.
 4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
    Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
 
@@ -77,7 +79,7 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
 1. **Look**, only when the last `run`, `find --tap` or `type` answer did not already show the screen: `manina screen
    /tmp/phone.jpg --text` writes the picture and prints its text. Open the picture for a new screen, an icon
    without a label, a switch's state, or when two pieces could be your target. OCR misreads small text: trust the
-   picture. The places it prints are for reading the screen, not for tapping.
+   picture. It prints the text only; `--places` adds where each piece is, for reading the layout, not for tapping.
 2. **Do one thing.** To tap something, use `find --tap` (see [Tapping](#tapping)): its answer ends with the
    screen's text after the tap, so you see what it opened without another `screen`.
 
@@ -86,7 +88,7 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
    | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it, then prints the screen's text |
    | `manina run "GOAL" --steps -` | several steps (tap, type, scroll, go back) in one call, each done by the model |
    | `manina press X Y --for 800` | a long press (milliseconds) |
-   | `manina drag X Y TO_X TO_Y` | iPhone only. Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows). Use `--slider` for a system slider, `--scroll` for a picker wheel or inner scrollable list (no snap-back/retry, paced with end brake) |
+   | `manina drag X Y TO_X TO_Y` | fallback, iPhone only (a slider's value goes to `run` first). Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows). Use `--slider` for a system slider, `--scroll` for a picker wheel or inner scrollable list (no snap-back/retry, paced with end brake) |
    | `manina storyboard --steps steps.json` | one replay picture of the steps, from screenshots you kept ([below](#step-replay-storyboard-on-by-default)); no phone needed |
    | `manina swipe up` | moves the content up, showing what is below; `down`, `left`, `right` |
    | `manina type "text"` | into the field that has the keyboard: tap the field and see the keyboard first. On iPhone every actual newline presses Return and can send the message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters. `manina type -- "--x"` for text starting with `--`. If it fails, check the field and keyboard before retrying only the missing text; if it says `not confirmed`, look at the field and correct it if it is not the text. Never tap keys one by one |
@@ -143,7 +145,10 @@ wrong before.
 
 For any task of 2 or more steps, save each step's screenshot and its action (`tap` with `x`/`y`, `drag` with `x`/`y`/`toX`/`toY`, `stop`, or `done`) into a small JSON manifest, then build and show **one** side-by-side replay image at the end (it auto-selects English or Chinese labels from your titles/notes; pass `--lang en` or `--lang zh` to force one). Do **not** paste multiple tall vertical phone screenshots one per line. Skip the storyboard only when the user asks to turn it off (e.g. "no storyboard", "skip storyboard", "不要拼图").
 
-Keep the pictures as you go (`manina screen step1.png` before each action; places are that picture's pixels), then:
+Keep the pictures as you go: each `run`, `find --tap` and `type` answer names the file of the screen after it
+(`picture`), so the storyboard needs no extra `manina screen` and no tapping by hand: a step done by `run` or
+`find --tap` is an `info` step with its note (the last one `done`); `x`/`y` are only for a tap you made at a place
+yourself. Then:
 
 ```sh
 cat > steps.json <<'EOF'

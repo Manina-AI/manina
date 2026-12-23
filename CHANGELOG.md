@@ -7,6 +7,12 @@
   linking again, another readiness failure or half an hour without attempts does. The retry count now says how long
   the failure lasted. On our harness, an agent reading the screen and tapping against a paired iPhone with Bluetooth
   off sent about 2 failure events a minute; now it sends one.
+- The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
+  end with a line naming `run` and `find --tap` for the next step, and `screen --text` leads with that line and lists
+  the text without places (`--places` adds them; `--json` keeps them as before). The line is in `--json` as `next`
+  too (before, only a terminal's stderr had it). The phone skill puts a slider's value
+  in the run's goal, keeps `drag` as the fallback, and builds the step storyboard from the pictures `run` and
+  `find --tap` already give, instead of a `screen` before each action. `tap X Y` and every other command work as before.
 
 ## 0.2.44 · 2026-12-23
 

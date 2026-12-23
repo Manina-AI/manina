@@ -264,3 +264,27 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({ pointer: { travel: [-71, 543, 1177], from: "default" } })).toEqual([["pointer", "on the iPhone, go to the Home Screen, then run `manina iphone pointer main measure`"]])
   expect(failing({ pointer: { travel: [-50, 481, 1034], from: "measured" } })).toEqual([])
 })
+
+// Each answer that leaves the next action to the agent says the way through the model, in --json too, where only
+// stdout is read.
+test("screen --text, tap X Y, press, drag and swipe say how to go on through the model, in --json as next", async () => {
+  looks = [[piece("General", 361, 459)]]
+  const screen = JSON.parse((await manina("screen", join(dir, "s.jpg"), "--text", "--json")).out)
+  expect(screen.data.next).toContain('manina find "LABEL" --tap')
+  // The text leads with how to act on it; its places only with --places.
+  const text = (await manina("screen", join(dir, "s.jpg"), "--text")).out
+  expect(text).toContain('manina find "LABEL" --tap')
+  expect(text).toContain("\n  General")
+  expect(text).not.toContain("361")
+  expect((await manina("screen", join(dir, "s.jpg"), "--text", "--places")).out).toContain("  361   459  General")
+  expect(screen.data.text[0]).toMatchObject({ text: "General", x: 361, y: 459 })
+  for (const command of [["tap", "1", "2"], ["press", "1", "2"], ["drag", "1", "2", "3", "4"], ["swipe", "up"]]) {
+    const said = await manina(...command)
+    expect(said.code).toBe(0)
+    expect(said.err).toContain("without Manina's model")
+    expect(JSON.parse((await manina(...command, "--json")).out).data.next).toContain('manina run "GOAL"')
+  }
+  // Back, home and type need no model: nothing more is said.
+  expect((await manina("back")).err).not.toContain("Manina's model")
+  expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
+})

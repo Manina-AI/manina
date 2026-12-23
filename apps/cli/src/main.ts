@@ -87,8 +87,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   skydive check                    whose ChatGPT sign-in a session would use, or how to sign in; starts nothing
   find "WHAT" [--tap] [--phone P]  where one thing is on the screen now; --tap taps it: the way to tap anything
                                    (Manina's model finds it; signed in to the Manina account)
-  screen [FILE] [--text]           the phone's screen now, as a picture for you to look at; --text lists the text on it
-                                   with where each piece is, for reading the screen (tap with find --tap). No model
+  screen [FILE] [--text [--places]]  the phone's screen now, as a picture for you to look at; --text lists the text on it
+                                   (--places: with where each piece is, for reading; tap with find --tap). No model
                                    sees it, and none decides what the next ones do:
   tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
                                    when find cannot be used
