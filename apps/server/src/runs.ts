@@ -65,6 +65,8 @@ export interface RunDeps {
   resolveBrain: () => Brain | Promise<Brain>
   /** A run's pauses, for tests; else the run's own. */
   pauses?: RunOptions["pauses"]
+  /** The taps remembered from runs that ended done; none in tests. */
+  routes?: RunOptions["routes"]
 }
 
 /** What has a phone: a run, a Skydive session (held like a run, from its start to its end), or one command. */
@@ -268,6 +270,7 @@ export class Runs {
         },
         onError: (error) => logLine("the run ended in an error:", error),
         pauses: this.deps.pauses,
+        routes: this.deps.routes,
       })
     })
       .then(async (result) => {

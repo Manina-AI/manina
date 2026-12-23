@@ -15,6 +15,7 @@ import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError } from "./manina/client.ts"
+import { routeKey, routeWords, type Routes, type Tapped } from "./route.ts"
 import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -74,6 +75,8 @@ export interface RunOptions {
   /** How the steps went, in counts and totals, once the run is over: for the usage stats. */
   onStats?: (stats: RunStats) => void
   signal?: AbortSignal
+  /** The taps remembered from runs that ended done, made again without asking the model where the screen is the same (route.ts). */
+  routes?: Routes
   /** Pauses in ms, for tests: after an action for the screen to settle (700), and a WAIT (1000). */
   pauses?: { settle: number; wait: number }
   /** For tests: how the run waits when the model was busy, the monotonic clock it measures that by (ms), and the jitter's random, in [0, 1). */
@@ -127,6 +130,8 @@ export interface RunStats {
   unsure: number
   /** Action Space V2 ops (a drag to the model's own end, a local scroll, a key combination...) made as the model gave them; those sent to the planner because the phone has no way to make them; and stops before a payment, send, delete or sign-in left to the person. */
   v2_native: number
+  /** Taps made where a run before made them, with no ask of the model (route.ts). */
+  remembered: number
   v2_planner: number
   confirms: number
   /** Actions after which the screen was the same; and of them, taps. */
@@ -960,7 +965,7 @@ class Loop {
   private counts: RunStats = {
     failure_code: "none", failure_stage: "none", error_class: "none", http_status: 0, failed_step: 0, failed_action: "none", call_retries: 0,
     step_attempts: 0, steps_done: 0, last_step_ms: 0, plan_failures: 0, plan_failure_code: "none",
-    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, v2_native: 0, v2_planner: 0, confirms: 0, unchanged: 0, taps_unchanged: 0,
+    steps: 0, actions: 0, taps: 0, swipes: 0, types: 0, opens: 0, backs: 0, homes: 0, waits: 0, by_person: 0, done_by_person: false, unsure: 0, remembered: 0, v2_native: 0, v2_planner: 0, confirms: 0, unchanged: 0, taps_unchanged: 0,
     taps_corrected: 0, pointer_corrections: 0, pointer_not_found: 0, pointer_gave_up: 0, pointer_nowhere: 0, replans: 0, done_checks: 0, not_done: 0, stalls: 0, messages: 0, screen_ms: 0, plan_ms: 0, model_ms: 0, phone_ms: 0, act_calls: 0, step_ms_p50: 0, calibrate_ms: 0, link_wait_ms: 0,
   }
   /** The phone's calibrating and link waits when the run started: the run's own are what came after. */
@@ -1039,6 +1044,12 @@ class Loop {
   private tapLine?: { shown: Tagged; at: number; stayed: boolean }
   /** The places of the plan's next lines, found on the screen `shot` while the tap before them was made (`lookAhead`). */
   private ahead?: { plan: Tagged; shot: Shot; next: number; found: Promise<{ x: number; y: number } | undefined>[] }
+
+  /** The tap just made, to be remembered (`routes`) once the screen changed after it; `again`: it was itself remembered. */
+  private routing?: Tapped & { again: boolean }
+  /** The taps of this run to remember when it ends done, and the remembered ones it made. */
+  private routed: Tapped[] = []
+  private retraced: string[] = []
 
   constructor(private brain: Brain, private device: Device, private o: RunOptions) {
     // Every action on the phone is timed.
@@ -1217,6 +1228,9 @@ class Loop {
         }
         if (!more) break
       }
+      if (this.result.status === "done") await this.o.routes?.keep(this.routed).catch(() => {})
+      // One of them may be what led it astray: the model is asked for each again.
+      else if (this.result.status !== "stopped") this.o.routes?.forget(this.retraced)
       this.result.plan = this.plan.plan
       this.result.seconds = (Date.now() - started) / 1000
       if (this.o.onStats) {
@@ -1713,6 +1727,31 @@ class Loop {
     return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
   }
 
+  /**
+   * What a tap for `line` now is remembered by (route.ts): the app, and the step just done, which one tap did (or the
+   * app was just opened) and which changed the screen. None for a line that is not only a tap, or that sends, pays,
+   * deletes or posts.
+   */
+  private routeOf(line: string, risk: unknown, shot: Shot): string | undefined {
+    if (!this.o.routes || !this.lastOpen || risk || !plainTap(line)) return undefined
+    const before = this.previous === "open" ? "open" : this.previous === "tap" && this.changed && this.streak === 1 ? this.forLine : ""
+    if (!before || routeWords(before) === routeWords(line)) return undefined
+    return routeKey(this.result.phone, shot, this.lastOpen, before, line)
+  }
+
+  /** The answer for this step from a run before that ended done: the next line, tapped where it was tapped then, on the same strip of the screen. */
+  private async fromRoute(shown: Tagged, ordered: boolean, shot: Shot): Promise<ActResult | undefined> {
+    const at = ordered ? this.due.at : this.ownPlan(shown) ? this.ownAt : this.chosen
+    const line = planLines(shown.plan)[at] ?? ""
+    const key = this.routeOf(line, shown.risks[at], shot)
+    const point = key && (await this.o.routes!.find(key, shot))
+    if (!point) return undefined
+    this.counts.remembered++
+    this.retraced.push(key)
+    this.note(`remembered from a run before, on the same screen: ${line}`)
+    return readAct({ op: "TAP", op_prob: 1, step: `step ${at + 1}`, step_text: line, point, present_prob: 1 })
+  }
+
   /** `app` looked for on the phone now, opened when `openHeld` says so. */
   private openAhead(app: string): void {
     let go: (to: { next?: string } | false) => void = () => {}
@@ -1807,6 +1846,12 @@ class Loop {
     const back = before && this.last && screenMoved(this.last, shot) >= OTHER_PAGE && screenMoved(before, shot) <= SAME_PAGE
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
+    if (this.routing) {
+      const { again, ...tap } = this.routing
+      this.routing = undefined
+      if (this.changed) this.routed.push(tap)
+      else if (again) this.o.routes?.forget([tap.key])
+    }
     if (this.last && this.action) {
       const flip = await this.flipped(shot)
       this.flippedFrom = flip ? this.last : undefined
@@ -1978,7 +2023,7 @@ class Loop {
     // The model's answer given with the plan it wrote, for the very plan shown: no second ask of it.
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
-    const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
+    const found = this.dueDone || this.openDone || given ? undefined : ((await this.fromAhead(shown, ordered, shot)) ?? (early ? undefined : await this.fromRoute(shown, ordered, shot)))
     const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
@@ -2132,6 +2177,8 @@ class Loop {
     if (decision.kind === "done") step.op = "DONE"
     if (decision.kind === "handback" && decision.reason === "unsure") this.counts.unsure++
     const unsureWait = answer.op === "WAIT" && decision.kind === "handback" && decision.reason === "unsure"
+    // Before what is kept of the step before is this step's.
+    const routing = this.routeOf(line, riskOf(lines, shown.risks, line), shot)
     // Guessing again on a screen that stayed the same, or about to tap a third time where two taps changed nothing.
     // Not an app to open: that goes through the phone's search whatever the confidence (on the real phone, "open
     // Notes" on the calculator's screen at 0.002, twice: taken for guessing on a screen that stays the same, and
@@ -2195,6 +2242,7 @@ class Loop {
     const dwelling = this.streak > SAME_STEP && !(flipping && decision.kind === "tap") && (decision.kind === "tap" || (decision.kind === "swipe" && !toEnd) || decision.kind === "back")
     // Its line as written and its tag, in that plan; with none found, the line itself and no tag.
     const tag = { written: shown.written[at] ?? line, risk: riskOf(lines, shown.risks, line) }
+    const route = decision.kind === "tap" && !answer.gesture ? { key: routing, x: decision.x, y: decision.y } : undefined
     // Back to an earlier step than the one before, a second time in this plan: it is going round the plan, wherever
     // in it (on the real phone, the "3" and the "2" of a sum in turn, 95 times). The planner looks at the screen, and
     // writes what is left from it.
@@ -2317,6 +2365,7 @@ class Loop {
     // the person's own hand.
     this.forLine = line
     const did = this.action?.action
+    if (did === "tap" && route?.key && step.op === "TAP" && gestured === undefined && step.by !== "you") this.routing = { ...route, key: route.key, shot, again: found !== undefined && this.retraced.at(-1) === route.key }
     this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
     if (this.ownPlan(shown) && no >= 1 && no <= this.ownSteps.length && (step.by === "you" || (did && did !== "wait"))) this.ownActed = no - 1
     return more

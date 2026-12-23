@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `manina run` makes the fixed sequences of an app (a tab, then a button on it) faster the second time: a tap that directly
+  followed another step in a run that ended done is made again without asking the model, about a second less for each,
+  when the same step comes after the same step and that strip of the screen looks the same. Never a step that sends,
+  posts, pays or deletes; anything that looks different is asked as before; the end is still checked. Kept on this
+  computer in `routes.json` ([what it holds](docs/data.md)); `MANINA_ROUTES=0` turns it off.
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old

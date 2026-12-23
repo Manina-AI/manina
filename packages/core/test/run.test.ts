@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test"
 import { acted, ApiError, Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { Routes } from "../src/route.ts"
+import { mkdtempSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -1748,4 +1752,45 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   // have each answer thrown away.
   expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
+})
+
+// A fixed sequence of an app (a tab, then a button on it): each screen its own picture, the bar with the button the same.
+test("taps a run that ended done made one after another are made again without the model, only where the screen looks the same", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "manina-routes-")), "routes.json")
+  /** One run of the same steps: what the phone did, and which lines the actor was asked about. */
+  const once = async (o: { bar?: number; last?: string } = {}) => {
+    const did: string[] = []
+    // The home screen, the app (what plays differs at each run), its Timers tab, the timer.
+    const video = Math.floor(Math.random() * 200)
+    const { device } = phone()
+    device.open = async (app) => void did.push(`open ${app}`)
+    device.tap = async (x, y) => void did.push(`tap ${x} ${y}`)
+    device.frame = async () =>
+      png(540, 1170, (x, y) => {
+        if (did.length === 0) return 20
+        if (did.length === 1) return y < 1000 ? video : (x + (o.bar ?? 0)) % 60 < 20 ? 230 : 10
+        if (did.length === 2) return y < 700 ? 90 : (x >> 4) % 2 ? 200 : 40
+        return y % 80 < 40 ? 250 : 120
+      })
+    const asked: string[] = []
+    const actor: Actor = {
+      id: "a",
+      act: async () => {
+        const next = ["Open Clock", "Tap Timers", "Tap Add"][did.length]
+        asked.push(next ?? "done")
+        if (!next) return answer({ op: o.last ?? "DONE", step: "done" })
+        return did.length === 0 ? answer({ op: "OPEN", step_text: next }) : answer({ step: `step ${did.length + 1}`, step_text: next, point: did.length === 1 ? { x: 270, y: 1130 } : { x: 80, y: 1000 }, present_prob: 0.95 })
+      },
+      locate: nowhere,
+    }
+    const result = await run({ actor }, device, { goal: "Add a timer", steps: "Open Clock\nTap Timers\nTap Add", mode: "auto", maxSteps: 8, routes: new Routes(file) })
+    return { status: result.status, did, asked }
+  }
+  const taps = ["open Clock", "tap 270 1130", "tap 80 1000"]
+  expect(await once()).toEqual({ status: "done", did: taps, asked: ["Open Clock", "Tap Timers", "Tap Add", "done"] })
+  expect(await once()).toEqual({ status: "done", did: taps, asked: ["Open Clock", "done"] })
+  // The bar looks different: the model is asked for the tab, and what follows it is still known.
+  expect(await once({ bar: 30 })).toEqual({ status: "done", did: taps, asked: ["Open Clock", "Tap Timers", "done"] })
+  // Nothing of the screen or the steps is kept in words.
+  expect(readFileSync(file, "utf8")).not.toMatch(/clock|timers/i)
 })

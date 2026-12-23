@@ -546,6 +546,12 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
   screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
   as it is.
+- A tap that directly followed another step (one tap, or the app opening) in a run that ended done is remembered:
+  when the same step comes after the same step in the same app, and the strip of the screen around it looks the same,
+  it is made without asking the actor (the run notes `remembered from a run before`). So the fixed sequences of an app
+  (open it, a tab, a button on it) are asked about once. The same wording of the steps is what finds them: keep the lines of
+  `--steps` as they were. None that sends, posts, pays or deletes; a badge or another page there asks the actor; a tap
+  that changes nothing, or a run that does not end done, forgets the ones it used. The end is checked as always.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or
@@ -754,6 +760,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). Once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` (the same line ends an MCP tool's result, at a session's first result and then once an hour, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
+| `MANINA_ROUTES=0` | a run asks the model at every tap, and remembers none (set where the server starts) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
 
 ## Advanced: models of your own
