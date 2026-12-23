@@ -53,7 +53,11 @@ export const notAdvertised = (bluetooth: string) => /could not (?:publish|advert
 
 /** A PC with no Bluetooth, or one that cannot act as a keyboard (the helper's words): nothing on the PC changes that. */
 export const noKeyboardRadio = (bluetooth: string) => /no Bluetooth adapter|cannot act as a keyboard/.test(bluetooth)
-export const NO_KEYBOARD_RADIO = "this PC's Bluetooth cannot be a keyboard for an iPhone. A USB Bluetooth adapter that supports it, with the built-in one turned off in Device Manager, may work (not tried)"
+/** What to do on such a PC: Windows sees no adapter when it is only turned off or has no driver, so that is looked at first. */
+export const keyboardRadioNext = (bluetooth: string) =>
+  `${/no Bluetooth adapter/.test(bluetooth)
+    ? "Windows finds no Bluetooth on this PC. Look in Device Manager → Bluetooth first: turned off there or in the BIOS, or without its driver, it is not found. If this PC has none"
+    : "this PC's Bluetooth cannot be a keyboard for an iPhone. What works instead"}: an Android phone over USB (no Bluetooth needed), or the iPhone on another Mac or PC that has Bluetooth, used from here (\`manina remote setup\` there). A USB Bluetooth 5 adapter, with any built-in one turned off in Device Manager, may work too: the ASUS USB-BT500 is reported to (not tried by us), cheap 4.0 ones sold with a CSR chip are not`
 
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
@@ -115,7 +119,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
           : pc && notAdvertised(bt)
             ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth off, then on again", mark: "now", aside: bt, stuck: "Still says so? Restart this PC." }
           : pc && noKeyboardRadio(bt)
-            ? { key: "bluetooth", where, what: NO_KEYBOARD_RADIO, mark: "fail", aside: bt }
+            ? { key: "bluetooth", where, what: keyboardRadioNext(bt), mark: "fail", aside: bt }
           : outdated(bt)
             ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
             : {

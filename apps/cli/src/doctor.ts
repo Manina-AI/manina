@@ -1,4 +1,4 @@
-import { appName, credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
+import { appName, credit, keyboardRadioNext, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
 import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
 import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, MacState, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
@@ -382,7 +382,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
   const app = appName(mac)
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
-  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
+  checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? keyboardRadioNext(s.bluetooth) : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
   // Not paired because the phone was turned away for its pointer: the pointer, not pairing, is what to see to first.
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {

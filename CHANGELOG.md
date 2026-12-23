@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Windows: a PC with no Bluetooth is told to look in Device Manager first (turned off, or without its driver, it is
+  not found), and one whose Bluetooth cannot be a keyboard is told what works instead: an Android phone over USB, or
+  the iPhone on another computer through `manina remote`. Of USB adapters, it names one reported to work and the kind
+  reported not to. Before, both were told only that some adapter may work.
+
 - An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
   for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
   it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or

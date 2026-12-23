@@ -272,6 +272,10 @@ test("a PC whose Bluetooth cannot act as a keyboard ends the pairing at once, wi
   const s = phone({ paired: false, keyboard: false, bluetooth: "this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)" })
   expect(connectSteps(s, pc)[0]!.mark).toBe("fail")
   expect(bluetoothBlocked(view(s, { mac: pc }))?.code).toBe("bluetooth_unsupported")
+  // One that is only turned off or has no driver is not found either: Device Manager comes first then.
+  const none = bluetoothBlocked(view(phone({ paired: false, keyboard: false, bluetooth: "this PC has no Bluetooth adapter" }), { mac: pc }))
+  expect(none?.code).toBe("bluetooth_unsupported")
+  expect(none?.said).toContain("Device Manager")
 })
 
 test("an iPhone paired before and not connected, with Bluetooth not allowed: the pairing stops and names the setting", () => {
