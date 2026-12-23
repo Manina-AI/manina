@@ -140,6 +140,8 @@ How an Android phone is driven, on any computer:
   Home/Back key device of its own, through scrcpy's UHID messages: taps arrive from a touch screen, like a
   finger's, with no injected events. Otherwise scrcpy injects them; without a stream, `input`. Enter, Backspace and
   Recents are injected over the stream on every phone (that device has only Home and Back); without one, `input keyevent`.
+  The touch screen is made, and the phone asked whether it refuses input, while the stream's first picture is given:
+  a look does not wait for them, every action does.
 - **Text.** With ADBKeyBoard on the phone, through it: it is made the keyboard for that moment only when another
   is in use (read with `dumpsys`, 0.1 s, where `settings` takes a second on Android 6), and enabled only if it cannot
   be chosen as it is. ASCII then goes as keys over the stream, which ADBKeyBoard passes on; anything else is pasted

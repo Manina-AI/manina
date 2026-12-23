@@ -18,6 +18,12 @@
   lost, and waited the whole 30 s; such an answer normally comes in about 1.5 s. A run's step (act, 15 s) keeps its
   single try: there an answer often came after more than 8 s.
 
+- The first look at an Android phone with the video stream (`manina screen`, a run's first step) no longer waits
+  for the phone's own touch screen to be made and for the phone to be asked whether it refuses input: the picture
+  comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
+  together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
+  older phones (#637).
+
 ## 0.2.45 · 2026-12-23
 
 - The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
