@@ -1762,3 +1762,18 @@ test("iPhone: an answer read early at the place tapped last waits for the screen
   const { did } = await earlyRun({ x: 100, y: 810 })
   expect(did).toEqual(["tap 100 800", "tap 200 600"])
 })
+
+// An answer may say where the step after it is likely to tap: the pointer is taken there while the screen settles,
+// nothing is clicked, and the next step still goes where the next answer says.
+test("iPhone: the pointer goes ahead to where an answer says the next tap is likely, and the next answer decides", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.hover = async (x, y) => void did.push(`hover ${x} ${y}`)
+  const script = [
+    answer({ step_text: "Tap A", point: { x: 100, y: 800 }, present_prob: 0.9, lookahead: { next_op: "TAP", next_point: { x: 300, y: 500 }, confidence: 0.9 } }),
+    answer({ step: "step 2", step_text: "Tap B", point: { x: 310, y: 505 }, present_prob: 0.9, lookahead: { next_op: "TAP", next_point: { x: 50, y: 50 }, confidence: 0.3 } }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  await runTask({ actor }, device, { goal: "Tap A then B", steps: "Tap A\nTap B", maxSteps: 10 })
+  expect(did.filter((what) => what.startsWith("tap") || what.startsWith("hover"))).toEqual(["tap 100 800", "hover 300 500", "tap 310 505"])
+})
