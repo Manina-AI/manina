@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, HELPER_STOPPED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -154,17 +154,17 @@ export function missing(s: IPhoneStatus): Missing {
 }
 
 /** This computer's Bluetooth turned off or not allowed for Manina, as a code and the one thing that fixes it. */
-function radioBlocked(bluetooth: string): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
+function radioBlocked({ bluetooth, bluetoothOwn }: Pick<IPhoneStatus, "bluetooth" | "bluetoothOwn">): { code: "bluetooth_off" | "bluetooth_permission"; said: string } | undefined {
   const windows = process.platform === "win32"
   if (bluetooth === "powered off") return { code: "bluetooth_off", said: `${THIS_COMPUTER}'s Bluetooth is off, so the iPhone cannot connect: turn it on (${windows ? "Settings → Bluetooth & devices" : "Control Centre → Bluetooth"}), and the iPhone links again once it is unlocked near ${THIS_COMPUTER}` }
-  if (bluetooth === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${THIS_COMPUTER}'s Bluetooth, so the iPhone cannot connect: in System Settings → Privacy & Security → Bluetooth, turn on the app Manina runs in, then run \`manina serve --stop\`` }
+  if (bluetooth === "permission denied") return { code: "bluetooth_permission", said: `Manina may not use ${THIS_COMPUTER}'s Bluetooth, so the iPhone cannot connect: in System Settings → Privacy & Security → Bluetooth, turn on ${bluetoothOwn ? "Manina" : "the app Manina runs in"}, then run \`manina serve --stop\`` }
   return undefined
 }
 
 /** What the helper said of this computer's Bluetooth, as one of RADIO_STATES: never its own words. */
 function radioState(said: string): RadioState {
   if (["unknown", "resetting", "unsupported", "starting"].includes(said)) return said as RadioState
-  if (said === "the Bluetooth helper stopped") return "helper_stopped"
+  if (said.startsWith(HELPER_STOPPED)) return "helper_stopped"
   if (said === HELPER_OUTDATED) return "helper_outdated"
   if (/no Bluetooth adapter/.test(said)) return "no_adapter"
   if (/cannot act as a keyboard/.test(said)) return "no_peripheral_role"
@@ -255,6 +255,8 @@ export class IPhoneWatch {
     this.timer = undefined
     if (this.stopped) return
     this.stopped = true
+    // A pairing the server's stop cut short says so, and what it still lacked: else it began and never ended.
+    if (this.pairing !== undefined) this.endPairing("stopped", missing(this.status()))
     for (const link of ["mirroring", "bluetooth"] as const) {
       if (this.up[link] === undefined) continue
       if (this.down[link]) this.gone(link)
@@ -290,7 +292,7 @@ export class IPhoneWatch {
     return this.up[link] !== undefined || (link === "bluetooth" && !this.seen.bluetooth && this.now() - this.startedAt < FIRST_LINK_MS)
   }
 
-  private endPairing(result: "succeeded" | "timed_out" | "forgotten", lacking: Missing) {
+  private endPairing(result: "succeeded" | "timed_out" | "forgotten" | "stopped", lacking: Missing) {
     if (this.pairing === undefined) return
     const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
     const why =
@@ -901,7 +903,7 @@ export class Phones {
     if (!status.keyboard) {
       const wait = Math.round(this.backoff(times) / 1000)
       // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
-      const off = radioBlocked(status.bluetooth)
+      const off = radioBlocked(status)
       if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
       throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
     }

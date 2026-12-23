@@ -917,6 +917,7 @@ export class IPhone implements Device {
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       bluetooth: radio.radio,
+      ...(radio.own ? { bluetoothOwn: true } : {}),
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,

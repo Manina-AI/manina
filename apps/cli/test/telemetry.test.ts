@@ -70,7 +70,7 @@ test("an install reports only its outcome and leaves first use to the first comm
   const s = stats()
   const notices: string[] = []
   const show = (text: string) => notices.push(text)
-  s.notice(show, "6")
+  s.notice(show, "7")
   s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])

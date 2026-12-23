@@ -7,6 +7,14 @@
   iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
   screen, or a call, is not taken for locked (#617).
 
+- Mac: Bluetooth starts when a coding agent starts Manina. macOS asks for Bluetooth on behalf of the app a program was
+  started from; where that app does not say what it uses Bluetooth for (Claude Code's own program does not), macOS
+  ended Manina's Bluetooth helper each time instead of asking, and no iPhone could pair ("the Bluetooth helper
+  stopped"). The helper is now started again as Manina itself: macOS asks once whether "Manina" may use Bluetooth, and
+  the steps name Manina in System Settings. A terminal that was allowed before is not asked about again.
+
+- Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
+
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
   Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old
