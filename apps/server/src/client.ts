@@ -69,10 +69,27 @@ async function findLocal(way?: Way): Promise<Connection> {
  * Connect to the configured remote server (MANINA_URL + MANINA_TOKEN, or saved via `manina remote connect`),
  * or to the local server on this computer, starting it when needed.
  */
-export async function connect(way?: Way): Promise<Connection> {
+export async function connect(way?: Way, noPhone = false): Promise<Connection> {
   const remote = remoteEndpoint()
   if (remote) return new Connection(remote.endpoint, statsHeaders(way))
-  return connectLocal(way)
+  return noPhone ? connectNoPhone(way) : connectLocal(way)
+}
+
+/**
+ * For a command that needs no phone (`connect(way, true)`: `history`, `runs`, `auth`, `model`, `mode`): the server
+ * running on this computer, whatever its version, or, when none runs, this process's own server app with no phone in
+ * it, gone when the command ends. Such a command never starts a server: one it started beside a server it cannot see (another config dir, or
+ * one whose server.json was gone) held the same Bluetooth radio and receivers, and the iPhone stopped mirroring.
+ */
+async function connectNoPhone(way?: Way): Promise<Connection> {
+  const info = await alive(readServerInfo())
+  if (info) return new Connection(endpoint(info), statsHeaders(way))
+  const { createApp } = await import("./app.ts")
+  const token = crypto.randomUUID()
+  const { app } = createApp({ token })
+  const own = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch })
+  own.unref()
+  return new Connection({ url: `http://127.0.0.1:${own.port}`, token }, statsHeaders(way))
 }
 
 /** Whether the server says a task is going on in it; a server that does not say has none. */

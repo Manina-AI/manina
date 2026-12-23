@@ -25,7 +25,8 @@ if (process.argv[2] === "serve") {
 } else {
   // A person's command at a terminal, unless the test says it is an agent's (no terminal is ever here).
   mayReplaceOlder(!process.env.AS_AGENT)
-  const api = await connect()
+  const api = await connect(undefined, Boolean(process.env.NO_PHONE))
   const error = await api.get("/nothing").then(() => undefined, (error: Error) => error.message)
-  console.log(JSON.stringify({ error }))
+  const health = process.env.NO_PHONE ? await api.get<{ version: string; pid: number }>("/health") : undefined
+  console.log(JSON.stringify({ error, health }))
 }

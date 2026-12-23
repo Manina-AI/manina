@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A command that needs no phone (`history`, `runs`, `auth`, `login`, `model`, `mode`) never starts or replaces a
+  server: it uses the one running, whatever its version, and with none it is answered inside the command, with no
+  Bluetooth or receiver. Before, on our test Mac, `manina history` from an install whose config dir did not name the
+  running server started a second server beside it, and the iPhone stopped mirroring.
+
 - Windows: a PC with no Bluetooth is told to look in Device Manager first (turned off, or without its driver, it is
   not found), and one whose Bluetooth cannot be a keyboard is told what works instead: an Android phone over USB, or
   the iPhone on another computer through `manina remote`. Of USB adapters, it names one reported to work and the kind

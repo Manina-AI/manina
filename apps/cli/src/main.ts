@@ -1,7 +1,7 @@
 import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
-import { BACKGROUND, connect, mayReplaceOlder, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
+import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError, optionsOf } from "./args.ts"
 import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
@@ -212,7 +212,7 @@ const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", 
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
  * the way in (a test gives its own, so that no server is started).
  */
-export async function main(argv: string[], connectTo: (way?: Way) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
+export async function main(argv: string[], connectTo: (way?: Way, noPhone?: boolean) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
   const [command, ...args] = commandArgs(argv)
   try {
     // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
@@ -364,9 +364,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     }
     // Anything else is said to be unknown before a server is reached, or started.
     if (!SERVER_COMMANDS.has(command)) throw unknown(command)
-    // A command that needs no phone never replaces a server of another version (Bluetooth would restart for it).
-    if (NO_PHONE.has(command)) mayReplaceOlder(false)
-    const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
+    // A command that needs no phone never starts or replaces a server (Bluetooth would restart for it).
+    const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]), NO_PHONE.has(command))
     switch (command) {
       case "login":
       case "logout":
