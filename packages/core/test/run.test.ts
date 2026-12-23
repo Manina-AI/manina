@@ -1660,6 +1660,20 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
   expect(result.calls?.locate).toBe(6)
 })
 
+test("the plan's next tap is made where the model finds it on the new screen, and the actor is asked only where it is not there", async () => {
+  const { device, did } = phone(true)
+  const asked: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ history }) => (asked.push(history), answer(did.length < 2 ? { step: "step 1", step_text: "Open Clock", op: "OPEN" } : { step: "step 3", step_text: 'Tap "Repeat"', point: { x: 300, y: 600 }, present_prob: 0.9 })),
+    locate: async ({ text }) => (text === "Tap the + button" ? { point: { x: 270, y: 1100 }, on_screen: true, present_prob: 0.99 } : { point: { x: 1, y: 1 }, on_screen: false, present_prob: 0.02 }),
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "DONE" }
+  await run({ actor, planner }, device, { goal: "a new alarm's repeat", steps: '1. Open Clock\n2. Tap the + button\n3. Tap "Repeat"', maxSteps: 3 })
+  expect(did).toEqual(["open Clock", "tap 270 1100", "tap 300 600"])
+  expect(asked).toHaveLength(2) // for the app, and for the button that was not found
+})
+
 test("after the search field opens, the run moves on to typing the query", async () => {
   const { device, did } = phone(true)
   const actor: Actor = {

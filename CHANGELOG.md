@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `manina run` goes through the steps of a plan (open an app, tap a button, tap the next one) without asking Manina's
+  model what to do at each: the plan already says it, and the model is asked only where the next button is on the new
+  screen. Where it is not surely there, or the step sends, pays, posts or deletes, the model is asked as before.
+  `MANINA_CHAIN=0` turns it off.
+
 - An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
   for an hour, with no task going on and no agent's `manina mcp` open, the server runs `manina update`, which starts
   it again as the new version. A server run by hand in a terminal does not. `manina update --auto off` or

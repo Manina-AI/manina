@@ -586,6 +586,11 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
   screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
   as it is.
+- The plan's steps are written all at once, so between two of them the run does not ask what to do next: where a step
+  changed the screen and the plan's next line only taps one thing by its name (as above), the model is asked only where
+  that thing is on the new screen, and it is tapped there. Where the model is not sure it is on the screen (0.9 or
+  more), the actor is asked about the screen as always. `MANINA_CHAIN=0` asks the actor at every step (set where the
+  server starts).
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
   the same way before anything more is done, and writes what is left from the screen.
 - The planner is asked the same way before a fifth tap in a row at one place for one step of the plan, whether or

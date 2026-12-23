@@ -492,6 +492,13 @@ export function plainTap(line: string): boolean {
  * press leaves it (see `lookAhead`).
  */
 const AHEAD = 15
+/** How sure the model must be that a planned tap's target is on a new screen to tap it with no ask of what to do there. */
+const CHAINED = 0.9
+/**
+ * How the plan's next tap is made on the screen the step before brought (`chained`): "locate" finds its target and
+ * asks the actor only where it is not there; "race" asks both at once; "0" always asks the actor.
+ */
+const chaining = () => process.env.MANINA_CHAIN ?? "locate"
 
 export function noOpStep(step: string): boolean {
   const text = step.normalize("NFKC").replace(/^\d+\.\s*/, "").trim()
@@ -1713,6 +1720,37 @@ class Loop {
     return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
   }
 
+  /**
+   * The plan's steps are written all at once: where the step before changed the screen and the next line only taps
+   * (`plainTap`), its target is found on the new screen, with no ask of the actor what to do there. The index of that
+   * line; undefined where the actor is to choose. A line that sends, pays, deletes or posts, or has a risk's tag, is
+   * the actor's, and so is one of the same words as the line before.
+   */
+  private chainedLine(shown: Tagged, ordered: boolean): number | undefined {
+    if (!this.changed || !this.previous || this.due.plan !== shown) return undefined
+    const lines = planLines(shown.plan)
+    const at = ordered ? this.due.at : this.chosen
+    // A plan's first line follows no line of it: only one written from this very screen.
+    if (at === 0 && this.plannedAt !== this.acted) return undefined
+    const line = lines[at]
+    return line && plainTap(line) && !shown.risks[at] && line !== lines[at - 1] ? at : undefined
+  }
+
+  /** The answer for the plan's line `at`, its target found on this screen; none where the model is not sure it is there. */
+  private async chained(shown: Tagged, at: number, shot: Shot): Promise<ActResult | undefined> {
+    const line = planLines(shown.plan)[at]!
+    this.tally.lookup()
+    try {
+      const got = await this.brain.actor.locate({ shot, text: line, runId: this.result.id, signal: this.o.signal })
+      this.tally.answered(got)
+      if (!got.on_screen || got.present_prob < CHAINED) return undefined
+      this.note(`next in the plan, found on the new screen: ${line}`)
+      return readAct({ op: "TAP", op_prob: 1, step: `step ${at + 1}`, step_text: line, point: got.point, present_prob: got.present_prob })
+    } catch {
+      return undefined // the actor is asked, and says what is wrong
+    }
+  }
+
   /** `app` looked for on the phone now, opened when `openHeld` says so. */
   private openAhead(app: string): void {
     let go: (to: { next?: string } | false) => void = () => {}
@@ -1978,7 +2016,19 @@ class Loop {
     // The model's answer given with the plan it wrote, for the very plan shown: no second ask of it.
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
-    const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
+    let found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
+    const nextTap = this.dueDone || this.openDone || given || found || early || chaining() === "0" ? undefined : this.chainedLine(shown, ordered)
+    if (nextTap !== undefined && chaining() === "race") {
+      // Asked beside it, and let go where the target is found.
+      const dropped = new AbortController()
+      early = askFor(left, this.o.signal ? AbortSignal.any([this.o.signal, dropped.signal]) : dropped.signal)
+      early.catch(() => {})
+      found = await this.chained(shown, nextTap, shot)
+      if (found) {
+        dropped.abort()
+        early.then((answer) => this.tally.answered(answer), (error) => this.tally.answered(error))
+      }
+    } else if (nextTap !== undefined) found = await this.chained(shown, nextTap, shot)
     const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given

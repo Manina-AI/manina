@@ -51,7 +51,7 @@ themselves are in [cli.md](cli.md).
   Manina's version and the terminal. No picture of the screen, no run and no log goes. Each turn is billed like a
   plan, the free credit first.
 - **A run's record also counts its model calls** under `calls`: calls to the actor (`act`), to a model to find
-  something on the screen (`locate`: an iPhone's lookups, and the plan's next taps found ahead on one screen), and
+  something on the screen (`locate`: an iPhone's lookups, and the plan's next taps, found ahead on one screen or on the screen the step before brought), and
   to the planner by kind (`plan`, `replan`, `check`, `type`, `open`).
   For the act answers of the Manina account that the run itself was given back, it also keeps each valid id, in order
   (`act_ids`), and the first and the last valid reading of the account's balance and of its free credit
