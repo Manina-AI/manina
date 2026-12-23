@@ -1,6 +1,6 @@
-import { credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
+import { appName, credit, NO_KEYBOARD_RADIO, noKeyboardRadio, ServerError, turnedAway, usd, type Connection } from "@manina/client"
 import { CREDIT_HELP, overWifi, USB_DEBUGGING, WIFI_AGAIN, WINDOWS_DRIVER } from "@manina/contracts"
-import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, Screen } from "@manina/contracts"
+import type { Account, AndroidStatus, AuthState, DeviceInfo, DeviceList, Health, IPhoneStatus, LiveRuns, MacState, Screen } from "@manina/contracts"
 import type { FailureCode, Props, Way } from "@manina/core"
 import { ADB_NOT_FOUND, ADB_SERVER_FAILED, ADB_TWO_VERSIONS, CHECK_RESULTS, configDir, DOCTOR_CHECKS, HELPER_OUTDATED, isOldBond, listedName, MACOS_MIN, stat, THIS_COMPUTER, VERSION } from "@manina/core"
 import { compiled, remoteEndpoint } from "@manina/server"
@@ -190,7 +190,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     // With several, each check says which iPhone it is about.
     const which = (check: Check) => (iphones.length > 1 ? { ...check, saw: `${spec(iphone)}: ${check.saw}` } : check)
     try {
-      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) })), lan, list.mac?.windows?.firewall).map(which))
+      checks.push(...iphoneChecks(await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: spec(iphone) })), lan, list.mac).map(which))
     } catch (error) {
       checks.push(which({ name: "iphone", ok: false, saw: message(error), next: "check the connection with `manina iphone status`" }))
     }
@@ -376,8 +376,10 @@ const NOT_LISTED = "; not listed there: forget it first under Settings → Acces
  * The iPhone's three links: Bluetooth on this computer, the phone listening to it, and its screen arriving. `lan`:
  * this computer's addresses on a local network, when the server runs here (undefined when not known).
  */
-export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowed" | "asking" | "not_allowed"): Check[] {
+export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): Check[] {
   const checks: Check[] = []
+  const firewall = mac?.windows?.firewall
+  const app = appName(mac)
   const on = s.bluetooth === "powered on"
   const outdated = s.bluetooth === HELPER_OUTDATED
   checks.push({ name: "bluetooth", ok: on, saw: outdated ? HELPER_OUTDATED_SAW : s.bluetooth, ...(on ? {} : { next: outdated ? "build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)" : process.platform === "win32" && noKeyboardRadio(s.bluetooth) ? NO_KEYBOARD_RADIO : process.platform === "win32" ? "on this PC, turn Bluetooth on: Settings → Bluetooth & devices" : "on this Mac, turn Bluetooth on: Control Centre → Bluetooth (and allow Manina in System Settings → Privacy & Security → Bluetooth)" }) })
@@ -399,6 +401,10 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
           { name: "mirroring", ok: false, saw: `the picture on "${s.receiver}" is the iPhone "${s.otherPicture}"`, next: `on the iPhone "${s.otherPicture}": Control Centre → Screen Mirroring → ${s.otherReceiver ?? (s.otherPicture === "main" ? "Manina" : `Manina ${s.otherPicture}`)}; on this one: Control Centre → Screen Mirroring → ${s.receiver}` }
         : firewall === "not_allowed" || firewall === "asking"
           ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}: Windows Firewall does not let the iPhone's screen in to the receiver`, next: firewall === "asking" ? "choose Yes on Windows' administrator prompt on this PC: it makes the receiver's rule" : "run `manina iphone pair` and choose Yes on Windows' administrator prompt (or install Manina again: its installer makes the rule)" }
+        : s.localNetwork === "denied" && !mac?.windows
+          ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}: macOS keeps ${app} off the local network, so the iPhone does not list "${s.receiver}"`, next: `System Settings → Privacy & Security → Local Network → turn on ${app} (or start Manina from Terminal), then \`manina serve --stop\` and \`manina iphone pair\`` }
+        : !mac?.windows && (mac?.firewall === "not_allowed" || mac?.firewall === "asking" || mac?.firewall === "block_all")
+          ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}: ${mac.firewall === "block_all" ? "this Mac's firewall blocks all incoming connections" : "this Mac's firewall does not let the iPhone's screen in to the receiver"}`, next: mac.firewall === "block_all" ? "System Settings → Network → Firewall → Options → turn off “Block all incoming connections”" : mac.firewall === "asking" ? "enter your password on this Mac's prompt: it lets the receiver in" : "run `manina iphone pair` and enter your password on the Mac's prompt: it lets the receiver in through the firewall" }
         : lan && !lan.length
           ? { name: "mirroring", ok: false, saw: `${mirroringOff(s)}, and ${THIS_COMPUTER} is on no Wi-Fi or local network`, next: `connect ${THIS_COMPUTER} to the Wi-Fi the iPhone is on, then ${mirrorAgain(s)}` }
           : { name: "mirroring", ok: false, saw: mirroringOff(s), next: `${mirrorAgain(s)}. The iPhone must be on the same Wi-Fi as ${THIS_COMPUTER}${lan ? ` (${THIS_COMPUTER} is at ${lan.join(", ")})` : ""}: on the iPhone, Settings → Wi-Fi` },
@@ -412,11 +418,13 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], firewall?: "allowe
 
 /** Why an iPhone's picture is not coming, as far as this Mac can tell. */
 export const mirroringOff = (s: IPhoneStatus) =>
-  s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture"
+  s.mirroringLost === "no_picture" ? "off: the iPhone mirrors here, but no picture arrives" : s.mirroringLost === "restart" ? "off: the server restarted since it last mirrored" : s.mirroringLost === "stopped" ? "off: it mirrored and stopped" : "off: there is no picture"
 
 /** What brings an iPhone's picture back: its receiver chosen on the phone, which a locked phone cannot do. */
 export const mirrorAgain = (s: IPhoneStatus) =>
-  `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
+  s.mirroringLost === "no_picture"
+    ? `on the iPhone: Control Centre → Screen Mirroring → Stop Mirroring, then choose ${s.receiver ?? "Manina"} again`
+    : `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
   const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). An agent asks the person before continuing without the model."

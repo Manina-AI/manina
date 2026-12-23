@@ -77,6 +77,21 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
 /** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
 const listedAs = (mac?: MacState) => mac?.board ?? mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
 
+/** The app the server was started from as System Settings lists it: its bundle's name when known ("Visual Studio Code", not "vscode"). */
+export const appName = (mac: MacState | undefined) => mac?.appPath?.split("/").pop()?.replace(/\.app$/, "") || mac?.app || "your terminal"
+
+/** A Mac: what keeps the iPhone's screen out (Local Network privacy, the firewall), said beside the step to mirror. */
+const macAside = (s: IPhoneStatus | undefined, mac: MacState | undefined) =>
+  s?.localNetwork === "denied"
+    ? `first System Settings → Privacy & Security → Local Network → turn on ${appName(mac)}: without it macOS keeps this Mac's receiver off the Wi-Fi`
+    : mac?.firewall === "asking"
+      ? "first enter your password on this Mac's prompt: it lets the iPhone's screen in through the firewall"
+      : mac?.firewall === "not_allowed"
+        ? "this Mac's firewall keeps the screen out: run `manina iphone pair` and enter your password on the Mac's prompt"
+        : mac?.firewall === "block_all"
+          ? "this Mac's firewall blocks all incoming connections: System Settings → Network → Firewall → Options → turn off “Block all incoming connections”"
+          : undefined
+
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
   const app = mac?.app ?? "your terminal"
@@ -133,7 +148,12 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: mac?.board ? `the ESP32 board plugged in to ${here}` : pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+            aside: [
+              mac?.board ? `the ESP32 board plugged in to ${here}` : pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
+              // entry is under AssistiveTouch's devices: said from the start, not after the wait.
+              ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
+            ].join("; "),
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
@@ -152,13 +172,14 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
   })
   const receiver = s?.receiver ?? "Manina"
-  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
+  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
   steps.push({
     key: "mirroring",
     where: "iPhone",
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
-    ...(s?.mirroring ? {} : { aside: firewallAside(pc?.firewall) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(s?.mirroring ? {} : { aside: (pc ? firewallAside(pc.firewall) : macAside(s, mac)) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(!s?.mirroring && !pc && s?.localNetwork === "denied" ? { pane: "local-network" as const } : {}),
     stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.

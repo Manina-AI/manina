@@ -76,7 +76,15 @@ the step to sign in first (Enter opens the page in your browser; Esc stops waiti
 `/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone one stage at a time (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down; piped,
-with NO_COLOR or TERM=dumb it says each line once instead). Each step says
+with NO_COLOR or TERM=dumb it says each line once instead). Above the block, `manina iphone pair` draws a QR code:
+scanned with the iPhone's Camera, it opens the same four steps in Safari, ticked on the phone as they are done. This
+computer serves that page itself, on its local network address, at an address made for this pairing that stops
+working when the command ends; nothing goes through Manina's servers, and the page shows only the two names to
+choose. That the page opens says the iPhone is on this computer's Wi-Fi, and the terminal says so; a QR code up for
+a minute with Bluetooth connected and the page never opened says the iPhone is likely on another network. With
+`--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
+page's address as one line instead (on stderr); with a server on another computer, neither. The page is served on
+the address the receiver is announced on. Each step says
 where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
@@ -112,13 +120,22 @@ the second.
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
    starts, and an entry the iPhone kept from before no longer works. Not listed at all? If this computer is under
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
-   there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone).
+   there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone). When this
+   computer was paired with an iPhone before, `manina iphone pair` says this beside the step from the start.
 4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
    **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
    hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
    again while Manina is not connected.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
+
+On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
+macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
+with what it started, off the Wi-Fi, so the receiver is not announced and the iPhone does not list it (Terminal
+needs nothing; iTerm, an editor or a coding agent's app does, and System Settings opens at that place); and a firewall
+that is on, where the receiver (a program called "receiver") was denied on macOS's own prompt and is listed as
+blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
+firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
 When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
@@ -130,6 +147,10 @@ Account. Only a phone pairing now can be turned away: one paired before keeps it
 From Windows the PC is listed on the iPhone under its own name (the steps and `manina iphone status` say which),
 and Manina confirms the pairing on the PC by itself.
 
+Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
+stays as it is for 10 to 60 s) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
+so taps land from the first command and a dropped mirroring can be chosen again without you (below).
+
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
@@ -137,7 +158,9 @@ is chosen again on the phone after the server starts again; the line under the b
 If the receiver exits, Manina starts it again. If mirroring stops while Bluetooth stays connected, the next
 command that needs the screen tries to reconnect. When the first command uses a calibrated phone, Manina opens
 Control Centre for a few seconds, finds Screen Mirroring and the receiver on the picture locally, and closes it.
-If that was the only receiver and still is, it can use the saved positions to choose it again. If the controls
+If the phone's list showed that receiver alone, and the network still lists the same receivers that can show a
+screen (a speaker that only plays sound is not counted, nor is one the phone did not list, such as another Apple
+Account's Mac, as long as the set stays the same), it uses the saved positions to choose it again. If the controls
 move or the phone is locked, you may have to unlock it and select the receiver yourself. Manina never enters a
 passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
 doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
@@ -148,6 +171,14 @@ for `iphone:work` where the server starts (uppercase the phone name and replace 
 Use the local port forwarded to that phone only. Manina reads `/screenshot` on that port on the loopback interface
 to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina
 aims once more and repeats the check. All input still uses Bluetooth. If verification fails, select the receiver yourself.
+
+While a phone is in use, Manina keeps it from locking by itself, which would stop the mirroring: for 10 minutes after
+the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left alone longer,
+it locks as set on the iPhone (Auto-Lock). `manina iphone awake [NAME] MINUTES` changes the 10 minutes (up to 240),
+`manina iphone awake [NAME] off` turns it off, and `manina iphone awake [NAME]` says what is set.
+
+A phone that mirrors with no picture coming (a session whose first keyframe never arrived) is said to be off, "the
+iPhone mirrors here, but no picture arrives", with Stop Mirroring and the receiver again as the step, instead of on.
 
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
 command after `manina update`, when the update did not change the AirPlay receiver.
@@ -178,6 +209,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; on a Windows PC it also removes the PC's own Bluetooth pairing with it (forget the PC on the iPhone too) |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
+| `manina iphone awake [NAME] [MINUTES\|off]` | how long the iPhone is kept from locking after its last use while it mirrors (10 minutes unless set; `off`: never) |
 
 ### How the iPhone is driven
 
@@ -606,14 +638,15 @@ What the phone and the computer must be:
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
   PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
+- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years; `install.ps1`
+  says it at the end of the install when this PC's cannot, and `manina iphone pair` ends at once), and one
+  computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
+  apart by neither the phone nor Manina.
 - On Windows without such Bluetooth: Manina's [ESP32 board](https://github.com/onehumanbeing/esp32-iphone-agent)
   (firmware 0.2.14 or later), plugged in to the PC by USB, is used in its place (not tried yet). On the iPhone pair with
   the board (`ESP32 Agent` and four characters) instead of the PC, and still choose **Manina**, not the board, under
   Screen Mirroring. Pairing a new iPhone makes the board forget those it knew. It holds one iPhone. `MANINA_BOARD=1`
   uses the board on a PC that has Bluetooth too; on a Mac, `MANINA_BOARD=/dev/cu.usbmodem…`.
-- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
-  computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
-  apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
 - AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button

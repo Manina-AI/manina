@@ -56,8 +56,11 @@ function program(argv: string[]): Port {
 export function windowsPlug(helper: string): Plug {
   return {
     async wait(signal) {
-      const child = Bun.spawn([nativePath(helper), "board", "--wait"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, signal })
-      if ((await child.exited) !== 0 && !signal.aborted) await Bun.sleep(5_000)
+      while (!signal.aborted) {
+        const child = Bun.spawn([nativePath(helper), "board", "--wait"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, signal })
+        if ((await child.exited) === 0) return
+        await Bun.sleep(5_000)
+      }
     },
     open: () => program([nativePath(helper), "board"]),
   }

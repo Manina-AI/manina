@@ -12,8 +12,8 @@ import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
-import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { aimAtReceiver, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
+import { aimAtReceiver, listedNow, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
@@ -23,7 +23,7 @@ import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, lande
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
-import { CALIBRATION_REASONS, coded, codeOf, stat, type CalibrationReason } from "../../stats.ts"
+import { CALIBRATION_REASONS, CALIBRATION_WHEN, coded, codeOf, stat, type CalibrationReason } from "../../stats.ts"
 
 /**
  * One phone in iphone.json in the config dir: its name, this computer's identity towards it, and the phone it is
@@ -69,6 +69,22 @@ interface Saved {
   ways?: { home?: HomeWay; back?: BackWay }
   /** Where Screen Mirroring and this phone's receiver are in Control Centre, read while it mirrored (`learnWayBack`). */
   wayBack?: WayBack
+  /** Minutes the phone is kept from locking after it was last used (`manina iphone awake`); 0: never. Absent: AWAKE_MINUTES. */
+  awake?: number
+}
+
+/** Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says otherwise. */
+export const AWAKE_MINUTES = 10
+/** How often the pointer is nudged then, in ms: under iOS's shortest Auto-Lock (30 s). */
+const AWAKE_EVERY_MS = 20_000
+
+/**
+ * Whether the pointer is nudged now to keep the phone from locking: it mirrors and listens, it was used (a command, a
+ * look, a run) within `minutes`, and nothing was sent to it for AWAKE_EVERY_MS (a phone being driven stays awake by
+ * itself). A phone left alone longer than that locks as it always did.
+ */
+export function awakeDue(o: { now: number; usedAt: number; lastInput: number; minutes: number; mirroring: boolean; listening: boolean }): boolean {
+  return o.minutes > 0 && o.mirroring && o.listening && o.usedAt > 0 && o.now - o.usedAt < o.minutes * 60_000 && o.now - o.lastInput >= AWAKE_EVERY_MS - 1000
 }
 
 /**
@@ -160,6 +176,16 @@ const MIRROR_AFTER_PAIR_MS = 120_000
  */
 const LOOK_MS = 5_000
 /**
+ * How long a mirroring session may go before its first picture a decoder can start at: the phone sends one at the
+ * session's start; after this long without one, no picture is coming.
+ */
+const PICTURE_WAIT_MS = 5_000
+/** Whether an H.264 access unit (Annex B) carries a sequence parameter set: a decoder can start there. */
+function hasParameterSets(unit: Uint8Array): boolean {
+  for (let i = 0; i + 3 < unit.length; i++) if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && (unit[i + 3]! & 0x1f) === 7) return true
+  return false
+}
+/**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
  * units, measured on an iPhone 15 Pro Max at the default tracking speed. Each phone's own is measured on its
  * picture (`measure`); until then, and when that fails, this one: see `pointerTravel`.
@@ -243,7 +269,7 @@ export function pointerTravel(name: string, saved?: readonly number[], measured?
  * For the usage stats: measuring the travel failed, when (CALIBRATION_WHEN), why (the reason `measureOnce` gave, else
  * "error"), after how many tries, and whether the phone had a travel of its own before.
  */
-function calibrationFailed(when: "run" | "tap" | "command", error: unknown, tries: number, hadTravel: boolean): void {
+function calibrationFailed(when: (typeof CALIBRATION_WHEN)[number], error: unknown, tries: number, hadTravel: boolean): void {
   const reason = (error as { reason?: unknown } | undefined)?.reason
   stat("calibration_failed", { when, reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error", tries, had_travel: hadTravel })
 }
@@ -540,6 +566,9 @@ export class IPhone implements Device {
   lastInput?: number
   private mirroring = false
   private lastVideoAt = 0
+  /** When the mirroring session began, and whether a picture a decoder can start at (parameter sets) came in it. */
+  private mirrorSince = 0
+  private decodable = false
   private model = ""
   private pairingUntil = 0
   /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
@@ -566,6 +595,10 @@ export class IPhone implements Device {
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
   private seen: Seen = { alike: [] }
   private seenAt = 0
+  /** macOS refused the last look at the network: the server, and the receiver it started, are kept off it. */
+  private offNetwork = false
+  /** This computer was paired with an iPhone before (iphone.json names a forgotten one, or another phone): read at each window. */
+  private pairedHere?: boolean
   private lanAddress?: string
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
@@ -672,6 +705,43 @@ export class IPhone implements Device {
     }
     // A phone that is not paired has no receiver until its window opens: nothing to choose it under Screen Mirroring.
     this.air = this.saved.owner || this.saved.pending ? this.startAir() : AIR_OFF
+    this.awakeTimer = setInterval(() => void this.keepAwake(), AWAKE_EVERY_MS)
+    this.awakeTimer.unref?.()
+  }
+
+  /** When a command, a look or a run last used this phone (`used`), and the timer that keeps it awake meanwhile. */
+  private usedAt = 0
+  private awakeTimer?: ReturnType<typeof setInterval>
+
+  /** This phone was used now: a command took it or looked at it, or a run sent it something. */
+  used(): void {
+    this.usedAt = Date.now()
+  }
+
+  /** The minutes this phone is kept awake after its last use (`manina iphone awake`). */
+  get awakeMinutes(): number {
+    return this.saved.awake ?? AWAKE_MINUTES
+  }
+
+  /** Set how long the phone is kept awake after its last use; 0 turns it off. */
+  setAwake(minutes: number): void {
+    this.save({ awake: minutes === AWAKE_MINUTES ? undefined : minutes })
+  }
+
+  /**
+   * While the phone is in use, the pointer moved one unit and back, so that it does not lock by itself between
+   * commands and take the mirroring with it. Sent after whatever is being sent, so it never comes inside a gesture;
+   * not counted as a use.
+   */
+  private async keepAwake(): Promise<void> {
+    const due = awakeDue({ now: Date.now(), usedAt: this.usedAt, lastInput: this.lastInput ?? 0, minutes: this.awakeMinutes, mirroring: this.mirroring, listening: this.radio.status.ready })
+    if (!due || this.calibrating || this.pairingUntil) return
+    const next = this.busy.then(async () => {
+      await this.pointer.run("move", "1 0 1")
+      await this.pointer.run("move", "-1 0 1")
+    })
+    this.busy = next.catch(() => {})
+    await next.catch(() => {})
   }
 
   /** What the receiver is started with. */
@@ -890,14 +960,17 @@ export class IPhone implements Device {
 
   /**
    * Asks the network what it lists for this receiver, at most every ten seconds while the phone does not mirror:
-   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first).
+   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first). It also tells
+   * whether macOS keeps this server off the local network (Local Network privacy): the receiver it started is then
+   * not announced, and the iPhone does not list it.
    */
   private lookAround(now = false) {
     // Not under `bun test`: a test's receiver is no receiver on the network.
     if (process.env.NODE_ENV === "test") return
     if (!now && (this.mirroring || Date.now() - this.seenAt < 10_000)) return
     this.seenAt = Date.now()
-    void browseAirPlay(1500, this.lanAddress).then((receivers) => {
+    void lookAirPlay(1500, this.lanAddress).then(({ receivers, denied }) => {
+      this.offNetwork = denied && process.platform === "darwin"
       const seen = seenAs(receivers, this.saved.identity, this.receiver)
       // Not found (the answer was lost): the name it had stays, with what else was seen.
       this.seen = { ...seen, name: seen.name ?? this.seen?.name }
@@ -917,22 +990,43 @@ export class IPhone implements Device {
       receiver: this.listed,
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
+      ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
+      ...(!this.saved.owner && !this.saved.pending && this.pairedBefore() ? { pairedBefore: true } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
       ...(radio.board ? { board: radio.board } : {}),
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,
       stage: this.checkNote || radio.stage,
-      mirroring: this.mirroring,
+      mirroring: this.showing(),
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
-      // A mirroring session began and ended in this server; else one before it started (its address is known).
-      ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
+      // else one before it started (its address is known).
+      ...(this.showing() ? {} : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
+      awake: this.awakeMinutes,
     }
+  }
+
+  /** Whether this computer was paired with an iPhone before, read once per pairing window (`pair` clears it). */
+  private pairedBefore(): boolean {
+    if (this.pairedHere === undefined) {
+      const stored = readFile()
+      this.pairedHere = Object.keys(stored.former).length > 0 || stored.phones.some((p) => p.name !== this.saved.name && (p.owner || p.pending))
+    }
+    return this.pairedHere
+  }
+
+  /**
+   * Whether the phone's picture arrives: it mirrors, and a picture a decoder can start at came (or the session only
+   * just began). A session whose picture never comes (a receiver taken over with no keyframe kept) is not mirroring.
+   */
+  private showing(): boolean {
+    return this.mirroring && (this.decodable || Date.now() - this.mirrorSince < PICTURE_WAIT_MS)
   }
 
   /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
@@ -958,6 +1052,7 @@ export class IPhone implements Device {
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
     this.pairingOpened = Date.now()
+    this.pairedHere = undefined
     this.heldUntil = 0
     this.contacted = false
     this.candidates = []
@@ -1092,6 +1187,7 @@ export class IPhone implements Device {
    */
   async stop(keep = false): Promise<void> {
     this.airStopped = true
+    clearInterval(this.awakeTimer)
     clearTimeout(this.airTimer)
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
@@ -1126,6 +1222,7 @@ export class IPhone implements Device {
     const rest = space < 0 ? "" : start.slice(space + 1)
     if (!STAYS.has(command)) this.moves++
     const moves = this.moves
+    this.usedAt = Date.now()
     const next = this.busy.then(() => {
       guard?.()
       const arg = command === "type" ? rest : rest.trim()
@@ -1269,11 +1366,13 @@ export class IPhone implements Device {
       if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
       const receivers = await hands.receivers()
       const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
-      const alone = !another && receivers.length === 1 && receivers[0]!.deviceId?.toLowerCase() === this.saved.identity.toLowerCase()
+      // The phone's own list showed this row alone; what the network listed beside it is kept to compare with later.
+      const listed = listedNow(receivers)
+      const alone = !another && listed.includes(this.saved.identity.toLowerCase())
       this.checkSession(session, signal)
-      this.save({ wayBack: { tile, row, alone } })
+      this.save({ wayBack: { tile, row, alone, listed } })
       this.wayBackDoubted = false
-      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${receivers.length} listed`)
+      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${alone ? "alone in the phone's list" : "not alone in the phone's list"}, ${listed.length} screen receivers on the network`)
       return true
     } finally {
       if (this.session === session) await this.closeOver(before.thumb).catch(() => {})
@@ -1336,6 +1435,8 @@ export class IPhone implements Device {
     else if (event.type === "mirror") {
       this.mirroring = event.on
       this.lastVideoAt = Date.now()
+      this.mirrorSince = Date.now()
+      this.decodable = false
       this.session++
       this.video.reset()
       if (!event.on) {
@@ -1344,6 +1445,7 @@ export class IPhone implements Device {
       }
     } else if (event.type === "video") {
       this.lastVideoAt = Date.now()
+      if (!this.decodable) this.decodable = hasParameterSets(event.data)
       this.video.push(event.data)
     } else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
@@ -2106,7 +2208,7 @@ export class IPhone implements Device {
    * first try; on a PC, Settings in its place (`toSettings`), and the Home Screen after. What came of it (`home`: the
    * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
    */
-  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: "run" | "command" }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: (typeof CALIBRATION_WHEN)[number] }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
     const session = this.session
     const had = this.travelNow().from !== "default"
     this.calibrating = true
@@ -2167,6 +2269,28 @@ export class IPhone implements Device {
     if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
     const { home: _, ...measured } = await this.calibrated({ still: true, when: "command" })
     return measured
+  }
+
+  /**
+   * Right after pairing, while the person is still at the phone and nothing else is on it (`manina iphone pair`): the
+   * pointer's travel measured when it is still the default, and the way back to mirroring read when it is due, so a
+   * later drop of the mirroring can be mended by Manina even when no command took the phone before it. A failure of
+   * either is said and left for the next command, as before.
+   */
+  async settleAfterPairing(): Promise<{ measured?: { travel: Travel; seconds: number }; measureFailed?: string; wayBack: boolean }> {
+    if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
+    let measured: { travel: Travel; seconds: number } | undefined
+    let measureFailed: string | undefined
+    if (this.travelNow().from === "default")
+      try {
+        const { travel, seconds } = await this.calibrated({ still: true, when: "pair" })
+        measured = { travel, seconds }
+      } catch (error) {
+        if (codeOf(error)?.code === "mirroring_lost") throw error
+        measureFailed = (error as Error).message
+      }
+    const wayBack = this.wayBackDue() ? await this.learnWayBack().catch(() => false) : Boolean(this.saved.wayBack)
+    return { ...(measured ? { measured } : {}), ...(measureFailed ? { measureFailed } : {}), wayBack }
   }
 
   /**

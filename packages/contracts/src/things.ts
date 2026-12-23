@@ -64,6 +64,18 @@ export interface IPhoneStatus {
   receiversAlike?: string[]
   /** This computer's own AirPlay Receiver (a Mac's, under its name), listed beside Manina's: not the one to choose. */
   computerReceiver?: string
+  /**
+   * `denied`: macOS (15 and later) keeps the server, and the receiver it started, off the local network, as the app
+   * it was started from is not allowed under System Settings → Privacy & Security → Local Network: the receiver is
+   * not announced, and the iPhone does not list it. Absent when it is let through, or not known.
+   */
+  localNetwork?: "denied"
+  /**
+   * Not paired now, and this computer was paired with an iPhone before (a phone forgotten, or another phone of its):
+   * the iPhone may still list it under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, which
+   * hides it from Settings → Bluetooth until it is forgotten there.
+   */
+  pairedBefore?: boolean
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
   advertising: boolean
@@ -80,9 +92,10 @@ export interface IPhoneStatus {
   /**
    * Why it does not mirror, when that is known: `restart`, the server started again since it last mirrored, and
    * the receiver is to be chosen again on the phone; `stopped`, it mirrored and stopped (the phone was locked, or
-   * mirroring was stopped on it).
+   * mirroring was stopped on it); `no_picture`, the phone mirrors here but no picture arrives that can be shown (it
+   * is to stop mirroring and choose the receiver again).
    */
-  mirroringLost?: "restart" | "stopped"
+  mirroringLost?: "restart" | "stopped" | "no_picture"
   /**
    * The server before this one kept its receiver running for this one (`manina serve --restart`): `taken`, it was
    * taken over and the mirroring went on; `replaced`, it was another build of the receiver (an update), so it was
@@ -111,6 +124,11 @@ export interface IPhoneStatus {
    * Max's (`default`, until it is measured). `note`: what the last measurement here came to.
    */
   pointer?: { travel: readonly [number, number, number]; from: "env" | "saved" | "measured" | "default"; note?: string }
+  /**
+   * Minutes the phone is kept from locking by itself after it was last used, while it mirrors: the pointer is moved
+   * one unit and back every 20 s (`manina iphone awake`); 0: never. Absent from a server before it.
+   */
+  awake?: number
 }
 
 export interface ProviderInfo {

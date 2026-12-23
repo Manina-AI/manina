@@ -175,6 +175,9 @@ const NO_RADIO = /no Bluetooth adapter|cannot act as a keyboard/
 const plugOf = (host: Host): Plug | undefined =>
   process.platform === "win32" ? windowsPlug(host.helper) : process.env.MANINA_BOARD ? macPlug(process.env.MANINA_BOARD) : undefined
 
+/** How long a board plugged in takes to be found, at most (ms). */
+const BOARD_FOUND_MS = 2_500
+
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper says `ready` as true or false: one built before there could be several phones. */
 export const HELPER_OUTDATED =
@@ -225,6 +228,13 @@ export const OLD_BOND_REMOVED = `${THIS_COMPUTER} still held an old Bluetooth pa
 /** Said when this computer holds a pairing the iPhone no longer has and could not remove it. */
 export const oldBondKept = (status: string) =>
   `${THIS_COMPUTER} still holds an old Bluetooth pairing with the iPhone that the iPhone no longer has, and could not remove it (${status}): a pairing tapped on the iPhone fails at once until it is gone. On ${THIS_COMPUTER}: Settings → Bluetooth & devices → Devices, remove the iPhone; then run \`manina iphone pair\``
+/**
+ * Said when the iPhone holds the Bluetooth link to this computer but asks nothing on it (helper's `unused`): its
+ * keyboard host does not use that link, and stays so until Bluetooth is turned off and on on the iPhone.
+ */
+export const UNUSED_LINK = `the iPhone holds the Bluetooth link to ${THIS_COMPUTER} but does not use it as a keyboard and pointer, and stays so by itself. On the iPhone: Settings → Bluetooth, turn Bluetooth off, then on again (${THIS_COMPUTER} stays paired and connects again)`
+/** Whether a stage says the iPhone holds a link it does not use. */
+export const isUnusedLink = (stage: string) => stage === UNUSED_LINK
 /** Whether a stage says this computer held a pairing the iPhone no longer has. */
 export const isOldBond = (stage: string) => stage.includes("old Bluetooth pairing with the iPhone")
 
@@ -360,16 +370,23 @@ export class Radio {
     this.spawn(denied)
   }
 
-  /** This PC's own Bluetooth cannot be a keyboard: once an ESP32 board is plugged in, it is, from then on. */
-  private async seekBoard(): Promise<void> {
+  /**
+   * This PC's own Bluetooth cannot be a keyboard (`why`): once an ESP32 board is plugged in, it is, from then on. One
+   * that is there already is found within a moment, so `why` is said only after it: a pairing ends on it at once.
+   */
+  private seekBoard(why: string): void {
     const plug = this.onBoard || this.seeking ? undefined : plugOf(this.o.host)
     if (!plug) return
     const { signal } = (this.seeking = new AbortController())
-    await plug.wait(signal)
-    this.seeking = undefined
-    if (signal.aborted || this.stopped) return
-    this.onBoard = true
-    await this.again(this.owners, this.denied)
+    this.status.radio = "starting"
+    setTimeout(() => {
+      if (!this.onBoard && this.status.radio === "starting") this.status.radio = why
+    }, BOARD_FOUND_MS).unref()
+    void plug.wait(signal).then(() => {
+      if (signal.aborted || this.stopped) return
+      this.onBoard = true
+      return this.again(this.owners, this.denied)
+    }).catch(() => {}).finally(() => (this.seeking = undefined))
   }
 
   /**
@@ -413,7 +430,7 @@ export class Radio {
         else if (m.event === "error") {
           this.status.radio = m.message
           this.status.advertising = false
-          if (NO_RADIO.test(m.message)) void this.seekBoard().catch(() => (this.seeking = undefined))
+          if (NO_RADIO.test(m.message)) this.seekBoard(m.message)
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
           if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
@@ -447,6 +464,7 @@ export class Radio {
           this.stages.set(m.id, stage)
           this.bond = stage
         }
+        else if (m.event === "unused" && typeof m.id === "string") this.stages.set(m.id, UNUSED_LINK)
         else if (m.event === "paired") {
           this.contactAt = Date.now()
           this.bond = undefined

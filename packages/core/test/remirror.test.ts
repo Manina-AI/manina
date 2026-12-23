@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { aimAtReceiver, mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
+import { showsScreen } from "../src/device/iphone/bonjour.ts"
+import { aimAtReceiver, listedNow, mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
 
 const ME = "02:aa:bb:cc:dd:ee"
 const WAY: WayBack = { tile: [300, 470], row: [500, 610], alone: true }
@@ -104,4 +105,29 @@ test("when the picture returns while the list opens, the receiver is not tapped"
   hands.mirroring = () => sent.includes("click")
   expect(await mirrorBack(WAY, ME, hands)).toEqual({ ok: true, ms: 0 })
   expect(sent.filter((line) => line === "click")).toHaveLength(1)
+})
+
+test("a row the phone listed alone is chosen again while the network lists the same screen receivers, beside ones the phone did not show", async () => {
+  const speaker = { name: "Kitchen", deviceId: "77:66:55:44:33:22", screen: false }
+  const way: WayBack = { ...WAY, listed: listedNow([...listed.slice(0, 2), speaker]) }
+  // The same receivers as when the row was read (a speaker that shows no screen is not counted): the row is tapped.
+  expect(await mirrorBack(way, ME, phone({ after: 1000, receivers: [...listed.slice(0, 2), speaker] }).hands)).toMatchObject({ ok: true })
+  expect(await mirrorBack(way, ME, phone({ after: 1000, receivers: listed.slice(0, 2) }).hands)).toMatchObject({ ok: true })
+  // One more that shows a screen, or one gone: the phone's list may have changed, nothing is tapped.
+  for (const receivers of [listed, listed.slice(0, 1)]) {
+    const { hands, sent } = phone({ after: 0, receivers })
+    expect(await mirrorBack(way, ME, hands)).toMatchObject({ ok: false, step: "list_changed" })
+    expect(sent).toEqual([])
+  }
+  // The phone's own list showed another row: never blind.
+  expect(await mirrorBack({ ...way, alone: false }, ME, phone({ after: 0, receivers: listed.slice(0, 2) }).hands)).toMatchObject({ ok: false, step: "list_changed" })
+})
+
+test("receivers that show a screen, by the TXT records seen on our network, and audio-only ones", () => {
+  // A Mac's own AirPlay Receiver and Manina's receiver, as announced on our network: both under Screen Mirroring.
+  expect(showsScreen("0x4A7FCFD5,0x38174FDE", "Mac16,5")).toBe(true)
+  expect(showsScreen("0x5A7FFEE6,0x0", "AppleTV3,2")).toBe(true)
+  expect(showsScreen("0x445F8A00,0x1C340", "AirPort10,115")).toBe(false)
+  expect(showsScreen("0x4A7FDFD5,0xBC157FDE", "AudioAccessory5,1")).toBe(false)
+  expect(showsScreen(undefined, undefined)).toBeUndefined()
 })
