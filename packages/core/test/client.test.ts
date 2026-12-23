@@ -186,3 +186,20 @@ test("a plan with no answer in its first try is sent again with the same Idempot
     api.stop(true)
   }
 })
+
+test("a newer CLI the API names in X-Manina-CLI-Latest is noted where the update line reads it; an older one is not", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-latest-"))
+  process.env.MANINA_CONFIG_DIR = dir
+  let latest = "99.0.0"
+  const api = Bun.serve({ port: 0, fetch: () => Response.json({ plan: ["Tap A"] }, { headers: { "X-Manina-CLI-Latest": latest } }) })
+  try {
+    const c = new Client(Session.fake(`http://127.0.0.1:${api.port}`))
+    await c.plan("goal", "img", "run1", { kind: "plan" })
+    expect(JSON.parse(await Bun.file(join(dir, "update-check.json")).text()).latest).toBe("99.0.0")
+    latest = "0.0.1"
+    await c.plan("goal", "img", "run1", { kind: "plan" })
+    expect(JSON.parse(await Bun.file(join(dir, "update-check.json")).text()).latest).toBe("99.0.0")
+  } finally {
+    api.stop(true)
+  }
+})

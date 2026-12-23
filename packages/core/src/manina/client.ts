@@ -1,7 +1,10 @@
 import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
-import { VERSION } from "../version.ts"
+import { compareVersions, VERSION } from "../version.ts"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { configDir, writePrivate } from "../paths.ts"
 import { keep } from "../calls.ts"
 import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
@@ -69,14 +72,25 @@ function errorCode(text: string): string | undefined {
 
 /**
  * The newest Manina CLI, as the API last said it (X-Manina-CLI-Latest on HTTP, `cliLatest` on the socket): undefined
- * until an answer says it. Read by the commands that tell of an update (update.ts).
+ * until an answer says it. One newer than the release last noted in update-check.json is noted there, where the line
+ * and the hint about a newer release read it (apps/cli update.ts), as when GitHub names it.
  */
 let latestSaid: string | undefined
 export function cliLatest(): string | undefined {
   return latestSaid
 }
 function heard(latest: unknown): void {
-  if (typeof latest === "string" && /^\d+\.\d+\.\d+$/.test(latest.trim())) latestSaid = latest.trim()
+  if (typeof latest !== "string" || !/^\d+\.\d+\.\d+$/.test(latest.trim()) || latest.trim() === latestSaid) return
+  latestSaid = latest.trim()
+  try {
+    const file = join(configDir(), "update-check.json")
+    let noted: Record<string, unknown> = {}
+    try {
+      noted = JSON.parse(readFileSync(file, "utf8")) ?? {}
+    } catch {}
+    const before = typeof noted.latest === "string" ? noted.latest : VERSION
+    if ((compareVersions(latestSaid, before) ?? 0) > 0) writePrivate(file, JSON.stringify({ ...noted, latest: latestSaid }))
+  } catch {}
 }
 
 /**

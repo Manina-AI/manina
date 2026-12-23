@@ -90,7 +90,8 @@
   older phones (#637).
 - A run's plan with no answer after 10 s is sent once more within its 30 s. Every try of one call to Manina's model
   (act, plan, find) now carries one Idempotency-Key, so an API that answered the first try can answer the second with
-  the same answer, billed once.
+  the same answer, billed once. A newer release Manina's API names with its answers (`X-Manina-CLI-Latest`) is
+  announced as one GitHub names is.
 
 - A run whose step names an app it opened already no longer goes back through the phone's search for it: on our test
   phone, the goal "Open Settings and go to General, then Keyboard", named back as the step on General's page, turned
