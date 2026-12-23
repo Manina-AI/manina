@@ -288,3 +288,14 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
 })
+
+// An agent that finds without --tap and then taps the place found is told to tap through the model instead.
+test("find without --tap that found the thing ends with the same find with --tap, in --json as next", async () => {
+  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97 }
+  expect((await manina("find", "the Calculator app")).out).toContain('To tap it: manina find "the Calculator app" --tap')
+  expect(JSON.parse((await manina("find", "the Calculator app", "--json")).out).data.next).toContain('manina find "the Calculator app" --tap')
+  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97, tapped: true }
+  expect((await manina("find", "Continue", "--tap")).out).not.toContain("To tap it")
+  findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1 }
+  expect(JSON.parse((await manina("find", "Continue", "--json")).out).data.next).toBeUndefined()
+})

@@ -274,3 +274,17 @@ test("an action at pixels and a screen with places point the agent at run and fi
   expect(await text("tap", { text: "General" })).not.toContain("find_tap")
   expect(await text("screen", {})).not.toContain("find_tap")
 })
+
+test("find without tap that found the thing says to tap it with find_tap; tapped or not found, it does not", async () => {
+  let onScreen = true
+  const command = async (argv: string[], out: Kept) => {
+    if (argv[0] === "devices") return out.print({ devices: [] }, ""), 0
+    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
+    return out.print({ x: 1, y: 2, on_screen: onScreen, present_prob: 1, tapped: argv.includes("--tap") }, "(1, 2) on screen"), 0
+  }
+  const text = async (args: object) => ((await callTool("find", args, command)).content[0] as { text: string }).text
+  expect(await text({ what: "Continue" })).toContain("find_tap with the same words")
+  expect(await text({ what: "Continue", tap: true })).not.toContain("find_tap with the same words")
+  onScreen = false
+  expect(await text({ what: "Continue" })).not.toContain("find_tap with the same words")
+})

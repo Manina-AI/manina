@@ -388,7 +388,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     if (stop) return failed(lines + stop + after)
     const onward = short && result ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
     // An action at pixels says what would have gone through the model: agents otherwise keep tapping at x, y.
-    const direct = ["press", "drag", "swipe"].includes(tool.name) || (tool.name === "tap" && given.text === undefined) ? `\n\n${DIRECT_HINT}` : ""
+    const direct = ["press", "drag", "swipe"].includes(tool.name) || (tool.name === "tap" && given.text === undefined) ? `\n\n${DIRECT_HINT}` : tool.name === "find" && given.tap !== true && (out.data as { on_screen?: boolean } | undefined)?.on_screen ? `\n\n${FIND_HINT}` : ""
     if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after + direct)
     if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
@@ -399,6 +399,8 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
   }
 }
 
+/** Said after find without tap that found the thing: tap it through the model too. */
+const FIND_HINT = "Found, not tapped. To tap it: find_tap with the same words (or find with tap: true), not tap at this x, y."
 /** Said after tap at x, y, press, drag and swipe: the way through Manina's model. */
 const DIRECT_HINT = "That was at pixels, without Manina's model. Next: run with the rest of the goal (it finds, scrolls, taps and sets sliders itself), or find_tap with the next control's words."
 /** Said under the x y of screen's text: they are for reading, the taps go through the model. */

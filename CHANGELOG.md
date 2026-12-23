@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `find` without `--tap` that found the thing ends with the same `find` with `--tap` as the way to tap it (`next` in
+  `--json`), and the MCP `find` tool without `tap` names `find_tap`: on our test iPhone, agents tapped the place found at x y instead.
 - Anonymous usage stats: a Bluetooth readiness failure is sent once until it changes. Reading the screen between
   failed taps (which works without Bluetooth) no longer starts it over; a tap that reaches the phone, Bluetooth
   linking again, another readiness failure or half an hour without attempts does. The retry count now says how long

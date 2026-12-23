@@ -421,8 +421,13 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const screen = after ? await screenNow(api, phone) : undefined
   // Not found: found again through the model, by other words, not tapped at a place read off a picture.
   const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, phone))}` : ""
-  out.print({ ...data, ...screen }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
+  // Found and not tapped: the tap goes through find --tap too, not tap X Y at the place found here.
+  const next = !a.flag("tap") && hit.on_screen && out.aside ? FIND_TAP_HINT(a.rest.join(" ")) : undefined
+  out.print({ ...data, ...screen, ...(next && { next }) }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
 }
+
+/** What `find` without --tap says when it found the thing: tap it the same way. */
+export const FIND_TAP_HINT = (what: string) => `To tap it: manina find ${JSON.stringify(what)} --tap (Manina-4B-Lite aims at the screen as it is then; the x y here are for reading).`
 
 /** What `find --tap` says when the thing is not on the screen. */
 export const NOT_FOUND = 'Not tapped. Describe it again as it shows on the screen below (its text as read there, its kind and place: "the Timer tab at the top"), swipe or go back when it is further on, or `manina run "GOAL" --steps -` with the step. A tap at x y read off a picture misses more often.'
