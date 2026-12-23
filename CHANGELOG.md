@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Anonymous usage stats: a Bluetooth readiness failure is sent once until it changes. Reading the screen between
+  failed taps (which works without Bluetooth) no longer starts it over; a tap that reaches the phone, Bluetooth
+  linking again, another readiness failure or half an hour without attempts does. The retry count now says how long
+  the failure lasted. On our harness, an agent reading the screen and tapping against a paired iPhone with Bluetooth
+  off sent about 2 failure events a minute; now it sends one.
+
 ## 0.2.44 · 2026-12-23
 
 - In a run, a drag the model gives with both ends is now made as it asked: before, its end point was dropped and a

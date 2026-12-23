@@ -215,6 +215,40 @@ test("separate commands share Bluetooth retries with the server until readiness 
   expect(attempt()).toEqual(["cli_command"])
 })
 
+test("screen reads between Bluetooth failures change nothing; a pause of half an hour reports the failure again", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const server = stats({ now: () => now })
+  server.notice(() => {})
+  const tap = { ...command, command: "tap", ok: false, failure_stage: "phones.ready", failure_code: "bluetooth_not_connected" } as const
+  // An agent reading the screen (works without Bluetooth) and tapping (fails), one process per command.
+  const loop = (times: number) => {
+    const events: string[] = []
+    for (let i = 0; i < times; i++) {
+      for (const [event, props] of [["phone_used", { via: "phone", acted: false }], ["cli_command", tap]] as const) {
+        const cli = stats({ now: () => now })
+        cli.track(event, props)
+        cli.flush()
+        events.push(...cli.sent().map((e) => e.event))
+        now += 10_000
+      }
+    }
+    return events.filter((e) => e === "cli_command")
+  }
+  expect(loop(20)).toEqual(["cli_command"])
+  now += 30 * 60_000
+  const cli = stats({ now: () => now })
+  cli.track("cli_command", tap)
+  cli.flush()
+  expect(cli.sent().map((e) => [e.event, e.properties.commands, e.properties.lasted])).toEqual([["bluetooth_retries", 19, "5_15m"], ["cli_command", undefined, undefined]])
+  // A tap that reached the phone is a change: the next failure is said again.
+  expect(loop(3)).toEqual([])
+  const acted = stats({ now: () => now })
+  acted.track("phone_used", { via: "phone", acted: true })
+  acted.flush()
+  expect(acted.sent().filter((e) => e.event === "bluetooth_retries").map((e) => [e.event, e.properties.commands])).toEqual([["bluetooth_retries", 3]])
+  expect(loop(2)).toEqual(["cli_command"])
+})
+
 test("a tap at x, y says whether the help, doctor or the model came before it, until half an hour's pause or stats are turned off", () => {
   let now = Date.parse("2026-12-01T10:00:00.000Z")
   const s = stats({ now: () => now })

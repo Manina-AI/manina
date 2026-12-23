@@ -67,8 +67,11 @@ interface State {
   epoch?: string
   /** One of Manina's own test machines (`manina telemetry internal`): every event says so, to be left out of the counts. */
   internal?: boolean
-  /** Attempts since Bluetooth first blocked a command or task, shared by the server and short-lived clients. */
-  blocked?: { commands: number; starts: number }
+  /**
+   * Attempts since Bluetooth first blocked a command or task, shared by the server and short-lived clients, with when
+   * the first and the last were (ms; absent in a file of an older version).
+   */
+  blocked?: { commands: number; starts: number; since?: number; at?: number }
   /** Whether the account could pay for a call when a command last read it; gone when it is signed out. */
   credit?: "has" | "none"
   /** This stretch of use (no pause of SESSION_MS): when its last command was, and which kinds it has had. */
@@ -120,6 +123,7 @@ function read(now: number): Read {
   const blocked = r.blocked as State["blocked"]
   if (blocked && [blocked.commands, blocked.starts].every(n => Number.isSafeInteger(n) && n >= 0)) {
     state.blocked = { commands: blocked.commands, starts: blocked.starts }
+    for (const key of ["since", "at"] as const) if (Number.isSafeInteger(blocked[key]) && blocked[key]! >= 0) state.blocked[key] = blocked[key]
   }
   if (r.credit === "has" || r.credit === "none") state.credit = r.credit
   const session = r.session as State["session"]
@@ -294,7 +298,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       const at = now()
       if (offBecause()) return
       let repeat = false
-      let retries: State["blocked"]
+      let retries: Props<"bluetooth_retries"> | undefined
       let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[]; internal: boolean } | undefined
       try {
         noted = locked(() => {
@@ -306,19 +310,26 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
           const steps = event === "install_ended" ? [] : funnelSteps(event, properties).filter((step) => !done.has(step))
           const today = new Date(at).toLocaleDateString("sv")
           const day = event !== "install_ended" && state.day !== today
-          // A single request can fail both as a task start and as a command. Keep the first of
-          // each, then count retries under the same lock, even across separate CLI invocations.
+          // A single request can fail both as a task start and as a command. Keep the first of each, then count
+          // retries under the same lock, even across separate CLI invocations, until readiness changes: the phone
+          // linked over Bluetooth, it was acted on, or another readiness failure. A screen read needs no Bluetooth
+          // and changes nothing. A pause of SESSION_MS starts anew, so a failure is never hidden for longer.
           const ready = (event === "cli_command" || event === "run_not_started") && properties.failure_stage === "phones.ready"
           const missing = ready && properties.failure_code === "bluetooth_not_connected"
-          const changed = state.blocked && (ready || event === "phone_used" || (event === "iphone_connected" && properties.link === "bluetooth"))
+          const stale = missing && state.blocked?.at !== undefined && !(at >= state.blocked.at && at - state.blocked.at < SESSION_MS)
+          const changed = state.blocked && (stale || (ready && !missing) || (event === "phone_used" && properties.acted !== false) || (event === "iphone_connected" && properties.link === "bluetooth"))
+          if (changed && state.blocked) {
+            // Lasted until the change, or after a pause until the last attempt.
+            const { commands, starts, since, at: last } = state.blocked
+            const until = stale ? last! : at
+            if (commands > 1 || starts > 1) retries = { commands: Math.max(0, commands - 1), starts: Math.max(0, starts - 1), ...(since !== undefined && until >= since ? { lasted: span(until - since) } : {}) }
+            delete state.blocked
+          }
           if (missing) {
-            const counts = state.blocked ??= { commands: 0, starts: 0 }
+            const counts = state.blocked ??= { commands: 0, starts: 0, since: at }
             const kind = event === "cli_command" ? "commands" : "starts"
             repeat = counts[kind]++ > 0
-          } else if (changed && state.blocked) {
-            const { commands, starts } = state.blocked
-            if (commands > 1 || starts > 1) retries = { commands: Math.max(0, commands - 1), starts: Math.max(0, starts - 1) }
-            delete state.blocked
+            counts.at = at
           }
           if (file.repairedId || steps.length || day || missing || changed) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
           return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps, internal: state.internal === true }

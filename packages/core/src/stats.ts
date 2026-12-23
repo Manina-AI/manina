@@ -456,8 +456,11 @@ export const EVENTS = {
    * The first mirroring since a start, with pairing closed, is mirroring chosen again after a restart.
    */
   iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
-  /** Further commands and task starts blocked by the same Bluetooth readiness failure. */
-  bluetooth_retries: { commands: number, starts: number },
+  /**
+   * Further commands and task starts blocked by the same Bluetooth readiness failure, and how long it lasted from the
+   * first, said once it changed (or after a pause).
+   */
+  bluetooth_retries: { commands: number, starts: number, lasted: word(SPANS) },
   /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
    * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
