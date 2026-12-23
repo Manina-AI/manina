@@ -354,6 +354,8 @@ export const EVENTS = {
     done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
+    /** Answers of the model whose op the run made another before doing it (each logged as `rewrote OP→OP (why)`). */
+    rewrites: number,
     /** Action Space V2 ops made as the model gave them, sent to the planner for want of a way to make them, and stops before a final step left to the person. */
     v2_native: number,
     v2_planner: number,

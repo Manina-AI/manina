@@ -76,6 +76,12 @@ export interface ActResult {
   confirmReason?: string
   /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
   think?: string
+  /**
+   * Why the API changed or capped the model's answer, when it says (a word such as "target_offscreen_handback"), and
+   * whether the answer is another model's in place of it (`replaced`). Read to act on, never to go round the model.
+   */
+  guard?: string
+  replaced?: true
 }
 
 export type ConfirmKind = "payment" | "send" | "delete" | "auth"
@@ -131,6 +137,8 @@ export function readAct(body: string | object): ActResult {
     ...(held ? { held } : {}),
     ...(v2 ? { v2 } : {}),
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
+    ...(typeof r.guard === "string" && r.guard ? { guard: r.guard } : {}),
+    ...(r.replaced === true ? { replaced: true as const } : {}),
     ...v2Fields(r),
   }
 }

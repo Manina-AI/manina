@@ -137,11 +137,15 @@ export function appPackages(name: string): string[] {
  * is its own plan) names the app of its first clause.
  */
 export function appFromStep(step: string): string {
-  const first = step.trim().split(/[，,。;；!！\n]/)[0]!.trim()
+  // The first clause, also before "and" / "then" / 然后 / 再: "Open Settings and go to General, then Keyboard" (a
+  // goal sent back as the step) opens Settings, not an app called "Settings and go to General".
+  const first = step.trim().split(/[，,。;；!！\n>›»]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim()
   const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*(?:the\s+)?[「"“]?(.+?)[」"”]?(?:\s*app)?[.!]?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
-  return name && (name in IOS_APPS || name in IOS_ENGLISH || own || appPackages(name).length > 0) ? name : ""
+  // A name known in part only when it is short: a clause of several words that holds an app's name is no app.
+  const partly = name.split(/\s+/).length <= 3 && appPackages(name).length > 0
+  return name && (name in IOS_APPS || name in IOS_ENGLISH || own || partly) ? name : ""
 }
 
 /**
@@ -159,9 +163,18 @@ export function namedApp(step: string): string {
  * Not "Open About phone": a step may name an app in part, a goal must name it whole.
  */
 export function appFromGoal(goal: string): string {
-  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
+  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n>›»]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
   const forms = [...Object.keys(IOS_APPS), ...Object.values(IOS_APPS), ...apps.flatMap((row) => row.slice(1))].map(clean)
   return name && forms.includes(clean(name)) ? name : ""
+}
+
+/**
+ * The app a goal starts in, by its first words: the app it opens (`appFromGoal`), or the first place of a path
+ * ("Settings > General > Keyboard", "设置 › 通用") when that is an app's exact name; else "".
+ */
+export function goalApp(goal: string): string {
+  const path = /^\s*([^>›»]+?)\s*[>›»]/.exec(goal)?.[1] ?? ""
+  return appFromGoal(goal) || (path && appFromGoal("Open " + path))
 }
 
 /**

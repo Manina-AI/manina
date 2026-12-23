@@ -57,6 +57,34 @@ export function plannerNeeds(text: string): string | undefined {
 
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
 
+/** The code of an error answer ({"error": {"code": ...}}), if it has one. */
+function errorCode(text: string): string | undefined {
+  try {
+    const code = JSON.parse(text)?.error?.code
+    return typeof code === "string" ? code : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The newest Manina CLI, as the API last said it (X-Manina-CLI-Latest on HTTP, `cliLatest` on the socket): undefined
+ * until an answer says it. Read by the commands that tell of an update (update.ts).
+ */
+let latestSaid: string | undefined
+export function cliLatest(): string | undefined {
+  return latestSaid
+}
+function heard(latest: unknown): void {
+  if (typeof latest === "string" && /^\d+\.\d+\.\d+$/.test(latest.trim())) latestSaid = latest.trim()
+}
+
+/**
+ * Whether the API finds several targets in one call (`targets`): unknown until the first such call, false once one
+ * was refused (an API before it), and the lookups go one by one again for as long as this process runs.
+ */
+let manyLocate: boolean | undefined
+
 /**
  * One planner question: plan, replan, type or open; or check, before a run ends as done: "DONE" when the screen
  * shows the goal done, else the plan for what is left.
@@ -208,15 +236,21 @@ let answeredAt = 0
 /** A connection the API answered on this long ago is taken to be still kept, in ms. */
 const WARM_MS = 30_000
 
+/** How long a plan's first try may take before it is sent again, with the same Idempotency-Key, within its 30 s. */
+const PLAN_FIRST_TRY_MS = 10_000
+/** The most targets one locate call takes. */
+export const LOCATE_TARGETS = 64
+
 export class Client {
   /**
    * `firstTryMs`: how long a call to the model that finds (locate) waits for its first answer before it is sent once
    * more, within the same 30 s. Such an answer comes in about 1.5 s; one that is lost on the way cost the whole 30 s
    * before (on our test PC, one `find` in six). The first try is let go, and may still have been answered and billed:
    * only a call with no answer after 8 s is sent twice. A step's act is not: on the same PC an act often took more
-   * than 8 s and arrived within its 15 s, and split into 8 s and 7 s it failed instead.
+   * than 8 s and arrived within its 15 s, and split into 8 s and 7 s it failed instead. `planFirstTryMs`: the same for
+   * a plan. Every try of one call carries the same Idempotency-Key, so an API that answered the first bills it once.
    */
-  constructor(readonly session: Session, readonly firstTryMs = 8_000) {}
+  constructor(readonly session: Session, readonly firstTryMs = 8_000, readonly planFirstTryMs = PLAN_FIRST_TRY_MS) {}
 
   /** The ID token being made ready (`warm`): a call waits for it rather than refreshing it a second time. */
   private warming?: Promise<unknown>
@@ -246,19 +280,21 @@ export class Client {
    * A call to the model that finds: the first try may take `firstTryMs`, and one with no answer by then is
    * sent again with the rest of `timeoutMs`. Both tries are in the server's log.
    */
-  private async retried(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  private async retried(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal, firstTryMs = this.firstTryMs): Promise<string> {
     const started = Date.now()
-    if (this.firstTryMs >= timeoutMs) return this.call("POST", path, body, timeoutMs, signal)
-    const first = AbortSignal.timeout(this.firstTryMs)
+    // One key for both tries: an API that answered the first gives its answer again for the second, billed once.
+    const key = crypto.randomUUID()
+    if (firstTryMs >= timeoutMs) return this.call("POST", path, body, timeoutMs, signal, key)
+    const first = AbortSignal.timeout(firstTryMs)
     try {
-      return await this.call("POST", path, body, timeoutMs, signal ? AbortSignal.any([signal, first]) : first)
+      return await this.call("POST", path, body, timeoutMs, signal ? AbortSignal.any([signal, first]) : first, key)
     } catch (error) {
       if (!first.aborted || signal?.aborted) throw error
     }
     const left = timeoutMs - (Date.now() - started)
-    logLine(`${path}: no answer in ${this.firstTryMs / 1000} s, sent again (${Math.round(left / 100) / 10} s left)`)
+    logLine(`${path}: no answer in ${firstTryMs / 1000} s, sent again (${Math.round(left / 100) / 10} s left)`)
     try {
-      const text = await this.call("POST", path, body, left, signal)
+      const text = await this.call("POST", path, body, left, signal, key)
       logLine(`${path}: answered on the second try, ${Date.now() - started} ms after the first`)
       return text
     } catch (error) {
@@ -269,7 +305,7 @@ export class Client {
   }
 
   /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
-  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal): Promise<string> {
+  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal, key?: string): Promise<string> {
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
@@ -277,7 +313,18 @@ export class Client {
       this.warming = undefined
       await warming
       const token = await this.session.token(both)
-      const res = await this.send(method, path, body, token, both)
+      let res = await this.send(method, path, body, token, both, key)
+      // The same call, sent again while the first is still answered (a plan's second try): the API says when to ask again.
+      while (res.status === 409 && key && !both.aborted) {
+        const code = errorCode(await res.text().catch(() => ""))
+        if (code !== "idempotency_in_progress") {
+          if (code === "idempotency_conflict") throw new ApiError("unavailable", 409)
+          break
+        }
+        const after = Math.min(Math.max(Number(res.retryAfter) || 1, 0.2), 5)
+        await Bun.sleep(after * 1000)
+        res = await this.send(method, path, body, token, both, key)
+      }
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
@@ -297,11 +344,12 @@ export class Client {
    * the calls after it. A call the socket could not send goes over HTTP; one the socket lost on the way fails as a
    * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
    */
-  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
     const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
     if (socket?.ready) {
       try {
-        const answer = await socket.call(path, body, token, CAPABILITIES, signal)
+        const answer = await socket.call(path, body, token, CAPABILITIES, signal, key)
+        heard(answer.cliLatest)
         return { status: answer.status, text: async () => answer.text, retryAfter: answer.retryAfter, direct: true }
       } catch (error) {
         if (!(error instanceof SocketLost) || error.sent) throw error
@@ -314,11 +362,13 @@ export class Client {
         Authorization: "Bearer " + token,
         "User-Agent": "manina-cli/" + VERSION,
         "X-Manina-Capabilities": CAPABILITIES,
+        ...(key ? { "Idempotency-Key": key } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
+    heard(res.headers.get("x-manina-cli-latest"))
     return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
 
@@ -366,7 +416,7 @@ export class Client {
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
     let out: any
     try {
-      out = JSON.parse(await this.call("POST", "/api/playground/plan", body, 30_000, signal))
+      out = JSON.parse(await this.retried("/api/playground/plan", body, 30_000, signal, this.planFirstTryMs))
     } catch (error) {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
       throw error
@@ -393,7 +443,7 @@ export class Client {
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text: string
     try {
-      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal)
+      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal, crypto.randomUUID())
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
       throw error
@@ -411,6 +461,9 @@ export class Client {
       // Timer tab" was taken for the app to open.
       const beta = model && out && typeof out === "object" ? { ...fromBeta(out), ...(model === "beta-goal" ? { step_text: null } : {}) } : out
       answer = readAct(out === undefined || typeof out === "string" ? {} : (beta as object))
+      // Sent no plan, an actor can name the goal itself as the step it does (on our test 13 Pro, "Open Settings and go
+      // to General" taken for the app to open, reopened step after step): the goal is no step of a plan.
+      if (!body.plan && answer.stepText && answer.stepText.trim() === goal.trim()) answer = { ...answer, stepText: null }
     } catch (error) {
       keep(error, said)
       throw error
@@ -426,6 +479,32 @@ export class Client {
     // A connection kept from minutes before, closed by the other end meanwhile: the request never reached it, and is
     // sent again once on a new one (on our test Mac, the first find after a pause ended with ECONNRESET).
     return JSON.parse(await ask().catch((error: { code?: string }) => ((error?.code === "ECONNRESET" || /ECONNRESET/.test(String((error as Error)?.message))) && !signal?.aborted ? ask() : Promise.reject(error))))
+  }
+
+  /**
+   * Find several elements on one screen in one call (`targets`, billed as that many finds), in the order given.
+   * Undefined from an API that does not take `targets` yet: then they are found one by one.
+   */
+  async locateMany(image: string, targets: string[], runId = "", signal?: AbortSignal): Promise<Located[] | undefined> {
+    if (manyLocate === false || targets.length === 0 || targets.length > LOCATE_TARGETS) return undefined
+    const body = { image, targets, ...(runId ? { run_id: runId } : {}) }
+    let out: any
+    try {
+      out = JSON.parse(await this.retried("/api/playground/locate", body, 30_000, signal))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400) {
+        manyLocate = false
+        return undefined
+      }
+      throw error
+    }
+    const results = Array.isArray(out?.results) ? out.results : undefined
+    if (!results || results.length !== targets.length) {
+      manyLocate = false
+      return undefined
+    }
+    manyLocate = true
+    return results as Located[]
   }
 
   async intents(signal?: AbortSignal): Promise<Intent[]> {

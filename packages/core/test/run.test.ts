@@ -1749,3 +1749,32 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
 })
+
+// On our test phone, "Open Settings and go to General" named back as the step on General's page: two swipes were
+// made an Open of Settings through the search, back to its first page.
+test("a step naming an app the run opened already is not made an Open again, unless the Home Screen shows", async () => {
+  const goal = "Go to General > Keyboard in Settings"
+  const steps = () => [
+    answer({ op: "OPEN", step_text: "Open Settings", app: "Settings" }),
+    ...[1, 2, 3].map(() => answer({ op: "BACK", step_text: "Go back" })),
+    answer({ op: "SWIPE_UP", step_text: "Open Settings and go to General, then Keyboard" }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  for (const home of [false, true]) {
+    const { device, did } = phone(true, "iphone")
+    const left = steps()
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    await run({ actor }, { ...device, onHomeScreen: async () => home }, { goal, mode: "always", maxSteps: 8 })
+    expect(did.filter((d) => d === "open Settings")).toHaveLength(home ? 2 : 1)
+    expect(did.includes("swipe up")).toBe(!home)
+  }
+})
+
+test("an unsure tap on the Home Screen, for a goal that names its app, opens the app instead of ending", async () => {
+  const { device, did } = phone(true, "iphone")
+  const steps = [answer({ op: "TAP", op_prob: 0.35, present_prob: 0.9, step_text: "Tap Text Replacement", point: { x: 100, y: 100 } })]
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => steps.shift() ?? answer({ op: "DONE", step: "done" }) }
+  const result = await run({ actor }, { ...device, onHomeScreen: async () => !did.includes("open Settings") }, { goal: "Settings > General > Keyboard > Text Replacement", maxSteps: 6 })
+  expect(did).toEqual(["open Settings"])
+  expect(result.status).toBe("done")
+})

@@ -88,6 +88,26 @@
   comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
   together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
   older phones (#637).
+- A run's plan with no answer after 10 s is sent once more within its 30 s. Every try of one call to Manina's model
+  (act, plan, find) now carries one Idempotency-Key, so an API that answered the first try can answer the second with
+  the same answer, billed once.
+
+- A run whose step names an app it opened already no longer goes back through the phone's search for it: on our test
+  phone, the goal "Open Settings and go to General, then Keyboard", named back as the step on General's page, turned
+  two swipes into opening Settings again, back at its first page. A step naming an app is still opened as before
+  when the app was not opened yet, or the Home Screen shows. A step text that is the goal itself is no longer read
+  for an app to open.
+
+- On the Home Screen, an unsure step of a goal that starts in an app ("Settings > General > Keyboard") opens that
+  app, where the run ended unsure before. The same unsure WAIT twice, on a screen that did not change, is handed back
+  at once instead of after five. Each change the run makes to the model's op is a `rewrote OP→OP (why)` line in
+  `server.log`, and counted in the anonymous run stats as a number.
+
+- A slide to a percent or a time read back short of it is slid again up to three times, each while the one before
+  brought it closer; before, once. On our test phone a slide to 37% had ended at 36.
+
+- Keypad keys found ahead on one screen are found three at a time, in the plan's order, or in one call where the API
+  takes several targets (it says when it does not, and they go one by one).
 
 ## 0.2.45 · 2026-12-23
 

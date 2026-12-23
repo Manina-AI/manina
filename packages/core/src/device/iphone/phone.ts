@@ -2183,7 +2183,7 @@ export class IPhone implements Device {
   }
 
   /** Whether the screen now is the Home Screen (its Search button read); false when it cannot be read. */
-  private async onHomeScreen(): Promise<boolean> {
+  async onHomeScreen(): Promise<boolean> {
     try {
       return homeScreen(await this.read())
     } catch {
