@@ -325,7 +325,9 @@ sealed class Radio
     /// What the person does when the iPhone dropped LostLinks links in a row without listening.
     static readonly string Unbonded =
         $"the iPhone takes the Bluetooth link and drops it without listening: most likely it no longer has {Environment.MachineName} as a paired device. " +
-        $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device. Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
+        $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device; " +
+        $"if it is under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices, forget it there too. " +
+        $"Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
 
     const string Container = "System.Devices.ContainerId";
 

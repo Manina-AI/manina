@@ -107,7 +107,9 @@ the second.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
-   starts, and an entry the iPhone kept from before no longer works.
+   starts, and an entry the iPhone kept from before no longer works. Not listed at all? If this computer is under
+   Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
+   there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone).
 4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
    **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
    hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
+  also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
+  Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old
+  entry there kept a Windows PC out of Settings > Bluetooth even with nothing under My Devices; once it was
+  forgotten there, the PC was listed at once and paired.
+
 ## 0.2.45 · 2026-12-23
 
 - The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`

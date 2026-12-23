@@ -240,6 +240,8 @@ test("each way the iPhone can be not ready has its own next step", () => {
   expect(failing({})).toEqual([])
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
+  // An old entry under AssistiveTouch hides this computer from Settings → Bluetooth: where to forget it is said too.
+  expect(failing({ paired: false, keyboard: false })[0]?.[1]).toContain("AssistiveTouch → Devices → Bluetooth Devices")
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("unlocked near")])
   // Several iPhones: what to choose on each, by its own name.
   expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring → Manina twelve")]])
