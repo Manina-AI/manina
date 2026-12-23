@@ -39,7 +39,7 @@ const [command, sub] = args
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats()
 if (command !== "telemetry" && !isServing(args)) notice()
-// With --json, the answer says once a day that a newer release is out (the line after a command is for a terminal).
+// With --json, the answer says once an hour that a newer release is out (the line after a command is for a terminal).
 hintWith(() => updateHint("json", args))
 const started = performance.now()
 const code = await main(argv)

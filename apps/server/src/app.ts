@@ -49,7 +49,7 @@ export interface AppOptions extends Partial<RunDeps> {
   readText?: (view: View, signal?: AbortSignal, phone?: DirectDevice) => Promise<Seen[]>
   /** What a Skydive session is opened with (tests give their own). */
   skydive?: SkydiveDeps
-  /** A newer release than this one, while one is out, for GET /devices (the CLI's daily check); none by default. */
+  /** A newer release than this one, while one is out, for GET /devices (the CLI's check every four hours); none by default. */
   update?: () => UpdateHint | undefined
   /** Called when an intent is saved or deleted (the scheduler reads them again). */
   intentsChanged?: () => void

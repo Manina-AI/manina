@@ -29,8 +29,8 @@ Android connects over adb. Full steps: [Using Manina](https://github.com/Manina-
 - `manina find` and signed-in label taps send the target and a screen image to Manina’s service.
 - `manina run "GOAL"` sends the goal and pictures of the screen to Manina's service, which plans and picks the
   actions. It needs `manina login` on this computer.
-- Release builds of the command line send anonymous usage stats and check GitHub for a newer release about once a
-  day. What is sent, and how to turn it off: [Your data](https://github.com/Manina-AI/manina/blob/main/docs/data.md).
+- Release builds of the command line send anonymous usage stats and check GitHub for a newer release about every four
+  hours. What is sent, and how to turn it off: [Your data](https://github.com/Manina-AI/manina/blob/main/docs/data.md).
 
 The skill tells Claude to stop and ask you before it sends, posts, pays, buys, deletes or signs out (unless that
 exact thing is what you asked for), and never to go past a passcode, password, Face ID, a code sent to you or a

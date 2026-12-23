@@ -61,7 +61,7 @@ MCP tools. With several phones connected, the tools take `phone` (`iphone:NAME`,
 - `push` reads the file the agent names on this computer and copies it onto the phone: over adb on Android; on an
   iPhone this computer serves it once on the local Wi-Fi at an address no one can guess and the phone's browser
   saves it.
-- The plugin starts the server with usage stats and the daily check for a newer release off
+- The plugin starts the server with usage stats and the check for a newer release off
   (`MANINA_TELEMETRY=0`, `MANINA_NO_UPDATE_CHECK=1` in `mcp.json`). A server started this way sends no stats, also
   for commands you type yourself until it restarts. Nothing updates itself: the version is the one pinned in
   `mcp.json`. What the command line sends when you run it yourself: [docs/data.md](../../docs/data.md).

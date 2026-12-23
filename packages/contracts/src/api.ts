@@ -280,7 +280,7 @@ export interface DeviceList {
   /** This computer can drive an iPhone (a Mac): what it has for that. Absent elsewhere, and from an older server. */
   mac?: MacState
   /**
-   * A newer Manina release than the server's, while one is out (from the check made about once a day). Absent when
+   * A newer Manina release than the server's, while one is out (from the check made about every four hours). Absent when
    * there is none, when release checks are off, and from an older server.
    */
   update?: UpdateHint

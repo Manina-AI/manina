@@ -68,10 +68,11 @@ themselves are in [cli.md](cli.md).
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
-- **A newer release:** about once a day, after a command in a terminal or in `manina`, a release build asks
+- **A newer release:** about every four hours, after a command in a terminal or in `manina`, a release build asks
   github.com which release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the
-  background, and while one is out says so after each command (to an agent: once a day in `--json` output and in
-  an MCP tool's result, and in the server's `GET /devices`); `manina doctor` and `manina update` ask it too, and
+  background, and while one is out says so after each command (to an agent: once an hour in `--json` output, in a
+  script's or an agent's shell and in an MCP tool's result, and in the server's `GET /devices`); `manina doctor`
+  and `manina update` ask it too, and
   `manina update` downloads from GitHub. The request carries nothing about you: no
   account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
