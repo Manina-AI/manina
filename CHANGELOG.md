@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `screen --text` after a command found Manina's model could not be used (signed out, out of credit) leads with the
+  account and `manina auth` for 30 minutes, instead of with `find --tap`, which would fail the same way.
 - A command that needs no phone (`history`, `runs`, `auth`, `login`, `model`, `mode`) never starts or replaces a
   server: it uses the one running, whatever its version, and with none it is answered inside the command, with no
   Bluetooth or receiver. Before, on our test Mac, `manina history` from an install whose config dir did not name the

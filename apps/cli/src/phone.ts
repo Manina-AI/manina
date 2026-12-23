@@ -4,7 +4,7 @@ import { coded, writePrivate } from "@manina/core"
 import { phoneSummary, ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
 import { modelPhone, phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
-import { NOT_READY, type Output } from "./output.ts"
+import { MODEL_UNUSABLE, noteUnusable, NOT_READY, unusableLine, type Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
 // No model is asked anything by these commands, but `tap --text`: Manina-4B-Lite finds the label (find --tap).
@@ -73,8 +73,8 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     const pieces = screen.text ?? []
     // x y printed beside each piece read as places to tap, and a place read off a picture is often a little off:
     // the text comes first with how to act on it through the model, and the places only with --places (--json keeps
-    // them either way).
-    const next = pieces.length && out.aside ? TAP_HINT : undefined
+    // them either way). After the model could not be used, the account comes first: taps through it would fail too.
+    const next = pieces.length && out.aside ? (unusableLine() ?? TAP_HINT) : undefined
     if (next) lines.push(next, a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
     if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     else for (const seen of pieces) lines.push(`  ${seen.text}`)
@@ -144,9 +144,6 @@ export const TAP_HINT = 'To act on this screen: manina find "LABEL" --tap for on
 /** Said after `tap X Y`, `press`, `drag` and `swipe`: that was by hand, the rest can go through the model. */
 export const DIRECT_HINT = 'That was at a place, without Manina\'s model. Next: manina run "GOAL" with the rest of the goal (it finds, scrolls, taps and sets sliders itself), or manina find "WHAT" --tap with the next control\'s words.'
 
-/** The model could not be used for this (signed out, out of credit, none connected or reachable): taps go by OCR. */
-const MODEL_UNUSABLE = /^(model_|signed_out|out_of_credit|plan_limit|account_)/
-
 /**
  * A tap on the one piece of text that is LABEL: found by Manina-4B-Lite (find --tap), which aims at the label as it
  * is on the screen now. When the model cannot be used or does not find it, the server reads the screen, waits for
@@ -160,7 +157,11 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
   const phone = await modelPhone(api, out, a.value("phone"))
   const found = await api.post<Found>("/find", { what: label, tap: true, phone }).catch((error) => {
-    if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) return undefined
+    // The model could not be used: the tap goes by the text read off the screen.
+    if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) {
+      noteUnusable(error.code)
+      return undefined
+    }
     throw error
   })
   phoneUsed(found?.tapped === true)

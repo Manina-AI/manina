@@ -92,6 +92,7 @@ beforeEach(() => {
   readDelay = 0
   readFailure = undefined
   afterRefusal = undefined
+  rmSync(join(dir, "model-unusable.json"), { force: true })
 })
 
 async function manina(...args: string[]) {
@@ -289,6 +290,14 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
   // Back, home and type need no model: nothing more is said.
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
+})
+
+test("after the model could not be used, screen --text leads with the account, not with taps through the model", async () => {
+  looks = [[piece("General", 361, 459)]]
+  expect((await manina("find", "Continue", "--tap")).code).toBe(1)
+  const text = (await manina("screen", join(dir, "s.jpg"), "--text")).out
+  expect(text).toContain("Manina's model could not be used just now (signed_out): `manina auth`")
+  expect(text).not.toContain('manina find "LABEL" --tap for one control')
 })
 
 // An agent that finds without --tap and then taps the place found is told to tap through the model instead.
