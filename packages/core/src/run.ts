@@ -11,6 +11,7 @@ import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
 import { UnsupportedError, type Device } from "./device/types.ts"
+import { regionMoved, type Gray } from "./pixels.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
@@ -540,6 +541,14 @@ const MOMENT_MS = 300
 const UNMOVED = 2
 /** Taps this close (in thousandths of the screen) are at the same place. */
 const SAME_PLACE = 30
+/**
+ * Around a place to tap read from a picture taken while the page moved (`stillWhere`), half the width and height
+ * looked at, in thousandths, and the share of it that may differ in the picture now (the pointer's disc).
+ */
+const TARGET = { dx: 60, dy: 30 }
+const TARGET_MOVED = 0.1
+/** Pictures taken early that moved before their answer was acted on, after which a run waits the whole time. */
+const LATE_MOVES = 3
 /** Where the bottom edge starts (thousandths of the height): a tab bar or a floating search bar can lie over the page there. */
 const BOTTOM_BAND = 850
 /**
@@ -1016,8 +1025,9 @@ class Loop {
   private free = 0
   /** The step's picture was taken as soon as the screen stood still after a change (`settle`, early). */
   private earlyShot = false
-  /** Such a picture was found moved before its answer was acted on (a sliding banner): from then on every settle waits the whole time. */
+  /** Such a picture was found moved before its answer was acted on (a sliding banner), LATE_MOVES times: from then on every settle waits the whole time. */
   private lateMove = false
+  private lateMoves = 0
   /** The last settle ended because the screen stood still (`settle`, "still"): nothing plays on it. */
   private stood = false
   /** What was done, as `history`, each with the step of the plan it was for: what the planner is told. */
@@ -1346,6 +1356,20 @@ class Loop {
     }
   }
 
+  /**
+   * Whether the answer read from `shot` can be acted on with the screen now as `now` shows it: a TYPE or a KEY, or a
+   * place that looks the same in both and is not the place tapped last (`settle`, early).
+   */
+  private stillWhere(answer: ActResult, shot: Shot, now: Gray): boolean {
+    if (this.device.source !== "iphone") return false
+    if (answer.op === "TYPE" || answer.op === "KEY") return true
+    if (!answer.point || answer.op === "DONE" || answer.to) return false
+    const at = { x: Math.round((answer.point.x * 1000) / shot.width), y: Math.round((answer.point.y * 1000) / shot.height) }
+    const last = this.action?.action === "tap" || this.action?.action === "press" ? this.action : undefined
+    if (last && near(last, at)) return false
+    return regionMoved(shot.thumb, now, { ...at, ...TARGET }, true) <= TARGET_MOVED
+  }
+
   /** Lets the screen settle after an action: until it stops changing where the phone can tell (Android's stream, an iPhone's picture), else SETTLE_MS. */
   private async settle(): Promise<void> {
     const started = Date.now()
@@ -1367,7 +1391,8 @@ class Loop {
         const asked = process.env.MANINA_EARLY_SETTLE
         const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
         const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : SETTLE_MS
-        const settled = await this.device.settle(most, this.o.signal, keypad, early)
+        const at = this.action?.action === "tap" || this.action?.action === "press" ? { x: this.action.x, y: this.action.y } : undefined
+        const settled = await this.device.settle(most, this.o.signal, keypad, early, at)
         this.earlyShot = settled === "early"
         this.stood = settled === "still"
       } else await Bun.sleep(SETTLE_MS)
@@ -1514,6 +1539,12 @@ class Loop {
       if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       // What this phone does its own way goes with a check: the loop does not read it.
       if (ask.kind === "check" && this.device.ways) ask = { ...ask, ways: this.device.ways }
+      // A picture an iPhone's settle took early can show a page still on its way (`settle`, `at`): the planner, which
+      // writes the plan from it, is shown the screen once it stands still. The actor's answer is checked as before.
+      if (this.earlyShot && this.device.source === "iphone" && this.device.settle) {
+        await this.device.settle(SETTLE_MS, this.o.signal)
+        shot = await this.device.frame(this.o.signal).then(makeShot, () => shot)
+      }
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
@@ -2023,12 +2054,16 @@ class Loop {
     // A picture taken as soon as the screen stood still after a change (`settle`, early): before anything is done
     // from the answer, a new picture must show the same screen (the status bar aside). One that moved since (a page
     // still on its way in) is not acted on: the screen is read again after the whole wait, and that is no step.
+    // On an iPhone such a picture can be taken while the page still moves (`settle`, `at`). What does not depend on
+    // where things are (text typed into the field the keyboard came up for) is done all the same, and so is a tap
+    // where the picture read and the one now show the same around the place; never one at the place tapped last,
+    // which can be the button of the page before (a second tap on it).
     if (this.earlyShot) {
       this.earlyShot = false
       const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
-      if (now && screenChanged(shot, { ...shot, thumb: now })) {
+      if (now && screenChanged(shot, { ...shot, thumb: now }) && !this.stillWhere(answer, shot, now)) {
         this.note(`the screen moved after it was read, before ${answer.op} was done: reading it again`)
-        this.lateMove = true
+        if (this.device.source !== "iphone" || ++this.lateMoves >= LATE_MOVES) this.lateMove = true
         this.stirred = true
         this.free++
         return true

@@ -149,9 +149,11 @@ export interface Device {
    * that changed and then stood still is taken as settled at once; `"early"` back says it was (`run.ts` then checks
    * that the screen still shows the same before it acts on the model's answer). `"still"`: the wait ended because the
    * screen stood still (nothing plays on it); `"limit"` (or nothing): it was still changing when `most` ran out, or
-   * it cannot say.
+   * it cannot say. `at`: the place the action touched, in thousandths of the screen; on an iPhone, with `early`, a screen
+   * that has gone on showing a change away from it for a moment, and then stood still for two pictures, is taken as
+   * settled too.
    */
-  settle?(most: number, signal?: AbortSignal, keypad?: boolean, early?: boolean): Promise<Settled | void>
+  settle?(most: number, signal?: AbortSignal, keypad?: boolean, early?: boolean, at?: { x: number; y: number }): Promise<Settled | void>
   /**
    * Android with a live stream, and an iPhone by its mirrored picture: waits until the screen changes from how it is
    * now, at most `most` ms; true when it did, false when it did not or cannot say.

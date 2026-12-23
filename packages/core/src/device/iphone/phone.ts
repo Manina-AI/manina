@@ -8,7 +8,7 @@ import { ocr, type Token } from "../view.ts"
 import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
-import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
+import { grayFromPng, pngOfRows, regionMoved, type Gray } from "../../pixels.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
@@ -495,6 +495,19 @@ const SETTLING = 0.005
  * `quiet` (about 0.13 s on a Mac) than in this; quiet for less, it is `"limit"` and the run looks itself.
  */
 const STILL_MS = 300
+/**
+ * With `early`, how long the screen must have gone on showing an answer away from the place touched before `settle`
+ * takes it as ready, in ms: a page come in, a keyboard come up, a result shown. A pressed button that lights for a
+ * moment is not such an answer.
+ */
+const ANSWERED_MS = 150
+/**
+ * With `early`, how long a screen that answered must also have stood still, in ms: a page caught on its way in, its rows
+ * not yet where they end, was tapped a row off on our test 13 Pro (Settings > General). Two pictures at 30 a second.
+ */
+const TAIL_MS = 70
+/** The place a tap touched, as half its width and height in thousandths of the screen: what lights there is no answer. */
+const TOUCHED = { dx: 90, dy: 45 }
 
 export class IPhone implements Device {
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
@@ -1434,11 +1447,12 @@ export class IPhone implements Device {
    * picture. `"still"`: it ended on a screen still for `quiet` and for STILL_MS at least, and no more changed since the last
    * move than one picture may (a slow video drifts more); `"limit"` otherwise.
    */
-  async settle(most: number, signal?: AbortSignal, keypad = false, early = false): Promise<Settled> {
+  async settle(most: number, signal?: AbortSignal, keypad = false, early = false, at?: { x: number; y: number }): Promise<Settled> {
     const start = Date.now()
     const least = REACT_MS + this.pictureLag + this.frameMs()
     const quiet = this.pictureLag + this.frameMs()
     const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+    const touched = at ? { ...at, ...TOUCHED } : undefined
     try {
       let last = await this.frame()
       let seen = await this.gray(last, true)
@@ -1448,6 +1462,8 @@ export class IPhone implements Device {
       let lit = false
       let changed = start
       let moved = false
+      // When the screen was first seen to answer away from the place touched, and has gone on showing it since.
+      let answered = 0
       // The picture when the screen last moved: what it is still is measured from.
       let calm = seen
       const ended = (now: number): Settled => (now - changed >= Math.max(quiet, STILL_MS) && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
@@ -1456,6 +1472,7 @@ export class IPhone implements Device {
         if (now - start >= most || (now - start >= least && now - changed >= quiet)) return ended(now)
         if (responded && now - start >= 2 * quiet && now - changed >= quiet) return ended(now)
         if (early && !key && moved && now - changed >= quiet) return "early"
+        if (early && !key && answered && now - answered >= ANSWERED_MS && now - changed >= TAIL_MS) return "early"
         await Bun.sleep(Math.min(this.frameMs() / 4, most - (now - start)))
         if (signal?.aborted) return "limit"
         const next = await this.frame()
@@ -1475,6 +1492,7 @@ export class IPhone implements Device {
           responded = visible && response <= 0.02
         }
         if (movedShare(seen, look) > SETTLING) [changed, moved, calm] = [Date.now(), true, look]
+        if (early) answered = regionMoved(initial, look, touched) > SETTLING ? answered || Date.now() : 0
         ;[last, seen] = [next, look]
       }
     } catch {
