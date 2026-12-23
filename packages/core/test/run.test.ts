@@ -1778,3 +1778,26 @@ test("an unsure tap on the Home Screen, for a goal that names its app, opens the
   expect(did).toEqual(["open Settings"])
   expect(result.status).toBe("done")
 })
+
+test("with MANINA_ACTION_CHUNK=1, an action queued with an answer is made while the screen is still the one it was queued on", async () => {
+  process.env.MANINA_ACTION_CHUNK = "1"
+  try {
+    const guard = { roi: "full", max_dhash_hamming: 4 }
+    const queued = [{ op: "TAP", point: { x: 200, y: 600 }, guard }, { op: "TAP", point: { x: 300, y: 600 }, guard }]
+    let asks = 0
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => (asks++ === 0 ? answer({ op: "TAP", step_text: "Tap 1", point: { x: 100, y: 600 }, present_prob: 1, queued_actions: queued }) : answer({ op: "DONE", step: "done" })) }
+    const { device, did } = phone(false)
+    await run({ actor }, device, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(did.filter((d) => d.startsWith("tap"))).toHaveLength(3)
+    expect(asks).toBe(2)
+    // A screen that changed after the first tap: the queue is dropped, and the actor is asked.
+    asks = 0
+    const { device: moving, did: done } = phone(false)
+    // Another page after the tap: light bands where the first screen was dark.
+    const page = { ...moving, frame: async () => png(540, 1170, (x, y) => (done.length > 0 && Math.floor(y / 140) % 2 === 0 && x < 270 ? 255 : 0)) }
+    await run({ actor }, page, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(done.filter((d) => d.startsWith("tap"))).toHaveLength(1)
+  } finally {
+    delete process.env.MANINA_ACTION_CHUNK
+  }
+})

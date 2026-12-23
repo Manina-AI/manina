@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction } from "./act.ts"
+import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
 import { appFromGoal, appFromStep, goalApp as goalOpens, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -15,7 +15,7 @@ import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { ApiError, type Located } from "./manina/client.ts"
-import { frameThumb, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { dhash, frameThumb, hamming, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
@@ -30,6 +30,10 @@ const SETTLE_MS = 700
 const SWIPE_SETTLE_MS = 2500
 /** The most slides more a slide to a value read back short of it makes, each only while the one before brought it closer. */
 const SLIDE_CORRECTIONS = 3
+/** `stillByHash`: the time between two pictures, the bits they may differ in, and the most it waits, in ms. */
+const STILL_GAP_MS = 80
+const STILL_BITS = 2
+const STILL_MOST_MS = 350
 /** How long a WAIT waits. */
 const WAIT_MS = 1000
 
@@ -1363,6 +1367,7 @@ class Loop {
     this.stood = false
     try {
       if (this.o.pauses) await Bun.sleep(this.o.pauses.settle)
+      else if (process.env.MANINA_SETTLE_DHASH === "1") await this.stillByHash()
       else if (this.device.settle) {
         const tap = this.tapLine
         const ahead = this.ahead
@@ -1385,6 +1390,23 @@ class Loop {
     } finally {
       this.time("settle_ms", Date.now() - started)
     }
+  }
+
+  /**
+   * Experiment (MANINA_SETTLE_DHASH=1), in place of the phone's own settle: two pictures STILL_GAP_MS apart whose
+   * hashes differ in STILL_BITS bits at most, STILL_MOST_MS at most.
+   */
+  private async stillByHash(): Promise<void> {
+    const started = Date.now()
+    try {
+      let last = dhash(await frameThumb(await this.device.frame(this.o.signal)))
+      while (Date.now() - started < STILL_MOST_MS && !this.stopped) {
+        await Bun.sleep(Math.min(STILL_GAP_MS, STILL_MOST_MS - (Date.now() - started)))
+        const now = dhash(await frameThumb(await this.device.frame(this.o.signal)))
+        if (hamming(last, now) <= STILL_BITS) return void (this.stood = true)
+        last = now
+      }
+    } catch {}
   }
 
   /**
@@ -1749,6 +1771,43 @@ class Loop {
     logLine(`rewrote ${from}→${to} (${why})`)
   }
 
+  /** Actions an answer queued after its own (MANINA_ACTION_CHUNK=1): the screen they are for, and the step they follow. */
+  private queue?: { shot: Shot; items: Queued[]; step: number; acted: number }
+  /** Where the last answer said the next tap is likely, on its screen (MANINA_PREAIM=1). */
+  private preaim?: { point: Point; shot: Shot }
+
+  private queueFrom(answer: ActResult, shot: Shot, n: number): void {
+    this.queue = process.env.MANINA_ACTION_CHUNK === "1" && answer.queued?.length ? { shot, items: answer.queued, step: n, acted: this.acted } : undefined
+    this.preaim = process.env.MANINA_PREAIM === "1" && answer.preaim ? { point: answer.preaim, shot } : undefined
+  }
+
+  private preaimNow(shot: Shot): void {
+    const aim = this.preaim
+    this.preaim = undefined
+    if (!aim || !this.device.hover || this.queue) return
+    const [x, y] = toDevice(shot, (aim.point.x * shot.width) / aim.shot.width, (aim.point.y * shot.height) / aim.shot.height)
+    void this.device.hover(x, y, this.o.signal).catch(() => {})
+  }
+
+  /**
+   * The next action an answer queued, for the step right after the one it came with, when the action before it was
+   * made and a picture now is still the screen it was queued on (its guard: the hashes of `roi` differ in `max` bits
+   * at most). Else none, nor any after it: the actor is asked about the screen as it is.
+   */
+  private fromQueue(shot: Shot, n: number): ActResult | undefined {
+    const q = this.queue
+    this.queue = undefined
+    if (!q || q.step !== n - 1 || this.acted <= q.acted) return undefined
+    const [item, ...rest] = q.items
+    if (!item || hamming(dhash(q.shot.thumb, item.guard.roi), dhash(shot.thumb, item.guard.roi)) > item.guard.max) return undefined
+    if (rest.length) this.queue = { ...q, items: rest, step: n, acted: this.acted }
+    this.note(`queued with the answer before: ${item.op}${item.text ? ` "${item.text}"` : item.key ? ` ${item.key}` : ""}`)
+    const point = item.point && { x: (item.point.x * shot.width) / q.shot.width, y: (item.point.y * shot.height) / q.shot.height }
+    if (item.op === "TAP") return readAct({ op: "TAP", op_prob: 1, step: "queued", point, present_prob: 1 })
+    if (item.op === "TYPE") return readAct({ op: "TYPE", op_prob: 1, step: "queued", text: item.text })
+    return readAct({ op: "HOTKEY", op_prob: 1, step: "queued", combo: item.key })
+  }
+
   /** `app` looked for on the phone now, opened when `openHeld` says so. */
   private openAhead(app: string): void {
     let go: (to: { next?: string } | false) => void = () => {}
@@ -2014,10 +2073,14 @@ class Loop {
     // The model's answer given with the plan it wrote, for the very plan shown: no second ask of it.
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
-    const found = this.dueDone || this.openDone || given ? undefined : await this.fromAhead(shown, ordered, shot)
+    // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
+    this.preaimNow(shot)
+    const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
+    const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
+    else if (queued) answer = queued
     else if (found) answer = found
     else try {
       // The plan only opens the goal's app: it is looked for while the actor is asked, and opened when the step
@@ -2027,6 +2090,7 @@ class Loop {
       // recorded: that very object, whoever made it and whenever.
       answer = await (early ?? ask())
       this.tally.answered(answer)
+      this.queueFrom(answer, shot, n)
     } catch (error) {
       // An answer that cannot be read (on the real phone, three runs in Notes ended on one): asked once more, about
       // the same screenshot, before the run ends as an error.
@@ -2455,6 +2519,15 @@ class Loop {
     // it which number it moved.
     const target = slide ? slideTarget(...about) : undefined
     const before = target && this.readText(shot)
+    // Experiment (MANINA_SLIDER_ENDS=1): a slide to a percent goes straight to its place on the track, found with the
+    // knob in one call, and is corrected once at most.
+    const ends = target?.kind === "percent" ? await this.sliderEnds(shot, about[0] || about[1] || "the slider") : undefined
+    if (ends) {
+      from = ends.thumb
+      to = { x: ends.start.x + ((ends.end.x - ends.start.x) * target!.value) / 100, y: ends.start.y + ((ends.end.y - ends.start.y) * target!.value) / 100 }
+      this.note(`the slider's track found from end to end: straight to ${target!.value}%`)
+    }
+    this.slideCorrections = ends ? 1 : SLIDE_CORRECTIONS
     await this.device.drag!(...toDevice(shot, from.x, from.y), ...toDevice(shot, to.x, to.y), hold, this.o.signal, dwell, slide)
     step.op = "DRAG"
     const [a, b] = [pointOf(from, shot), pointOf(to, shot)]
@@ -2462,6 +2535,23 @@ class Loop {
     this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
     this.dragUnread = !(target && before && (await this.slideBack(from, to, target, before, shot, about[0] || about[1] || "")))
     return true
+  }
+
+  /** How many slides more `slideBack` may make for this slide. */
+  private slideCorrections = SLIDE_CORRECTIONS
+
+  /**
+   * The knob and both ends of a slider's track (where it is 0 and where it is 100%), found in one call where the API
+   * takes several targets (MANINA_SLIDER_ENDS=1 only); undefined when one of them is not found.
+   */
+  private async sliderEnds(shot: Shot, what: string): Promise<{ thumb: { x: number; y: number }; start: { x: number; y: number }; end: { x: number; y: number } } | undefined> {
+    if (process.env.MANINA_SLIDER_ENDS !== "1" || !this.brain.actor.locateMany) return undefined
+    const texts = [`the knob of ${what}`, `the end of the track of ${what} where its value is lowest`, `the end of the track of ${what} where its value is highest`]
+    const found = await this.brain.actor.locateMany({ shot, texts, runId: this.result.id, signal: this.o.signal }).catch(() => undefined)
+    if (!found || found.some((f) => !f.on_screen || f.present_prob < 0.5)) return undefined
+    for (const f of found) this.tally.lookup(), this.tally.answered(f)
+    const [thumb, start, end] = found.map((f) => f.point) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }]
+    return Math.hypot(end.x - start.x, end.y - start.y) > 20 ? { thumb, start, end } : undefined
   }
 
   /**
@@ -2487,7 +2577,7 @@ class Loop {
     let travel = { x: (to.x - from.x) * sx, y: (to.y - from.y) * sy }
     let at = { reading: went, screen: now, text: is, knob: { x: to.x * sx, y: to.y * sy } }
     const values: string[] = []
-    for (let i = 0; i < SLIDE_CORRECTIONS && at.reading.to !== target.value; i++) {
+    for (let i = 0; i < this.slideCorrections && at.reading.to !== target.value; i++) {
       const more = correction(travel, at.reading.from, at.reading.to, target.value)
       if (!more) break
       // The knob is found by the model where it was let go; not found, it is taken to be where the pointer let go.

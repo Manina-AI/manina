@@ -20,7 +20,15 @@ import { VERSION } from "../version.ts"
  * they are, which a client that does not say it gets turned into the ops before them; "goal-only-no-step-text", an act
  * with no plan may answer with no step text, where an API before it named the goal itself as the step (client.ts act).
  */
-export const CAPABILITIES = (process.env.MANINA_ACT_V2 === "0" ? "gestures" : "gestures, act-v2") + ", goal-only-no-step-text"
+export const CAPABILITIES = [
+  "gestures",
+  ...(process.env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
+  "goal-only-no-step-text",
+  // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
+  // to two actions after the first on the same screen (run.ts fromQueue).
+  ...(process.env.MANINA_PREAIM === "1" ? ["preaim"] : []),
+  ...(process.env.MANINA_ACTION_CHUNK === "1" ? ["action-chunk-v1"] : []),
+].join(", ")
 
 export interface SocketAnswer {
   status: number

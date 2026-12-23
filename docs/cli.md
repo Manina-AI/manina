@@ -804,6 +804,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
 | `MANINA_AUTO_UPDATE=0` | the server does not update the install by itself after an hour unused (as `manina update --auto off`) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
+| `MANINA_SETTLE_DHASH=1`, `MANINA_PREAIM=1`, `MANINA_ACTION_CHUNK=1`, `MANINA_SLIDER_ENDS=1` | experiments, off by default, set where the server runs: after an action, two pictures 80 ms apart whose hashes differ in 2 bits at most are taken as a still screen (350 ms at most) instead of the phone's own settle; the API is told the client takes `preaim` (an iPhone's pointer moved to where the next tap is likely while the model is asked) and `action-chunk-v1` (up to two actions after an answer's own, each made only while a new picture's hash is within the answer's guard of the screen sent); a slide to a percent finds the knob and both ends of the track in one call and goes straight there, corrected once at most |
 
 ## Advanced: models of your own
 

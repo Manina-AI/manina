@@ -63,6 +63,10 @@
 
 - A server that does not start says the last lines of its log for a Windows scheduled task too, and a server
   started on Windows has 20 s to answer (10 s elsewhere).
+- Experiments, off by default: `MANINA_SETTLE_DHASH=1` (a still screen told by two pictures' hashes, 350 ms at
+  most), `MANINA_PREAIM=1` and `MANINA_ACTION_CHUNK=1` (the capabilities `preaim` and `action-chunk-v1`: the
+  pointer moved ahead, and up to two actions queued with an answer, each guarded by a hash of the screen),
+  `MANINA_SLIDER_ENDS=1` (a slide to a percent straight to its place on the track). docs/cli.md lists them.
 
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
