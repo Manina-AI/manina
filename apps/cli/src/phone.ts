@@ -1,10 +1,10 @@
 import type { Connection } from "@manina/client"
-import type { Acted, ActRequest, Found, Screen } from "@manina/contracts"
+import type { Acted, ActRequest, DeviceList, Found, Screen } from "@manina/contracts"
 import { coded, writePrivate } from "@manina/core"
-import { ServerError } from "@manina/client"
+import { phoneSummary, ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
 import { modelPhone, phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
-import type { Output } from "./output.ts"
+import { NOT_READY, type Output } from "./output.ts"
 
 // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.
 // No model is asked anything by these commands, but `tap --text`: Manina-4B-Lite finds the label (find --tap).
@@ -21,7 +21,7 @@ const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   home: "manina home [--phone P]",
   type: 'manina type "TEXT" [--phone P]',
   paste: 'manina paste "TEXT" [--phone P]',
-  wait: 'manina wait "TEXT" [--gone] [--timeout SECONDS] [--phone P]',
+  wait: 'manina wait "TEXT" [--gone] [--timeout SECONDS] [--phone P]\nmanina wait --ready [--timeout SECONDS] [--phone P]   until the phone is paired, linked and mirroring (60 s unless --timeout, at most 600)',
 }
 
 type Seen = NonNullable<Screen["text"]>[number]
@@ -172,6 +172,43 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
 
 /** How long `wait` gives the screen by default, and at most. */
 export const WAIT = { seconds: 10, most: 120 }
+/** How long `wait --ready` gives the phone by default, and at most: the person may have to unlock it or choose mirroring. */
+export const WAIT_READY = { seconds: 60, most: 600 }
+
+
+/**
+ * Until the phone can be used (`POST /phones/ready`, which makes it ready as any command does: Bluetooth linked
+ * again, mirroring chosen again), saying once each thing it still lacks. A server before the route: its phone list.
+ */
+async function waitReady(api: Connection, out: Output, given: string | undefined, chosen: string | undefined, poll = 1000): Promise<void> {
+  const seconds = given === undefined ? WAIT_READY.seconds : Number(given)
+  if (!(seconds > 0 && seconds <= WAIT_READY.most)) throw new UsageError(USAGE.wait)
+  const started = performance.now()
+  const deadline = started + seconds * 1000
+  let said = ""
+  for (;;) {
+    let lacks: string
+    const ready = (phone: string) => {
+      const waited = Math.round((performance.now() - started) / 100) / 10
+      out.print({ phone, ready: true, seconds: waited }, `${phone} is ready after ${waited} s`)
+    }
+    try {
+      const done = await api.post<{ phone: string }>("/phones/ready", chosen ? { phone: chosen } : {}, AbortSignal.timeout(Math.max(1000, deadline - performance.now())))
+      return ready(done.phone)
+    } catch (error) {
+      if (error instanceof ServerError && error.status === 404) {
+        const summary = phoneSummary(await api.get<DeviceList>("/devices"), chosen ?? "")
+        if (summary.ready) return ready(chosen ?? summary.text)
+        lacks = summary.text
+      } else if (error instanceof ServerError && NOT_READY.includes(error.code ?? "")) lacks = error.message
+      else if (performance.now() >= deadline) lacks = said
+      else throw error
+    }
+    if (lacks !== said) out.say(`waiting: ${(said = lacks)}`)
+    if (performance.now() + poll >= deadline) throw coded(new Error(`after ${seconds} s the phone is still not ready: ${lacks}`), "timeout", "cli")
+    await Bun.sleep(poll)
+  }
+}
 
 /**
  * Until TEXT is on the screen (or, with --gone, no longer is), looking about once a second: `poll` ms between the
@@ -179,7 +216,11 @@ export const WAIT = { seconds: 10, most: 120 }
  */
 export async function wait(api: Connection, out: Output, args: string[], poll = 700): Promise<void> {
   const usage = USAGE.wait
-  const a = parse(args, { gone: true, timeout: "value", phone: "value" }, usage)
+  const a = parse(args, { gone: true, ready: true, timeout: "value", phone: "value" }, usage)
+  if (a.flag("ready")) {
+    if (a.rest.length || a.flag("gone") || a.value("phone") === "") throw new UsageError(usage)
+    return waitReady(api, out, a.value("timeout"), a.value("phone"), poll > 0 ? 1000 : 0)
+  }
   const label = a.rest.join(" ")
   const given = a.value("timeout")
   const seconds = given === undefined ? WAIT.seconds : Number(given)

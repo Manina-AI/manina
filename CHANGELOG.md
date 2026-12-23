@@ -43,6 +43,19 @@
   iTerm, an editor or a coding agent's app the receiver is not listed on the iPhone: the step names that app and opens
   Local Network. With the Mac's firewall on and the receiver denied on macOS's prompt, Manina asks for your password
   once to let it in, and `manina iphone pair` and `manina doctor` say so (#410).
+- `manina wait --ready [--timeout S]` (and the MCP `wait` tool with `ready: true`) waits until the phone can be used:
+  paired, linked over Bluetooth and mirroring, making it ready as any command does and saying once what it still
+  lacks. A command refused because the phone is not ready names it as `next` in `--json`, and an MCP answer ends
+  with it, so an agent has one call to make instead of retries to write. The skill says to use it.
+
+- An older server with no task going on is replaced only by a command typed at a terminal. An agent's command, an
+  MCP call, a script, or a command that needs no phone (`auth`, `login`, `model`, `history`, `mode`, `runs`) uses it
+  as it is and says once that `manina serve --restart` starts the newer version: each replacement restarts
+  Bluetooth, and the iPhone dropped off in the middle of the agent's work. `manina update` now starts an idle
+  server again as the new version itself.
+
+- A server that does not start says the last lines of its log for a Windows scheduled task too, and a server
+  started on Windows has 20 s to answer (10 s elsewhere).
 
 - iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
   also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth

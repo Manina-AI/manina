@@ -1,7 +1,7 @@
 import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
-import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
+import { BACKGROUND, connect, mayReplaceOlder, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
 import { hint, parse, UsageError, optionsOf } from "./args.ts"
 import { auth, Cancelled } from "./auth.ts"
 import { model } from "./model.ts"
@@ -108,6 +108,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
                                    its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
+  wait --ready [--timeout S]       until the phone can be used: paired, linked and mirroring (60 s unless --timeout)
                                    (all take --phone; with several, name one except for tap --text)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
                                    once on the local Wi-Fi and saved by its browser in Files
@@ -201,6 +202,8 @@ export function usageOf(command: string): string {
   }
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
+/** The commands the server answers that need no phone. */
+const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "runs"])
 /** The commands the server answers, as `main` takes them. */
 const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
@@ -358,6 +361,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     }
     // Anything else is said to be unknown before a server is reached, or started.
     if (!SERVER_COMMANDS.has(command)) throw unknown(command)
+    // A command that needs no phone never replaces a server of another version (Bluetooth would restart for it).
+    if (NO_PHONE.has(command)) mayReplaceOlder(false)
     const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
     switch (command) {
       case "login":

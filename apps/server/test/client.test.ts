@@ -10,7 +10,7 @@ import { serviceProgram } from "../src/service.ts"
 const WORKER = join(import.meta.dir, "connect-worker.ts")
 
 /** A stand-in server of `version`, with a task going on or not, then one command's `connect`: what each saw. */
-async function connectTo(version: string, task: boolean, taskNote?: object) {
+async function connectTo(version: string, task: boolean, taskNote?: object, agent = false) {
   const dir = mkdtempSync(join(tmpdir(), "manina-connect-"))
   const env = { PATH: process.env.PATH ?? "", HOME: dir, MANINA_HOME: join(dir, "manina"), MANINA_CONFIG_DIR: join(dir, "config"), CLAUDE_CONFIG_DIR: join(dir, "claude"), CODEX_HOME: join(dir, "codex"), MANINA_TELEMETRY: "0" }
   const old = Bun.spawn(["bun", WORKER, "serve"], { env: { ...env, SERVE_VERSION: version, ...(task ? { SERVE_TASKS: "1" } : {}) }, stdout: "pipe" })
@@ -26,7 +26,7 @@ async function connectTo(version: string, task: boolean, taskNote?: object) {
   if (taskNote) writeFileSync(join(dir, "config", "task-version.json"), JSON.stringify(taskNote))
   let replacement: number | undefined
   try {
-    const client = Bun.spawn(["bun", WORKER], { env, stdout: "pipe", stderr: "pipe" })
+    const client = Bun.spawn(["bun", WORKER], { env: { ...env, ...(agent ? { AS_AGENT: "1" } : {}) }, stdout: "pipe", stderr: "pipe" })
     const [code, stdout, stderr] = await Promise.all([client.exited, new Response(client.stdout).text(), new Response(client.stderr).text()])
     const now = named()
     if (now?.pid !== old.pid) replacement = now?.pid
@@ -48,10 +48,15 @@ test("a server of another version with a task going on is used as it is, and tha
   expect(await requests(seen.old)).not.toContain("POST /shutdown")
 })
 
-test("a server of another version with no task going on is replaced", async () => {
+test("an older server with no task going on is replaced by a person's command, and used as it is by an agent's", async () => {
   const seen = await connectTo("0.0.1", false)
   expect(seen).toMatchObject({ code: 0, oldEnded: true, server: VERSION, stderr: "", error: "no such thing" })
   expect(await requests(seen.old)).toContain("POST /shutdown")
+  // An agent's: the iPhone stays linked, and how to start this version is said.
+  const kept = await connectTo("0.0.1", false, undefined, true)
+  expect(kept).toMatchObject({ code: 0, oldEnded: false, server: "0.0.1" })
+  expect(kept.stderr).toContain("`manina serve --restart` starts")
+  expect(await requests(kept.old)).not.toContain("POST /shutdown")
 })
 
 test("a server of this version is used as it is", async () => {

@@ -1,7 +1,7 @@
 import { Database, SQLiteError } from "bun:sqlite"
 import { existsSync, openSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { coded, compareVersions, configDir, keptPids, maninasNow, VERSION, writePrivate, type Way } from "@manina/core"
+import { codingAgent, coded, compareVersions, configDir, keptPids, maninasNow, VERSION, writePrivate, type Way } from "@manina/core"
 import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { statsHeaders } from "./stats-headers.ts"
@@ -58,8 +58,10 @@ async function findLocal(way?: Way): Promise<Connection> {
     info.version === VERSION ? "the Manina server running is from before several iPhones: it is replaced once its task ends"
     : newer(info) ? `the Manina server running is ${info.version}, newer than this ${VERSION}: it is used as it is (\`manina serve --restart\` starts this one in its place)`
     : taskGives(info) ? `the scheduled task ${taskGives(info)} starts Manina ${info.version}, not this ${VERSION}: its server is used as it is (to use this one, make the task run this manina, then \`manina serve --restart\`)`
+    : !replaceOlder && !(await busy(info)) ? `the Manina server running is ${info.version}, older than this ${VERSION}: it is used as it is, so the iPhone stays linked (\`manina serve --restart\` starts ${VERSION} in its place, and the iPhone links again)`
     : `the Manina server running is ${info.version}, not ${VERSION}: it is replaced once its task ends`
-  process.stderr.write(`manina: ${note}\n`)
+  // Said once for each server it is said of: an agent's every command would else repeat it.
+  if (saidOnce(info.pid, note)) process.stderr.write(`manina: ${note}\n`)
   return new Connection(endpoint(info), statsHeaders(way), note, !said?.iphones)
 }
 
@@ -86,12 +88,42 @@ async function busy(info: ServerInfo): Promise<boolean> {
 const newer = (info: ServerInfo) => (compareVersions(info.version, VERSION) ?? 0) > 0
 
 /**
+ * Whether a command may replace an older server with no task: only one a person typed at a terminal (`manina serve
+ * --restart` and `manina update` restart it on purpose). An agent's command, an MCP server's call, a script, or a
+ * command that needs no phone (`manina auth`, `model`, `history`) uses the older one as it is: each replacement
+ * restarts Bluetooth, and the iPhone drops off and links again in the middle of the agent's work.
+ */
+let replaceOlder = Boolean(process.stdin.isTTY) && codingAgent() === "none"
+export function mayReplaceOlder(on: boolean): void {
+  replaceOlder = on
+}
+
+/**
  * A Windows scheduled task that starts the server runs the manina it names, whatever version that is. Once this
  * command started the task and got a server of another version back, that version is what the task gives: a server
  * of it is used as it is from then on, not stopped and started again (and waited for) at every call, which dropped
  * the iPhone's Bluetooth each time. The note is this command's version, the task's name and the version it gave.
  */
 const taskNote = () => join(configDir(), "task-version.json")
+
+/** Whether `note` about the server of `pid` is new: noted in the config dir, so that the next command does not say it again. */
+function saidOnce(pid: number, note: string): boolean {
+  const file = join(configDir(), "server-note.json")
+  try {
+    const was = JSON.parse(readFileSync(file, "utf8"))
+    if (was?.pid === pid && was?.note === note) return false
+  } catch {}
+  try {
+    writePrivate(file, JSON.stringify({ pid, note }))
+  } catch {}
+  return true
+}
+
+/** The server running with no task going on in it, if there is one: what `manina update` restarts as the new version. */
+export async function idleServer(): Promise<ServerInfo | undefined> {
+  const info = await alive(readServerInfo())
+  return info && !(await busy(info)) ? info : undefined
+}
 
 /** The name of the scheduled task known to give the version `info` is, to a command of this version; else undefined. */
 function taskGives(info: ServerInfo): string | undefined {
@@ -130,7 +162,7 @@ async function start(): Promise<ServerInfo> {
   let info = await current() // another client may have started it while this one waited
   if (info) return info
   const old = await alive(readServerInfo())
-  if (old && (newer(old) || taskGives(old) || (await busy(old)))) return old
+  if (old && (newer(old) || taskGives(old) || (!replaceOlder && (await health(old))?.iphones) || (await busy(old)))) return old
   // Another version (`manina update`): an iPhone that mirrors goes on mirroring when the receiver did not change.
   return replace(old, true)
 }
@@ -161,7 +193,7 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
   }
   // A task's server can take longer: the task starts a shell that starts it.
   let info: ServerInfo | undefined
-  for (let i = 0; i < (task ? 600 : 100); i++) {
+  for (let i = 0; i < (task ? 600 : START_MS / 100); i++) {
     await Bun.sleep(100)
     if ((info = await current())) {
       if (task) rmSync(taskNote(), { force: true })
@@ -174,10 +206,17 @@ async function replace(old: ServerInfo | undefined, keep = false): Promise<Serve
       return started
     }
   }
-  const last = task ? "" : lastLines(log, before, 5)
-  const message = task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log` : `the manina server did not start in 10 seconds: see ${log}${last ? `, which ends:\n${last}` : ""}`
+  const last = lastLines(log, before, 5)
+  const ends = last ? `, which ends:\n${last}` : ""
+  const message = task ? `the scheduled task ${task.name} was started, but the Manina server it starts did not answer within a minute: see that task's log, and ${log}${ends}` : `the manina server did not start in ${START_MS / 1000} seconds: see ${log}${ends}`
   throw coded(new Error(message), "server_not_started", "server.start")
 }
+
+/**
+ * How long a server this command starts may take to answer, in ms. Longer on Windows, where the first start of a
+ * new version's programs waits for the antivirus to look at them.
+ */
+const START_MS = process.platform === "win32" ? 20_000 : 10_000
 
 /** The last `count` lines that are not empty written to a file past `from`, or "": what a person reads first. */
 function lastLines(file: string, from: number, count: number): string {

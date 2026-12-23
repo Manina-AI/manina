@@ -20,7 +20,7 @@ import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
 import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
-import { compiled, readServerInfo } from "@manina/server"
+import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -155,6 +155,8 @@ export interface UpdateDeps {
   now: () => number
   /** The versions something on this computer runs from now (a server, an agent's `manina mcp`): kept by an update. */
   running: () => Promise<string[]>
+  /** The server on this computer: none, one with no task (restarted as the new version), or one with a task going on. */
+  server?: () => Promise<"idle" | "busy" | undefined>
 }
 
 export const realDeps = (): UpdateDeps => ({
@@ -174,6 +176,7 @@ export const realDeps = (): UpdateDeps => ({
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
   running: async () => [...(await versionsRunning()), readServerInfo()?.version ?? ""],
+  server: async () => ((await idleServer()) ? "idle" : (await running()) ? "busy" : undefined),
 })
 
 /** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
@@ -416,7 +419,15 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
       notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
     }
-  out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  // The server is the new version's from now, but not in the middle of a task: commands of agents and scripts no
+  // longer replace an older one (each replacement restarts Bluetooth), so the update does.
+  const server = await deps.server?.().catch(() => undefined)
+  let restarted: boolean | undefined
+  if (server === "idle") {
+    restarted = (await deps.capture([program, "serve", "--restart", "--json"])).code === 0
+    notes.push(restarted ? `The server was started again as ${target}: an iPhone links again over Bluetooth, and goes on mirroring.` : `The server is still ${current}: \`manina serve --restart\` starts ${target}.`)
+  } else if (server === "busy") notes.push(`The server goes on as ${current} while its task runs: \`manina serve --restart\` after it starts ${target}.`)
+  out.print({ current, newest: target, updated: true, removed, skills, ...(server ? { server: restarted ? "restarted" : server === "busy" ? "busy" : "kept" } : {}) }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
 
