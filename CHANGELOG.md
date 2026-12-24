@@ -7,6 +7,11 @@
   itself after an hour unused, and the step said when the iPhone holds the Bluetooth link but does not use it
   (turn Bluetooth off and on on the iPhone), which until now was "reaching the iPhone" with no end. The QR code during
   pairing stays Mac only: Windows Firewall lets in only the AirPlay receiver, so the iPhone could not open the page.
+- Windows: the iPhone keeps its keyboard and pointer when the Bluetooth helper ends by itself (it crashed, or was
+  ended from Task Manager). Started again within a second, the new helper found the iPhone still on the old link,
+  never using it, until Bluetooth was turned off and on in the iPhone's Settings. It now waits 15 s, so the link
+  drops first and the iPhone connects again by itself: on our test PC and iPhone 15, 2 such ends of 2 left it so
+  before, and 3 of 3 came back by themselves after (17 to 26 s).
 - iPhone: measuring the pointer no longer fails with "the pointer showed at 1 of 12 places" when the picture comes
   late. Two looks that both missed the pointer were taken as the pointer having stopped there; now it is looked at
   again (up to four more looks). On our test PC 2 measurements in 6 failed that way, and 5 in 5 measured after the

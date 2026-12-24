@@ -166,6 +166,11 @@ export const LINK_BACK_MS = 8_000
 const LEFT_MS = 45_000
 /** A helper that ran this long before it ended was working: the next restart waits 1 s again (ms). */
 const HELPER_SETTLED_MS = 60_000
+/**
+ * On Windows, how long no helper runs after one ended by itself (ms). Started again within a second, the iPhone kept
+ * the link it had and never used the new helper's keyboard (on our test PC and iPhone 15).
+ */
+const WIN_HELPER_DOWN_MS = 15_000
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper says `ready` as true or false: one built before there could be several phones. */
@@ -457,7 +462,7 @@ export class Radio {
           this.status.radio = error instanceof Error ? error.message : String(error)
           again()
         }
-      }, Math.min(30_000, 1000 * 2 ** this.ended++))
+      }, Math.max(process.platform === "win32" ? WIN_HELPER_DOWN_MS : 0, Math.min(30_000, 1000 * 2 ** this.ended++)))
     again()
   }
 
