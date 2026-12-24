@@ -30,7 +30,7 @@ const X: Travel = [-50, 481, 1034] // the iPhone X's, measured by hand
  * at each look (`still`, `moving` for a video, `settling` for a final animation frame, `sheet` to hide the pointer).
  * Its keyboard was checked.
  */
-function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden }: { hidden?: (at: [number, number]) => boolean } = {}) {
+function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden, lag = 0 }: { hidden?: (at: [number, number]) => boolean; lag?: number } = {}) {
   const [w, h] = [240, 520]
   const sent: string[] = []
   const notifications: string[][] = []
@@ -41,14 +41,18 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
     Math.min(1000, Math.max(0, ((units[0] - real[0]) * 1000) / real[1])),
     Math.min(1000, Math.max(0, (units[1] * 1000) / real[2])),
   ]
+  // `lag`: the picture shows where the pointer was that long ago (ms), as a late mirrored picture does.
+  const past: { time: number; at: [number, number] }[] = []
+  const shown = (): [number, number] => (lag ? (past.findLast((p) => p.time <= Date.now() - lag)?.at ?? [0, 0]) : at())
   const picture = (): Gray => {
+    const pointer = shown()
     const data = new Uint8Array(w * h)
     // A still screen with some rows of icons on it, or one that changes from look to look.
     const moving = state.screen === "moving" || (state.screen === "settling" && looks === 0)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = moving ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
     looks++
-    if (state.screen !== "sheet" && !hidden?.(at())) {
-      const [cx, cy] = [(at()[0] * w) / 1000, (at()[1] * h) / 1000]
+    if (state.screen !== "sheet" && !hidden?.(pointer)) {
+      const [cx, cy] = [(pointer[0] * w) / 1000, (pointer[1] * h) / 1000]
       const r = (w * 0.045) / 2
       for (let y = Math.floor(cy - r); y <= cy + r; y++) {
         for (let x = Math.floor(cx - r); x <= cx + r; x++) {
@@ -62,6 +66,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
   Object.assign(fake, {
     saved: { ...raw(), name: "main" },
     pictureLag: 100,
+    hostLag: 100,
     receiver: "Manina",
     mirroring: true,
     session: 1,
@@ -86,9 +91,11 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
         // At an edge the pointer stops: units sent past it are lost, as on the phone.
         const [x, y] = at()
         units = [real[0] + (x * real[1]) / 1000, (y * real[2]) / 1000]
+        past.push({ time: Date.now(), at: at() })
       },
     },
-    frame: async () => new Uint8Array(),
+    // A new picture whenever what it shows changed.
+    frame: async () => new Uint8Array(new Float64Array([...shown(), state.screen === "moving" ? looks : 0]).buffer),
     gray: async () => picture(),
     // The Home Screen: still, unless the test says what it shows.
     home: async () => {
@@ -350,7 +357,7 @@ test("for the usage stats, a task that starts unmeasured says so, and a measurem
     await kept.fake.calibrate().catch(() => {})
     expect(sent).toEqual([
       ["uncalibrated", { when: "run", calibration: "default" }],
-      ["calibration_failed", { when: "run", reason: "pointer_unseen", tries: 2, had_travel: false }],
+      ["calibration_failed", expect.objectContaining({ when: "run", reason: "pointer_unseen", tries: 2, had_travel: false, seen: 0, settings: false })],
     ])
     // At a tap, by itself: the same, said to be a tap's.
     sent.length = 0
@@ -358,7 +365,7 @@ test("for the usage stats, a task that starts unmeasured says so, and a measurem
     const tapped = phone(X, "moving")
     expect(await tapped.fake.verify()).toBe(true)
     await aim(tapped.fake).catch(() => {})
-    expect(sent).toContainEqual(["calibration_failed", { when: "tap", reason: "screen_moving", tries: 1, had_travel: false }])
+    expect(sent).toContainEqual(["calibration_failed", expect.objectContaining({ when: "tap", reason: "screen_moving", tries: 1, had_travel: false })])
   } finally {
     setStatsSink(undefined)
   }
@@ -374,6 +381,16 @@ test("a tap with the default travel still (measuring failed) clicks nothing wher
     expect(codeOf(error)?.code).toBe("pointer_unseen")
     expect((error as Error).message).toContain("manina iphone pointer main measure")
     expect(sent).not.toContain("click")
+  }
+}, 30_000)
+
+test("a picture that comes much later than the computer's usual lag is waited for, and the travel is measured", async () => {
+  for (const lag of [600, 1200]) {
+    writeFileSync(file(), JSON.stringify(MAIN))
+    const { fake } = phone(X, "still", { lag })
+    Object.assign(fake, { settleMs: 300 })
+    const measured = await fake.remeasure()
+    expect(close(measured.travel, X, 3)).toBe(true)
   }
 }, 30_000)
 

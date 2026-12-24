@@ -398,9 +398,22 @@ runs on two phones go at once and two on one phone do not.
   than 2% of the picture), looks off the line by more than 5 units, a travel no iPhone has (`plausible`), or an aim
   still off. Before a task's first step (`calibrate`), a phone whose travel is still the default measures it on the
   screen as it is, then once more from a still screen (the Home Screen; on a PC, Settings), before every task; not
-  measured, the run ends in needs before its first step, with no model asked, and says how to measure it or set it
-  by hand (`calibration_failed`; the usage stats count `uncalibrated` and `calibration_failed`, with why). `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
-  (`CALIBRATE_TRIES`). A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s) and, failed, is not tried
+  measured, the run ends in needs before its first step, with no model asked, and says what to look at and the command
+  to measure it again (`calibration_failed`; the usage stats count `uncalibrated` and `calibration_failed`, with why;
+  the server log says at how many places the pointer showed, how late the picture came, and whether Settings
+  opened). The run says first that it is measuring. `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
+  (`CALIBRATE_TRIES`).
+- **A picture that comes late.** A measurement waits for the picture to show the pointer going home before it
+  pictures home, and that says how late the picture comes after the pointer moved; so does the pointer check
+  (`checkNow`), whose first look waits for the picture to change. Clearly later than the host's own lag (250 ms on a
+  PC; by two pictures' time and more), the longest seen in the mirroring session is the lag from then on
+  (`pictureLag`): the looks after each move, the check's looks and every wait for the picture wait that much longer,
+  and a picture that still shows the pointer where the move before left it is not taken for this one. A round that
+  saw the pointer nowhere is made once more with every wait twice as long. On our test PC and iPhone 15, with the
+  picture made to come 600 ms later, 4 measurements of 4 took 42 to 54 s before (most only approximate) and 18 to
+  39 s after; 1200 ms later, 0 of 4 before (the pointer check failed too, after a restart) and 4 of 4 after (22 to
+  66 s); unmade, 12.6 to 13.0 s before and 12.1 to 12.7 s after.
+  A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, and twice as long once a round was made again) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
   once measuring failed, with the default travel still, a `tap` clicks only where a look shows the pointer on the

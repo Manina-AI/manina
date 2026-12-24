@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- iPhone on Windows: measuring the pointer waits for a picture that comes late. A measurement now sees how late the
+  mirrored picture comes after the pointer moves, and when it is clearly later than the 250 ms it assumed, its looks
+  (and every wait for the picture after) wait that long; a round that saw the pointer nowhere is made once more with
+  every wait doubled. The pointer check before it waits for the picture too. On our test PC and iPhone 15 with the
+  picture made to come 1200 ms later, 0 of 4 measurements worked before and 4 of 4 after (22 to 66 s); 600 ms
+  later, 42 to 54 s before (most only approximate) and 18 to 39 s after; unmade, no slower (12.1 to 12.7 s).
+- iPhone: a measurement that fails says what to look at (`manina iphone shot` shows whether the picture is this
+  phone's screen now) and that AssistiveTouch is on when the pointer showed at the check, says on a PC that it
+  measures in Settings, and no longer offers numbers to set by hand. `manina iphone pointer NAME measure` and a run
+  that measures first say that they are measuring. The server log of a failed measurement says at how many places
+  the pointer showed, how late the picture came, and whether Settings opened.
 - Windows: a scheduled task that starts the server with the installed `manina.cmd serve` is found as the server's
   task. `manina serve --restart` over ssh said no server was running (on our test PC), and a command at a terminal
   would have started a second server next to the task's.

@@ -1417,6 +1417,8 @@ class Loop {
    */
   private async calibrated(): Promise<boolean> {
     if (!this.device.calibrate || this.stopped) return true
+    const due = this.device.calibration?.()
+    if (due === "default" || due === "failed") this.note("measuring the pointer on this iPhone first: 10 to 60 s, longer when its picture comes late")
     try {
       await this.device.calibrate(this.o.signal)
     } catch (error) {

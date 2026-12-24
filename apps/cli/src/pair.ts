@@ -319,7 +319,7 @@ interface Settled {
  * without the person. A server from before this, or a failure, leaves both to the first command, as before.
  */
 async function settle(api: Connection, status: IPhoneStatus, out: Output): Promise<{ data: Settled; line?: string }> {
-  if (status.pointer?.from === "default") out.say(`Measuring the pointer on iphone:${status.name}: leave the iPhone as it is (10 to 60 s)…`)
+  if (status.pointer?.from === "default") out.say(`Measuring the pointer on iphone:${status.name}: leave the iPhone as it is (10 to 60 s, longer when its picture comes late)…`)
   let settled: Settled
   try {
     settled = await api.post<IPhoneStatus & Settled>("/iphone/pointer", { phone: `iphone:${status.name}`, travel: "settle" })

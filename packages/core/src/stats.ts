@@ -413,9 +413,11 @@ export const EVENTS = {
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
-   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default.
+   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default. Of the
+   * last try: at how many of the places it looked at the pointer showed (`seen` of `looked`); how late the picture
+   * came after the pointer moved (`lag_ms`, 0 when that was not seen); whether Settings opened to measure in (a PC).
    */
-  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean },
+  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean, seen: number, looked: number, lag_ms: number, settings: boolean },
   /**
    * iPhone: a task, or a direct command that moves the pointer, starts with no travel of this phone's: still the
    * default, never measured or measuring failed (`calibration`). Once per task or command.

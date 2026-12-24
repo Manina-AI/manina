@@ -133,6 +133,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     else {
       const travel = values[0] === "default" ? null : values[0] === "measure" ? "measure" : values.map(Number)
       if (Array.isArray(travel) && !travel.every(Number.isInteger)) throw new UsageError(USAGE)
+      if (travel === "measure") out.say(`Measuring the pointer on ${phone ?? "the iPhone"}: leave the iPhone as it is (10 to 60 s, longer when its picture comes late)…`)
       status = await api.post<IPhoneStatus & { measured?: PointerMeasured }>("/iphone/pointer", { phone, travel })
     }
     const m = status.measured

@@ -150,7 +150,7 @@ From Windows the PC is listed on the iPhone under its own name (the steps and `m
 and Manina confirms the pairing on the PC by itself.
 
 Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
-stays as it is for 10 to 60 s) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
+stays as it is for 10 to 60 s, longer when its picture comes late) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
 so taps land from the first command and a dropped mirroring can be chosen again without you (below).
 
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring

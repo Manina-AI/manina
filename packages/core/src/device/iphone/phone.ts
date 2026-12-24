@@ -218,6 +218,16 @@ const MEASURE_BUDGET = 30_000
 const MEASURE_BUDGET_PC = 60_000
 /** After a measurement made by itself failed, the next is not tried before this long, in ms (a later command). */
 const MEASURE_AGAIN = 10 * 60_000
+/**
+ * How long a measurement waits at most for the picture to show the pointer going home (ms), while it does not know
+ * how late the picture comes (`pictureChanged`): a picture made to come 1200 ms late on our test PC came within it.
+ * The wait ends when the picture changes; one that does not change (the pointer hidden where it was) goes on.
+ */
+const LAG_WAIT_MS = 3000
+/** How often the picture is looked at meanwhile (ms). */
+const LAG_LOOK_MS = 40
+/** Looks a measurement made by itself may take at most, each waiting the more a late picture makes it (`measureOnce`). */
+const LATE_LOOKS = 40
 /** How long after a measurement at a tap failed on a moving screen it is tried once more, in ms. */
 const MOVING_AGAIN_MS = 2_000
 /** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time (on a PC, Settings). */
@@ -271,10 +281,24 @@ export function pointerTravel(name: string, saved?: readonly number[], measured?
  * For the usage stats: measuring the travel failed, when (CALIBRATION_WHEN), why (the reason `measureOnce` gave, else
  * "error"), after how many tries, and whether the phone had a travel of its own before.
  */
-function calibrationFailed(when: (typeof CALIBRATION_WHEN)[number], error: unknown, tries: number, hadTravel: boolean): void {
-  const reason = (error as { reason?: unknown } | undefined)?.reason
-  stat("calibration_failed", { when, reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error", tries, had_travel: hadTravel })
+function calibrationFailed(when: (typeof CALIBRATION_WHEN)[number], error: unknown, tries: number, hadTravel: boolean, context: { lag: number; settings: boolean }): void {
+  const { reason, seen: places, looked } = (error ?? {}) as Partial<MeasureFailure>
+  stat("calibration_failed", {
+    when,
+    reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error",
+    tries,
+    had_travel: hadTravel,
+    seen: places ?? 0,
+    looked: looked ?? 0,
+    lag_ms: context.lag,
+    settings: context.settings,
+  })
 }
+/**
+ * What a failed measurement says besides its text: why (CALIBRATION_REASONS), and of the places looked at in it, at
+ * how many the pointer showed.
+ */
+type MeasureFailure = { reason: CalibrationReason; seen: number; looked: number }
 /**
  * A drag's first part, made slowly (thousandths of the screen); a drag farther than DRAG_CHECKED is let go where it
  * pressed when nothing came along; pointer units off the place that are corrected; how long it waits for a picture,
@@ -651,8 +675,19 @@ export class IPhone implements Device {
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
   private settleMs?: number
-  /** How much later than the phone the mirrored picture shows a change, at most, in ms (the host's `pictureLag`). */
+  /**
+   * How much later than the phone the mirrored picture shows a change, at most, in ms: the host's (`hostLag`), or
+   * what a measurement saw, when the picture came clearly later than that (`noteLag`).
+   */
   private pictureLag = 100
+  /** The host's own `pictureLag`. */
+  private hostLag = 100
+  /** How late the picture came after the moves a measurement made in this mirroring session (ms): `noteLag`. */
+  private lags: number[] = []
+  /** The mirroring session `lags` are of. */
+  private lagSession = -1
+  /** When the first `move` sent since this was cleared began to go (ms): how late the picture is, is told from it. */
+  private moveStarted?: number
   /** Pictures a second the phone is asked to mirror at, at most (MANINA_AIRPLAY's third number). */
   private fps = 5
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
@@ -673,7 +708,7 @@ export class IPhone implements Device {
     if (!host) throw coded(new Error("an iPhone is driven from a Mac or a Windows PC: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
-    this.pictureLag = host.pictureLag
+    this.pictureLag = this.hostLag = host.pictureLag
     this.pc = Boolean(host.pc)
     this.clipboard = host.clipboard
     readByPc(this.pc)
@@ -1235,6 +1270,7 @@ export class IPhone implements Device {
     this.usedAt = Date.now()
     const next = this.busy.then(() => {
       guard?.()
+      if (command === "move") this.moveStarted ??= Date.now()
       return this.pointer.run(command, command === "type" ? rest : rest.trim(), guard)
     })
     this.busy = next.catch(() => {})
@@ -2067,14 +2103,24 @@ export class IPhone implements Device {
     const places = [[500, 450], [300, 700]] as const
     for (const [i, [x, y]] of (timed ? places : [...places, ...places]).entries()) {
       if (i === places.length) await Bun.sleep(1000)
+      // Each picture is taken once the last move shows on it: 500 ms after, or the lag the picture comes with here
+      // and a picture's time. The first move is waited for on the picture until it changes (`pictureChanged`), which
+      // says how late it comes: one made to come 1200 ms late on our test PC showed no pointer by 500 ms.
+      const wait = () => Math.max(500, (this.pictureLag ?? 0) + this.frameMs())
       await this.input("home")
-      await Bun.sleep(500)
-      const away = await this.gray(await this.frame())
+      await Bun.sleep(wait())
+      const before = await this.frame()
+      const away = await this.gray(before)
+      // From when the move began to be sent: the picture starts to change a lag after the pointer starts to move,
+      // however long the move takes to send, and whatever `point` waited for before it.
+      this.moveStarted = undefined
+      const sent = Date.now()
       await this.point(x, y, { correct: false })
-      await Bun.sleep(500)
+      if (i === 0) await this.pictureChanged(before, this.moveStarted ?? sent, () => {})
+      else await Bun.sleep(wait())
       const there = await this.gray(await this.frame())
       await this.input("home")
-      await Bun.sleep(500)
+      await Bun.sleep(wait())
       const back = await this.gray(await this.frame())
       const { width } = away
       const disc = (width * 0.02) ** 2
@@ -2169,7 +2215,7 @@ export class IPhone implements Device {
     } catch (error) {
       signal?.throwIfAborted()
       if (codeOf(error)?.code === "mirroring_lost") throw error
-      calibrationFailed("tap", error, 1, from !== "default")
+      calibrationFailed("tap", error, 1, from !== "default", { lag: this.measuredLag(), settings: false })
       const left = MEASURE_TRIES - this.measureTries
       this.measureFailed = true
       this.measureAgainAt = Date.now() + MEASURE_AGAIN
@@ -2235,6 +2281,9 @@ export class IPhone implements Device {
     let homed = false
     let opened = false
     const why: string[] = []
+    // The last try's failure, and whether any try saw the pointer at all.
+    let last: Partial<MeasureFailure> | undefined
+    let seenAny = false
     try {
       if (this.pc && !still) still = await this.onHomeScreen()
       for (let attempt = 0; attempt < tries; attempt++) {
@@ -2256,10 +2305,12 @@ export class IPhone implements Device {
           return { ...(await this.measure(budget, signal)), home: homed }
         } catch (error) {
           if (!(error instanceof InputError)) {
-            if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had)
+            if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had, { lag: this.measuredLag(), settings: opened })
             throw error
           }
-          if (attempt === tries - 1) calibrationFailed(when, error, tries, had)
+          last = error as Partial<MeasureFailure>
+          if (attempt === tries - 1) calibrationFailed(when, error, tries, had, { lag: this.measuredLag(), settings: opened })
+          seenAny ||= Boolean(last.seen)
           why.push((error as Error).message.replace(/^the pointer travel was not measured: /, ""))
         }
       }
@@ -2267,17 +2318,33 @@ export class IPhone implements Device {
       this.calibrating = false
       if (opened && !signal?.aborted && this.session === session && this.measurable()) await this.home(signal).catch(() => {})
     }
+    const lag = this.measuredLag()
+    logLine(
+      `pointer travel not measured in ${tries} ${tries === 1 ? "try" : "tries"}: the last saw the pointer at ${last?.seen ?? 0} of ${last?.looked ?? 0} places; ` +
+        `the picture came ${lag ? `about ${lag} ms` : "an unknown time"} after the phone (${this.pictureLag} ms waited for); ${this.pc ? `Settings ${opened ? "opened" : "did not open"}` : homed ? "on the Home Screen" : "on the screen as it was"}`,
+    )
     this.measureFailed = true
     this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
+    const name = this.saved.name
+    // Only a phone whose pointer the check saw move its picture is measured (`measurable`): AssistiveTouch is on, so
+    // not said (the check says it when it fails); the picture is what to look at.
+    const late = this.lateBy() > 0 ? `The picture comes about ${this.pictureLag} ms after the phone here, and the looks waited that long: a weak Wi-Fi or a busy computer makes it late. ` : ""
     throw coded(
       new InputError(
-        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
-          `On the iPhone, close what is over the Home Screen and check that AssistiveTouch is on (Settings > Accessibility > Touch), then run \`${this.measureCommand}\`; ` +
-          `or set it by hand: \`manina iphone pointer ${this.saved.name} X0 WIDTH HEIGHT\``,
+        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${name} is not measured: measuring it` : `the pointer travel of iphone:${name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
+          (seenAny ? "" : "Its pointer did show on the picture when it was checked, so AssistiveTouch is on. ") +
+          late +
+          `Look with \`manina iphone shot FILE --phone iphone:${name}\`: it should be this iPhone's screen as it is now. ` +
+          `Then close what is over ${this.pc ? "the screen (Manina opens Settings to measure in)" : "the Home Screen"} and run \`${this.measureCommand}\` again`,
       ),
       "calibration_failed",
       "iphone.input",
     )
+  }
+
+  /** How late the picture came after the last moves a measurement made, the longest of them (ms): 0 when none was seen. */
+  private measuredLag(): number {
+    return this.lags?.length ? Math.round(Math.max(...this.lags)) : 0
   }
 
   /**
@@ -2343,13 +2410,22 @@ export class IPhone implements Device {
   private async measureOnce(budget = Infinity, signal?: AbortSignal): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
-    const fail = (why: string, reason: CalibrationReason) => Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason })
+    // Every place looked at in this measurement, and where the pointer showed, said with a failure (`MeasureFailure`).
+    let looked = 0
+    let showed = 0
+    // Every wait of the looks this many times as long: 2 once a round saw the pointer nowhere.
+    let slow = 1
+    const fail = (why: string, reason: CalibrationReason) =>
+      Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason, seen: showed, looked })
     const session = this.session
-    const timeout = () => fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
+    // A picture that comes late makes every look wait longer (`lateBy`), and a round made again waits twice as long:
+    // the time the measurement may take grows with them, so it does not stop for want of the time it waited.
+    const limit = () => budget * slow + LATE_LOOKS * this.lateBy()
+    const timeout = () => fail(`it took over ${Math.round(limit() / 1000)} s`, "timeout")
     // A stillness check can exhaust the budget before the first aim. Later rounds can keep a fit already made.
     const guard = (beforeFirstMove = false) => {
       this.checkSession(session, signal, true)
-      if (beforeFirstMove && Date.now() - started >= budget) throw timeout()
+      if (beforeFirstMove && Date.now() - started >= limit()) throw timeout()
     }
     let travel = [...this.travel()] as Travel
     const first = travel
@@ -2381,21 +2457,35 @@ export class IPhone implements Device {
     const slack = this.pc ? 2 : 1
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (`measureBudget`).
-      if (Date.now() - started > budget) {
-        if (best) return approximate(best, `stopped after ${Math.round(budget / 1000)} s`)
+      if (Date.now() - started > limit()) {
+        if (best) return approximate(best, `stopped after ${Math.round(limit() / 1000)} s`)
         throw timeout()
       }
-      let aimed = await this.sweep(guard, places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
-      if (aimed.moving) throw fail(aimed.moving, "screen_moving")
-      // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
-      // more places are looked at, between the icons, and the ones it shows at are measured with.
-      if (round === 0 && places.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
-        const more = AIM_MORE.map((_, i) => AIM.length + i)
-        const extra = await this.sweep(guard, more.map((i) => unitsTo(travel, SPOTS[i]!)))
-        if (extra.moving) throw fail(extra.moving, "screen_moving")
-        places = [...places, ...more]
-        aimed = { samples: [...aimed.samples, ...extra.samples] }
+      const aimAt = async (at: number[]) => {
+        let aimed = await this.sweep(guard, at.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0, slow)
+        if (aimed.moving) throw fail(aimed.moving, "screen_moving")
+        // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
+        // more places are looked at, between the icons, and the ones it shows at are measured with.
+        let more: number[] = []
+        if (round === 0 && at.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
+          more = AIM_MORE.map((_, i) => AIM.length + i)
+          const extra = await this.sweep(guard, more.map((i) => unitsTo(travel, SPOTS[i]!)), false, slow)
+          if (extra.moving) throw fail(extra.moving, "screen_moving")
+          aimed = { samples: [...aimed.samples, ...extra.samples] }
+        }
+        return { aimed, at: [...at, ...more] }
       }
+      let { aimed, at } = await aimAt(places)
+      // Seen nowhere: the picture may come later than the looks waited for (one that came 1200 ms late on our test PC
+      // was not caught by them). Once, every wait twice as long, for the rest of this measurement.
+      if (slow === 1 && !aimed.samples.some(Boolean)) {
+        slow = 2
+        logLine(`measuring: the pointer showed at none of ${at.length} places; looking again, waiting twice as long`)
+        ;({ aimed, at } = await aimAt(places))
+      }
+      places = at
+      looked += places.length
+      showed += aimed.samples.filter(Boolean).length
       aimedAt += places.length
       const off = aimed.samples.map((s, k) => (s ? aimOff(travel, SPOTS[places[k]!]!, s.seen) : Infinity))
       const byPlace: (number | undefined)[] = []
@@ -2468,19 +2558,28 @@ export class IPhone implements Device {
    * The pointer sent from home to each of `stops` (units from home) in one move, and a look after each that finds it
    * anywhere: what was seen at each, or undefined where it was not or was at an edge (where it stops while the units
    * go on). `still`: the screen is first looked at twice with the pointer at home, and must not change between.
-   * `moving` says why nothing seen is to be trusted.
+   * `moving` says why nothing seen is to be trusted. `slow`: every wait that many times as long (a round that saw the
+   * pointer nowhere is made once more so).
+   * The picture comes late, and on some PCs much later than on ours (`pictureLag`): the pointer sent home is waited for
+   * on the picture before home is pictured, which says how late it comes (`noteLag`); the looks after each move wait
+   * that much longer, and a picture that still shows the pointer where the last move left it is no look at this one.
    */
-  private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
-    const settle = this.settleMs ?? 300
+  private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false, slow = 1): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
+    const settle = (this.settleMs ?? 300) * slow
     guard()
+    // Where the pointer is on the picture before it goes home: the picture shows it leaving from there.
+    const away = this.homedAt?.moves === this.moves ? undefined : await this.frame()
+    const sent = Date.now()
     await this.enqueue("home", guard)
-    const look = async () => {
-      await Bun.sleep(settle)
+    const changed = away && (await this.pictureChanged(away, sent, guard))
+    const look = async (wait = settle) => {
+      await Bun.sleep(wait)
       const frame = await this.gray(await this.frame())
       guard(still)
       return frame
     }
-    let base = await look()
+    // Home is pictured as long after the move as before, and once the picture showed it there.
+    let base = await look(Math.max(0, Math.max(sent + settle, changed ?? 0) - Date.now()))
     if (base.width > base.height) return { samples: [], moving: "the screen is turned sideways" }
     if (still) {
       const sameSize = (frame: Gray) => frame.width === base.width && frame.height === base.height
@@ -2494,31 +2593,38 @@ export class IPhone implements Device {
       }
     }
     // The picture comes a little after the pointer moved (at five frames a second, and late): a look is taken when
-    // it shows the pointer where the look before did, four more at most.
-    const settled = async () => {
-      let last = pointerAnywhere(base, await this.gray(await this.frame()))
-      for (let more = 0; more < 4 && !last.moving; more++) {
+    // it shows the pointer where the look before did, four more at most. A disc where the stop before saw it (`last`)
+    // is that stop's picture still, when it comes late: not seen yet.
+    const settled = async (last?: [number, number]) => {
+      const lookAt = async () => {
+        const found = pointerAnywhere(base, await this.gray(await this.frame()))
+        return found.at && last && Math.abs(found.at[0] - last[0]) < 2 && Math.abs(found.at[1] - last[1]) < 2 ? { moving: false } : found
+      }
+      let seen = await lookAt()
+      for (let more = 0; more < 4 && !seen.moving; more++) {
         await Bun.sleep(settle / 2)
-        const now = pointerAnywhere(base, await this.gray(await this.frame()))
+        const now = await lookAt()
         // Not seen twice is no answer: the picture may still be from before the move (on our test PC it came later
         // than two looks, and the pointer was not seen at 11 of 12 places), so it is looked at again.
-        const same = Boolean(now.at && last.at && Math.abs(now.at[0] - last.at[0]) < 2 && Math.abs(now.at[1] - last.at[1]) < 2)
-        last = now
+        const same = Boolean(now.at && seen.at && Math.abs(now.at[0] - seen.at[0]) < 2 && Math.abs(now.at[1] - seen.at[1]) < 2)
+        seen = now
         if (same) break
       }
-      return last
+      return seen
     }
     const samples: (Sample | undefined)[] = []
     let movingStops = 0
+    let last: [number, number] | undefined
     for (const [i, units] of stops.entries()) {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.enqueue("home", guard)
-      await Bun.sleep(this.homeRest())
+      await Bun.sleep(Math.max(100, this.hostLag ?? this.pictureLag) * slow)
       guard(still && i === 0)
       await this.enqueue(`move ${units[0]} ${units[1]} 10`, guard)
-      // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
-      await Bun.sleep((settle * 7) / 6)
-      const found = await settled()
+      // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before;
+      // where it comes later, that much later.
+      await Bun.sleep((settle * 7) / 6 + this.lateBy())
+      const found = await settled(last)
       guard()
       // Hovering a large Home Screen widget (Weather, Calendar) highlights >2% of the screen even when the screen
       // itself is still: skip that single stop instead of aborting the whole sweep, and only report MOVING when
@@ -2528,11 +2634,71 @@ export class IPhone implements Device {
         samples.push(undefined)
         continue
       }
+      if (found.at) last = found.at
       const edge = found.at && (found.at[0] < 15 || found.at[0] > 985 || found.at[1] > 985)
       samples.push(found.at && !edge ? { units, seen: found.at } : undefined)
     }
     if (stops.length > 0 && movingStops === stops.length) return { samples, moving: MOVING }
     return { samples }
+  }
+
+  /** How much later than the host's own lag the picture comes here (ms): 0 unless a measurement saw it so. */
+  private lateBy(): number {
+    return Math.max(0, this.pictureLag - (this.hostLag ?? this.pictureLag))
+  }
+
+  /**
+   * Until the mirrored picture differs from `before` (taken before a move sent at `sent`), for as long as the picture
+   * may come late (LAG_WAIT_MS, more when it was seen later still): how late it came is noted (`noteLag`), and the
+   * picture is waited on until it stops changing (the pointer got there). It stays the same when the pointer was
+   * hidden there; the wait then ends, and nothing is noted. When it stopped changing, or undefined.
+   */
+  private async pictureChanged(before: Uint8Array, sent: number, guard: () => void): Promise<number | undefined> {
+    const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+    let was: Gray | undefined
+    const most = Math.max(LAG_WAIT_MS, 3 * (this.pictureLag ?? 0))
+    let last = before
+    while (Date.now() - sent < most) {
+      await Bun.sleep(LAG_LOOK_MS)
+      guard()
+      const now = await this.frame()
+      if (bytes(now).equals(bytes(last))) continue
+      last = now
+      was ??= await this.gray(before, true)
+      if (changedShare(was, await this.gray(now, true)) > 0) {
+        // Late, then until the pointer got there on the picture: no new picture for a picture's time and a little
+        // more. Not late, the pictures that follow are taken as long after the move as before.
+        if (!this.noteLag(Date.now() - sent)) return Date.now()
+        let since = Date.now()
+        while (Date.now() - since <= this.frameMs() + LAG_LOOK_MS && Date.now() - sent < 2 * most) {
+          await Bun.sleep(LAG_LOOK_MS)
+          guard()
+          const next = await this.frame()
+          if (!bytes(next).equals(bytes(last))) [last, since] = [next, Date.now()]
+        }
+        return Date.now()
+      }
+    }
+  }
+
+  /**
+   * How late the picture came after a move was sent (ms), and whether it comes later than the host's. The longest seen in this mirroring session is the lag from
+   * now on when it is clearly later than the host's own (by two pictures' time and more): the looks wait that much
+   * longer, as every wait for the picture does (`pictureLag`). The longest, as a late picture can change sooner, with
+   * an earlier move still arriving (on our test PC, with the picture made to come 1200 ms later, 640 to 1530 ms
+   * after); the samples of a new session start afresh. Unmade there, it changed about 450 ms after (the host's
+   * 250, and the time the move takes to send); made to come 600 or 1200 ms later, measuring the travel saw the
+   * pointer at few places or none.
+   */
+  private noteLag(ms: number): boolean {
+    if (this.lagSession !== this.session) [this.lags, this.lagSession] = [[], this.session]
+    this.lags.push(ms)
+    const longest = Math.max(...this.lags)
+    const host = this.hostLag ?? this.pictureLag
+    const lag = longest > host + 2 * this.frameMs() ? Math.round(longest) : host
+    if (lag !== this.pictureLag) logLine(`the picture changed ${ms} ms after the pointer was sent: waiting ${lag} ms for it (was ${this.pictureLag})`)
+    this.pictureLag = lag
+    return lag !== host
   }
 
   /**
