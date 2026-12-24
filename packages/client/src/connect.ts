@@ -284,7 +284,7 @@ function summarize(device: DeviceInfo): PhoneSummary {
  */
 export function phoneSummary(list: DeviceList | undefined, chosen = ""): PhoneSummary {
   const devices = list?.devices ?? []
-  const named = chosen ? devices.find((d) => specOf(d) === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
+  const named = chosen ? devices.find((d) => specOf(d) === chosen || d.phone === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
   if (chosen && !named) return { text: chosen, ready: false, any: devices.length > 0 }
   const device = named ?? devices.find(isReady) ?? devices.find((d) => d.platform === "iphone") ?? devices[0]
   if (device) return summarize(device)

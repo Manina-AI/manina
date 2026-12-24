@@ -37,6 +37,8 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   ])
   expect(phoneSummary(listed(restarted))).toEqual({ text: "iPhone: not mirroring", ready: false, any: true })
   expect(phoneSummary(listed(iphone()))).toEqual({ text: "iPhone ready", ready: true, any: true })
+  // The only iPhone is listed as "iphone", and named by `phone`: --phone iphone:main finds it.
+  expect(phoneSummary({ ...listed(iphone()), devices: [{ ...listed(iphone()).devices[0]!, phone: "iphone:main" }] }, "iphone:main").ready).toBe(true)
   expect(phoneSummary({ devices: [], problems: [], mac: { app: "Terminal" } }).text).toBe("no phone: /connect")
 
   // Turned away for its pointer: /connect lets it in again.

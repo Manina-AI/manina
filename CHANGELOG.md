@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `manina wait --ready --phone iphone:NAME` against an older server (one still running from before an update) finds
+  that iPhone. It waited the whole timeout and said the phone was not ready, though it mirrored and listened: on our
+  test Mac, after `manina update` from 0.2.45, whose update leaves the 0.2.45 server running.
+
 ## 0.2.46 · 2026-12-24
 
 - Windows: four of this release's changes are Mac first, and come to Windows once they have been run there on a
