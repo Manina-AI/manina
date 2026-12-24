@@ -73,11 +73,8 @@ interface Saved {
   awake?: number
 }
 
-/**
- * Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says
- * otherwise. Off on Windows until it is run there on a phone: the Windows pointer path is not the Mac's.
- */
-export const AWAKE_MINUTES = process.platform === "win32" ? 0 : 10
+/** Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says otherwise. */
+export const AWAKE_MINUTES = 10
 /** How often the pointer is nudged then, in ms: under iOS's shortest Auto-Lock (30 s). */
 const AWAKE_EVERY_MS = 20_000
 
@@ -2503,7 +2500,9 @@ export class IPhone implements Device {
       for (let more = 0; more < 4 && !last.moving; more++) {
         await Bun.sleep(settle / 2)
         const now = pointerAnywhere(base, await this.gray(await this.frame()))
-        const same = now.at && last.at ? Math.abs(now.at[0] - last.at[0]) < 2 && Math.abs(now.at[1] - last.at[1]) < 2 : !now.at && !last.at
+        // Not seen twice is no answer: the picture may still be from before the move (on our test PC it came later
+        // than two looks, and the pointer was not seen at 11 of 12 places), so it is looked at again.
+        const same = Boolean(now.at && last.at && Math.abs(now.at[0] - last.at[0]) < 2 && Math.abs(now.at[1] - last.at[1]) < 2)
         last = now
         if (same) break
       }

@@ -75,7 +75,7 @@ themselves are in [cli.md](cli.md).
   Manina's API names with its answers (`X-Manina-CLI-Latest`) is taken as well, with nothing more sent; `manina doctor`
   and `manina update` ask it too, and
   `manina update` downloads from GitHub (the server runs it by itself after an hour unused, for an install made by
-  the installer, unless `manina update --auto off`; on Windows only with `MANINA_AUTO_UPDATE=1`). The request carries nothing about you: no
+  the installer, unless `manina update --auto off`). The request carries nothing about you: no
   account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to

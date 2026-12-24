@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Windows: three of 0.2.46's Mac-first changes come to Windows, after a run on our test PC and iPhone 15: keeping
+  the iPhone from locking for 10 minutes after its last use (`manina iphone awake` changes it), the update by
+  itself after an hour unused, and the step said when the iPhone holds the Bluetooth link but does not use it
+  (turn Bluetooth off and on on the iPhone), which until now was "reaching the iPhone" with no end. The QR code during
+  pairing stays Mac only: Windows Firewall lets in only the AirPlay receiver, so the iPhone could not open the page.
+- iPhone: measuring the pointer no longer fails with "the pointer showed at 1 of 12 places" when the picture comes
+  late. Two looks that both missed the pointer were taken as the pointer having stopped there; now it is looked at
+  again (up to four more looks). On our test PC 2 measurements in 6 failed that way, and 5 in 5 measured after the
+  change.
 - Android: a phone that was ready a moment ago and is gone from adb's list is waited for up to 8 s, as an iPhone's
   dropped link is, instead of the command failing at once with "no Android phone". Not back by then, it is said to
   be lost, with what brings it back: on our Mi Note, `adb reconnect` left it out of adb's list while it stayed
