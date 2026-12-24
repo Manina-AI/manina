@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.48 · 2026-12-25
 
 - Windows: three of 0.2.46's Mac-first changes come to Windows, after a run on our test PC and iPhone 15: keeping
   the iPhone from locking for 10 minutes after its last use (`manina iphone awake` changes it), the update by
