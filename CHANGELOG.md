@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.49 · 2026-12-25
 
 - iPhone on Windows: measuring the pointer waits for a picture that comes late. A measurement now sees how late the
   mirrored picture comes after the pointer moves, and when it is clearly later than the 250 ms it assumed, its looks

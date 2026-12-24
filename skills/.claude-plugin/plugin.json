@@ -1,7 +1,7 @@
 {
   "name": "manina",
   "displayName": "Manina (phone use)",
-  "version": "0.2.48",
+  "version": "0.2.49",
   "description": "Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. Requires the Manina CLI and a connected phone.",
   "author": {
     "name": "Manina AI",

@@ -4,7 +4,7 @@
     "manina": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "manina@0.2.48", "mcp"],
+      "args": ["-y", "manina@0.2.49", "mcp"],
       "env": { "MANINA_TELEMETRY": "0", "MANINA_NO_UPDATE_CHECK": "1" }
     }
   }
