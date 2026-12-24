@@ -645,10 +645,12 @@ const AUTO_AGAIN_MS = 6 * 3_600_000
  * update`, which then starts the server again as the new version); not while an agent's `manina mcp` is open (nor,
  * the server sees to it, while an iPhone mirrors on it), and not with `manina update --auto off` or MANINA_AUTO_UPDATE=0. The release it updates to, when it started one.
  */
-export async function autoUpdate(idleMs: number, o: Parameters<typeof newerRelease>[0] & { sessions?: () => Promise<number>; start?: (argv: string[]) => void; auto?: boolean } = {}): Promise<string | undefined> {
+export async function autoUpdate(idleMs: number, o: Parameters<typeof newerRelease>[0] & { sessions?: () => Promise<number>; start?: (argv: string[]) => void; auto?: boolean; platform?: string } = {}): Promise<string | undefined> {
   const env = o.env ?? process.env
   const off = env.MANINA_AUTO_UPDATE
   if (idleMs < AUTO_IDLE_MS || (off !== undefined && /^(0|off|false|no)$/i.test(off)) || (o.auto ?? readConfig().autoUpdate) === false) return undefined
+  // Mac first: on Windows (where the server is a scheduled task) only when asked for, until it is run there on a phone.
+  if ((o.platform ?? process.platform) === "win32" && off !== "1") return undefined
   const program = o.program ?? process.execPath
   if (howInstalled(env, o.compiled ?? compiled, program).kind !== "managed") return undefined
   const newer = newerRelease(o)

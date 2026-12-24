@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Windows: four of this release's changes are Mac first, and come to Windows once they have been run there on a
+  phone: keeping the iPhone from locking (`manina iphone awake` sets it), the update by itself after an hour unused
+  (`MANINA_AUTO_UPDATE=1` turns it on), the QR code during pairing, and the step said when the iPhone holds the
+  Bluetooth link but does not use it (`MANINA_WIN_UNUSED=1`). On Windows each works as in 0.2.45 until then.
 - iPhone: `manina serve --restart` brings the picture back by itself after any length of mirroring. The receiver
   kept for the new server the video since mirroring started (an iPhone sends a picture to start from only then) in
   at most 24 MB of memory, which on our test 13 Pro was gone after about eight minutes of runs: every restart after

@@ -73,8 +73,11 @@ interface Saved {
   awake?: number
 }
 
-/** Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says otherwise. */
-export const AWAKE_MINUTES = 10
+/**
+ * Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says
+ * otherwise. Off on Windows until it is run there on a phone: the Windows pointer path is not the Mac's.
+ */
+export const AWAKE_MINUTES = process.platform === "win32" ? 0 : 10
 /** How often the pointer is nudged then, in ms: under iOS's shortest Auto-Lock (30 s). */
 const AWAKE_EVERY_MS = 20_000
 

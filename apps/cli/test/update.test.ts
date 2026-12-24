@@ -234,8 +234,8 @@ test("an install made by the installer updates itself after an hour unused, not 
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   const started: string[][] = []
   let sessions = 0
-  const tick = (idle: number, o: { env?: Record<string, string>; auto?: boolean; program?: string; now?: number } = {}) =>
-    autoUpdate(idle, { env: o.env ?? { MANINA_MANAGED_INSTALL_ROOT: root }, compiled: true, program: o.program ?? exe, file, now: o.now ?? 2000, ask: () => {}, auto: o.auto ?? true, sessions: async () => sessions, start: (argv) => void started.push(argv) })
+  const tick = (idle: number, o: { env?: Record<string, string>; auto?: boolean; program?: string; now?: number; platform?: string } = {}) =>
+    autoUpdate(idle, { env: o.env ?? { MANINA_MANAGED_INSTALL_ROOT: root }, compiled: true, program: o.program ?? exe, file, now: o.now ?? 2000, ask: () => {}, auto: o.auto ?? true, platform: o.platform ?? "darwin", sessions: async () => sessions, start: (argv) => void started.push(argv) })
   expect(await tick(AUTO_IDLE_MS - 1)).toBeUndefined()
   sessions = 1
   expect(await tick(AUTO_IDLE_MS)).toBeUndefined()
@@ -243,6 +243,8 @@ test("an install made by the installer updates itself after an hour unused, not 
   expect(await tick(AUTO_IDLE_MS, { auto: false })).toBeUndefined()
   expect(await tick(AUTO_IDLE_MS, { env: { MANINA_MANAGED_INSTALL_ROOT: root, MANINA_AUTO_UPDATE: "0" } })).toBeUndefined()
   expect(await tick(AUTO_IDLE_MS, { program: "/somewhere/manina" })).toBeUndefined()
+  // Mac first: on Windows only with MANINA_AUTO_UPDATE=1.
+  expect(await tick(AUTO_IDLE_MS, { platform: "win32" })).toBeUndefined()
   expect(started).toEqual([])
   expect(await tick(AUTO_IDLE_MS)).toBe(NEWER)
   expect(started).toEqual([[exe, "update", "--json"]])

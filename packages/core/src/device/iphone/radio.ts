@@ -420,7 +420,8 @@ export class Radio {
           this.stages.set(m.id, stage)
           this.bond = stage
         }
-        else if (m.event === "unused" && typeof m.id === "string") this.stages.set(m.id, UNUSED_LINK)
+        // Mac first: on Windows only with MANINA_WIN_UNUSED=1, until it is run there on a phone.
+        else if (m.event === "unused" && typeof m.id === "string" && (process.platform !== "win32" || process.env.MANINA_WIN_UNUSED === "1")) this.stages.set(m.id, UNUSED_LINK)
         else if (m.event === "paired") {
           this.contactAt = Date.now()
           this.bond = undefined

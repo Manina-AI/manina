@@ -387,7 +387,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   // waits. Not with a server on another computer: the iPhone is to reach that one, not this one.
   let served: ReturnType<typeof Bun.serve> | undefined
   // The address the receiver is announced on, so that the page loading means the iPhone reaches what it mirrors to.
-  const host = remoteEndpoint() ? undefined : (iphoneHost()?.lanAddress() ?? (await lanHost().catch(() => undefined)))
+  // Mac first: not on Windows until it is run there on a phone.
+  const host = remoteEndpoint() || process.platform !== "darwin" ? undefined : (iphoneHost()?.lanAddress() ?? (await lanHost().catch(() => undefined)))
   if (host) {
     const made = new PairPage(pageState(status, mac, bluetoothName(mac)), () => note(REACHED))
     try {
