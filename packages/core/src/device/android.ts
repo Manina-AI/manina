@@ -110,6 +110,14 @@ export const adb: Adb = async (args, signal) => {
     await Bun.sleep(1000)
     ;({ out, err, code } = await once())
   }
+  // A phone seen a moment ago that adb does not find now (replugged, or adb listing it again) is waited for, and asked
+  // again once: a command adb could not give it never reached it.
+  const serial = args[0] === "-s" && args[2] !== "wait-for-device" ? args[1] : undefined
+  const gone = adbSaid(err)
+  const waited = code !== 0 && serial && (gone === "no_phone" || gone === "offline") && !signal?.aborted && seenLately(serial)
+  if (waited && (await cameBack(serial, adb, signal))) ({ out, err, code } = await once())
+  if (code === 0 && serial) seenReady.set(serial, Date.now())
+  if (code !== 0 && waited && adbSaid(err) === gone) throw coded(new Error(lostPhone(serial)), gone, "android.adb", { adb: adbCommand(args) })
   if (code !== 0) {
     // Another adb in the way, said by this command or seen lately: what to do about it, then what adb said.
     const said = adbSaid(err) ?? (otherAdbLately() ? "adb_version_mismatch" : undefined)
@@ -135,6 +143,36 @@ export const connectStream: Connect = async (serial) => {
   return Scrcpy.start(serial, decoder)
 }
 
+/** When adb last had each phone ready, by serial. */
+const seenReady = new Map<string, number>()
+
+/** A phone adb had ready this recently, and no longer has, is waited for (`cameBack`) before a command fails. */
+const SEEN_LATELY_MS = 60_000
+
+/** How long a phone that just went is waited for: 8 s, as an iPhone's dropped link is (LINK_BACK_MS). */
+const BACK_MS = 8_000
+
+const seenLately = (serial: string) => Date.now() - (seenReady.get(serial) ?? -Infinity) < SEEN_LATELY_MS
+
+/**
+ * Whether the phone `serial`, ready a moment ago, is ready again within BACK_MS: a cable plugged out and in again,
+ * or adb listing its phones again, leaves it out of `adb devices` for a few seconds, and a command at that moment
+ * failed with "no Android phone".
+ */
+async function cameBack(serial: string, run: Adb, signal?: AbortSignal): Promise<boolean> {
+  if (!seenLately(serial)) return false
+  const limit = AbortSignal.timeout(BACK_MS)
+  return run(["-s", serial, "wait-for-device"], signal ? AbortSignal.any([signal, limit]) : limit).then(() => true, () => false)
+}
+
+/**
+ * What is said of a phone adb had ready a moment ago and has not found again in BACK_MS. On our Mi Note, `adb
+ * reconnect` left it out of adb's list for good while it stayed on USB: only the phone plugged in again (or adb
+ * started again) brings it back.
+ */
+const lostPhone = (serial: string) =>
+  `Android phone ${serial} was ready a moment ago and adb has not found it again in ${BACK_MS / 1000} s: ${overWifi(serial) ? WIFI_AGAIN : "unplug it and plug it in again (adb can lose a phone that stays plugged in)"}`
+
 /** Android phones adb sees, ready or not. */
 export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Promise<DeviceInfo[]> {
   const listed = await run(["devices", "-l"], signal).catch((error: unknown) => {
@@ -147,6 +185,7 @@ export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Prom
     if (!m) continue
     const model = /model:(\S+)/.exec(m[3]!)?.[1]?.replaceAll("_", " ")
     list.push({ id: m[1]!, platform: "android", name: model, state: m[2] })
+    if (m[2] === "device") seenReady.set(m[1]!, Date.now())
   }
   return list
 }
@@ -156,10 +195,20 @@ const held = new Map<string, Android>()
 
 /** The Android phone with this serial, or the only one plugged in. `connect` is for tests. */
 export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
-  const phones = await androidDevices(run, signal)
   // The phone named, or with none named every phone: when none of them is ready, what the first not ready lacks.
-  const meant = phones.filter((p) => !serial || p.id === serial)
-  const ready = meant.filter((p) => p.state === "device")
+  const look = async () => (await androidDevices(run, signal)).filter((p) => !serial || p.id === serial)
+  let meant = await look()
+  let ready = meant.filter((p) => p.state === "device")
+  // None ready, and the one meant (or the only one ready lately) was ready a moment ago: it is waited for.
+  const lately = (serial ? [serial] : [...seenReady.keys()]).filter(seenLately)
+  const waited = !ready.length && lately.length === 1
+  if (waited && (await cameBack(lately[0]!, run, signal))) {
+    meant = await look()
+    ready = meant.filter((p) => p.state === "device")
+  }
+  if (!ready.length && waited && !meant.some((p) => p.state === "unauthorized" || p.state === "no permissions")) {
+    throw coded(new Error(lostPhone(lately[0]!)), meant.length ? "offline" : "no_phone", "android.adb", { adb: "devices" })
+  }
   if (!ready.length) {
     const state = (s: string) => meant.some((p) => p.state === s)
     if (state("unauthorized")) {

@@ -351,3 +351,21 @@ test("a phone asleep is woken, its PIN lock screen is locked, a swipe one is swi
   const occluded = fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": keyguard(true, true) })
   expect(await (await openAndroid("", occluded.run)).locked!()).toBe(false)
 })
+
+test("a phone adb had ready a moment ago, and lists again a few seconds later, is waited for instead of being missing", async () => {
+  const calls: string[] = []
+  let listed = 0
+  const run: Adb = async (args) => {
+    calls.push(args.join(" "))
+    if (args[0] === "devices") return Buffer.from(listed++ === 1 ? "List of devices attached\n" : "List of devices attached\nback1   device usb:1 model:Mi_14\n")
+    return Buffer.from("")
+  }
+  await openAndroid("back1", run)
+  // Replugged: the next list has no phone, adb's wait sees it come back, and it is opened.
+  expect((await openAndroid("back1", run)).id).toBe("android-back1")
+  expect(calls).toContain("-s back1 wait-for-device")
+  // Not back: said to be lost, with what brings it back, not that there is no phone.
+  listed = 1
+  const lost = await openAndroid("back1", async (args) => (args[0] === "devices" ? Buffer.from("List of devices attached\n") : Promise.reject(new Error("timed out")))).catch((e: Error) => e.message)
+  expect(lost).toContain("unplug it and plug it in again")
+})

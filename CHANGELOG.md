@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Android: a phone that was ready a moment ago and is gone from adb's list is waited for up to 8 s, as an iPhone's
+  dropped link is, instead of the command failing at once with "no Android phone". Not back by then, it is said to
+  be lost, with what brings it back: on our Mi Note, `adb reconnect` left it out of adb's list while it stayed
+  plugged in, and "no Android phone" told the person to turn on USB debugging, which was on.
+
 ## 0.2.47 · 2026-12-24
 
 - `manina wait --ready --phone iphone:NAME` against an older server (one still running from before an update) finds
