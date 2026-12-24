@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Windows: a scheduled task that starts the server with the installed `manina.cmd serve` is found as the server's
+  task. `manina serve --restart` over ssh said no server was running (on our test PC), and a command at a terminal
+  would have started a second server next to the task's.
+
 ## 0.2.48 · 2026-12-25
 
 - Windows: three of 0.2.46's Mac-first changes come to Windows, after a run on our test PC and iPhone 15: keeping
