@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.47 · 2026-12-24
 
 - `manina wait --ready --phone iphone:NAME` against an older server (one still running from before an update) finds
   that iPhone. It waited the whole timeout and said the phone was not ready, though it mirrored and listened: on our
-  test Mac, after `manina update` from 0.2.45, whose update leaves the 0.2.45 server running.
+  test Mac, after `manina update` from 0.2.45, whose update leaves the 0.2.45 server running (#692).
+- Updating from 0.2.45: its `manina update` leaves the 0.2.45 server running. Run `manina serve --restart` once
+  after it, then on the iPhone choose “Manina” again under Control Centre → Screen Mirroring (this release's AirPlay
+  receiver is new). From 0.2.46 on, `manina update` restarts an idle server itself.
 
 ## 0.2.46 · 2026-12-24
 
