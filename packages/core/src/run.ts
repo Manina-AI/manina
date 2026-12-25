@@ -43,7 +43,6 @@ const PERMISSION_DENY_BTN = /^(?:Don['’]?t Allow|不允许)$/i
 const PERMISSION_ALLOW_BTN = /^(?:Allow(?:\s+(?:Full Access|Limited Access|While Using App|Once|Tracking))?|允许(?:完全访问|一次)?|使用\s*App\s*时允许)$/i
 const PERMISSION_EN_PROMPT = /would like (?:to (?:access|use) (?:your |the )?|(?:full )?access to your )(?:photos|photo library|camera|microphone|contacts|location|local network|bluetooth)\b/i
 const PERMISSION_ZH_PROMPT = /想(?:要)?访问您的?(?:照片|相册|相机|麦克风|通讯录|位置|本地网络|蓝牙)/
-const GOAL_PERMISSION = /\b(?:allow|grant|deny|decline|reject|don['’]?t allow)\b[^.\n]{0,30}\b(?:permission|access|photos?|photo library|camera|microphone|contacts?|location|local network|bluetooth)\b|\b(?:permission|access)\b[^.\n]{0,20}\b(?:allow|grant|deny|decline|reject)\b|(?:允许|同意|授予|拒绝|不允许)[^。.\n]{0,15}(?:权限|访问|照片|相册|相机|麦克风|通讯录|位置|本地网络|蓝牙)|(?:权限|访问)[^。.\n]{0,10}(?:允许|同意|授予|拒绝|不允许)/i
 
 /**
  * Unmistakable iOS system permission alert read from screen OCR: requires both a deny button ("Don't Allow" /
@@ -64,11 +63,6 @@ export function iosSystemPermissionAlert(tokens: readonly Token[]): string | und
     if (/[.。?？]$/.test(text)) break
   }
   return text || match[0]
-}
-
-/** Whether the user's goal or explicit steps instruct allowing or denying a system permission dialog. */
-export function goalHandlesPermission(goal: string, steps?: string): boolean {
-  return GOAL_PERMISSION.test(goal) || Boolean(steps && GOAL_PERMISSION.test(steps))
 }
 /** The most slides more a slide to a value read back short of it makes, each only while the one before brought it closer. */
 const SLIDE_CORRECTIONS = 3
@@ -1368,6 +1362,20 @@ class Loop {
     }
   }
 
+  /** Cached screen tokens for `shot`: prefers local OCR on the in-memory shot in production, with a live device.texts fallback for the current shot in tests. */
+  private screenTokens(shot: Shot): Promise<Token[] | undefined> {
+    let got = this.texts.get(shot)
+    if (!got) {
+      const reader = textReader()
+      if (reader && process.env.NODE_ENV !== "test") got = this.readText(shot)
+      else if (shot === this.current && this.device.texts) got = this.device.texts(this.o.signal).catch(() => undefined)
+      else if (reader) got = this.readText(shot)
+      else got = Promise.resolve(undefined)
+      this.texts.set(shot, got)
+    }
+    return got
+  }
+
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
   private async sameWords(before: Shot, now: Shot): Promise<boolean> {
     const reader = textReader()
@@ -1994,6 +2002,27 @@ class Loop {
       this.previous = this.action.action
       this.action = undefined
     }
+    // Try tapping an iOS system permission alert once automatically; pause as needs_person only if that tap left
+    // the screen on the same page with the system permission alert already up before the tap (e.g. external Bluetooth HID filtered by iOS).
+    if (this.previous === "tap" && (!this.changed || (this.last && screenMoved(this.last, shot) <= SAME_PAGE)) && this.device.blocked) {
+      const alert = iosSystemPermissionAlert((await this.screenTokens(shot)) ?? [])
+      const alreadyUp = Boolean(alert) && (!this.changed || (this.last != null && Boolean(iosSystemPermissionAlert((await this.screenTokens(this.last)) ?? []))))
+      if (alert && alreadyUp) {
+        const step: Step = { n: n - this.free, op: "ASK_CONFIRM", capture_ms: captureMs, act_ms: 0 }
+        this.retried = true
+        this.previous = ""
+        const more = await this.handBack(
+          `the phone asks for a system permission (${alert}) that requires a touch on the screen. Tap your answer on the phone, then continue`,
+          step,
+          { code: "needs_person", stage: "run.decide" },
+        )
+        this.timing = Object.assign(step, this.timing)
+        this.result.steps.push(step)
+        if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
+        if (more) this.last = shot
+        return more
+      }
+    }
     // Before anything is decided from this screen: the step that was in flight when a message came is done,
     // and what it did is in the history.
     const planning = (await this.takeSent(shot)) || !this.plan.plan
@@ -2123,17 +2152,6 @@ class Loop {
     this.preaimNow(shot)
     const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
     const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
-    const checkPermission = Boolean(this.device.blocked) && !goalHandlesPermission(this.goal, this.own ? this.plan.plan : undefined)
-    const screenText = checkPermission
-      ? (this.texts.get(shot) ?? (() => {
-          const reader = textReader()
-          const got = reader && process.env.NODE_ENV !== "test"
-            ? this.readText(shot)
-            : this.device.texts?.(this.o.signal).catch(() => undefined) ?? (reader ? this.readText(shot) : undefined)
-          if (got) this.texts.set(shot, got)
-          return got
-        })())
-      : undefined
     const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
@@ -2241,17 +2259,9 @@ class Loop {
     // twice, replanned to the same plan and ended as stuck, Home never pressed.)
     const home = !this.o.ask && answer.op === "HOME" && HOME_LINE.test(line)
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd || home ? decide(answer, 0) : decide(answer)
-    if (decision.kind !== "confirm" && screenText) {
-      const alert = iosSystemPermissionAlert((await screenText) ?? [])
-      if (alert) {
-        decision = { kind: "confirm", confirmKind: "permission", reason: alert }
-        step.op = "ASK_CONFIRM"
-      }
-    }
-    const permissionPause = decision.kind === "confirm" && decision.confirmKind === "permission"
     // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
     const lowTap = decision.kind === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
-    const mine = permissionPause ? -1 : this.ownLine(no - 1, decision, shown, lowTap)
+    const mine = this.ownLine(no - 1, decision, shown, lowTap)
     this.ownDoing = mine
     if (mine >= 0) {
       const target = this.ownSteps[mine]!
@@ -2273,7 +2283,7 @@ class Loop {
       this.covered = false
       this.note("the tap at the bottom edge did change the screen after all: no scroll up")
     }
-    if (this.covered && !permissionPause) {
+    if (this.covered) {
       this.covered = false
       this.nudging = true
       this.coveredStill = "swiped"
@@ -2286,7 +2296,7 @@ class Loop {
     }
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
-    if (decision.kind !== "done" && decision.kind !== "confirm" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
+    if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
     // With the person's own steps, the actor finds nothing to tap (lost, or a tap with no place): a planner that sees
     // checks the screen against the goal before the run ends as lost, whichever line the run is at (on our test
     // iPhone 15, Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost";
@@ -2305,7 +2315,7 @@ class Loop {
     // Not an app to open: that goes through the phone's search whatever the confidence (on the real phone, "open
     // Notes" on the calculator's screen at 0.002, twice: taken for guessing on a screen that stays the same, and
     // the run handed back with the sum done and the note not begun).
-    const guess = decision.kind !== "confirm" && !unsureWait && !told && answer.confidence != null && answer.confidence < GUESSING && answer.op !== "OPEN"
+    const guess = !unsureWait && !told && answer.confidence != null && answer.confidence < GUESSING && answer.op !== "OPEN"
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
@@ -2395,7 +2405,7 @@ class Loop {
     // our test 13 Pro, "Long-press the Messages icon in the dock" was pressed 23 times over its own menu).
     const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
-    const gesture = decision.kind !== "done" && decision.kind !== "confirm" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
     const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
@@ -2417,7 +2427,7 @@ class Loop {
     this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
-      if (decision.kind === "done" || permissionPause) more = await this.act(decision, answer, shot, step, line, tag)
+      if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
       // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
       else if (reached) more = await this.checkInstead(shot, step, "again", "The slide was read back at the value asked for and Manina asks for another drag")
@@ -2719,11 +2729,6 @@ class Loop {
    */
   private async confirm(d: Extract<V2Decision, { kind: "confirm" }>, shot: Shot, step: Step, line: string, text: string): Promise<Decision | false | true> {
     const what = d.reason || text || line
-    if (d.confirmKind === "permission" || (d.confirmKind === undefined && /\bpermission\b|would like (?:to |full )?access|想(?:要)?访问/i.test(what))) {
-      this.counts.confirms++
-      this.retried = true // no replan: system permission dialogs require the person
-      return this.handBack(`the phone asks for a system permission (${what}). Tap your answer on the phone, then continue`, step, { code: "needs_person", stage: "run.decide" })
-    }
     const target = line || text
     const asked = d.confirmKind !== "payment" && d.confirmKind !== "auth" && Boolean(target) && goalAsks(this.o.goal, `${target} ${d.confirmKind ?? ""}`)
     if (asked) {
