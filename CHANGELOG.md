@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.50 · 2026-12-26
 
 - iPhone from a Mac: `type` (and a run's typing) puts in text with emoji, accented letters or line breaks inside it
   through the Mac's clipboard, as `manina paste` does. Before, an emoji was refused with nothing typed, and each
@@ -9,6 +9,14 @@
   From Windows nothing changes: no clipboard of a PC reaches an iPhone. Reproduced on our test 13 Pro: "Coffee ☕️"
   in a web page's text box was refused before and went in after (13 s); two lines with emoji and a Return at the end
   went into a note 3 times in 3, line breaks and emoji kept (13 to 16 s).
+- iPhone: a click holds the button 140 ms instead of 60, still far below the press that opens a menu, and taps on
+  photo thumbnails and on buttons at the bottom of a sheet are taken more often. After a tap on Save, Done or Submit
+  the next look waits until the screen is still (at most 2.2 s), so the next step sees the page that came after.
+- iPhone: a run taps Allow on an iOS permission alert (Photos, Camera, Microphone, Contacts, Location, Local
+  Network, Bluetooth) as on any other button, and asks for the person only when that tap left the alert where it
+  was. The iPhone is kept from locking while a run or `manina wait` waits for the person.
+- iPhone: setup says how to hide AssistiveTouch's floating dot while the Bluetooth pointer is linked, and what to
+  run to add a second iPhone instead of replacing the first.
 - iPhone on Windows: a tap waits for a picture that comes late, as a measurement does since 0.2.49. A phone whose
   pointer travel was measured before does not measure again, so its taps went on assuming the 250 ms the PC's
   picture usually comes in: their first look, about 0.3 s after the move, saw the picture from before it, with the
