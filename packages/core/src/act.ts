@@ -76,6 +76,41 @@ export interface ActResult {
   confirmReason?: string
   /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
   think?: string
+  /**
+   * Why the API changed or capped the model's answer, when it says (a word such as "target_offscreen_handback"), and
+   * whether the answer is another model's in place of it (`replaced`). Read to act on, never to go round the model.
+   */
+  guard?: string
+  replaced?: true
+  /** Where the next tap is likely, to move the pointer to while the screen settles (capability "preaim"). */
+  preaim?: Point
+  /** Up to two actions after this one on the same screen, each made only while its guard holds ("action-chunk-v1"). */
+  queued?: Queued[]
+}
+
+/** One action queued after an answer's own: made only while a new picture's `roi` is within `max` bits of the one sent. */
+export interface Queued {
+  op: "TAP" | "TYPE" | "KEY"
+  point?: Point
+  text?: string
+  key?: string
+  guard: { roi: "full" | "top45"; max: number }
+}
+
+/** The queued actions of an answer that are well formed, at most two; a malformed one ends them. */
+function queuedOf(list: unknown): Queued[] {
+  const out: Queued[] = []
+  for (const q of Array.isArray(list) ? list.slice(0, 2) : []) {
+    const point = q?.point && Number.isFinite(q.point.x) && Number.isFinite(q.point.y) ? { x: q.point.x, y: q.point.y } : undefined
+    const roi = q?.guard?.roi === "top45" ? "top45" : q?.guard?.roi === "full" ? "full" : undefined
+    const max = q?.guard?.max_dhash_hamming
+    if (!roi || !(Number.isInteger(max) && max >= 0 && max <= 64)) break
+    if (q.op === "TAP" && point) out.push({ op: "TAP", point, guard: { roi, max } })
+    else if (q.op === "TYPE" && typeof q.text === "string" && q.text) out.push({ op: "TYPE", text: q.text, guard: { roi, max } })
+    else if (q.op === "KEY" && typeof q.key === "string" && q.key) out.push({ op: "KEY", key: q.key, guard: { roi, max } })
+    else break
+  }
+  return out
 }
 
 export type ConfirmKind = "payment" | "send" | "delete" | "auth"
@@ -131,6 +166,10 @@ export function readAct(body: string | object): ActResult {
     ...(held ? { held } : {}),
     ...(v2 ? { v2 } : {}),
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
+    ...(typeof r.guard === "string" && r.guard ? { guard: r.guard } : {}),
+    ...(r.replaced === true ? { replaced: true as const } : {}),
+    ...(r.preaim_point && Number.isFinite(r.preaim_point.x) && Number.isFinite(r.preaim_point.y) ? { preaim: { x: r.preaim_point.x, y: r.preaim_point.y } } : {}),
+    ...(queuedOf(r.queued_actions).length ? { queued: queuedOf(r.queued_actions) } : {}),
     ...v2Fields(r),
   }
 }

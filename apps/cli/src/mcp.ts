@@ -6,7 +6,7 @@ import { MODES, type DeviceList, type LiveRun } from "@manina/contracts"
 import { keypadKey, VERSION, writePrivate } from "@manina/core"
 import { noteCommand } from "./command-context.ts"
 import { commandFailure, commandStat } from "./command-stats.ts"
-import { Output } from "./output.ts"
+import { nextAfter, Output } from "./output.ts"
 import { ran } from "./ran.ts"
 import { announcePhone, onlyPerson, runFailure } from "./tasks.ts"
 import { ASK_LOGIN } from "./login-notice.ts"
@@ -154,14 +154,15 @@ export const TOOLS: Tool[] = [
   {
     name: "wait",
     title: "Wait for text on the phone screen",
-    description: "Check whether text appears or disappears as a page loads. Reads the screen about once a second and matches substrings ignoring case and spaces. Returns the match and position or confirms disappearance. Fails on timeout. Cannot detect an unlabeled icon.",
+    description: "Check whether text appears or disappears as a page loads. Reads the screen about once a second and matches substrings ignoring case and spaces. Returns the match and position or confirms disappearance. Fails on timeout. Cannot detect an unlabeled icon. With ready: true, waits instead until the phone can be used, after a call said it is not ready.",
     inputSchema: schema({
       text: { type: "string", description: "The text to wait for, as it reads on the screen, e.g. \"Sent\"." },
       gone: { type: "boolean", description: "true: wait until the text is no longer on the screen (default false: until it is)." },
-      timeout: { type: "integer", minimum: 1, maximum: 120, description: "Seconds to wait before failing (default 10, at most 120)." },
-    }, ["text"]),
+      ready: { type: "boolean", description: "true, with no text: wait until the phone can be used (paired, linked over Bluetooth, mirroring), after a call said it is not ready. Default timeout 60, at most 600." },
+      timeout: { type: "integer", minimum: 1, maximum: 600, description: "Seconds to wait before failing (default 10, at most 120; with ready, 60 and 600)." },
+    }),
     annotations: reading,
-    argv: (input) => ["wait", ...flag(input, "gone"), ...option(input, "timeout", "timeout", "integer"), ...phone(input), "--", get(input, "text", "string", true)!],
+    argv: (input) => (input.ready === true ? ["wait", "--ready", ...option(input, "timeout", "timeout", "integer"), ...phone(input)] : ["wait", ...flag(input, "gone"), ...option(input, "timeout", "timeout", "integer"), ...phone(input), "--", get(input, "text", "string", true)!]),
   },
   {
     name: "find",
@@ -390,7 +391,11 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const onward = short && result ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
     // An action at pixels says what would have gone through the model: agents otherwise keep tapping at x, y.
     const direct = ["press", "drag", "swipe"].includes(tool.name) || (tool.name === "tap" && given.text === undefined) ? `\n\n${DIRECT_HINT}` : tool.name === "find" && given.tap !== true && (out.data as { on_screen?: boolean } | undefined)?.on_screen ? `\n\n${FIND_HINT}` : ""
-    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + onward + after + direct)
+    // A phone not ready yet: the one call that waits for it, not a loop of retries.
+    const why = (out.failed as { code?: unknown } | undefined)?.code
+    const next = !ok && tool.name !== "wait" ? nextAfter(typeof why === "string" ? why : undefined) : undefined
+    const wait = next ? `\n\nNext: ${next.replace("manina wait --ready", "the wait tool with ready: true (manina wait --ready)")}.` : ""
+    if (!ok && !ended) return failed(lines + (out.error ?? (out.text || "failed")) + wait + onward + after + direct)
     if (!ok) return { content: [{ type: "text", text: lines + (out.error ?? out.text) + onward + after }, ...image] }
     if (file) return seen(given, out.data as Seen, file)
     return { content: [{ type: "text", text: lines + out.text + after + direct }, ...image] }

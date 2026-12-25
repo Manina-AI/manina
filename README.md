@@ -134,7 +134,7 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring.
+After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring (turning off **Settings → Accessibility → Touch → AssistiveTouch → Always Show Menu** hides the floating button while the Bluetooth pointer is connected).
 If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
 its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
 pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the

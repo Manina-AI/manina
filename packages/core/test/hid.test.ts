@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
+import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
@@ -52,7 +52,12 @@ test("a press is released, keys are pressed and let go", async () => {
   expect([";", "/", "\\", "?", "0", "="].map((key) => [...keyboardReport(key)].slice(0, 3))).toEqual([[0, 0, 51], [0, 0, 56], [0, 0, 49], [2, 0, 56], [0, 0, 39], [0, 0, 46]])
   await pointer.run("key", "eject")
   expect(calls.slice(-2)).toEqual([[3, [0xb8, 0]], [3, [0, 0]]])
+  const beforeClick = performance.now()
   await pointer.run("click")
+  const clickMs = performance.now() - beforeClick
+  expect(CLICK_DWELL_MS).toBeGreaterThanOrEqual(120)
+  expect(CLICK_DWELL_MS).toBeLessThanOrEqual(220)
+  expect(clickMs).toBeGreaterThanOrEqual(CLICK_DWELL_MS - 15)
   expect(calls.slice(-2)).toEqual([[2, [1, 0, 0, 0, 0]], [2, [0, 0, 0, 0, 0]]])
   await pointer.run("type", "aB")
   expect(calls.slice(-4).map(([, d]) => d.slice(0, 3))).toEqual([[0, 0, 4], [0, 0, 0], [2, 0, 5], [0, 0, 0]])

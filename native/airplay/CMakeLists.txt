@@ -31,5 +31,13 @@ target_link_libraries(receiver PRIVATE airplay)
 if(WIN32)
     # One self-contained receiver.exe: no MinGW runtime DLLs beside it.
     target_link_libraries(receiver PRIVATE ws2_32 iphlpapi advapi32 -static)
+    # No link time in the program: the same source links to the same bytes, so an update that did not change the
+    # receiver keeps it running, and the iPhone goes on mirroring (a new server takes over only the same build).
+    target_link_options(receiver PRIVATE -Wl,--no-insert-timestamp)
     target_link_libraries(airplay bcrypt) # after the static OpenSSL, which takes its random numbers from it
+endif()
+if(APPLE)
+    # The same on a Mac: no debug map, which names the temporary folder its libraries were built in and the times of
+    # their objects (and the program's UUID follows from it).
+    target_link_options(receiver PRIVATE -Wl,-S)
 endif()

@@ -229,6 +229,14 @@ test("open types the name only once Spotlight's focus is seen on a screen that h
   expect(blind.log.input.filter((line) => line.startsWith("type "))).toEqual([])
 }, 30_000)
 
+test("open from the Home Screen types into Spotlight that came back with the last search kept, its results and no suggestions", async () => {
+  const p = phone("app", { key: true })
+  const keys = [..."qwertyuiop"].map((k, i) => token(k, 0.05 + i * 0.09, 0.7, 0.1 + i * 0.09, 0.73))
+  p.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Settings", 0.1, 0.06, 0.3, 0.08), token("Settings", 0.04, 0.12, 0.2, 0.14), ...keys] : TEXT.home!)
+  await p.fake.open("Notes")
+  expect(p.log.input.filter((line) => line === "key cmd+space" || line.startsWith("type ") || line === "key cmd+a")).toEqual(["key cmd+space", "key cmd+a", "type Notes"])
+}, 20_000)
+
 test("open clears what Spotlight kept from the last search before it types the name", async () => {
   const p = phone("app", { key: true })
   await p.fake.open("Clock")

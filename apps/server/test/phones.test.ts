@@ -204,3 +204,20 @@ test("no phone to use is counted as what adb or the phone said kept the Android 
   expect(androidKept([], new Error("adb devices: exit 1"), true)).toBe("adb_version_mismatch")
   expect(androidKept([], undefined, false)).toBeUndefined()
 })
+
+test("ready refreshes keep-awake and adds a second-iPhone pairing hint when mirroring is seen without Bluetooth", async () => {
+  let used = 0
+  const phones = new Phones(() => { throw new Error("no brain") })
+  phones.linkBackMs = 0
+  const stub = {
+    id: "iphone",
+    used: () => void used++,
+    status: () => ({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: false, stage: 'an iPhone at 192.168.1.9 chose "Manina" and was not let in', mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }),
+  }
+  Object.assign(phones, { named: () => "main", hold: () => stub })
+  const err = (await phones.pick("iphone").catch((e: unknown) => e)) as Error
+  expect(err).toBeInstanceOf(Error)
+  expect(used).toBeGreaterThanOrEqual(1)
+  expect(err.message).toContain("manina iphone pair <name>")
+  expect(err.message).toContain("--phone iphone:<name>")
+})

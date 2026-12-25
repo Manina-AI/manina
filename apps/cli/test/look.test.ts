@@ -92,6 +92,7 @@ beforeEach(() => {
   readDelay = 0
   readFailure = undefined
   afterRefusal = undefined
+  rmSync(join(dir, "model-unusable.json"), { force: true })
 })
 
 async function manina(...args: string[]) {
@@ -243,6 +244,9 @@ test("each way the iPhone can be not ready has its own next step", () => {
   // An old entry under AssistiveTouch hides this computer from Settings → Bluetooth: where to forget it is said too.
   expect(failing({ paired: false, keyboard: false })[0]?.[1]).toContain("AssistiveTouch → Devices → Bluetooth Devices")
   expect(failing({ keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("unlocked near")])
+  // Mirroring seen without Bluetooth: also hints how to pair an additional iPhone without unbinding the existing one.
+  expect(failing({ keyboard: false, mirroring: true })[0]?.[1]).toContain("manina iphone pair <name>")
+  expect(failing({ keyboard: false, mirroring: true })[0]?.[1]).toContain("--phone iphone:<name>")
   // Several iPhones: what to choose on each, by its own name.
   expect(failing({ name: "twelve", receiver: "Manina twelve", mirroring: false })).toEqual([["mirroring", expect.stringContaining("Screen Mirroring → Manina twelve")]])
   expect(iphoneChecks({ ...base, name: "twelve", receiver: "Manina twelve", mirroring: false, otherPicture: "main" }).find((c) => c.name === "mirroring")).toMatchObject({
@@ -289,6 +293,14 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
   // Back, home and type need no model: nothing more is said.
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
+})
+
+test("after the model could not be used, screen --text leads with the account, not with taps through the model", async () => {
+  looks = [[piece("General", 361, 459)]]
+  expect((await manina("find", "Continue", "--tap")).code).toBe(1)
+  const text = (await manina("screen", join(dir, "s.jpg"), "--text")).out
+  expect(text).toContain("Manina's model could not be used just now (signed_out): `manina auth`")
+  expect(text).not.toContain('manina find "LABEL" --tap for one control')
 })
 
 // An agent that finds without --tap and then taps the place found is told to tap through the model instead.

@@ -37,6 +37,8 @@ export interface Device {
   readonly ways?: string
   /** When input and screen use separate connections, check that they reach the same phone. */
   verify?(): Promise<boolean>
+  /** iPhone: a command or a look took the phone now: it is kept from locking for a while after (`IPhone.used`). */
+  used?(): void
   /**
    * iPhone: before a task's first step, the pointer's travel measured when it is still the default (another
    * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
@@ -60,6 +62,8 @@ export interface Device {
    * picture the stream kept from before them.
    */
   frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
+  /** Whether the screen now is the Home Screen, where the phone can tell; false when it cannot be read. */
+  onHomeScreen?(): Promise<boolean>
   tap(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
@@ -98,8 +102,11 @@ export interface Device {
    * Camera), which no tap of the pointer answers; undefined when there is none.
    */
   blocked?(signal?: AbortSignal): Promise<string | undefined>
-  /** iPhone: whether the screen now is the Lock Screen or its passcode, which only the person can get past. */
-  locked?(signal?: AbortSignal): Promise<boolean>
+  /**
+   * Whether the screen now is the Lock Screen or its passcode, which only the person can get past. Android wakes a
+   * phone asleep first, and says "woke" when it did and the phone is not locked: the screen looked at before is dark.
+   */
+  locked?(signal?: AbortSignal): Promise<boolean | "woke">
   back(signal?: AbortSignal): Promise<void>
   home(signal?: AbortSignal): Promise<void>
   /**

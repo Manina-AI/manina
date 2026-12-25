@@ -221,9 +221,15 @@ export class Scrcpy {
 
   /** Copies the server to the phone, starts it and connects to it; throws when it does not start within 10 s. */
   static async start(serial: string, decoder: Decoder): Promise<Scrcpy> {
-    await adbOut(serial, ["push", localServer(), REMOTE])
     const scid = Math.floor(Math.random() * 0x7fffffff).toString(16).padStart(8, "0")
-    const port = Number(await adbOut(serial, ["forward", "tcp:0", `localabstract:scrcpy_${scid}`]))
+    // The port is forwarded while the server is copied: it names a socket the server makes only when started.
+    const forwarded = adbOut(serial, ["forward", "tcp:0", `localabstract:scrcpy_${scid}`])
+    const [pushed] = await Promise.allSettled([adbOut(serial, ["push", localServer(), REMOTE]), forwarded])
+    if (pushed.status === "rejected") {
+      await forwarded.then((port) => adbOut(serial, ["forward", "--remove", `tcp:${Number(port)}`])).catch(() => {})
+      throw pushed.reason
+    }
+    const port = Number(await forwarded)
     const args = [`scid=${scid}`, "log_level=info", "audio=false", "tunnel_forward=true", "video_codec=h264", "max_fps=60", "cleanup=true", "clipboard_autosync=false"]
     const server = Bun.spawn([adbProgram() ?? "adb", "-s", serial, "shell", `CLASSPATH=${REMOTE} app_process / com.genymobile.scrcpy.Server ${VERSION} ${args.join(" ")}`], { stdout: "pipe", stderr: "pipe", stdin: "ignore", windowsHide: true })
     const lines: string[] = []

@@ -124,7 +124,7 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-Sau khi ghép nối, hãy bật AssistiveTouch trên iPhone trước khi bắt đầu Phản chiếu màn hình.
+Sau khi ghép nối, hãy bật AssistiveTouch trên iPhone trước khi bắt đầu Phản chiếu màn hình (tắt **Settings → Accessibility → Touch → AssistiveTouch → Always Show Menu** để ẩn nút nổi khi con trỏ Bluetooth đang kết nối).
 Nếu Bluetooth đang tắt hoặc chưa được cấp quyền trên Mac, Cài đặt hệ thống sẽ mở đúng mục đó. Trong mục Bluetooth, iPhone liệt kê máy tính theo tên riêng của nó (tên của Mac hoặc PC, không phải "Manina"), và các bước hướng dẫn nói rõ phải chạm vào tên nào và chọn bộ thu nào trong Phản chiếu màn hình. PC Windows cũng hỏi: hãy chấp nhận mã trên PC. Điện thoại và máy tính ở cùng một mạng Wi-Fi.
 Ghép nối chỉ cần một lần; sau đó, Manina có thể dùng điện thoại bất cứ khi nào nó đang phản chiếu, và dòng chữ dưới khung sẽ hiện `iPhone ready`, hoặc cho biết còn thiếu gì và bước tiếp theo là gì.
 Hoạt động với iPhone không có nút Home (iPhone X trở lên). Để thêm một iPhone khác, chạy `manina iphone pair TÊN`, rồi dùng `--phone iphone:TÊN` ([xem thêm](docs/cli.md#pairing-an-iphone)).

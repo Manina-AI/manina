@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macName, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -83,8 +83,9 @@ export class NotReadyError extends Error {
  * No iPhone paired yet: the command that pairs one, and what it will ask on the iPhone, so that a first try knows
  * what is coming.
  */
-export function notPaired(pair = "manina iphone pair"): string {
-  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${listedName()}”, then Screen Mirroring), about a minute in all`
+export function notPaired(pair = "manina iphone pair", mirroring = false): string {
+  const extra = mirroring ? " (mirroring is seen without Bluetooth; to add another iPhone beside an existing one, run `manina iphone pair <name>` and use `--phone iphone:<name>`)" : ""
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${listedName()}”, then Screen Mirroring), about a minute in all${extra}`
 }
 
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
@@ -172,10 +173,16 @@ function radioState(said: string): RadioState {
   return "other"
 }
 
+/** Why a paired iPhone was not connected, as the radio said it: a link it held unused, an old pairing of this computer's. */
+export function linkState(stage: string): "unused" | "old_bond" | "other" {
+  return isUnusedLink(stage) ? "unused" : isOldBond(stage) ? "old_bond" : "other"
+}
+
 /** What `manina iphone pair` found on its computer while the phone did not mirror (POST /iphone/pair/hold). */
 export interface ToldFacts {
   announced?: "yes" | "no" | "unknown"
   firewall?: "allowed" | "blocked" | "no_rule" | "block_all" | "off" | "unknown"
+  qr?: "not_shown" | "shown_not_opened" | "opened"
 }
 
 /**
@@ -297,8 +304,9 @@ export class IPhoneWatch {
       lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
       : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
+      : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
       : {}
-    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why })
+    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why, qr: this.facts.qr ?? "not_shown" })
     this.pairing = undefined
   }
 
@@ -391,9 +399,13 @@ export class Phones {
   private held = new Map<string, { phone: IPhone; watch: IPhoneWatch }>()
   /** Whether the pairing prompt can be clicked here, and when that was looked at. */
   private click?: { at: number; may: Promise<boolean | undefined> }
-  /** Windows: whether the firewall lets the iPhone's screen in to the receiver, once looked at; and the look going on. */
-  private firewall?: ReceiverFirewall
+  /**
+   * Whether the firewall lets the iPhone's screen in to the receiver, once looked at (a Mac's may block all incoming
+   * connections, which is not changed for the person); the look going on; and when a Mac's was looked at last.
+   */
+  private firewall?: ReceiverFirewall | "block_all"
   private firewallLook?: Promise<void>
+  private firewallAt = 0
 
   constructor(private resolveBrain: () => Brain | Promise<Brain>) {}
 
@@ -645,10 +657,32 @@ export class Phones {
    * "Connecting…"). install.ps1 and `manina update` make the rule; an npm install, a new version's receiver, or an
    * administrator prompt turned down leaves none. It is looked at once, and when missing Windows is asked for an
    * administrator to make it; `again` (a pairing opened) asks again after a no.
+   *
+   * A Mac with its firewall on: a receiver in its list as blocked (macOS's own prompt answered Deny) gets no screen
+   * either, and macOS is asked for an administrator's password to let it in, the same way. One not in the list is
+   * let in on a real Mac (tried: it mirrored, and was then listed as Allow by itself): nothing is asked for it.
+   * Blocking all incoming connections is the person's choice: it is said, looked at again every ten seconds.
    */
   private allowReceiver(again = false): void {
-    if (process.platform !== "win32" || this.firewallLook) return
+    if (this.firewallLook) return
     if (this.firewall === "allowed" || (this.firewall === "not_allowed" && !again)) return
+    if (process.platform === "darwin") {
+      if (!again && Date.now() - this.firewallAt < 10_000) return
+      this.firewallAt = Date.now()
+      const receivers = macReceivers()
+      if (!receivers.length) return
+      this.firewallLook = (async () => {
+        const state = macFirewall(receivers)
+        if (state === undefined) return
+        if (state === "off" || state === "allowed") return void (this.firewall = "allowed")
+        if (state === "block_all") return void (this.firewall = "block_all")
+        if (state !== "blocked") return
+        this.firewall = "asking"
+        this.firewall = (await allowOnMacFirewall(receivers)) ? "allowed" : "not_allowed"
+      })().finally(() => (this.firewallLook = undefined))
+      return
+    }
+    if (process.platform !== "win32") return
     const receiver = receiverProgram()
     if (!receiver) return
     this.firewallLook = (async () => {
@@ -678,18 +712,21 @@ export class Phones {
   private async mac(statuses: IPhoneStatus[]): Promise<MacState> {
     const app = startedFrom()
     if (process.platform === "win32") {
-      return { app, windows: { name: BLUETOOTH_NAME, ...(this.firewall ? { firewall: this.firewall } : {}) } }
+      const firewall = this.firewall === "block_all" ? undefined : this.firewall
+      return { app, windows: { name: BLUETOOTH_NAME, ...(firewall ? { firewall } : {}) } }
     }
     // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
     const computer = macName()
-    const named = computer ? { app, bluetoothName: computer } : { app }
     const host = iphoneHost()
+    // Kept off the local network: the app to allow under Local Network is named by where it is.
+    const appPath = statuses.some((s) => s.localNetwork === "denied") ? host?.appPath?.() : undefined
+    const named = { app, ...(computer ? { bluetoothName: computer } : {}), ...(this.firewall ? { firewall: this.firewall } : {}), ...(appPath ? { appPath } : {}) }
     if (!host?.mayClick || !(statuses.length === 0 || statuses.some((s) => !s.paired || s.pairingSeconds > 0))) return named
     const now = Date.now()
     if (!this.click || now - this.click.at > CLICK_MS) this.click = { at: now, may: host.mayClick() }
     const accessibility = await this.click.may
-    const appPath = accessibility === false ? host.appPath?.() : undefined
-    return accessibility === undefined ? named : { ...named, accessibility, ...(appPath ? { appPath } : {}) }
+    const clickPath = accessibility === false ? host.appPath?.() : undefined
+    return accessibility === undefined ? named : { ...named, accessibility, ...(clickPath ? { appPath: clickPath } : {}) }
   }
 
   /** Open a pane of this Mac's System Settings. */
@@ -891,19 +928,23 @@ export class Phones {
   private async ready(name?: string): Promise<IPhone> {
     const named = this.named(name)
     const phone = this.hold(named)
+    phone.used()
     const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
     const times = (this.lastNotConnected(named)?.times ?? 0) + 1
     if (status.keyboard) this.notConnected.delete(named)
     else this.notConnected.set(named, { at: Date.now(), times })
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
-    if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair))
+    if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair, status.mirroring))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
     if (!status.keyboard) {
       const wait = Math.round(this.backoff(times) / 1000)
       // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
       const off = radioBlocked(status.bluetooth)
       if (off) throw new NotReadyError(off.code, `${off.said}. Only the person can do this: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s)`, wait)
-      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\``, wait)
+      const another = status.mirroring || status.stage.includes("not let in")
+        ? `. Pairing an additional iPhone instead? Run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\` so iphone:${status.name} stays paired`
+        : ""
+      throw new NotReadyError("bluetooth_not_connected", `the iPhone is not connected over Bluetooth (${status.stage}). Manina keeps reaching for it from ${THIS_COMPUTER}, and it links again once the person unlocks the iPhone near ${THIS_COMPUTER}. Do not poll: ask them, then retry after ${wait} s (a call sooner waits up to ${wait} s for the link), or check with \`manina iphone status\`${another}`, wait)
     }
     // The picture can return before the first command has closed Control Centre and released the phone.
     if (status.mirroring && !this.remirrors.get(named)?.going && (this.holding?.(phone.id) || !phone.pictureIdle?.())) this.remirrors.delete(named)
@@ -913,6 +954,7 @@ export class Phones {
       if (back) throw new NotReadyError("not_mirroring", `${notMirroring(status.receiver)}. ${back.said}`, back.wait)
     }
     if (!phone.status().mirroring) throw new NotReadyError("not_mirroring", notMirroring(status.receiver))
+    phone.used()
     // Whether the keyboard reaches the phone that mirrors is checked once the phone is held (Runs.hold): the
     // check moves the pointer, which nothing else may do meanwhile.
     return phone

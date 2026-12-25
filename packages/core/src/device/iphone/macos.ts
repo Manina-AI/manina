@@ -23,8 +23,8 @@ export const macos: Host = {
   /**
    * Follow bluetoothd's pairing decisions. It denies a pairing request from a phone identity no session is
    * attached to, and names that identity only in its log: the helper is told, attaches, and the phone's next
-   * request is shown. macOS then asks its own user to confirm; when a pairing is wanted, that is answered here
-   * (it needs Accessibility permission; without it, click Connect on the Mac).
+   * request is shown. macOS then asks its own user to confirm; while a pairing is wanted (`Pairing.wanted`), that
+   * is answered here (it needs Accessibility permission; without it, click Connect on the Mac).
    */
   followPairing(pairing) {
     const predicate = 'process == "bluetoothd" AND (eventMessage CONTAINS "Denying pairing request from device" OR eventMessage CONTAINS "Displaying pairing request alert")'
@@ -42,7 +42,9 @@ export const macos: Host = {
         })
     }
     // Newer macOS releases open BluetoothUIServer without logging "Displaying pairing request alert" from bluetoothd:
-    // check for the prompt directly while a pairing window is open, and do nothing at all outside one.
+    // check for the prompt directly, but only while a pairing is wanted (a window is open, or a paired phone has just
+    // asked to pair again). The prompt clicked is whatever window 1 shows, for any device: clicked at other times, a
+    // stranger's keyboard asking to pair would be let into this Mac.
     const poll = setInterval(() => {
       if (pairing.wanted()) runConfirm(1)
     }, 1500)
@@ -127,36 +129,69 @@ const PANES = {
   bluetooth: "x-apple.systempreferences:com.apple.BluetoothSettings",
   "bluetooth-privacy": "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth",
   accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+  "local-network": "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork",
+}
+
+/** Where macOS keeps the words of the pairing prompt, in each of its languages. */
+const PROMPT_STRINGS = "/System/Library/CoreServices/BluetoothUIServer.app/Contents/Resources/Localizable.loctable"
+
+/**
+ * The names of the prompt's Connect and Allow buttons in every language macOS has, from its own strings (`table`, as
+ * `plutil` reads PROMPT_STRINGS): a Mac set to Japanese says 接続, one in German Verbinden. English and Chinese are
+ * always in, also when the strings cannot be read.
+ */
+export function promptButtons(table?: Record<string, Record<string, unknown> | undefined>): string[] {
+  const names = new Set(["连接", "Connect", "配对", "Pair", "允许", "Allow"])
+  for (const strings of Object.values(table ?? {}))
+    for (const key of ["kBTUIServerPairButton", "kBTUIServerAllowButton"]) {
+      const name = strings?.[key]
+      if (typeof name === "string" && name.trim()) names.add(name.trim())
+    }
+  return [...names]
 }
 
 /**
- * AppleScript that clicks Connect / Pair on BluetoothUIServer's pairing sheet. Explicit loop avoids the `-1700`
- * type-specifier error newer System Events throws on `whose name is in {...}`.
+ * AppleScript that clicks Connect / Pair on BluetoothUIServer's pairing sheet, by any of `names`. Explicit loop avoids
+ * the `-1700` type-specifier error newer System Events throws on `whose name is in {...}`.
  */
-const CONFIRM_PAIRING_SCRIPT = [
-  'tell application "System Events"',
-  '  if not (exists process "BluetoothUIServer") then error "no prompt"',
-  '  tell process "BluetoothUIServer"',
-  '    if (count of windows) is 0 then error "no window"',
-  '    repeat with label in {"连接", "Connect", "配对", "Pair", "允许", "Allow"}',
-  '      if exists button (label as text) of window 1 then',
-  '        click button (label as text) of window 1',
-  '        return "clicked"',
-  '      end if',
-  '    end repeat',
-  '  end tell',
-  'end tell',
-  'error "no button"',
-].join("\n")
+export const pairingScript = (names: string[]) =>
+  [
+    'tell application "System Events"',
+    '  if not (exists process "BluetoothUIServer") then error "no prompt"',
+    '  tell process "BluetoothUIServer"',
+    '    if (count of windows) is 0 then error "no window"',
+    `    repeat with label in {${names.map((name) => JSON.stringify(name)).join(", ")}}`,
+    '      if exists button (label as text) of window 1 then',
+    '        click button (label as text) of window 1',
+    '        return "clicked"',
+    '      end if',
+    '    end repeat',
+    '  end tell',
+    'end tell',
+    'error "no button"',
+  ].join("\n")
+
+let confirmScript: string | undefined
+
+/** The script, with the button names read from macOS once. */
+function confirmPairingScript(): string {
+  if (confirmScript) return confirmScript
+  let table: Record<string, Record<string, unknown>> | undefined
+  try {
+    table = JSON.parse(Bun.spawnSync(["/usr/bin/plutil", "-convert", "json", "-o", "-", PROMPT_STRINGS], { stderr: "ignore" }).stdout.toString())
+  } catch {}
+  return (confirmScript = pairingScript(promptButtons(table)))
+}
 
 /** Click Connect on the Mac's pairing prompt. The phone shows the same request, and its user confirms it there. */
 async function confirm(pairing: Pairing, tries = 10): Promise<boolean> {
   for (let i = 0; i < tries; i++) {
     if (tries > 1) await Bun.sleep(1000)
     if (!pairing.wanted()) return false
-    const done = Bun.spawn(["/usr/bin/osascript", "-e", CONFIRM_PAIRING_SCRIPT], { stdout: "ignore", stderr: "ignore" })
+    const done = Bun.spawn(["/usr/bin/osascript", "-e", confirmPairingScript()], { stdout: "ignore", stderr: "ignore" })
     if ((await done.exited) === 0) {
       pairing.note("confirmed the pairing request on this Mac")
+      pairing.clicked()
       return true
     }
   }

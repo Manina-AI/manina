@@ -166,6 +166,11 @@ export const LINK_BACK_MS = 8_000
 const LEFT_MS = 45_000
 /** A helper that ran this long before it ended was working: the next restart waits 1 s again (ms). */
 const HELPER_SETTLED_MS = 60_000
+/**
+ * On Windows, how long no helper runs after one ended by itself (ms). Started again within a second, the iPhone kept
+ * the link it had and never used the new helper's keyboard (on our test PC and iPhone 15).
+ */
+const WIN_HELPER_DOWN_MS = 15_000
 
 const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powered off", "powered on"]
 /** Said when the helper says `ready` as true or false: one built before there could be several phones. */
@@ -199,6 +204,8 @@ export interface RadioOptions {
 export interface RadioPhone {
   /** The Bluetooth identity of the device the reports go to now: the one that paired as this phone, if one has. */
   owner(): string | undefined
+  /** The device seen to be this phone (not one that only paired as it and is still to be checked), if there is one. */
+  verified?(): string | undefined
   /** Whether a device is this phone's: the one it has, or a new one that paired as it and is being checked. */
   has?(id: string): boolean
   /**
@@ -213,6 +220,13 @@ export const OLD_BOND_REMOVED = `${THIS_COMPUTER} still held an old Bluetooth pa
 /** Said when this computer holds a pairing the iPhone no longer has and could not remove it. */
 export const oldBondKept = (status: string) =>
   `${THIS_COMPUTER} still holds an old Bluetooth pairing with the iPhone that the iPhone no longer has, and could not remove it (${status}): a pairing tapped on the iPhone fails at once until it is gone. On ${THIS_COMPUTER}: Settings → Bluetooth & devices → Devices, remove the iPhone; then run \`manina iphone pair\``
+/**
+ * Said when the iPhone holds the Bluetooth link to this computer but asks nothing on it (helper's `unused`): its
+ * keyboard host does not use that link, and stays so until Bluetooth is turned off and on on the iPhone.
+ */
+export const UNUSED_LINK = `the iPhone holds the Bluetooth link to ${THIS_COMPUTER} but does not use it as a keyboard and pointer, and stays so by itself. On the iPhone: Settings → Bluetooth, turn Bluetooth off, then on again (${THIS_COMPUTER} stays paired and connects again)`
+/** Whether a stage says the iPhone holds a link it does not use. */
+export const isUnusedLink = (stage: string) => stage === UNUSED_LINK
 /** Whether a stage says this computer held a pairing the iPhone no longer has. */
 export const isOldBond = (stage: string) => stage.includes("old Bluetooth pairing with the iPhone")
 
@@ -223,6 +237,13 @@ const FAILED = /pairing (?:failed|denied)/i
  * failed or completed, it subscribed to a report, or it had forgotten this computer. Not "advertising as …".
  */
 const CONTACT = /pairing|subscri|forgotten|reached the iPhone/i
+/**
+ * What the helper says when it lets a device's pairing request through: with no window open, only a phone paired
+ * before (an owner) is let through, pairing again after this computer's record of it was removed.
+ */
+const LET_THROUGH = "accepting Bluetooth pairing"
+/** How long after a paired phone asks to pair again this computer's own prompt for it is answered. */
+const REBOND_MS = 30_000
 
 /**
  * This computer as a Bluetooth keyboard and pointer for its iPhones. The helper program holds the radio; this
@@ -268,6 +289,15 @@ export class Radio {
   private spawnedAt = 0
   /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
   private contactAt = 0
+  /** When a paired phone last asked to pair again with no window open (the helper let it through); 0 once answered. */
+  private rebondAt = 0
+  /**
+   * The open window has its phone: a pairing completed in it, or the phone's own device linked again with the pairing
+   * it had. Its prompt is no longer answered (a stranger's would be next).
+   */
+  private windowPaired = false
+  /** The devices listening since before the window opened: one of them says nothing about the phone being paired in it. */
+  private before: string[] = []
 
   /** The radio this computer's phones share, started for the first one. */
   static shared(o: RadioOptions): Radio {
@@ -279,7 +309,10 @@ export class Radio {
     this.child = this.spawn(o.denied ?? [])
     this.unfollow = o.host.followPairing?.({
       identity: (id) => this.send({ op: "identity", id }),
-      wanted: () => Boolean(this.owners.length || this.accepting),
+      // Never merely because a phone is paired: the prompt answered is whatever device asks, a stranger's keyboard too.
+      wanted: () => Boolean(this.accepting && !this.windowPaired) || Date.now() - this.rebondAt < REBOND_MS,
+      // One prompt per request: the next one may be anyone's.
+      clicked: () => (this.rebondAt = 0),
       note: (stage) => {
         this.status.stage = stage
         if (CONTACT.test(stage)) this.contactAt = Date.now()
@@ -361,6 +394,11 @@ export class Radio {
           this.status.advertising = false
         } else if (m.event === "setup") {
           if (CONTACT.test(String(m.stage))) this.contactAt = Date.now()
+          if (m.stage === LET_THROUGH && !this.accepting) this.rebondAt = Date.now()
+          else if (m.stage === "Bluetooth pairing complete" || FAILED.test(String(m.stage))) {
+            this.rebondAt = 0
+            if (m.stage === "Bluetooth pairing complete" && this.accepting) this.windowPaired = true
+          }
           if (typeof m.id === "string") this.stages.set(m.id, m.stage)
           else this.status.stage = m.stage
         }
@@ -369,6 +407,10 @@ export class Radio {
           const was = this.listening
           this.listening = Array.isArray(m.ready) ? m.ready : []
           for (const id of was) if (!this.listening.includes(id)) this.left.set(id, Date.now())
+          // An iPhone on this Mac's Apple Account links again without pairing anew, so nothing says "complete".
+          this.before = this.before.filter((id) => this.listening.includes(id))
+          const own = this.accepting?.phone.verified?.()
+          if (own && this.listening.includes(own) && !this.before.includes(own)) this.windowPaired = true
           for (const id of this.listening) {
             this.stages.delete(id)
             this.left.delete(id)
@@ -383,6 +425,7 @@ export class Radio {
           this.stages.set(m.id, stage)
           this.bond = stage
         }
+        else if (m.event === "unused" && typeof m.id === "string") this.stages.set(m.id, UNUSED_LINK)
         else if (m.event === "paired") {
           this.contactAt = Date.now()
           this.bond = undefined
@@ -419,7 +462,7 @@ export class Radio {
           this.status.radio = error instanceof Error ? error.message : String(error)
           again()
         }
-      }, Math.min(30_000, 1000 * 2 ** this.ended++))
+      }, Math.max(process.platform === "win32" ? WIN_HELPER_DOWN_MS : 0, Math.min(30_000, 1000 * 2 ** this.ended++)))
     again()
   }
 
@@ -486,6 +529,8 @@ export class Radio {
     if (on) {
       if (this.accepting !== view) this.offered = []
       this.accepting = view
+      this.windowPaired = false
+      this.before = [...this.listening]
     } else if (this.accepting === view) this.accepting = undefined
     else return
     this.send({ op: "accept", on })

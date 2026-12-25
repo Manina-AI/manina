@@ -174,8 +174,8 @@ Stop and ask the person, saying what is on the screen, before you:
 
 Also stop when the same action has not changed the screen twice (say what you see instead of a third try), when
 another run or command is using the phone, when a command says the iPhone is not connected over Bluetooth or not
-mirroring (only the person can fix that: ask them, and do not try again until they say it is done or the "retry
-after" time it gives has passed), or when the
+mirroring (only the person can fix that: ask them, then run `manina wait --ready`, which waits until the phone can
+be used, instead of trying the command again), or when the
 screen shows private content unrelated to the task (leave it out of your reply).
 
 When done, say what you did and what the screen showed at the end, and leave the phone on its Home Screen (skip `home` if already there) unless

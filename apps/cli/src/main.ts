@@ -15,7 +15,7 @@ import { push } from "./push.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
 import { skydive } from "./skydive.ts"
-import { serverUpdate, update } from "./update.ts"
+import { autoUpdate, serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
@@ -108,6 +108,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
                                    its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout
+  wait --ready [--timeout S]       until the phone can be used: paired, linked and mirroring (60 s unless --timeout)
                                    (all take --phone; with several, name one except for tap --text)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
                                    once on the local Wi-Fi and saved by its browser in Files
@@ -153,7 +154,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   remote disconnect                return this computer's CLI to its local server
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried
                                    and made the one in use; --check only says which is the newest; --install
-                                   installs a manina unpacked by hand the official way
+                                   installs a manina unpacked by hand the official way; the server does it by itself
+                                   after an hour unused (--auto off stops that)
   version
 
   --json on any command prints JSON.
@@ -201,6 +203,8 @@ export function usageOf(command: string): string {
   }
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
+/** The commands the server answers that need no phone. */
+const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "runs"])
 /** The commands the server answers, as `main` takes them. */
 const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
 
@@ -208,7 +212,7 @@ const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", 
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
  * the way in (a test gives its own, so that no server is started).
  */
-export async function main(argv: string[], connectTo: (way?: Way) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
+export async function main(argv: string[], connectTo: (way?: Way, noPhone?: boolean) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
   const [command, ...args] = commandArgs(argv)
   try {
     // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
@@ -263,7 +267,9 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
           out.print({ idle: idle ?? null }, idle === undefined ? "A server that a command started ends itself after 30 minutes unused (2 hours while an iPhone mirrors)." : idle ? `A server that a command started ends itself after ${idle} minutes unused.` : "A server that a command started stays until `manina serve --stop`.")
           return 0
         }
-        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate })
+        // Not one a person runs in their terminal: updating restarts the server, and theirs would end.
+        const unattended = args.includes(BACKGROUND) || !process.stdin.isTTY
+        await serve({ schedules: args.includes("--schedules"), background: args.includes(BACKGROUND), update: serverUpdate, autoUpdate: unattended ? autoUpdate : undefined })
         return 0
       }
       case "skydive": {
@@ -358,7 +364,8 @@ export async function main(argv: string[], connectTo: (way?: Way) => Promise<Con
     }
     // Anything else is said to be unknown before a server is reached, or started.
     if (!SERVER_COMMANDS.has(command)) throw unknown(command)
-    const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]))
+    // A command that needs no phone never starts or replaces a server (Bluetooth would restart for it).
+    const api = await connectTo(wayIn(command === "intent" ? "intents" : command, args[0]), NO_PHONE.has(command))
     switch (command) {
       case "login":
       case "logout":

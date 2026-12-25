@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { printable } from "@manina/client"
+import { configDir, writePrivate } from "@manina/core"
 import { colorAllowed, tone } from "./theme.ts"
 
 export { printable }
@@ -22,6 +25,49 @@ function hinted(): Record<string, unknown> {
     return hint?.() ?? {}
   } catch {
     return {}
+  }
+}
+
+/** The codes of a phone that is there but cannot be used yet: waited out by `wait --ready`. */
+export const NOT_READY = ["not_paired", "bluetooth_not_connected", "bluetooth_off", "bluetooth_permission", "not_mirroring"]
+
+/**
+ * The one command to run next after a failure with `code`, when there is one: for a phone not ready yet, the wait
+ * for it, so that an agent runs that instead of writing a loop of retries. Not paired: the pairing first.
+ */
+export function nextAfter(code: string | undefined): string | undefined {
+  if (code === "not_paired") return "manina iphone pair (in a terminal, with the person at the iPhone), then manina wait --ready"
+  return code && NOT_READY.includes(code) ? "manina wait --ready" : undefined
+}
+
+/** The model could not be used for this (signed out, out of credit, none connected or reachable). */
+export const MODEL_UNUSABLE = /^(model_|signed_out|out_of_credit|plan_limit|account_)/
+
+/** For how long `screen --text` leads with the account after the model could not be used: 30 minutes. */
+const UNUSABLE_MS = 30 * 60_000
+
+const unusableFile = () => join(configDir(), "model-unusable.json")
+
+/**
+ * Noted in the config dir when a command's failure says the model could not be used: each command is a process of
+ * its own, and the `screen --text` after it is to lead with the account, not with taps through the model.
+ */
+export function noteUnusable(code: string | undefined): void {
+  if (!code || !MODEL_UNUSABLE.test(code)) return
+  try {
+    writePrivate(unusableFile(), JSON.stringify({ code, at: Date.now() }))
+  } catch {}
+}
+
+/** The line `screen --text` leads with when the model could not be used in the last 30 minutes; else undefined. */
+export function unusableLine(now = Date.now()): string | undefined {
+  try {
+    const { code, at } = JSON.parse(readFileSync(unusableFile(), "utf8"))
+    const minutes = Math.round((now - at) / 60_000)
+    if (typeof code !== "string" || !(now - at < UNUSABLE_MS)) return undefined
+    return `Manina's model could not be used ${minutes ? `${minutes} min ago` : "just now"} (${code}): \`manina auth\` shows the account (\`manina login\` signs in; out of credit, it says how to top up). Then manina find "LABEL" --tap and manina run "GOAL" work again. Ask the person before acting on this screen without the model.`
+  } catch {
+    return undefined
   }
 }
 
@@ -69,7 +115,9 @@ export class Output {
     const message = error instanceof Error ? error.message : String(error)
     // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.
     const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined
-    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), data, ...hinted() }))
+    const next = nextAfter(code)
+    noteUnusable(code)
+    if (this.json) console.log(JSON.stringify({ status: "error", error: message, ...(code ? { code } : {}), ...(next ? { next } : {}), data, ...hinted() }))
     // Only the name is red: the message is what to read, and often says what to do next.
     else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1

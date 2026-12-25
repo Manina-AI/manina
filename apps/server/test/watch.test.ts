@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { codeOf, IPhone, iphoneId, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { codeOf, IPhone, iphoneId, setStatsSink, UNUSED_LINK, type IPhoneStatus } from "@manina/core"
 import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, NotReadyError, Phones } from "../src/phones.ts"
 
 let sent: [string, Record<string, unknown>][] = []
@@ -187,10 +187,12 @@ test("a pairing that times out says why: what the pair command found, whether a 
     const { result, took, ...why } = sent.find(([event]) => event === "pairing_ended")![1]
     return why
   }
-  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes" })
-  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no" })
-  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes" })
-  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter" })
+  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule", qr: "opened" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes", qr: "opened" })
+  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no", qr: "not_shown" })
+  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes", qr: "not_shown" })
+  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter", qr: "not_shown" })
+  expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual({ missing: "bluetooth_not_connected", link: "unused", qr: "not_shown" })
+  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual({ missing: "bluetooth_not_connected", link: "other", qr: "not_shown" })
 })
 
 test("this computer's Bluetooth off: said as off with what turns it on, and asked again soon after it waits as well", async () => {

@@ -40,6 +40,7 @@ function phone(name: string, sender: string | undefined, { moves = false, pairin
     receiver: name === "main" ? "Manina" : `Manina ${name}`,
     first: name === "main",
     mirroring: true,
+    decodable: true,
     session: 1,
     checkNote: "",
     pairingUntil: pairing ? Date.now() + 60_000 : 0,
@@ -189,4 +190,67 @@ test("a silent receiver with an old picture survives a fresh frame, but drops a 
     expect(restarted).toBe(!fresh)
     expect(phone.status().mirroring).toBe(fresh)
   }
+})
+
+test("a phone that mirrors here with no picture to decode is not said to mirror, once its picture is late", () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  Object.assign(phone, {
+    saved: { name: "main", owner: "A", phoneIp: "192.168.1.9" },
+    receiver: "Manina",
+    session: 0,
+    checkNote: "",
+    radio: { status: { ready: true, radio: "powered on", advertising: true, stage: "" } },
+    lookAround: () => {},
+    secondsLeft: () => 0,
+    travelNow: () => ({}),
+    video: { push: () => {}, reset: () => {} },
+  })
+  const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
+  // A receiver taken over after `serve --restart`: the session goes on, but no keyframe was kept.
+  heard({ type: "mirror", on: true })
+  expect(phone.status()).toMatchObject({ mirroring: true })
+  Object.assign(phone, { mirrorSince: Date.now() - 6_000 })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x41, 7) })
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "no_picture" })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3) })
+  expect(phone.status()).toMatchObject({ mirroring: true })
+  expect(phone.status().mirroringLost).toBeUndefined()
+})
+
+test("a receiver taken over after serve --restart is said to catch up until the decoder has gone through what it kept", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
+  let decoded!: () => void
+  Object.assign(phone, {
+    saved: { name: "main", owner: "A", phoneIp: "192.168.1.9" },
+    receiver: "Manina",
+    session: 0,
+    checkNote: "",
+    radio: { status: { ready: true, radio: "powered on", advertising: true, stage: "" } },
+    lookAround: () => {},
+    admitKnown: () => {},
+    secondsLeft: () => 0,
+    travelNow: () => ({}),
+    catchingUp: true,
+    video: { push: () => {}, reset: () => {}, frame: () => new Promise<void>((resolve) => (decoded = resolve)) },
+  })
+  const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
+  // The receiver's replay: the session, the video it kept from the session's start, then ready.
+  heard({ type: "mirror", on: true })
+  heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3) })
+  heard({ type: "ready", port: 7000 })
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "catching_up" })
+  decoded()
+  await Bun.sleep(0)
+  expect(phone.status()).toMatchObject({ mirroring: true })
+})
+
+test("an unknown iPhone hitting a bound receiver is told how to pair as an additional iPhone without replacing the existing one", () => {
+  two(["M1"], [])
+  const { phone } = phone_("main", undefined)
+  const internal = phone as unknown as { arriving?: string; air: { close(): void; admit(ip: string): void }; senderIs(id: string): void; checkNote: string }
+  internal.arriving = "192.168.1.44"
+  internal.air = { close() {}, admit() {} }
+  internal.senderIs("UNKNOWN_SENDER")
+  expect(internal.checkNote).toContain("manina iphone pair <name>")
+  expect(internal.checkNote).toContain("--phone iphone:<name>")
 })

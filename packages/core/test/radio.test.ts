@@ -2,7 +2,8 @@ import { afterAll, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Radio, stopResident } from "../src/device/iphone/radio.ts"
+import type { Pairing } from "../src/device/iphone/host.ts"
+import { Radio, stopResident, UNUSED_LINK } from "../src/device/iphone/radio.ts"
 
 // A stand-in for the helper's `radio`: it writes down every line it is sent, says phones A and B listen, takes
 // every report, and when a window opens says that A (a phone already) and then C paired. A stand-in started while
@@ -102,6 +103,86 @@ done
   const b = radio.view({ owner: () => "B", paired: () => {} })
   for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
   expect([a.status.stage, b.status.stage]).toEqual(["reaching the iPhone", "drops the link without listening"])
+  b.accept(true)
+  for (let i = 0; i < 100 && !b.status.ready; i++) await Bun.sleep(10)
+  expect(b.status.stage).toBe("reaching the iPhone")
+  await Promise.all([a.stop(), b.stop()])
+})
+
+test("with a phone paired and no window open, the Mac's pairing prompt is answered only once that phone asks to pair again", async () => {
+  // The helper lets an owner's pairing request through (and says so) once it is told the phone's identity.
+  writeFileSync(join(dir, "rebond-helper"), `#!/bin/sh
+echo '{"event":"hid","ready":["A"]}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"identity"'*) echo '{"event":"setup","stage":"accepting Bluetooth pairing"}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "rebond-helper"), 0o755)
+  let pairing: Pairing | undefined
+  const host = { helper: "rebond-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, followPairing: (p: Pairing) => ((pairing = p), () => {}) }
+  const radio = new Radio({ host, name: "Manina", owners: ["A"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  for (let i = 0; i < 500 && !a.status.ready; i++) await Bun.sleep(10)
+  // A stranger's device asking to pair now would get its prompt clicked if this were true.
+  expect(pairing!.wanted()).toBe(false)
+  pairing!.identity("A")
+  for (let i = 0; i < 500 && !pairing!.wanted(); i++) await Bun.sleep(10)
+  expect(pairing!.wanted()).toBe(true)
+  // Its prompt clicked, the next one (a stranger's keyboard still asking) is not.
+  pairing!.clicked()
+  expect(pairing!.wanted()).toBe(false)
+  await a.stop()
+})
+
+test("in an open window, the phone linking again without pairing anew ends the clicking, another device does not", async () => {
+  // Each window opened (`accept` on) makes one more device listen: another one first, then the phone itself.
+  writeFileSync(join(dir, "relink-helper"), `#!/bin/sh
+n=0
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"accept","on":true'*) n=$((n+1)); if [ $n = 1 ]; then echo '{"event":"hid","ready":["B"]}'; else echo '{"event":"hid","ready":["A","B"]}'; fi ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "relink-helper"), 0o755)
+  let pairing: Pairing | undefined
+  const host = { helper: "relink-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, followPairing: (p: Pairing) => ((pairing = p), () => {}) }
+  const radio = new Radio({ host, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", verified: () => "A", paired: () => {} })
+  a.accept(true)
+  for (let i = 0; i < 500 && !a.listens("B"); i++) await Bun.sleep(10)
+  expect(a.listens("B")).toBe(true)
+  expect(pairing!.wanted()).toBe(true)
+  a.accept(true)
+  for (let i = 0; i < 500 && !a.listens("A"); i++) await Bun.sleep(10)
+  expect(a.listens("A")).toBe(true)
+  expect(pairing!.wanted()).toBe(false)
+  await a.stop()
+})
+
+test("a link the iPhone holds unused is that phone's stage, with the step that brings it back, until it listens", async () => {
+  writeFileSync(join(dir, "unused-helper"), `#!/bin/sh
+echo '{"event":"setup","stage":"reaching the iPhone"}'
+echo '{"event":"hid","ready":["A"]}'
+echo '{"event":"unused","id":"B"}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"op":"accept","on":true'*) echo '{"event":"hid","ready":["A","B"]}' ;;
+    *'"op":"stop"'*) exit 0 ;;
+  esac
+done
+`)
+  chmodSync(join(dir, "unused-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "unused-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A", "B"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  const b = radio.view({ owner: () => "B", paired: () => {} })
+  for (let i = 0; i < 500 && b.status.stage !== UNUSED_LINK; i++) await Bun.sleep(10)
+  expect([a.status.stage, b.status.stage]).toEqual(["reaching the iPhone", UNUSED_LINK])
+  expect(UNUSED_LINK).toContain("turn Bluetooth off, then on again")
   b.accept(true)
   for (let i = 0; i < 100 && !b.status.ready; i++) await Bun.sleep(10)
   expect(b.status.stage).toBe("reaching the iPhone")

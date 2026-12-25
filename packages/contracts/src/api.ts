@@ -317,10 +317,16 @@ export interface MacState {
   windows?: { name: string; firewall?: "allowed" | "asking" | "not_allowed" }
   /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
   bluetoothName?: string
+  /**
+   * A Mac, once looked at (as an iPhone connects without mirroring): whether its firewall lets the iPhone's screen in
+   * to the receiver: it does (or is off), macOS's password prompt to let it in is up, that was turned down, or it
+   * blocks all incoming connections.
+   */
+  firewall?: "allowed" | "asking" | "not_allowed" | "block_all"
 }
 
 /** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */
-export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility"]) })
+export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility", "local-network"]) })
 export type SettingsPane = z.infer<typeof settingsBody>["pane"]
 
 /** How to turn USB debugging on, on most Android phones. */
@@ -364,13 +370,15 @@ export interface AndroidStatus {
 export const phoneBody = z.object({ phone: z.string().optional() })
 /** What `manina iphone pair` found of the firewall in front of the receiver: Windows' rule for it, or the Mac's firewall. */
 export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "off", "unknown"] as const
+/** `manina iphone pair`'s page for the iPhone: its QR code not drawn, drawn and never opened, or opened on the phone. */
+export const QR_STATES = ["not_shown", "shown_not_opened", "opened"] as const
 /**
  * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to ten minutes
  * from when it opened), and closes soon after the asks stop. With what the command found on this computer while
  * the phone did not mirror, as words only (for the usage stats): whether its Bonjour look found the receiver, and
- * the firewall. The answer is `{ ok: true }`.
+ * the firewall; and whether its QR code was drawn and its page opened on the iPhone. The answer is `{ ok: true }`.
  */
-export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional() })
+export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional(), qr: z.enum(QR_STATES).optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
@@ -385,6 +393,8 @@ export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean; ad
  * Answered with its status: `receiver` is still the one it mirrors to.
  */
 export const renameBody = z.object({ phone: z.string().optional(), name: z.string() })
+/** POST /iphone/awake: minutes an iPhone is kept from locking after its last use (0: never). */
+export const awakeBody = z.object({ phone: z.string().optional(), minutes: z.number().int().min(0).max(240) })
 
 /**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
@@ -400,7 +410,8 @@ export const inputBody = z.object({ line: z.string().min(1), phone: z.string().o
  */
 export const pointerBody = z.object({
   phone: z.string().optional(),
-  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure")]).nullable(),
+  // "settle": right after pairing, measured when still the default, and the way back to mirroring read when due.
+  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure"), z.literal("settle")]).nullable(),
 })
 
 /**

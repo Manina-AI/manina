@@ -53,7 +53,11 @@ export const notAdvertised = (bluetooth: string) => /could not (?:publish|advert
 
 /** A PC with no Bluetooth, or one that cannot act as a keyboard (the helper's words): nothing on the PC changes that. */
 export const noKeyboardRadio = (bluetooth: string) => /no Bluetooth adapter|cannot act as a keyboard/.test(bluetooth)
-export const NO_KEYBOARD_RADIO = "this PC's Bluetooth cannot be a keyboard for an iPhone. A USB Bluetooth adapter that supports it, with the built-in one turned off in Device Manager, may work (not tried)"
+/** What to do on such a PC: Windows sees no adapter when it is only turned off or has no driver, so that is looked at first. */
+export const keyboardRadioNext = (bluetooth: string) =>
+  `${/no Bluetooth adapter/.test(bluetooth)
+    ? "Windows finds no Bluetooth on this PC. Look in Device Manager → Bluetooth first: turned off there or in the BIOS, or without its driver, it is not found. If this PC has none"
+    : "this PC's Bluetooth cannot be a keyboard for an iPhone. What works instead"}: an Android phone over USB (no Bluetooth needed), or the iPhone on another Mac or PC that has Bluetooth, used from here (\`manina remote setup\` there). A USB Bluetooth 5 adapter, with any built-in one turned off in Device Manager, may work too: the ASUS USB-BT500 is reported to (not tried by us), cheap 4.0 ones sold with a CSR chip are not`
 
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
@@ -76,6 +80,21 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
 
 /** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
 const listedAs = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
+
+/** The app the server was started from as System Settings lists it: its bundle's name when known ("Visual Studio Code", not "vscode"). */
+export const appName = (mac: MacState | undefined) => mac?.appPath?.split("/").pop()?.replace(/\.app$/, "") || mac?.app || "your terminal"
+
+/** A Mac: what keeps the iPhone's screen out (Local Network privacy, the firewall), said beside the step to mirror. */
+const macAside = (s: IPhoneStatus | undefined, mac: MacState | undefined) =>
+  s?.localNetwork === "denied"
+    ? `first System Settings → Privacy & Security → Local Network → turn on ${appName(mac)}: without it macOS keeps this Mac's receiver off the Wi-Fi`
+    : mac?.firewall === "asking"
+      ? "first enter your password on this Mac's prompt: it lets the iPhone's screen in through the firewall"
+      : mac?.firewall === "not_allowed"
+        ? "this Mac's firewall keeps the screen out: run `manina iphone pair` and enter your password on the Mac's prompt"
+        : mac?.firewall === "block_all"
+          ? "this Mac's firewall blocks all incoming connections: System Settings → Network → Firewall → Options → turn off “Block all incoming connections”"
+          : undefined
 
 /** The steps to connect an iPhone to this computer; `s` is the iPhone's status, when the server holds one yet. */
 export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefined): ConnectStep[] {
@@ -100,7 +119,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
           : pc && notAdvertised(bt)
             ? { key: "bluetooth", where, what: "Settings → Bluetooth & devices → turn Bluetooth off, then on again", mark: "now", aside: bt, stuck: "Still says so? Restart this PC." }
           : pc && noKeyboardRadio(bt)
-            ? { key: "bluetooth", where, what: NO_KEYBOARD_RADIO, mark: "fail", aside: bt }
+            ? { key: "bluetooth", where, what: keyboardRadioNext(bt), mark: "fail", aside: bt }
           : outdated(bt)
             ? { key: "bluetooth", where, what: "install Manina again: its Bluetooth helper is older than this Manina", mark: "fail" }
             : {
@@ -133,7 +152,12 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
-            aside: pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+            aside: [
+              pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
+              // entry is under AssistiveTouch's devices: said from the start, not after the wait.
+              ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
+            ].join("; "),
             stuck: !s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
@@ -152,13 +176,14 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
   })
   const receiver = s?.receiver ?? "Manina"
-  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
+  const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "catching_up" ? "its picture is coming back after the server started again: wait for it" : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
   steps.push({
     key: "mirroring",
     where: "iPhone",
     what: `Control Centre → Screen Mirroring → ${receiver}`,
     mark: s?.mirroring ? "done" : "todo",
-    ...(s?.mirroring ? {} : { aside: firewallAside(pc?.firewall) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(s?.mirroring ? {} : { aside: (pc ? firewallAside(pc.firewall) : macAside(s, mac)) ?? why ?? `on the same Wi-Fi as ${here}` }),
+    ...(!s?.mirroring && !pc && s?.localNetwork === "denied" ? { pane: "local-network" as const } : {}),
     stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
@@ -259,7 +284,7 @@ function summarize(device: DeviceInfo): PhoneSummary {
  */
 export function phoneSummary(list: DeviceList | undefined, chosen = ""): PhoneSummary {
   const devices = list?.devices ?? []
-  const named = chosen ? devices.find((d) => specOf(d) === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
+  const named = chosen ? devices.find((d) => specOf(d) === chosen || d.phone === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
   if (chosen && !named) return { text: chosen, ready: false, any: devices.length > 0 }
   const device = named ?? devices.find(isReady) ?? devices.find((d) => d.platform === "iphone") ?? devices[0]
   if (device) return summarize(device)

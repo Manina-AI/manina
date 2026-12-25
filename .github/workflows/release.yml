@@ -93,18 +93,17 @@ jobs:
         name: Choose the platforms
         run: |
           all='[
-            {"target": "darwin-arm64", "os": "macos-15", "deps": "arm64"},
-            {"target": "darwin-x64", "os": "macos-15", "arch": "x86_64", "deps": "x86_64"},
+            {"target": "darwin-arm64", "os": "macos-15", "deps": "arm64", "x64": true},
             {"target": "linux-x64", "os": "ubuntu-24.04"},
             {"target": "linux-arm64", "os": "ubuntu-24.04-arm"},
             {"target": "windows-x64", "os": "windows-2025"}
           ]'
-          wanted='["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "windows-x64"]'
+          wanted='["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"]'
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             wanted='["linux-x64"]'
             changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- native/ scripts/)"
             if [[ -n "$changed" ]]; then
-              wanted='["linux-x64", "darwin-arm64", "darwin-x64", "windows-x64"]'
+              wanted='["linux-x64", "darwin-arm64", "windows-x64"]'
             fi
           fi
           targets="$(jq -c --argjson wanted "$wanted" 'map(select(.target as $t | $wanted | index($t)))' <<<"$all")"
@@ -127,16 +126,17 @@ jobs:
       - run: bun run typecheck
       - run: bun test
 
-  # Each platform's archive is built on that platform, and the program in it is run there. The Intel Mac's (the
-  # targets with an "arch") is built on Apple Silicon for that architecture and run there under Rosetta: Homebrew's
-  # Intel bottles and Intel runners are going away. Both Macs' helpers link OpenSSL and libplist built from source (the
+  # Each platform's archive is built on that platform, and the program in it is run there. The Intel Mac's is built
+  # on Apple Silicon for that architecture and run there under Rosetta, in the same job as darwin-arm64 after it (the
+  # entry with "x64"): Homebrew's Intel bottles and Intel runners are going away, and a second Mac runner could keep a
+  # release waiting for most of an hour. Both Macs' helpers link OpenSSL and libplist built from source (the
   # targets with "deps") and are built for macOS 13.0, the oldest the main program runs on (Bun's runtime is built for
   # it): not for the runner's macOS, as Homebrew's bottles are. Which platforms: "Choose the platforms" above.
   build:
     name: Build ${{ matrix.target }}
     needs: [preflight]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -219,8 +219,6 @@ jobs:
       # The helper tests (the AirPlay handshake, the decoder) run against what was just built.
       - name: Test the Mac helpers
         if: runner.os == 'macOS'
-        env:
-          MANINA_NATIVE: ${{ matrix.arch && format('{0}/.build/native-{1}', github.workspace, matrix.arch) || '' }}
         run: bun test packages/core/test/airplay.test.ts packages/core/test/video.test.ts
       - name: Test the Windows helpers
         if: runner.os == 'Windows'
@@ -273,41 +271,6 @@ jobs:
             [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$program is built for macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
           done
 
-      # What is built for another architecture: every program in the archive is that architecture's alone, and it runs
-      # (under Rosetta): its version, and the tools `manina mcp` lists.
-      - name: Check the ${{ matrix.arch }} build
-        if: matrix.arch
-        env:
-          MANINA_CONFIG_DIR: ${{ runner.temp }}/arch-config
-          DO_NOT_TRACK: 1
-        run: |
-          dir="$RUNNER_TEMP/arch-check"
-          rm -rf "$dir" && mkdir -p "$dir"
-          tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.tar.gz" -C "$dir"
-          cd "$dir/manina-${{ matrix.target }}"
-          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
-            file "$program" && lipo -info "$program"
-            [[ "$(lipo -archs "$program")" == "${{ matrix.arch }}" ]] || { echo "::error::$program is $(lipo -archs "$program")"; exit 1; }
-          done
-          grep -E '^  (libplist|OpenSSL) ' native/SOURCE.receiver
-          arch -${{ matrix.arch }} ./manina --version
-          { printf '%s\n' \
-              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
-              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-              '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
-            sleep 5; } | arch -${{ matrix.arch }} ./manina mcp > mcp.jsonl
-          tools="$(jq -r 'select(.id == 2) | .result.tools[].name' mcp.jsonl | paste -sd ' ' -)"
-          echo "manina mcp lists: $tools"
-          [[ "$tools" == *screen*tap* ]]
-
-      # The launcher and the installer pick the archive by the computer's architecture: for another architecture's
-      # build they run as that computer's would, under Rosetta (Node.js for x64).
-      - if: matrix.arch
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          architecture: x64
-
       # The launcher fetches the archive from a release: here, from this directory.
       - name: Try the npm launcher
         env:
@@ -332,7 +295,7 @@ jobs:
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8766/SHA256SUMS && break; sleep 1; done
           export HOME="$RUNNER_TEMP/installer-home"
           mkdir -p "$HOME"
-          ${{ matrix.arch && format('arch -{0}', matrix.arch) || '' }} sh install.sh
+          sh install.sh
           "$HOME/.local/bin/manina" version
           # A Mac older than macOS 13, as sw_vers would say it: the installer and the npm launcher refuse it before
           # downloading anything. GitHub has no runner older than macOS 15 to try the archive itself on.
@@ -369,6 +332,91 @@ jobs:
         with:
           name: cli-${{ matrix.target }}
           path: dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.*
+          if-no-files-found: error
+
+      # darwin-x64, on this Apple Silicon runner after darwin-arm64: its helpers built for x86_64 against the x86_64
+      # OpenSSL and libplist, the same checks, and every program in its archive x86_64 alone and run under Rosetta (its
+      # version, the tools `manina mcp` lists, the npm launcher with Node.js for x64, the installer).
+      - name: Restore the x86_64 OpenSSL and libplist
+        if: matrix.x64
+        id: deps_x64
+        uses: actions/cache@v4
+        with:
+          path: .build/deps-x86_64
+          key: mac-deps-x86_64-macos${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ matrix.os }}-${{ hashFiles('native/deps.sh') }}
+      - name: Build the x86_64 OpenSSL and libplist
+        if: matrix.x64 && steps.deps_x64.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: native/deps.sh x86_64 .build/deps-x86_64
+      - name: Build darwin-x64
+        if: matrix.x64
+        env:
+          MANINA_TELEMETRY_KEY: ${{ needs.preflight.outputs.publish == 'true' && vars.MANINA_TELEMETRY_KEY || '' }}
+          MANINA_RELEASE: ${{ needs.preflight.outputs.publish }}
+          MANINA_MAC_DEPS: ${{ github.workspace }}/.build/deps-x86_64
+        run: bun scripts/build.ts darwin-x64
+      - name: Test the x86_64 Mac helpers
+        if: matrix.x64
+        env:
+          MANINA_NATIVE: ${{ github.workspace }}/.build/native-x86_64
+        run: bun test packages/core/test/airplay.test.ts packages/core/test/video.test.ts
+      - name: Check the darwin-x64 build
+        if: matrix.x64
+        env:
+          MANINA_CONFIG_DIR: ${{ runner.temp }}/arch-config
+          DO_NOT_TRACK: 1
+        run: |
+          dir="$RUNNER_TEMP/arch-check"
+          rm -rf "$dir" && mkdir -p "$dir"
+          tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-darwin-x64.tar.gz" -C "$dir"
+          cd "$dir/manina-darwin-x64"
+          test -s THIRD_PARTY_LICENSES.txt
+          test -s native/SOURCE.receiver && test -s native/receiver-source/receiver.c && test -s native/receiver-source/README.md
+          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+            file "$program" && lipo -info "$program"
+            [[ "$(lipo -archs "$program")" == x86_64 ]] || { echo "::error::$program is $(lipo -archs "$program")"; exit 1; }
+            minos="$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }' | sort -u)"
+            [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$program is built for macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
+          done
+          grep -E '^  (libplist|OpenSSL) ' native/SOURCE.receiver
+          arch -x86_64 ./manina --version
+          arch -x86_64 ./manina --json history
+          arch -x86_64 ./manina serve --stop
+          { printf '%s\n' \
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+              '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+              '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+            sleep 5; } | arch -x86_64 ./manina mcp > mcp.jsonl
+          tools="$(jq -r 'select(.id == 2) | .result.tools[].name' mcp.jsonl | paste -sd ' ' -)"
+          echo "manina mcp lists: $tools"
+          [[ "$tools" == *screen*tap* ]]
+      - if: matrix.x64
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          architecture: x64
+      - name: Try darwin-x64 with the npm launcher and the installer, under Rosetta
+        if: matrix.x64
+        env:
+          MANINA_RELEASE_URL: http://127.0.0.1:8767
+          MANINA_INSTALL_DIR: ${{ runner.temp }}/manina-install-x64
+          MANINA_CONFIG_DIR: ${{ runner.temp }}/installer-config-x64
+        run: |
+          (cd "dist/${{ needs.preflight.outputs.version }}" && exec python3 -m http.server 8767 --bind 127.0.0.1) &
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8767/SHA256SUMS && break; sleep 1; done
+          node -p '`node ${process.version} ${process.arch}`'
+          node npm/bin/manina.js version
+          export HOME="$RUNNER_TEMP/installer-home-x64"
+          mkdir -p "$HOME"
+          arch -x86_64 sh install.sh
+          "$HOME/.local/bin/manina" version
+          file "$HOME/.local/bin/manina"
+          kill %1 || true
+      - if: matrix.x64
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-darwin-x64
+          path: dist/${{ needs.preflight.outputs.version }}/manina-darwin-x64.*
           if-no-files-found: error
 
   release:
