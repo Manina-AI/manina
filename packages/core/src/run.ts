@@ -526,10 +526,12 @@ const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|di
 const TAP_LINE = /^(?:\d+[.)、]\s*)?(?:tap|click|press|select|choose|点击?|轻点|按|选择?)/i
 /** Words that make a line more than one tap, or one that cannot be taken back (sends, pays, deletes, posts). */
 const MORE_THAN_A_TAP = /\b(?:and|then|type|enter|swipe|scroll|hold|drag|send|post|publish|pay|buy|order|delete|remove)\b|并|然后|再|输入|滑|长按|拖|发送|发布|发表|支付|付款|购买|下单|删除/i
+/** A check folded into the line (`checksFolded`): the actor sees the screen for it, so the line is never tapped ahead. */
+const CONDITION = /\(only if |（仅当/
 /** Whether a plan line is only a tap of what it names, none that cannot be taken back: the kind found ahead (`lookAhead`). */
 export function plainTap(line: string): boolean {
   const text = line.normalize("NFKC").trim()
-  return TAP_LINE.test(text) && !MORE_THAN_A_TAP.test(text) && !irreversibleTap(text) && !keyLine(text) && !HOME_LINE.test(text) && !typedText(text) && !appFromStep(text) && !gestureOf(text) && !noOpStep(text)
+  return TAP_LINE.test(text) && !CONDITION.test(text) && !MORE_THAN_A_TAP.test(text) && !irreversibleTap(text) && !keyLine(text) && !HOME_LINE.test(text) && !typedText(text) && !appFromStep(text) && !gestureOf(text) && !noOpStep(text)
 }
 /**
  * The plan lines after a tap whose targets are found at once on the screen it was tapped on, at most (the API takes
@@ -642,6 +644,53 @@ export function keysApart(plan: Tagged): Tagged {
     plan: formatPlan(split.flat()),
     written: Object.freeze(at.map((i) => plan.written[i] ?? lines[i]!)),
     risks: Object.freeze(at.map((i) => plan.risks[i])),
+  })
+}
+
+/**
+ * A plan line that only looks at the screen and does nothing on it ("Verify the profile shows @name", "Check that
+ * Wi-Fi is on", "确认当前账号是 @name"): the actor is shown it as a step of its own, finds nothing to do, and the run
+ * goes to the planner for it. Not one that acts as well ("Check the box", "确认支付", "Verify ... then tap X"), nor
+ * "Make sure Wi-Fi is on", which may mean turning it on.
+ */
+const CHECK_LINE =
+  /^(?:\d+[.)、]\s*)?(?:verify\b|(?:check|confirm|see)\s+(?:that|whether|if)\b|(?:check|confirm|verify)\s+(?:the\s+)?(?:current|active|signed[-\s]in|logged[-\s]in)\b|(?:确认|检查|核对|核验|核实)(?:一下)?(?:当前|是否|现在|屏幕|页面|顶部|已经)|核对|核验|核实)/i
+const ACTS = /\b(?:tap|click|press|type|enter|swipe|scroll|open|select|choose|switch|go|drag|hold|long[-\s]?press)\b|点击?|轻点|输入|滑|打开|选择|切换|进入|长按|拖/i
+/** A line done only on a check's outcome: "If not, ...", "Otherwise ...", 否则、如果不是. */
+const BRANCH = /^(?:\d+[.)、]\s*)?(?:if|otherwise|else|unless|or else|否则|如果|若|要是|不是)/i
+export function checkOnly(line: string): boolean {
+  const text = line.normalize("NFKC").trim()
+  return CHECK_LINE.test(text) && !ACTS.test(text) && !THEN.test(text)
+}
+
+/**
+ * A plan with each line that only checks the screen (`checkOnly`) made the condition of the line after it, with that
+ * line's tag: "Verify the profile shows @a" then "Tap Edit profile" is one step, "Tap Edit profile (only if the
+ * profile shows @a)", which the actor sees on the screen it acts on. A check as the last line is kept: it is what
+ * the goal ends on, and the screen is checked against the goal there as before.
+ */
+export function checksFolded(plan: Tagged): Tagged {
+  const lines = planLines(plan.plan)
+  const kept: { line: string; at: number }[] = []
+  let pending: string[] = []
+  lines.forEach((line, i) => {
+    if (i < lines.length - 1 && checkOnly(line)) return void pending.push(line.trim().replace(/[.。]$/, ""))
+    if (!pending.length) return void kept.push({ line, at: i })
+    // The line after says what to do when the check fails ("If not, tap the account switcher"): both are kept.
+    if (BRANCH.test(line.normalize("NFKC").trim())) {
+      kept.push(...pending.map((check, j) => ({ line: lines[i - pending.length + j]!, at: i - pending.length + j })), { line, at: i })
+      return void (pending = [])
+    }
+    const zh = /[\u4e00-\u9fff]/.test(line)
+    const when = pending.map((check) => check.replace(/^(?:verify|check|confirm|see)\s+(?:that\s+)?|^(?:确认|检查|核对|核验|核实)(?:一下)?/i, "")).join(zh ? "，且" : " and ")
+    kept.push({ line: zh ? `${line.replace(/[。]$/, "")}（仅当${when}）` : `${line.replace(/[.]$/, "")} (only if ${when})`, at: i })
+    pending = []
+  })
+  if (kept.length === lines.length) return plan
+  return Object.freeze({
+    plan: formatPlan(kept.map((k) => k.line)),
+    written: Object.freeze(kept.map((k) => plan.written[k.at] ?? lines[k.at]!)),
+    risks: Object.freeze(kept.map((k) => plan.risks[k.at])),
   })
 }
 
@@ -1531,7 +1580,7 @@ class Loop {
       // goal as one line. The planner writes that one, and the next run asks the model again.
       const lines = planLines(answer.planned ?? "")
       if (lines.length === 0 || isDonePlan(answer.planned!) || needsReason(answer.planned!)) return undefined
-      const plan = keysApart(untagged(formatPlan(lines)))
+      const plan = checksFolded(keysApart(untagged(formatPlan(lines))))
       this.modelAnswer = { plan: plan.plan, answer }
       this.plannedAt = this.acted
       this.modelPlanned = true
@@ -1583,7 +1632,7 @@ class Loop {
     }
     // A chat planner is shown the screen only when it checks: the plan it writes otherwise is from the goal alone.
     if (answer && (ask.kind === "check" ? this.brain.planner?.sees : this.brain.planner?.plansSeeing)) this.plannedAt = this.acted
-    return answer ? keysApart(readRisks(answer)) : undefined
+    return answer ? checksFolded(keysApart(readRisks(answer))) : undefined
   }
 
   private async askPlanner(shot: Shot, ask: Ask): Promise<string> {
