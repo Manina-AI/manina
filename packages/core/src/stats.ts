@@ -7,7 +7,7 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
-import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
+import { FIREWALL_STATES, MODES, QR_STATES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
 import { REMIRROR_STEPS } from "./device/iphone/remirror.ts"
@@ -270,7 +270,7 @@ export type CalibrationReason = (typeof CALIBRATION_REASONS)[number]
  * iPhone: when the travel was measured, or aimed with unmeasured: before a task's first step, by itself at a tap
  * (or a swipe, any move that aims), or asked for (`manina iphone pointer NAME measure`).
  */
-export const CALIBRATION_WHEN = ["run", "tap", "command"] as const
+export const CALIBRATION_WHEN = ["run", "tap", "command", "pair"] as const
 
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
@@ -362,6 +362,8 @@ export const EVENTS = {
     done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
+    /** Answers of the model whose op the run made another before doing it (each logged as `rewrote OP→OP (why)`). */
+    rewrites: number,
     /** Action Space V2 ops made as the model gave them, sent to the planner for want of a way to make them, and stops before a final step left to the person. */
     v2_native: number,
     v2_planner: number,
@@ -419,9 +421,11 @@ export const EVENTS = {
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
-   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default.
+   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default. Of the
+   * last try: at how many of the places it looked at the pointer showed (`seen` of `looked`); how late the picture
+   * came after the pointer moved (`lag_ms`, 0 when that was not seen); whether Settings opened to measure in (a PC).
    */
-  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean },
+  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean, seen: number, looked: number, lag_ms: number, settings: boolean },
   /**
    * iPhone: a task, or a direct command that moves the pointer, starts with no travel of this phone's: still the
    * default, never measured or measuring failed (`calibration`). Once per task or command.
@@ -452,12 +456,16 @@ export const EVENTS = {
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
    * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
    * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
-   * Bluetooth not usable: what the helper said of it (RADIO_STATES). "stopped": the server stopped meanwhile.
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES). "stopped": the server stopped meanwhile. Paired, not connected: whether the iPhone held a
+   * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
+   * neither was said ("other").
+   * Always: whether `manina iphone pair` drew its QR code, and whether the iPhone opened the page behind it (`qr`;
+   * "not_shown" without the command).
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten", "stopped"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
-    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]), qr: word(QR_STATES),
   },
   /**
    * This computer's Bluetooth helper ended by itself, once per server for each way (HELPER_ENDS): how long it had run,

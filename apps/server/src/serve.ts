@@ -74,7 +74,10 @@ export function idleMinutes(mirroring: boolean, set: string | number | undefined
  * command started (`background`) with no schedules to run also ends once nothing has asked it anything for
  * `idleMinutes`: a person's `manina serve` and the login service stay.
  */
-export async function serve(options: { schedules?: boolean; port?: number; background?: boolean; update?: AppOptions["update"] } = {}): Promise<void> {
+/** How often the server asks whether it is to update itself. */
+const AUTO_UPDATE_EVERY_MS = 5 * 60_000
+
+export async function serve(options: { schedules?: boolean; port?: number; background?: boolean; update?: AppOptions["update"]; autoUpdate?: (idleMs: number) => Promise<string | undefined> } = {}): Promise<void> {
   // Lines written during a run start with its short id: feedback about it takes them.
   tagLogLines()
   const remoteHost = readRemoteConfig().host
@@ -158,9 +161,20 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
     console.error(`manina: nothing asked for ${minutes} minutes, the server ends (the next command starts it again)`)
     end()
   }, 5000)
+  // An install made by the installer updates itself once nothing was asked for an hour (`autoUpdate` says when), and
+  // not while an iPhone mirrors here: the new version's server starts a receiver of its own, and the phone would have
+  // to choose it again on its screen. An iPhone stops mirroring when it locks, which it may do 10 minutes after it was
+  // last used (`manina iphone awake`): the update comes then, when starting again costs the phone nothing.
+  const updating = setInterval(async () => {
+    if (!options.autoUpdate || runs.tasks() || phones.mirroring()) return
+    const latest = await options.autoUpdate(Date.now() - asked).catch(() => undefined)
+    if (latest) console.error(`${logTime()} manina: nothing asked for an hour and ${latest} is out: updating to it (manina update --auto off stops this)`)
+  }, AUTO_UPDATE_EVERY_MS)
+  updating.unref()
   process.on("SIGINT", end)
   process.on("SIGTERM", end)
   await ended
+  clearInterval(updating)
   clearInterval(watch)
   clearInterval(rotating)
   stopWarm()

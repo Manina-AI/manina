@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
+import { PairPage, pageState } from "../src/pair-page.ts"
 import { connectSteps } from "@manina/client"
 import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
@@ -22,6 +23,7 @@ test("the pair screen names what the iPhone shows under Bluetooth and Screen Mir
   expect(text).toContain("“Test Mac” (this Mac's own AirPlay)")
   expect(text).toContain("“Manina demo (2)” (another computer running Manina)")
   expect(text).toContain("Same Wi-Fi as this Mac")
+  expect(text).toContain("Always Show Menu")
   // The radio's own stages are not repeated as status lines.
   expect(text).not.toContain("subscribed to report")
 })
@@ -271,6 +273,10 @@ test("a PC whose Bluetooth cannot act as a keyboard ends the pairing at once, wi
   const s = phone({ paired: false, keyboard: false, bluetooth: "this PC's Bluetooth radio cannot act as a keyboard (no LE peripheral role)" })
   expect(connectSteps(s, pc)[0]!.mark).toBe("fail")
   expect(bluetoothBlocked(view(s, { mac: pc }))?.code).toBe("bluetooth_unsupported")
+  // One that is only turned off or has no driver is not found either: Device Manager comes first then.
+  const none = bluetoothBlocked(view(phone({ paired: false, keyboard: false, bluetooth: "this PC has no Bluetooth adapter" }), { mac: pc }))
+  expect(none?.code).toBe("bluetooth_unsupported")
+  expect(none?.said).toContain("Device Manager")
 })
 
 test("an iPhone paired before and not connected, with Bluetooth not allowed: the pairing stops and names the setting", () => {
@@ -279,4 +285,31 @@ test("an iPhone paired before and not connected, with Bluetooth not allowed: the
   expect(bluetoothBlocked(view(away))?.said).toBe("Manina may not use this Mac's Bluetooth, so iphone:demo cannot connect. System Settings → Privacy & Security → Bluetooth → turn on Terminal, then run `manina serve --stop` and `manina iphone pair demo` again.")
   // Connected, it is not in the way.
   expect(bluetoothOff(phone({ bluetooth: "permission denied" }))).toBe(false)
+})
+
+test("the pairing page opens only at its own token and only while the window is open, and says once that the iPhone reached it", () => {
+  let reached = 0
+  const page = new PairPage(pageState(phone({ paired: false, keyboard: false }), mac, "Test Mac"), () => reached++)
+  const get = (path: string) => page.handle(new Request(`http://192.168.1.9:5000${path}`))
+  expect(page.token.length).toBeGreaterThanOrEqual(22)
+  expect(new PairPage(pageState(phone(), mac, "Test Mac")).token).not.toBe(page.token)
+  expect(get(`/p/${page.token.slice(1)}x`).status).toBe(404)
+  expect(reached).toBe(0)
+  expect(get(page.path).status).toBe(200)
+  expect(get(page.path).status).toBe(200)
+  expect(reached).toBe(1)
+  expect(page.opened).toBe(true)
+  page.close()
+  expect(get(page.path).status).toBe(404)
+  expect(get(page.path + "/state").status).toBe(404)
+})
+
+test("the pairing page ticks the steps as the phone does them", async () => {
+  const page = new PairPage(pageState(phone({ paired: false, keyboard: false }), mac, "Test Mac"))
+  const state = async () => (await page.handle(new Request(`http://192.168.1.9:5000${page.path}/state`)).json()) as Record<string, unknown>
+  expect(await state()).toEqual({ bluetooth: "Test Mac", receiver: "Manina demo", here: "this Mac", pair: false, assistive: false, mirroring: false })
+  page.show(pageState(phone(), mac, "Test Mac"))
+  expect(await state()).toMatchObject({ pair: true, assistive: false, mirroring: false })
+  page.show(pageState(phone({ mirroring: true, pointerSeen: true }), mac, "Test Mac"))
+  expect(await state()).toMatchObject({ pair: true, assistive: true, mirroring: true })
 })

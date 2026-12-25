@@ -90,7 +90,7 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 
 [The release workflow](.github/workflows/release.yml) then:
 
-- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`, with the receiver's
+- builds each platform on its own runner, the Intel Mac's on the Apple Silicon one after it (the two Mac archives carry the helpers in `native/`, with the receiver's
   licence, `SOURCE.receiver`, its source in `receiver-source/` and the notices of what is built into it), and runs
   the program it built there;
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source

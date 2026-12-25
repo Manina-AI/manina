@@ -316,9 +316,12 @@ test("forgetting removes the computer's own pairing with the phone, and a window
   // A forgotten phone that pairs again: Windows' old pairing with it would make the new one fail without a word.
   main.fake.pair()
   expect(main.log.unpaired).toEqual(["forget A", "pair A"])
+  ;(main.fake as any).closeWindow()
 
   write(TWELVE)
   const twelve = phone("twelve")
   twelve.fake.pair()
   expect(twelve.log.unpaired).toEqual([])
+  // Closed, as each test here leaves it: an open window's checks would go on in the test files after this one.
+  ;(twelve.fake as any).closeWindow()
 })

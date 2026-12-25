@@ -4,7 +4,7 @@
 
 import type { Gray } from "../../pixels.ts"
 import type { Token } from "../view.ts"
-import type { Receiver } from "./bonjour.ts"
+import { screens, type Receiver } from "./bonjour.ts"
 import { pointerAt } from "./pointing.ts"
 
 /** Where Control Centre's Screen Mirroring button and this phone's receiver in its list are, in thousandths. */
@@ -13,7 +13,20 @@ export interface WayBack {
   row: [number, number]
   /** Was this the only receiver when the row was read? */
   alone: boolean
+  /**
+   * The receivers the network listed that can show a screen when the row was read (`receiverKey`), sorted. Kept with
+   * `alone` (the phone's list showed this row and no other): while the network lists the same ones, the phone's list
+   * is the same one row, even beside receivers it does not show (another Apple Account's Mac, say). Absent in a way
+   * read by an earlier version: then only a network listing this receiver alone is trusted.
+   */
+  listed?: string[]
 }
+
+/** A receiver as `WayBack.listed` keeps it: its device id, else its name. */
+export const receiverKey = (r: Receiver) => (r.deviceId ?? r.name).toLowerCase()
+
+/** The screen receivers the network lists now, as `WayBack.listed` keeps them. */
+export const listedNow = (receivers: Receiver[]) => [...new Set(screens(receivers).map(receiverKey))].sort()
 
 /** Why mirroring was not chosen again, as a word for the usage stats. */
 export const REMIRROR_STEPS = ["not_learned", "receiver_unlisted", "list_changed", "unverified", "busy", "not_chosen", "not_let_in", "error"] as const
@@ -165,7 +178,9 @@ export async function mirrorBack(way: WayBack | undefined, identity: string, han
   const mine = receivers.find((r) => r.deviceId?.toLowerCase() === identity.toLowerCase())
   if (!mine) return end("receiver_unlisted")
   if (receivers.some((r) => r !== mine && plain(r.name) === plain(mine.name))) return end("unverified")
-  if (!hands.aimRow && (!way.alone || receivers.length !== 1)) return end("list_changed")
+  // Blind, the row is trusted only where the phone's list showed it alone and the network lists what it listed then.
+  const same = way.listed ? listedNow(receivers).join("|") === way.listed.join("|") : receivers.length === 1
+  if (!hands.aimRow && (!way.alone || !same)) return end("list_changed")
   await hands.input(MENU)
   await hands.sleep(700)
   if (hands.mirroring()) return back

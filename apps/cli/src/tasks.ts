@@ -6,7 +6,7 @@ import { installService, running, serve, serveCommand, stopServer, uninstallServ
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
-import { readLine, type Output } from "./output.ts"
+import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
 import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
@@ -330,6 +330,7 @@ export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
 export function report(out: Output, result: Followed, screen?: Seen): number {
+  noteUnusable(result.failure)
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
   const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + (onlyPerson(result) ? PERSON_ONLY : GO_ON) : ""

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, namedApp, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, goalApp, appPackages, namedApp, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -33,6 +33,12 @@ test("steps name apps and text", () => {
   expect(appFromStep("Open App Store")).toBe("App Store")
   // A goal with no plan written for it: the app is the first clause's.
   expect(appFromStep("打开时钟，用秒表开始计时，然后停止")).toBe("时钟")
+  // A goal sent back as the step (no plan): reproduced on our test iPhone 13 Pro, it reopened Settings through Spotlight.
+  expect(appFromStep("Open Settings and go to General, then Keyboard.")).toBe("Settings")
+  expect(appFromStep("Open Settings then General")).toBe("Settings")
+  expect(goalApp("Settings > General > Keyboard")).toBe("Settings")
+  expect(goalApp("Open Settings › General")).toBe("Settings")
+  expect(appFromStep("打开设置然后进入通用")).toBe("设置")
   // An app with no entry here is opened by the name the step gives it.
   expect([namedApp("Open TikTok"), namedApp("打开 Instagram"), namedApp("Open the camera roll and pick the newest video")]).toEqual(["TikTok", "Instagram", ""])
   expect(appPackages("微信")[0]).toBe("com.tencent.mm")

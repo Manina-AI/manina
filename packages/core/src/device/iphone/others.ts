@@ -129,6 +129,11 @@ export async function versionsRunning(): Promise<string[]> {
   return [...new Set([...(await read()).matchAll(/[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/\s"]*)[\\/]/g)].map((m) => m[1]!))]
 }
 
+/** How many `manina mcp` run on this computer now: each is an agent's session, open whether or not it is asking. */
+export async function agentSessions(): Promise<number> {
+  return (await read()).split(/\r?\n/).filter((line) => /(^|[\\/])manina(\.exe)?"?\s+mcp\b/i.test(line)).length
+}
+
 /** The one command that stops them. */
 export const stopCommand = (others: OtherManina[]): string =>
   process.platform === "win32" ? `taskkill /F ${others.map((o) => `/PID ${o.pid}`).join(" ")}` : `kill ${others.map((o) => o.pid).join(" ")}`

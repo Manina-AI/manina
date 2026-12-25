@@ -110,6 +110,14 @@ export const adb: Adb = async (args, signal) => {
     await Bun.sleep(1000)
     ;({ out, err, code } = await once())
   }
+  // A phone seen a moment ago that adb does not find now (replugged, or adb listing it again) is waited for, and asked
+  // again once: a command adb could not give it never reached it.
+  const serial = args[0] === "-s" && args[2] !== "wait-for-device" ? args[1] : undefined
+  const gone = adbSaid(err)
+  const waited = code !== 0 && serial && (gone === "no_phone" || gone === "offline") && !signal?.aborted && seenLately(serial)
+  if (waited && (await cameBack(serial, adb, signal))) ({ out, err, code } = await once())
+  if (code === 0 && serial) seenReady.set(serial, Date.now())
+  if (code !== 0 && waited && adbSaid(err) === gone) throw coded(new Error(lostPhone(serial)), gone, "android.adb", { adb: adbCommand(args) })
   if (code !== 0) {
     // Another adb in the way, said by this command or seen lately: what to do about it, then what adb said.
     const said = adbSaid(err) ?? (otherAdbLately() ? "adb_version_mismatch" : undefined)
@@ -135,6 +143,36 @@ export const connectStream: Connect = async (serial) => {
   return Scrcpy.start(serial, decoder)
 }
 
+/** When adb last had each phone ready, by serial. */
+const seenReady = new Map<string, number>()
+
+/** A phone adb had ready this recently, and no longer has, is waited for (`cameBack`) before a command fails. */
+const SEEN_LATELY_MS = 60_000
+
+/** How long a phone that just went is waited for: 8 s, as an iPhone's dropped link is (LINK_BACK_MS). */
+const BACK_MS = 8_000
+
+const seenLately = (serial: string) => Date.now() - (seenReady.get(serial) ?? -Infinity) < SEEN_LATELY_MS
+
+/**
+ * Whether the phone `serial`, ready a moment ago, is ready again within BACK_MS: a cable plugged out and in again,
+ * or adb listing its phones again, leaves it out of `adb devices` for a few seconds, and a command at that moment
+ * failed with "no Android phone".
+ */
+async function cameBack(serial: string, run: Adb, signal?: AbortSignal): Promise<boolean> {
+  if (!seenLately(serial)) return false
+  const limit = AbortSignal.timeout(BACK_MS)
+  return run(["-s", serial, "wait-for-device"], signal ? AbortSignal.any([signal, limit]) : limit).then(() => true, () => false)
+}
+
+/**
+ * What is said of a phone adb had ready a moment ago and has not found again in BACK_MS. On our Mi Note, `adb
+ * reconnect` left it out of adb's list for good while it stayed on USB: only the phone plugged in again (or adb
+ * started again) brings it back.
+ */
+const lostPhone = (serial: string) =>
+  `Android phone ${serial} was ready a moment ago and adb has not found it again in ${BACK_MS / 1000} s: ${overWifi(serial) ? WIFI_AGAIN : "unplug it and plug it in again (adb can lose a phone that stays plugged in)"}`
+
 /** Android phones adb sees, ready or not. */
 export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Promise<DeviceInfo[]> {
   const listed = await run(["devices", "-l"], signal).catch((error: unknown) => {
@@ -147,6 +185,7 @@ export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Prom
     if (!m) continue
     const model = /model:(\S+)/.exec(m[3]!)?.[1]?.replaceAll("_", " ")
     list.push({ id: m[1]!, platform: "android", name: model, state: m[2] })
+    if (m[2] === "device") seenReady.set(m[1]!, Date.now())
   }
   return list
 }
@@ -156,10 +195,20 @@ const held = new Map<string, Android>()
 
 /** The Android phone with this serial, or the only one plugged in. `connect` is for tests. */
 export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSignal, connect?: Connect): Promise<Device> {
-  const phones = await androidDevices(run, signal)
   // The phone named, or with none named every phone: when none of them is ready, what the first not ready lacks.
-  const meant = phones.filter((p) => !serial || p.id === serial)
-  const ready = meant.filter((p) => p.state === "device")
+  const look = async () => (await androidDevices(run, signal)).filter((p) => !serial || p.id === serial)
+  let meant = await look()
+  let ready = meant.filter((p) => p.state === "device")
+  // None ready, and the one meant (or the only one ready lately) was ready a moment ago: it is waited for.
+  const lately = (serial ? [serial] : [...seenReady.keys()]).filter(seenLately)
+  const waited = !ready.length && lately.length === 1
+  if (waited && (await cameBack(lately[0]!, run, signal))) {
+    meant = await look()
+    ready = meant.filter((p) => p.state === "device")
+  }
+  if (!ready.length && waited && !meant.some((p) => p.state === "unauthorized" || p.state === "no permissions")) {
+    throw coded(new Error(lostPhone(lately[0]!)), meant.length ? "offline" : "no_phone", "android.adb", { adb: "devices" })
+  }
   if (!ready.length) {
     const state = (s: string) => meant.some((p) => p.state === s)
     if (state("unauthorized")) {
@@ -230,7 +279,10 @@ export function pictureSize(bytes: Uint8Array): [number, number] | undefined {
 
 class Android implements Device {
   readonly source = "adb"
+  /** The live link once its touch screen is made and input asked about: what every action waits for. */
   private link?: Promise<Link | undefined>
+  /** The same link as soon as it is connected: a picture needs nothing more. */
+  private view?: Promise<Link | undefined>
   private failedAt = -Infinity
   private noStream = false
   /** Why the last stream did not start. */
@@ -298,36 +350,53 @@ class Android implements Device {
     return this.sdk
   }
 
-  /** The live link, started when first wanted; undefined when there is none and screenshots and `input` are used. */
-  private async stream(): Promise<Link | undefined> {
+  /**
+   * The live link, started when first wanted; undefined when there is none and screenshots and `input` are used.
+   * `look` takes it as soon as it is connected, while its touch screen is still being made: only actions wait for that.
+   */
+  private async stream(look = false): Promise<Link | undefined> {
     if (!this.connect || this.noStream) return undefined
     clearTimeout(this.idle)
     this.idle = setTimeout(() => void this.close(), IDLE_MS)
     this.idle.unref?.()
+    const seen = look ? await this.view : undefined
+    if (seen?.alive) return seen
     const current = await this.link
     if (current?.alive) return current
     if (performance.now() - this.failedAt < RETRY_MS) return undefined
-    this.link = this.start()
-    return this.link
+    const connected = this.connect(this.serial).then(
+      (link) => {
+        if (!link) this.noStream = true
+        return link
+      },
+      (error: Error) => this.failed(error),
+    )
+    this.view = connected
+    this.link = connected.then((link) => link && this.ready(link))
+    return look ? this.view : this.link
   }
 
-  private async start(): Promise<Link | undefined> {
+  private failed(error: Error): undefined {
+    this.failedAt = performance.now()
+    this.failure = error.message
+    console.error(`android ${this.serial}: ${error.message}; using screenshots`)
+    return undefined
+  }
+
+  /** Asks whether the phone refuses input and makes the link's touch screen, both at once; a link the latter ended is started again. */
+  private async ready(link: Link): Promise<Link | undefined> {
     try {
-      let link = await this.connect!(this.serial)
-      if (!link) {
-        this.noStream = true
-        return undefined
-      }
       this.touchscreen = false
-      this.refusing = await this.refuses()
-      if (!this.noTouchscreen && (await this.makeTouchscreen(link))) return link
-      if (!link.alive) link = await this.connect!(this.serial)
-      return link
+      const [refusing, touch] = await Promise.all([this.refuses(), !this.noTouchscreen && this.makeTouchscreen(link)])
+      this.refusing = refusing
+      if (touch || link.alive) return link
+      const again = await this.connect!(this.serial)
+      this.view = Promise.resolve(again)
+      return again
     } catch (error) {
-      this.failedAt = performance.now()
-      this.failure = (error as Error).message
-      console.error(`android ${this.serial}: ${(error as Error).message}; using screenshots`)
-      return undefined
+      this.view = undefined
+      void link.close().catch(() => {})
+      return this.failed(error as Error)
     }
   }
 
@@ -397,7 +466,7 @@ class Android implements Device {
    * not given (`Link.fresh`); a screenshot always is taken now.
    */
   async frame(signal?: AbortSignal, since = 0) {
-    const link = await this.stream()
+    const link = await this.stream(true)
     const streamed = link && (await link.fresh(since, FRESH_MS, signal)) ? await link.frame(3000, signal) : undefined
     // No picture when asked is a stream that sends no video at all: the phone's video encoder can get stuck so that
     // even its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited again. It is
@@ -412,8 +481,10 @@ class Android implements Device {
     this.failedAt = performance.now()
     this.failure = "the phone sent no picture when asked; if it stays so, restarting the phone frees its video encoder"
     console.error(`android ${this.serial}: ${this.failure}; using screenshots`)
-    this.link = undefined
-    void link.close().catch(() => {})
+    // A touch screen still being made on it is let finish first: closed under it, the phone would be taken as having none.
+    const ready = this.link
+    this.link = this.view = undefined
+    void Promise.resolve(ready).then((made) => Promise.all([link.close(), made?.close()])).catch(() => {})
   }
 
   private async screenshot(signal?: AbortSignal) {
@@ -670,6 +741,33 @@ class Android implements Device {
     return parseDump(out)
   }
 
+  /**
+   * Whether a PIN, pattern or password lock screen shows, which only the person gets past; a screen asleep (or
+   * dozing) is woken first, and "woke" said when it is not locked. A lock screen with no secure lock is swiped away
+   * (also "woke"). The keyguard shown but occluded (the camera opened from it, a call, an alarm) is not locked. Asked only where the run is stuck or checks the screen. Anything adb cannot
+   * say counts as not locked.
+   */
+  async locked(signal?: AbortSignal): Promise<boolean | "woke"> {
+    try {
+      const woke = /mWakefulness=(Asleep|Dozing)/.test(await this.shell(["dumpsys", "power"], signal))
+      if (woke) await this.shell(["input", "keyevent", "KEYCODE_WAKEUP"], signal)
+      const out = await this.shell(["dumpsys", "window"], signal)
+      // KeyguardServiceDelegate's own lines (`showing=`, `occluded=`, `secure=`), on Android 6 as on newer ones.
+      const at = out.indexOf("KeyguardServiceDelegate")
+      const keyguard = at < 0 ? "" : out.slice(at, at + 800)
+      if (/\bshowing=true\b/.test(keyguard) && !/\boccluded=true\b/.test(keyguard)) {
+        if (/\bsecure=true\b/.test(keyguard)) return true
+        // A lock screen with no PIN, pattern or password is swiped away (`wm dismiss-keyguard` is Android 7 on).
+        const [w, h] = await this.screen(signal)
+        await this.swipe("up", w, h, signal)
+        return "woke"
+      }
+      return woke ? "woke" : false
+    } catch {
+      return false
+    }
+  }
+
   /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
@@ -690,7 +788,7 @@ class Android implements Device {
     clearTimeout(this.idle)
     await this.restoring
     const link = this.link && (await this.link)
-    this.link = undefined
+    this.link = this.view = undefined
     await link?.close()
   }
 }

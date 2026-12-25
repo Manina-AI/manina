@@ -17,14 +17,25 @@ import { VERSION } from "../version.ts"
  * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
  * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
  * write one (an iPhone Home Screen folder is made by them); "act-v2", the model's Action Space V2 ops (act.ts V2_OPS) as
- * they are, which a client that does not say it gets turned into the ops before them.
+ * they are, which a client that does not say it gets turned into the ops before them; "goal-only-no-step-text", an act
+ * with no plan may answer with no step text, where an API before it named the goal itself as the step (client.ts act).
  */
-export const CAPABILITIES = process.env.MANINA_ACT_V2 === "0" ? "gestures" : "gestures, act-v2"
+export const CAPABILITIES = [
+  "gestures",
+  ...(process.env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
+  "goal-only-no-step-text",
+  // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
+  // to two actions after the first on the same screen (run.ts fromQueue).
+  ...(process.env.MANINA_PREAIM === "1" ? ["preaim"] : []),
+  ...(process.env.MANINA_ACTION_CHUNK === "1" ? ["action-chunk-v1"] : []),
+].join(", ")
 
 export interface SocketAnswer {
   status: number
   text: string
   retryAfter: string | null
+  /** The newest CLI, when the API says it with the answer. */
+  cliLatest?: unknown
 }
 
 /** The socket was not open for a call (`sent` false: it goes over HTTP), or closed with it on the way (`sent`). */
@@ -126,7 +137,7 @@ export class ModelSocket {
       }, PING_MS)
     }
     ws.onmessage = (event) => {
-      let frame: { id?: unknown; status?: unknown; body?: unknown; retryAfter?: unknown }
+      let frame: { id?: unknown; status?: unknown; body?: unknown; retryAfter?: unknown; cliLatest?: unknown }
       try {
         frame = JSON.parse(String(event.data))
       } catch {
@@ -136,7 +147,7 @@ export class ModelSocket {
       if (!call) return
       this.waiting.delete(String(frame.id))
       const status = typeof frame.status === "number" ? frame.status : 502
-      call.resolve({ status, text: JSON.stringify(frame.body ?? {}), retryAfter: typeof frame.retryAfter === "string" ? frame.retryAfter : null })
+      call.resolve({ status, text: JSON.stringify(frame.body ?? {}), retryAfter: typeof frame.retryAfter === "string" ? frame.retryAfter : null, cliLatest: frame.cliLatest })
     }
     ws.onerror = () => {
       if (this.opening) this.failedAt = Date.now()
@@ -149,9 +160,9 @@ export class ModelSocket {
 
   /**
    * One call over the socket, its body exactly the HTTP one. `capabilities` is X-Manina-Capabilities, said with every
-   * frame as with every HTTP request. Throws SocketLost when the socket is not open or closes before the answer; `signal` ends the wait (the answer, if it comes, is let go).
+   * frame as with every HTTP request; `key`, its Idempotency-Key. Throws SocketLost when the socket is not open or closes before the answer; `signal` ends the wait (the answer, if it comes, is let go).
    */
-  call(path: string, body: unknown, token: string, capabilities: string, signal: AbortSignal): Promise<SocketAnswer> {
+  call(path: string, body: unknown, token: string, capabilities: string, signal: AbortSignal, key?: string): Promise<SocketAnswer> {
     const ws = this.ws
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new SocketLost(false))
     const id = String(++this.next)
@@ -164,7 +175,7 @@ export class ModelSocket {
       signal.addEventListener("abort", stop, { once: true })
       this.waiting.set(id, { resolve: (a) => (done(), resolve(a)), reject: (e) => (done(), reject(e)) })
       try {
-        ws.send(JSON.stringify({ id, type: TYPES[path], authorization: "Bearer " + token, capabilities, body }))
+        ws.send(JSON.stringify({ id, type: TYPES[path], authorization: "Bearer " + token, capabilities, ...(key ? { idempotency_key: key } : {}), body }))
       } catch {
         this.waiting.delete(id)
         done()

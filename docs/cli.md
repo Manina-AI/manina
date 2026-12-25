@@ -21,7 +21,9 @@ helper removed by security software, say), leaving the rest as they are. When `~
 not ask. Later, `manina update` brings it to the newest release. While a newer release is out, a command says so on
 stderr with the command that gets it (``manina X is out (you have Y, which lacks its fixes for driving the phone): run
 `manina update` ``): after every command at a terminal, once an hour in a script or an agent's shell (where it also
-tells the agent to tell you), never instead of the command's own output and never installing anything by itself. The website is
+tells the agent to tell you), never instead of the command's own output. An install made by the installer is also
+updated by its server once nothing was asked of it for an hour, no task runs and no agent's `manina mcp` is open
+(`manina update --auto off` or `MANINA_AUTO_UPDATE=0` stops that). The website is
 [manina.ai](https://manina.ai).
 
 On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
@@ -76,7 +78,15 @@ the step to sign in first (Enter opens the page in your browser; Esc stops waiti
 `/login` brings it back), and a goal typed then leads there too. Signed in, with no phone ready, it shows the steps
 to connect an iPhone one stage at a time (Esc hides them, `/connect` shows them again; `manina web` shows the same steps, and
 `manina iphone pair` draws them as one block redrawn in place, with the pairing window counting down; piped,
-with NO_COLOR or TERM=dumb it says each line once instead). Each step says
+with NO_COLOR or TERM=dumb it says each line once instead). Above the block, on a Mac, `manina iphone pair` draws a QR code:
+scanned with the iPhone's Camera, it opens the same four steps in Safari, ticked on the phone as they are done. This
+computer serves that page itself, on its local network address, at an address made for this pairing that stops
+working when the command ends; nothing goes through Manina's servers, and the page shows only the two names to
+choose. That the page opens says the iPhone is on this computer's Wi-Fi, and the terminal says so; a QR code up for
+a minute with Bluetooth connected and the page never opened says the iPhone is likely on another network. With
+`--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
+page's address as one line instead (on stderr); with a server on another computer, or on Windows, neither. The page is served on
+the address the receiver is announced on. Each step says
 where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
@@ -99,23 +109,35 @@ the second.
 1. **Mac: Bluetooth on**, and allowed for the terminal (System Settings > Privacy & Security > Bluetooth). When it is
    off or not allowed, System Settings opens at that place.
 2. **Mac: Accessibility for the terminal** (System Settings > Privacy & Security > Accessibility), so that the Mac's
-   own prompt when the phone pairs is clicked for you. Without it, click Connect on the prompt: `manina iphone pair`
+   own prompt when the phone pairs is clicked for you. It is clicked only while a pairing window is open and its
+   phone has neither paired in it nor linked again with the pairing it had, or once within 30 s after an iPhone paired before asks to pair again (until a prompt is
+   clicked, or that pairing completes or fails); a prompt at any other time (another device asking to pair with the
+   Mac) is left for you. Without it, click Connect on the prompt: `manina iphone pair`
    says so (with a bell) the moment the iPhone begins to pair, before the prompt shows, since the iPhone gives up
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
-   can miss (it knows only the buttons of a Mac in English or Chinese). Only the standalone
+   can miss (System Events not allowed; the button's name in each language is read from macOS's own strings). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
 3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
    Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
    starts, and an entry the iPhone kept from before no longer works. Not listed at all? If this computer is under
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
-   there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone).
+   there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone). When this
+   computer was paired with an iPhone before, `manina iphone pair` says this beside the step from the start.
 4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
    **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
    hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
    again while Manina is not connected.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
+
+On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
+macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
+with what it started, off the Wi-Fi, so the receiver is not announced and the iPhone does not list it (Terminal
+needs nothing; iTerm, an editor or a coding agent's app does, and System Settings opens at that place); and a firewall
+that is on, where the receiver (a program called "receiver") was denied on macOS's own prompt and is listed as
+blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
+firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
 When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
@@ -127,6 +149,10 @@ Account. Only a phone pairing now can be turned away: one paired before keeps it
 From Windows the PC is listed on the iPhone under its own name (the steps and `manina iphone status` say which),
 and Manina confirms the pairing on the PC by itself.
 
+Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
+stays as it is for 10 to 60 s, longer when its picture comes late) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
+so taps land from the first command and a dropped mirroring can be chosen again without you (below).
+
 Pairing is once. After that the phone reconnects by itself, and Manina can use it whenever it is mirroring. Mirroring
 is chosen again on the phone after the server starts again; the line under the box says `iPhone: not mirroring`, and
 `/phone` shows the three checks (Bluetooth, keyboard & pointer, mirroring) with the one thing to do next, here that.
@@ -134,7 +160,9 @@ is chosen again on the phone after the server starts again; the line under the b
 If the receiver exits, Manina starts it again. If mirroring stops while Bluetooth stays connected, the next
 command that needs the screen tries to reconnect. When the first command uses a calibrated phone, Manina opens
 Control Centre for a few seconds, finds Screen Mirroring and the receiver on the picture locally, and closes it.
-If that was the only receiver and still is, it can use the saved positions to choose it again. If the controls
+If the phone's list showed that receiver alone, and the network still lists the same receivers that can show a
+screen (a speaker that only plays sound is not counted, nor is one the phone did not list, such as another Apple
+Account's Mac, as long as the set stays the same), it uses the saved positions to choose it again. If the controls
 move or the phone is locked, you may have to unlock it and select the receiver yourself. Manina never enters a
 passcode. A failed attempt tells you why. Commands within 30 seconds of a failure skip the attempt. This delay
 doubles after each failure up to ten minutes. Drops, returns and attempts appear in `server.log`.
@@ -146,8 +174,18 @@ Use the local port forwarded to that phone only. Manina reads `/screenshot` on t
 to check the name and the pointer on the current row before clicking. If the adjacent row lights up, Manina
 aims once more and repeats the check. All input still uses Bluetooth. If verification fails, select the receiver yourself.
 
+While a phone is in use, Manina keeps it from locking by itself, which would stop the mirroring: for 10 minutes after
+the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left alone longer,
+it locks as set on the iPhone (Auto-Lock). `manina iphone awake [NAME] MINUTES` changes the 10 minutes (up to 240),
+`manina iphone awake [NAME] off` turns it off, and `manina iphone awake [NAME]` says what is set.
+
+A phone that mirrors with no picture coming (a session whose first keyframe never arrived) is said to be off, "the
+iPhone mirrors here, but no picture arrives", with Stop Mirroring and the receiver again as the step, instead of on.
+
 `manina serve --restart` starts the server again without that: the iPhone goes on mirroring (below). So does the first
-command after `manina update`, when the update did not change the AirPlay receiver.
+command after `manina update`, when the update did not change the AirPlay receiver. The new server first goes through
+the video the receiver kept since the phone began mirroring: until then `doctor` says the picture is coming back, and
+`manina wait --ready` waits for it (on our test Mac, 47-60 s after nine minutes of runs).
 
 **More than one iPhone:** `manina iphone pair NAME` pairs another one, called NAME (up to 20 letters, digits and
 `-`), the same way, except that it mirrors to **Manina NAME**. Each is then `--phone iphone:NAME` (the first is
@@ -175,6 +213,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; on a Windows PC it also removes the PC's own Bluetooth pairing with it (forget the PC on the iPhone too) |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
+| `manina iphone awake [NAME] [MINUTES\|off]` | how long the iPhone is kept from locking after its last use while it mirrors (10 minutes unless set; `off`: never) |
 
 ### How the iPhone is driven
 
@@ -184,7 +223,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   Check the resulting screen before another action. Even without a note, `ok` does not verify what the app did.
   How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
   first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
-  iPhone. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
+  iPhone. Measured at a tap on a screen that was moving, it is tried once more 2 s later. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
   it goes to the Home Screen (on a PC, Settings) and measures there once more. When neither works, the task ends
   before its first step, with no model asked, and says the command to measure it (`manina iphone pointer NAME
   measure`); the next task tries again. `manina iphone status` and
@@ -229,7 +268,10 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   of planning again.
 - **The Lock Screen or its passcode** is for the person only: where a run is stuck or checks the screen, it reads it,
   and on "Enter Passcode" or the Lock Screen's swipe-up line it ends as `needs` with failure code `person_only` ("the
-  iPhone is locked: unlock it on the phone, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.
+  phone is locked: unlock it, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.
+  An Android phone is asked the same there (`dumpsys window`: its keyguard shown, not occluded and `secure`, so the
+  camera opened from the lock screen or a call is not locked), after one asleep is woken; a lock screen with no PIN,
+  pattern or password is swiped away, and a phone woken and not locked goes on from a fresh picture. Manina keeps no Android phone awake: it locks on its own schedule.
 - **Text** is typed in English, and in Chinese through the Simplified Pinyin keyboard, which has to be among the
   iPhone's keyboards: the candidate bar is read with the computer's own text recognition (the Mac's, or Windows OCR) and the right
   candidate taken. If a Mac misses the candidates on the whole screen, it reads the bar alone at a larger size
@@ -542,8 +584,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   in the run's calls). Not when Manina's model wrote the plan, which gives its first action with it.
 - Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
   that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
-  it was, the run sends the model one locate for each such line after it, all at once on that same screen, while the
-  tap is made. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
+  it was, the run finds each such line after it on that same screen while the tap is made: in one call where the API
+  takes several targets, else one locate per line, three at a time in the plan's order. Each is then tapped where it was found, without asking the actor, for as long as each tap changes the
   screen only as a key's press does; a new page or a sheet over it ends it, and the actor is asked about the screen
   as it is.
 - Where the actor goes back a second time to an earlier step of a plan than the one it was at, the planner is asked
@@ -552,7 +594,13 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   not the screen changed in between (a button that opens and closes a menu), and before a ninth action in a row for
   one step (a swipe on a page that has no more). Not for flips: taps at one place on the same page that each leave
   new text on the screen (Next on a stack of cards), read on this computer, count as changing it, up to 40 in a row.
-- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone.
+- A wait the actor is unsure of is waited, not asked about: it does nothing on the phone. The same unsure wait again,
+  at the same confidence on a screen that did not change, is handed back as any unsure step is.
+- A step that names an app ("Open Settings") is opened through the phone's search whatever op the actor gave with
+  it, except for an app the run opened already, unless the Home Screen shows. An unsure step on the Home Screen, for
+  a goal that starts in an app ("Settings > General > Keyboard", "Open Notes and …"), opens that app instead of
+  ending the run. A step text that is the goal itself is no step of a plan. Each such change of the model's op is
+  one `rewrote OP→OP (why)` line in `server.log`.
 - With your own steps, a tap the actor is unsure of (confidence under 0.5) for a line that taps is made where the
   model finds that line's target on the screen, not where the actor pointed; when the model does not find it there,
   the step is handed back as one Manina is unsure of. Without your own steps such a tap is made where it was chosen.
@@ -573,7 +621,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   drag with both of its ends on the screen goes from one to the other with no further look (a slider, a progress bar
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
   after, or after 3 s over another icon, where iOS makes a folder; a slide to a time or a percent the plan or the
-  goal names is read back on this computer and, short of it, slid once more, never twice); a scroll at a place (a
+  goal names is read back on this computer and, short of it, slid again, up to three times while each slide brings it
+  closer); a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
   Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
@@ -600,9 +649,15 @@ What the phone and the computer must be:
 - An iPhone and a Mac or Windows PC on the same Wi-Fi (the same network name: a phone on another network of the same
   router does not see the receiver). The iPhone path has been tested on Apple silicon and on Windows 11 (x64) with the
   PC's built-in Bluetooth. The Intel Mac package includes the same helpers.
-- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years), and one
-  computer called Manina on the network: two receivers of the same name (a Mac and a PC both running Manina) are told
-  apart by neither the phone nor Manina.
+- On Windows: Bluetooth that can be a peripheral (Bluetooth LE; nearly every PC from the last years; `install.ps1`
+  says it at the end of the install when this PC's cannot, and `manina iphone pair` ends at once). A PC without it
+  can use an Android phone over USB, or an iPhone held by another Mac or PC
+  ([Remote access over Tailscale](#remote-access-over-tailscale)); a USB Bluetooth adapter with the LE peripheral role
+  may work too: the ASUS USB-BT500 is
+  [reported to](https://github.com/abhishek-raj/windows-ble-hid#adapter-compatibility), generic CSR 4.0 ones are not
+  (neither tried by us).
+- On Windows: one computer called Manina on the network. Two receivers of the same name (a Mac and a PC both running
+  Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
 - AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button
@@ -730,7 +785,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
 | `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
-| `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run`; `--places` adds where each piece is, and `--json` always has it), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
+| `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]`<br>`wait --ready [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run` (in the 30 minutes after a command found the model could not be used, signed out or out of credit, a line on the account and `manina auth` instead); `--places` adds where each piece is, and `--json` always has it), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`); `wait --ready` waits until the phone can be used (paired, linked over Bluetooth, mirroring: 60 s unless `--timeout`, at most 600), making it ready as any command that uses it does (Bluetooth reached for, mirroring chosen again) and saying once each thing it still lacks. A command refused because the phone is not ready says `manina wait --ready` as `next` in `--json` (not paired: `manina iphone pair` first). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `storyboard --steps FILE.json [--out OUT.png\|OUT.svg] [--title TEXT] [--cols N] [--lang auto\|en\|zh]`<br>`storyboard IMG1 IMG2 ... [--out ...]` | one picture of a task's steps side by side, for a person to look back at: each step's screenshot in a card, with its tap (a red circle) or drag (an amber arrow) drawn on it, its title and note under it. Made on this computer from files only: no phone, server or model. FILE.json is `{"title": "...", "steps": [{"image": "1.png", "title": "...", "note": "...", "action": "tap", "x": 360, "y": 820}, ...]}`; `action` is `tap` (`x`, `y`), `drag` (`x`, `y`, `toX`, `toY`), `stop`, `done` or `info`; places are pixels of that step's screenshot (as `screen` gives them); image paths are from the folder FILE.json is in. Labels are in Chinese when the titles or notes have Chinese, else English (`--lang` decides). Written to `storyboard.png` unless `--out`; a PNG needs `rsvg-convert` (`brew install librsvg`), else the SVG is written next to it and the command says so |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. iOS Simulator: a photo or a video goes into Photos (`simctl addmedia`); another file, drag it onto its window. Not to a remote server's phone (`manina remote connect`): run it on the computer the phone is attached to |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), adb missing, unable to start its server (another program holding its port) or stopped again and again by another adb of a different version, an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone or selected model fails a check. JSON reports phone checks separately in `data.phoneReady` |
@@ -746,7 +801,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `telemetry [on\|off]` | [usage stats](data.md#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
 | `serve [--schedules] [--stop]`<br>`serve --idle [MINUTES\|default]` | the server (started when needed; on Windows a scheduled task that runs `manina serve` is started in its place, and a command run over ssh with no terminal starts none unless `MANINA_START_SERVER=1`, since a server started there would run outside the desktop session). One that a command started ends itself after 30 minutes in which no command, interface or page asked it anything and no task ran (2 hours while an iPhone still mirrors, since mirroring has to be chosen again on the phone after it); the next command starts it again. `serve --idle MINUTES` changes that for both, also for a server that is running, and `0` keeps it; `--idle default` goes back, `--idle` alone says what is set. `MANINA_IDLE=MINUTES` where the server starts comes before the setting. One you start yourself with `manina serve`, and the one that runs schedules, stay. `manina doctor` says how long it has been running and when it would end. `serve --ensure` prints its address and access token for a client. `serve --restart` starts it again now, whatever its version, the same way it runs (the login service, the scheduled task, or in the background): an iPhone that mirrors goes on mirroring, as the new server takes over its receiver, and it says for each how soon its picture was back; when it could not (the receiver was replaced by an update), it names the row to choose under Screen Mirroring, and ends with 1. On Windows the Bluetooth helper stays between servers while an iPhone is paired, so the iPhone keeps its keyboard and pointer through a restart, an update or an idle end; `serve --stop` ends it too |
-| `update [VERSION] [--check] [--install]` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version, the one before and any version still running (a server, an agent's `manina mcp`), and in each agent's skill folder (each Claude Code profile's too) where Manina installed the skill, and only there, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). A version folder already there gets back the files it lacks, as the installer does. The download says how far it has come, and one that receives nothing for a minute stops with `the connection stalled`; an install folder this account cannot write says the `chown` that fixes it. It stops no server: one that is running is replaced by the next command that uses the server and finds no task going on in it. An older `manina` (an MCP server pinned to an older version, say) never replaces a newer server: it uses it as it is, so two versions on one computer do not take turns restarting the server, and the iPhone's Bluetooth with it; after going back to an older version on purpose, `manina serve --restart` starts it. On Windows, where a scheduled task starts the server, a command that started the task and got another version's server back uses that server from then on, rather than starting the task again at every call: to change it, make the task run the manina wanted, then `manina serve --restart`. `--check` only says which release is the newest, for any install. `--install`, run by a manina unpacked from an archive, installs it the official way in one step (it runs the installer, without its question to start `manina`, which links `~/.local/bin/manina` to the new install in place of a link to the unpacked one). An install from npm (`npm i -g manina@latest`), Homebrew (`brew upgrade manina`), an unpacked archive or a checkout is not updated: it says how |
+| `update [VERSION] [--check] [--install]`<br>`update --auto on\|off` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version, the one before and any version still running (a server, an agent's `manina mcp`), and in each agent's skill folder (each Claude Code profile's too) where Manina installed the skill, and only there, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). A version folder already there gets back the files it lacks, as the installer does. The download says how far it has come, and one that receives nothing for a minute stops with `the connection stalled`; an install folder this account cannot write says the `chown` that fixes it. A server running with no task going on is started again as the new version (an iPhone links again over Bluetooth, and goes on mirroring when the receiver did not change); one with a task goes on, and `manina serve --restart` starts the new version after it. Otherwise an older server with no task is replaced only by a command typed at a terminal: an agent's command, an MCP server's call, a script, or a command that needs no phone (`auth`, `login`, `model`, `history`, `mode`, `runs`) uses it as it is and says once that `manina serve --restart` starts this version, so the iPhone is not dropped in the middle of the agent's work. A command that needs no phone never starts a server either: with none running it is answered inside the command itself, with no Bluetooth or receiver, so it cannot start a second one beside a server it does not see (one of another config dir). An older `manina` (an MCP server pinned to an older version, say) never replaces a newer server: it uses it as it is, so two versions on one computer do not take turns restarting the server, and the iPhone's Bluetooth with it; after going back to an older version on purpose, `manina serve --restart` starts it. On Windows, where a scheduled task starts the server, a command that started the task and got another version's server back uses that server from then on, rather than starting the task again at every call: to change it, make the task run the manina wanted, then `manina serve --restart`. `--check` only says which release is the newest, for any install. `--install`, run by a manina unpacked from an archive, installs it the official way in one step (it runs the installer, without its question to start `manina`, which links `~/.local/bin/manina` to the new install in place of a link to the unpacked one). An install from npm (`npm i -g manina@latest`), Homebrew (`brew upgrade manina`), an unpacked archive or a checkout is not updated: it says how. The server of an install made by the installer runs `manina update` by itself once a newer release is out and nothing was asked of it for an hour (no command, interface, page or task), while no agent's `manina mcp` is open and no iPhone mirrors on it (the new version's receiver would have to be chosen again on the phone; an iPhone stops mirroring when it locks, 10 minutes after its last use unless `manina iphone awake` says otherwise); a server you run yourself in a terminal does not. It tries each release once every six hours at most, and says so in its log. `update --auto off` turns that off (kept in manina.json), `--auto on` back on |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
@@ -754,7 +809,9 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). Once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` (the same line ends an MCP tool's result, at a session's first result and then once an hour, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
+| `MANINA_AUTO_UPDATE=0` | the server does not update the install by itself after an hour unused (as `manina update --auto off`) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
+| `MANINA_SETTLE_DHASH=1`, `MANINA_PREAIM=1`, `MANINA_ACTION_CHUNK=1`, `MANINA_SLIDER_ENDS=1` | experiments, off by default, set where the server runs: after an action, two pictures 80 ms apart whose hashes differ in 2 bits at most are taken as a still screen (350 ms at most) instead of the phone's own settle; the API is told the client takes `preaim` (an iPhone's pointer moved to where the next tap is likely while the model is asked) and `action-chunk-v1` (up to two actions after an answer's own, each made only while a new picture's hash is within the answer's guard of the screen sent); a slide to a percent finds the knob and both ends of the track in one call and goes straight there, corrected once at most |
 
 ## Advanced: models of your own
 

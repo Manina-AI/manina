@@ -1290,7 +1290,7 @@ test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. A\n2. B") }
   const result = await run({ actor, planner }, { ...device, locked: async () => true }, { goal: "g", maxSteps: 20, mode: "auto" })
   expect(result.status).toBe("needs")
-  expect(result.text).toBe("the iPhone is locked: unlock it on the phone, then give the task again")
+  expect(result.text).toBe("the phone is locked: unlock it, then give the task again")
   expect(did).toHaveLength(4)
   expect(asked).toEqual(["plan"])
 })
@@ -1748,4 +1748,56 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   // have each answer thrown away.
   expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
+})
+
+// On our test phone, "Open Settings and go to General" named back as the step on General's page: two swipes were
+// made an Open of Settings through the search, back to its first page.
+test("a step naming an app the run opened already is not made an Open again, unless the Home Screen shows", async () => {
+  const goal = "Go to General > Keyboard in Settings"
+  const steps = () => [
+    answer({ op: "OPEN", step_text: "Open Settings", app: "Settings" }),
+    ...[1, 2, 3].map(() => answer({ op: "BACK", step_text: "Go back" })),
+    answer({ op: "SWIPE_UP", step_text: "Open Settings and go to General, then Keyboard" }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  for (const home of [false, true]) {
+    const { device, did } = phone(true, "iphone")
+    const left = steps()
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    await run({ actor }, { ...device, onHomeScreen: async () => home }, { goal, mode: "always", maxSteps: 8 })
+    expect(did.filter((d) => d === "open Settings")).toHaveLength(home ? 2 : 1)
+    expect(did.includes("swipe up")).toBe(!home)
+  }
+})
+
+test("an unsure tap on the Home Screen, for a goal that names its app, opens the app instead of ending", async () => {
+  const { device, did } = phone(true, "iphone")
+  const steps = [answer({ op: "TAP", op_prob: 0.35, present_prob: 0.9, step_text: "Tap Text Replacement", point: { x: 100, y: 100 } })]
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => steps.shift() ?? answer({ op: "DONE", step: "done" }) }
+  const result = await run({ actor }, { ...device, onHomeScreen: async () => !did.includes("open Settings") }, { goal: "Settings > General > Keyboard > Text Replacement", maxSteps: 6 })
+  expect(did).toEqual(["open Settings"])
+  expect(result.status).toBe("done")
+})
+
+test("with MANINA_ACTION_CHUNK=1, an action queued with an answer is made while the screen is still the one it was queued on", async () => {
+  process.env.MANINA_ACTION_CHUNK = "1"
+  try {
+    const guard = { roi: "full", max_dhash_hamming: 4 }
+    const queued = [{ op: "TAP", point: { x: 200, y: 600 }, guard }, { op: "TAP", point: { x: 300, y: 600 }, guard }]
+    let asks = 0
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => (asks++ === 0 ? answer({ op: "TAP", step_text: "Tap 1", point: { x: 100, y: 600 }, present_prob: 1, queued_actions: queued }) : answer({ op: "DONE", step: "done" })) }
+    const { device, did } = phone(false)
+    await run({ actor }, device, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(did.filter((d) => d.startsWith("tap"))).toHaveLength(3)
+    expect(asks).toBe(2)
+    // A screen that changed after the first tap: the queue is dropped, and the actor is asked.
+    asks = 0
+    const { device: moving, did: done } = phone(false)
+    // Another page after the tap: light bands where the first screen was dark.
+    const page = { ...moving, frame: async () => png(540, 1170, (x, y) => (done.length > 0 && Math.floor(y / 140) % 2 === 0 && x < 270 ? 255 : 0)) }
+    await run({ actor }, page, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(done.filter((d) => d.startsWith("tap"))).toHaveLength(1)
+  } finally {
+    delete process.env.MANINA_ACTION_CHUNK
+  }
 })
