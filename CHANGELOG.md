@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- iPhone: an update keeps the iPhone mirroring when it did not change the AirPlay receiver. Each release built the
+  receiver anew, with its link time in it on Windows and its build folder on a Mac, so every update found another
+  build, ended it and stopped the mirroring, and the receiver had to be chosen again on the iPhone. Reproduced on our
+  test PC and iPhone 15: two builds of the same source are now the same bytes, and a server started from the other
+  build took the receiver over (picture back in 6.4 s) where before the mirroring stopped.
+
 ## 0.2.49 · 2026-12-25
 
 - iPhone on Windows: measuring the pointer waits for a picture that comes late. A measurement now sees how late the

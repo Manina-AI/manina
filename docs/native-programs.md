@@ -261,7 +261,10 @@ picture). Until the server's decoder has gone through them, the phone is reporte
 about nine minutes of runs. The server that went writes `kept-IDENTITY.json` in the
 config dir (pid, socket, and the receiver program's path and SHA-256 when it started); the next one takes the
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),
-and ends it otherwise (`packages/core/src/device/iphone/keep.ts`).
+and ends it otherwise (`packages/core/src/device/iphone/keep.ts`). The same source links to the same bytes: on
+Windows no link time is written into it (`--no-insert-timestamp`), and on a Mac no debug map (`-S`), which named the
+temporary folder its libraries were built in (`native/airplay/CMakeLists.txt`). Before, each release's receiver was
+another build, and every update stopped the mirroring.
 
 **`--pipe PATH`** (Windows): started outside the server, through WMI as the helper's `radio --pipe` is, so that a
 receiver kept through `manina serve --restart` is not in the job of the scheduled task that started the server (the
