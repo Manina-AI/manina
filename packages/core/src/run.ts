@@ -1362,14 +1362,15 @@ class Loop {
     }
   }
 
-  /** Cached screen tokens for `shot`: prefers local OCR on the in-memory shot in production, with a device.texts fallback for tests. */
+  /** Cached screen tokens for `shot`: prefers local OCR on the in-memory shot in production, with a live device.texts fallback for the current shot in tests. */
   private screenTokens(shot: Shot): Promise<Token[] | undefined> {
     let got = this.texts.get(shot)
     if (!got) {
       const reader = textReader()
-      got = reader && process.env.NODE_ENV !== "test"
-        ? this.readText(shot)
-        : this.device.texts?.(this.o.signal).catch(() => undefined) ?? (reader ? this.readText(shot) : Promise.resolve(undefined))
+      if (reader && process.env.NODE_ENV !== "test") got = this.readText(shot)
+      else if (shot === this.current && this.device.texts) got = this.device.texts(this.o.signal).catch(() => undefined)
+      else if (reader) got = this.readText(shot)
+      else got = Promise.resolve(undefined)
       this.texts.set(shot, got)
     }
     return got
@@ -2002,10 +2003,11 @@ class Loop {
       this.action = undefined
     }
     // Try tapping an iOS system permission alert once automatically; pause as needs_person only if that tap left
-    // the screen on the same page with the system permission alert still showing (e.g. external Bluetooth HID filtered by iOS).
+    // the screen on the same page with the system permission alert already up before the tap (e.g. external Bluetooth HID filtered by iOS).
     if (this.previous === "tap" && (!this.changed || (this.last && screenMoved(this.last, shot) <= SAME_PAGE)) && this.device.blocked) {
       const alert = iosSystemPermissionAlert((await this.screenTokens(shot)) ?? [])
-      if (alert) {
+      const alreadyUp = Boolean(alert) && (!this.changed || (this.last != null && Boolean(iosSystemPermissionAlert((await this.screenTokens(this.last)) ?? []))))
+      if (alert && alreadyUp) {
         const step: Step = { n: n - this.free, op: "ASK_CONFIRM", capture_ms: captureMs, act_ms: 0 }
         this.retried = true
         this.previous = ""

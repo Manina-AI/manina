@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, iosSystemPermissionAlert, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { makeShot, screenMoved } from "../src/shot.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -242,6 +243,15 @@ test("iOS system permission alert: first tap runs automatically when a prompt op
   expect(iosSystemPermissionAlert([tok("Enable notifications for updates?"), tok("Don't Allow"), tok("Allow")])).toBeUndefined()
   expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Camera"), tok("Continue")])).toBeUndefined()
 
+  const darkFrames = [
+    await png(540, 1170, () => 0),
+    await png(540, 1170, (x, y) => (x >= 240 && x < 288 && y >= 540 && y < 600 ? 255 : 0)),
+    await png(540, 1170, (_x, y) => (y > 100 && y < 400 ? 255 : 0)),
+  ]
+  const delta = screenMoved(await makeShot(darkFrames[0]!), await makeShot(darkFrames[1]!))
+  expect(delta).toBeGreaterThan(0.001)
+  expect(delta).toBeLessThanOrEqual(0.02)
+
   for (const mode of ["auto", "ask"] as const) {
     let stepScreen = 0
     let replans = 0
@@ -257,7 +267,7 @@ test("iOS system permission alert: first tap runs automatically when a prompt op
       source: "iphone",
       blocked: async () => undefined,
       texts: async () => screens[Math.min(stepScreen, screens.length - 1)]!,
-      frame: async () => png(540, 1170, (_x, y) => (y > 100 && y < 100 + 80 * (stepScreen + 1) ? 255 : 0)),
+      frame: async () => darkFrames[Math.min(stepScreen, darkFrames.length - 1)]!,
       tap: async (x, y) => {
         did.push(`tap ${x} ${y}`)
         stepScreen++
