@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, iosSystemPermissionAlert, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -233,6 +233,91 @@ test("a run that hands back as needs refreshes keep-awake so the phone does not 
   expect(res.status).toBe("needs")
   expect(did).toEqual([])
   expect(usedCalls).toBeGreaterThanOrEqual(1)
+})
+
+test("iOS system permission alert: first tap runs automatically when a prompt opens and completes if dismissed", async () => {
+  const tok = (text: string) => ({ text, left: 0.2, top: 0.4, right: 0.8, bottom: 0.45 })
+  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Photos"), tok("Don't Allow"), tok("Allow Full Access")])).toContain("Would Like to Access Your Photos")
+  expect(iosSystemPermissionAlert([tok("应用想访问您的相机"), tok("不允许"), tok("允许")])).toContain("想访问您的相机")
+  expect(iosSystemPermissionAlert([tok("Enable notifications for updates?"), tok("Don't Allow"), tok("Allow")])).toBeUndefined()
+  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Camera"), tok("Continue")])).toBeUndefined()
+
+  for (const mode of ["auto", "ask"] as const) {
+    let stepScreen = 0
+    let replans = 0
+    const screens = [
+      [tok("Upload photo")],
+      [tok("App Would Like to Access Your Photos"), tok("Don't Allow"), tok("Allow Full Access")],
+      [tok("Recents"), tok("Albums")],
+    ]
+    const did: string[] = []
+    const device: Device = {
+      name: "test phone",
+      id: "test",
+      source: "iphone",
+      blocked: async () => undefined,
+      texts: async () => screens[Math.min(stepScreen, screens.length - 1)]!,
+      frame: async () => png(540, 1170, (_x, y) => (y > 100 && y < 100 + 80 * (stepScreen + 1) ? 255 : 0)),
+      tap: async (x, y) => {
+        did.push(`tap ${x} ${y}`)
+        stepScreen++
+      },
+      press: async () => {},
+      swipe: async () => {},
+      back: async () => {},
+      home: async () => {},
+      type: async () => {},
+      open: async () => {},
+    }
+    const { actor } = scripted([
+      answer({ op: "TAP", step: "step 1", step_text: "Tap Upload photo", point: { x: 200, y: 500 }, present_prob: 0.99 }),
+      answer({ op: "TAP", step: "step 2", step_text: "Tap Allow Full Access", point: { x: 270, y: 620 }, present_prob: 0.99 }),
+      done(),
+    ])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" && ask.why !== "done" && replans++, "DONE") }
+    const res = await run({ actor, planner }, device, { goal: "Upload avatar", steps: "1. Tap Upload photo\n2. Tap Allow Full Access", mode })
+    expect(res.status).toBe("done")
+    expect(did).toEqual(["tap 200 500", "tap 270 620"])
+    expect(replans).toBe(0)
+  }
+})
+
+test("iOS system permission alert: pauses as needs_person only after a tap leaves the alert unchanged", async () => {
+  const tok = (text: string) => ({ text, left: 0.2, top: 0.4, right: 0.8, bottom: 0.45 })
+  const staticFrame = await png(540, 1170, (_x, y) => (y > 200 && y < 500 ? 255 : 0))
+  for (const mode of ["auto", "ask"] as const) {
+    let usedCalls = 0
+    let replans = 0
+    let stats: Record<string, unknown> | undefined
+    const did: string[] = []
+    const device: Device = {
+      name: "test phone",
+      id: "test",
+      source: "iphone",
+      used: () => void usedCalls++,
+      blocked: async () => undefined,
+      texts: async () => [tok("App Would Like to Access Your Microphone"), tok("Don't Allow"), tok("Allow")],
+      frame: async () => staticFrame,
+      tap: async (x, y) => void did.push(`tap ${x} ${y}`),
+      press: async () => {},
+      swipe: async () => {},
+      back: async () => {},
+      home: async () => {},
+      type: async () => {},
+      open: async () => {},
+    }
+    const { actor } = scripted([
+      answer({ op: "TAP", step: "step 1", step_text: "Tap Allow", point: { x: 270, y: 620 }, present_prob: 0.99 }),
+      answer({ op: "TAP", step: "step 1", step_text: "Tap Allow", point: { x: 270, y: 620 }, present_prob: 0.99 }),
+    ])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => (replans++, "1. Tap Allow") }
+    const res = await run({ actor, planner }, device, { goal: "Record a voice note", steps: "1. Tap Allow", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
+    expect(res.status).toBe("needs")
+    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
+    expect(replans).toBe(0)
+    expect(did).toEqual(["tap 270 620"])
+    expect(usedCalls).toBeGreaterThanOrEqual(1)
+  }
 })
 
 test("save/done taps allow a longer settle window while frames keep changing, whereas normal taps keep the 700 ms ceiling", async () => {

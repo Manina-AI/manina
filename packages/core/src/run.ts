@@ -38,6 +38,32 @@ const SWIPE_SETTLE_MS = 2500
 
 /** How often keep-awake is refreshed while a run waits for a person to answer a question or act on the phone. */
 const AWAKE_PING_MS = 30_000
+
+const PERMISSION_DENY_BTN = /^(?:Don['’]?t Allow|不允许)$/i
+const PERMISSION_ALLOW_BTN = /^(?:Allow(?:\s+(?:Full Access|Limited Access|While Using App|Once|Tracking))?|允许(?:完全访问|一次)?|使用\s*App\s*时允许)$/i
+const PERMISSION_EN_PROMPT = /would like (?:to (?:access|use) (?:your |the )?|(?:full )?access to your )(?:photos|photo library|camera|microphone|contacts|location|local network|bluetooth)\b/i
+const PERMISSION_ZH_PROMPT = /想(?:要)?访问您的?(?:照片|相册|相机|麦克风|通讯录|位置|本地网络|蓝牙)/
+
+/**
+ * Unmistakable iOS system permission alert read from screen OCR: requires both a deny button ("Don't Allow" /
+ * "不允许"), an allow button ("Allow..." / "允许..."), and the system access prompt for Photos, Camera,
+ * Microphone, Contacts, Location, Local Network, or Bluetooth. Kept narrow so normal app dialogs never trigger it.
+ */
+export function iosSystemPermissionAlert(tokens: readonly Token[]): string | undefined {
+  if (!tokens.some((t) => PERMISSION_DENY_BTN.test(t.text.trim()))) return undefined
+  if (!tokens.some((t) => PERMISSION_ALLOW_BTN.test(t.text.trim()))) return undefined
+  const joined = tokens.map((t) => t.text.trim()).filter(Boolean).join(" ")
+  const match = PERMISSION_EN_PROMPT.exec(joined) ?? PERMISSION_ZH_PROMPT.exec(joined)
+  if (!match) return undefined
+  const at = tokens.findIndex((t) => /would like|想(?:要)?访问/i.test(t.text))
+  if (at < 0) return match[0]
+  let text = ""
+  for (const t of tokens.slice(at, at + 4)) {
+    text += (text && /[A-Za-z]$/.test(text) ? " " : "") + t.text.trim()
+    if (/[.。?？]$/.test(text)) break
+  }
+  return text || match[0]
+}
 /** The most slides more a slide to a value read back short of it makes, each only while the one before brought it closer. */
 const SLIDE_CORRECTIONS = 3
 /** `stillByHash`: the time between two pictures, the bits they may differ in, and the most it waits, in ms. */
@@ -1336,6 +1362,19 @@ class Loop {
     }
   }
 
+  /** Cached screen tokens for `shot`: prefers local OCR on the in-memory shot in production, with a device.texts fallback for tests. */
+  private screenTokens(shot: Shot): Promise<Token[] | undefined> {
+    let got = this.texts.get(shot)
+    if (!got) {
+      const reader = textReader()
+      got = reader && process.env.NODE_ENV !== "test"
+        ? this.readText(shot)
+        : this.device.texts?.(this.o.signal).catch(() => undefined) ?? (reader ? this.readText(shot) : Promise.resolve(undefined))
+      this.texts.set(shot, got)
+    }
+    return got
+  }
+
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
   private async sameWords(before: Shot, now: Shot): Promise<boolean> {
     const reader = textReader()
@@ -1961,6 +2000,26 @@ class Loop {
       this.coveredOn = this.covered ? shot : undefined
       this.previous = this.action.action
       this.action = undefined
+    }
+    // Try tapping an iOS system permission alert once automatically; pause as needs_person only if that tap left
+    // the screen on the same page with the system permission alert still showing (e.g. external Bluetooth HID filtered by iOS).
+    if (this.previous === "tap" && (!this.changed || (this.last && screenMoved(this.last, shot) <= SAME_PAGE)) && this.device.blocked) {
+      const alert = iosSystemPermissionAlert((await this.screenTokens(shot)) ?? [])
+      if (alert) {
+        const step: Step = { n: n - this.free, op: "ASK_CONFIRM", capture_ms: captureMs, act_ms: 0 }
+        this.retried = true
+        this.previous = ""
+        const more = await this.handBack(
+          `the phone asks for a system permission (${alert}) that requires a touch on the screen. Tap your answer on the phone, then continue`,
+          step,
+          { code: "needs_person", stage: "run.decide" },
+        )
+        this.timing = Object.assign(step, this.timing)
+        this.result.steps.push(step)
+        if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
+        if (more) this.last = shot
+        return more
+      }
     }
     // Before anything is decided from this screen: the step that was in flight when a message came is done,
     // and what it did is in the history.
