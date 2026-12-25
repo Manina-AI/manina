@@ -72,6 +72,13 @@ function numbers(arg: string, low: number, high: number): number[] {
   })
 }
 
+/**
+ * How long a pointer click holds the button down before releasing, in ms: long enough for iOS bottom
+ * action sheets to register every press across Bluetooth LE intervals, and well below iOS Haptic Touch
+ * (~320-380 ms) so normal taps never open long-press context menus (hard ceiling <= 220 ms).
+ */
+export const CLICK_DWELL_MS = 140
+
 const int8 = (value: number) => value & 0xff
 
 /** The pointer and keyboard, one command at a time. */
@@ -157,7 +164,7 @@ export class Pointer {
       if (command === "press_for") this.timer = setTimeout(() => void this.release().catch(() => {}), delay)
       else if (command === "click" || command === "flick") {
         try {
-          if (command === "click") await Bun.sleep(60)
+          if (command === "click") await Bun.sleep(CLICK_DWELL_MS)
           else await this.move(dx, dy, speed, guard)
         } catch (error) {
           await this.release().catch(() => {})

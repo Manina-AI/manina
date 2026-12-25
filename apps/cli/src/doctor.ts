@@ -38,7 +38,7 @@ const pointerRefusedCheck = (): Check => ({
   saw: `the Bluetooth pointer did not show on the mirrored picture when it was checked, so ${THIS_COMPUTER} turned the phone away`,
   next:
     "on the iPhone, check, most likely first: " +
-    "1) AssistiveTouch is on (Settings → Accessibility → Touch → AssistiveTouch): without it an iPhone shows no pointer; " +
+    "1) AssistiveTouch is on (Settings → Accessibility → Touch → AssistiveTouch; turn off Always Show Menu there to hide the floating dot while connected): without it an iPhone shows no pointer; " +
     "2) the screen is still: a playing video, a game or an animation can hide the pointer, so go to the Home Screen; " +
     "3) no other device on the same Apple Account has the Manina keyboard: turn its Bluetooth off. " +
     "Then run `manina iphone pair` (or /connect in `manina`): it lets the phone in again and opens the window to pair",
@@ -256,8 +256,8 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
           ok: false,
           saw: `${phone}: ${said}`,
           next: off
-            ? "on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on, then run `manina doctor` again; it is on: close what is over the iPhone's screen (or go to the Home Screen)"
-            : "close what is over the iPhone's screen (or go to the Home Screen) and run `manina doctor` again; still so: on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on",
+            ? "on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on (turn off Always Show Menu there to hide the floating dot while connected), then run `manina doctor` again; it is on: close what is over the iPhone's screen (or go to the Home Screen)"
+            : "close what is over the iPhone's screen (or go to the Home Screen; turning off Settings → Accessibility → Touch → AssistiveTouch → Always Show Menu hides the floating dot while connected) and run `manina doctor` again; still so: on the iPhone, Settings → Accessibility → Touch → AssistiveTouch on",
         })
         continue
       }
@@ -391,7 +391,10 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
   } else if (!s.paired) {
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.keyboard) {
-    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)` })
+    const another = s.mirroring || s.stage.includes("not let in")
+      ? `; pairing an additional iPhone instead? Run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\` so iphone:${s.name} stays paired`
+      : ""
+    checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)${another}` })
   } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
   checks.push(
     s.mirroring

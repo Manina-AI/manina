@@ -243,3 +243,14 @@ test("a receiver taken over after serve --restart is said to catch up until the 
   await Bun.sleep(0)
   expect(phone.status()).toMatchObject({ mirroring: true })
 })
+
+test("an unknown iPhone hitting a bound receiver is told how to pair as an additional iPhone without replacing the existing one", () => {
+  two(["M1"], [])
+  const { phone } = phone_("main", undefined)
+  const internal = phone as unknown as { arriving?: string; air: { close(): void; admit(ip: string): void }; senderIs(id: string): void; checkNote: string }
+  internal.arriving = "192.168.1.44"
+  internal.air = { close() {}, admit() {} }
+  internal.senderIs("UNKNOWN_SENDER")
+  expect(internal.checkNote).toContain("manina iphone pair <name>")
+  expect(internal.checkNote).toContain("--phone iphone:<name>")
+})

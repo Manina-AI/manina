@@ -592,6 +592,7 @@ export function createApp(options: AppOptions) {
     // a command or a Skydive session that starts meanwhile refused as busy.
     using _ = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
     signal.throwIfAborted()
+    device.used?.()
     const view = await makeView(await device.frame(signal))
     const text = c.req.query("text") ? await readView(view, signal, device) : undefined
     frames.set(device.id, [view.frameWidth, view.frameHeight])

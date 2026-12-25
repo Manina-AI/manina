@@ -24,10 +24,52 @@ import { logLine } from "./log.ts"
 /** Lets the screen settle after an action before the next frame. */
 const SETTLE_MS = 700
 /**
+ * The most a settle waits after tapping a Save/Done/Submit control, in ms: an async save or loading spinner
+ * still animating past SETTLE_MS finishes within ~1.5 s more while returning immediately once frames go still.
+ */
+const SAVE_SETTLE_MS = 2200
+/** A tap step that saves, finishes or submits an edit. */
+const SAVE_TAP = /\b(?:save|done|submit|finish|confirm|apply)\b|保存|完成|提交|确认|确定/i
+/**
  * The most a settle waits after a swipe, in ms: a list still coasting after a flick was read at 0.7 s and the tap
  * after it landed a row off (our test 13 Pro, Settings). The settle ends as soon as the picture stands still.
  */
 const SWIPE_SETTLE_MS = 2500
+
+/** How often keep-awake is refreshed while a run waits for a person to answer a question or act on the phone. */
+const AWAKE_PING_MS = 30_000
+
+const PERMISSION_DENY_BTN = /^(?:Don['’]?t Allow|不允许)$/i
+const PERMISSION_ALLOW_BTN = /^(?:Allow(?:\s+(?:Full Access|Limited Access|While Using App|Once|Tracking))?|允许(?:完全访问|一次)?|使用\s*App\s*时允许)$/i
+const PERMISSION_EN_PROMPT = /would like (?:to (?:access|use) (?:your |the )?|(?:full )?access to your )(?:photos|photo library|camera|microphone|contacts|location|local network|bluetooth)\b/i
+const PERMISSION_ZH_PROMPT = /想(?:要)?访问您的?(?:照片|相册|相机|麦克风|通讯录|位置|本地网络|蓝牙)/
+const GOAL_PERMISSION = /\b(?:allow|grant|deny|decline|reject|don['’]?t allow)\b[^.\n]{0,30}\b(?:permission|access|photos?|photo library|camera|microphone|contacts?|location|local network|bluetooth)\b|\b(?:permission|access)\b[^.\n]{0,20}\b(?:allow|grant|deny|decline|reject)\b|(?:允许|同意|授予|拒绝|不允许)[^。.\n]{0,15}(?:权限|访问|照片|相册|相机|麦克风|通讯录|位置|本地网络|蓝牙)|(?:权限|访问)[^。.\n]{0,10}(?:允许|同意|授予|拒绝|不允许)/i
+
+/**
+ * Unmistakable iOS system permission alert read from screen OCR: requires both a deny button ("Don't Allow" /
+ * "不允许"), an allow button ("Allow..." / "允许..."), and the system access prompt for Photos, Camera,
+ * Microphone, Contacts, Location, Local Network, or Bluetooth. Kept narrow so normal app dialogs never trigger it.
+ */
+export function iosSystemPermissionAlert(tokens: readonly Token[]): string | undefined {
+  if (!tokens.some((t) => PERMISSION_DENY_BTN.test(t.text.trim()))) return undefined
+  if (!tokens.some((t) => PERMISSION_ALLOW_BTN.test(t.text.trim()))) return undefined
+  const joined = tokens.map((t) => t.text.trim()).filter(Boolean).join(" ")
+  const match = PERMISSION_EN_PROMPT.exec(joined) ?? PERMISSION_ZH_PROMPT.exec(joined)
+  if (!match) return undefined
+  const at = tokens.findIndex((t) => /would like|想(?:要)?访问/i.test(t.text))
+  if (at < 0) return match[0]
+  let text = ""
+  for (const t of tokens.slice(at, at + 4)) {
+    text += (text && /[A-Za-z]$/.test(text) ? " " : "") + t.text.trim()
+    if (/[.。?？]$/.test(text)) break
+  }
+  return text || match[0]
+}
+
+/** Whether the user's goal or explicit steps instruct allowing or denying a system permission dialog. */
+export function goalHandlesPermission(goal: string, steps?: string): boolean {
+  return GOAL_PERMISSION.test(goal) || Boolean(steps && GOAL_PERMISSION.test(steps))
+}
 /** The most slides more a slide to a value read back short of it makes, each only while the one before brought it closer. */
 const SLIDE_CORRECTIONS = 3
 /** `stillByHash`: the time between two pictures, the bits they may differ in, and the most it waits, in ms. */
@@ -1124,6 +1166,7 @@ class Loop {
   private answer?: string
   /** How the run ends: its status, the text said with it, and what ended it, as codes. False: it goes on no more. */
   private end(status: RunStatus, text: string, failure: Failure = ENDS[status]): false {
+    if (status === "needs") this.device.used?.()
     this.result.status = status
     this.result.text = text
     const c = this.counts
@@ -1381,8 +1424,9 @@ class Loop {
         // On by default on Android (measured on our test Mi Note); on an iPhone only with MANINA_EARLY_SETTLE=1 until
         // it is measured there.
         const asked = process.env.MANINA_EARLY_SETTLE
-        const early = !this.lateMove && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
-        const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : SETTLE_MS
+        const saving = this.action?.action === "tap" && SAVE_TAP.test(this.forLine)
+        const early = !this.lateMove && !saving && (asked === "1" || (asked !== "0" && this.device.source !== "iphone"))
+        const most = this.action?.action === "swipe" ? SWIPE_SETTLE_MS : saving ? SAVE_SETTLE_MS : SETTLE_MS
         const settled = await this.device.settle(most, this.o.signal, keypad, early)
         this.earlyShot = settled === "early"
         this.stood = settled === "still"
@@ -2079,6 +2123,14 @@ class Loop {
     this.preaimNow(shot)
     const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
     const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const checkPermission = Boolean(this.device.blocked) && !goalHandlesPermission(this.goal, this.own ? this.plan.plan : undefined)
+    const screenText = checkPermission
+      ? (this.texts.get(shot) ?? (() => {
+          const got = this.device.texts ? this.device.texts(this.o.signal).catch(() => undefined) : textReader() ? this.readText(shot) : undefined
+          if (got) this.texts.set(shot, got)
+          return got
+        })())
+      : undefined
     const ask = () => askFor(left)
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
@@ -2186,9 +2238,17 @@ class Loop {
     // twice, replanned to the same plan and ended as stuck, Home never pressed.)
     const home = !this.o.ask && answer.op === "HOME" && HOME_LINE.test(line)
     let decision: Decision = atEnd ? { kind: "done" } : told || toEnd || home ? decide(answer, 0) : decide(answer)
+    if (decision.kind !== "confirm" && screenText) {
+      const alert = iosSystemPermissionAlert((await screenText) ?? [])
+      if (alert) {
+        decision = { kind: "confirm", confirmKind: "permission", reason: alert }
+        step.op = "ASK_CONFIRM"
+      }
+    }
+    const permissionPause = decision.kind === "confirm" && decision.confirmKind === "permission"
     // The person's own steps: a line other than the one chosen, or the chosen line done its own way (see ownLine).
     const lowTap = decision.kind === "tap" && answer.confidence != null && answer.confidence < LOW_CONFIDENCE
-    const mine = this.ownLine(no - 1, decision, shown, lowTap)
+    const mine = permissionPause ? -1 : this.ownLine(no - 1, decision, shown, lowTap)
     this.ownDoing = mine
     if (mine >= 0) {
       const target = this.ownSteps[mine]!
@@ -2210,7 +2270,7 @@ class Loop {
       this.covered = false
       this.note("the tap at the bottom edge did change the screen after all: no scroll up")
     }
-    if (this.covered) {
+    if (this.covered && !permissionPause) {
       this.covered = false
       this.nudging = true
       this.coveredStill = "swiped"
@@ -2223,7 +2283,7 @@ class Loop {
     }
     // A step that does nothing (stay here, do not tap X): nothing is done on the phone for it; it is as if the
     // actor said done, and the screen is checked against the goal.
-    if (decision.kind !== "done" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
+    if (decision.kind !== "done" && decision.kind !== "confirm" && noOpStep(line || (answer.stepText ?? ""))) decision = { kind: "done" }
     // With the person's own steps, the actor finds nothing to tap (lost, or a tap with no place): a planner that sees
     // checks the screen against the goal before the run ends as lost, whichever line the run is at (on our test
     // iPhone 15, Instagram: `Tap "Next"` reached the caption page, which has its own Next, and the run ended "lost";
@@ -2242,7 +2302,7 @@ class Loop {
     // Not an app to open: that goes through the phone's search whatever the confidence (on the real phone, "open
     // Notes" on the calculator's screen at 0.002, twice: taken for guessing on a screen that stays the same, and
     // the run handed back with the sum done and the note not begun).
-    const guess = !unsureWait && !told && answer.confidence != null && answer.confidence < GUESSING && answer.op !== "OPEN"
+    const guess = decision.kind !== "confirm" && !unsureWait && !told && answer.confidence != null && answer.confidence < GUESSING && answer.op !== "OPEN"
     this.guessing = guess ? (this.changed ? 1 : this.guessing + 1) : 0
     // Swipes that are guesses, one after another: each changes the screen, so nothing above sees them (on the real
     // phone, past "Battery" in Settings and on, twelve swipes at a confidence under 0.01 until max_steps).
@@ -2332,7 +2392,7 @@ class Loop {
     // our test 13 Pro, "Long-press the Messages icon in the dock" was pressed 23 times over its own menu).
     const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
-    const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
+    const gesture = decision.kind !== "done" && decision.kind !== "confirm" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
     const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
@@ -2354,7 +2414,7 @@ class Loop {
     this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
-      if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      if (decision.kind === "done" || permissionPause) more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
       // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
       else if (reached) more = await this.checkInstead(shot, step, "again", "The slide was read back at the value asked for and Manina asks for another drag")
@@ -2656,6 +2716,11 @@ class Loop {
    */
   private async confirm(d: Extract<V2Decision, { kind: "confirm" }>, shot: Shot, step: Step, line: string, text: string): Promise<Decision | false | true> {
     const what = d.reason || text || line
+    if (d.confirmKind === "permission" || (d.confirmKind === undefined && /\bpermission\b|would like (?:to |full )?access|想(?:要)?访问/i.test(what))) {
+      this.counts.confirms++
+      this.retried = true // no replan: system permission dialogs require the person
+      return this.handBack(`the phone asks for a system permission (${what}). Tap your answer on the phone, then continue`, step, { code: "needs_person", stage: "run.decide" })
+    }
     const target = line || text
     const asked = d.confirmKind !== "payment" && d.confirmKind !== "auth" && Boolean(target) && goalAsks(this.o.goal, `${target} ${d.confirmKind ?? ""}`)
     if (asked) {
@@ -2966,7 +3031,17 @@ class Loop {
   private async ask(question: string, final?: boolean, action?: string, onPhone?: boolean): Promise<boolean | "changed"> {
     this.ownTextOff = true
     this.stirred = true
-    const yes = await this.o.ask!(question, final, action, onPhone)
+    // Keep the iPhone from auto-locking and dropping mirroring while waiting for the person to respond or tap.
+    this.device.used?.()
+    const keepAlive = setInterval(() => this.device.used?.(), AWAKE_PING_MS)
+    keepAlive.unref?.()
+    let yes: boolean
+    try {
+      yes = await this.o.ask!(question, final, action, onPhone)
+    } finally {
+      clearInterval(keepAlive)
+      this.device.used?.()
+    }
     const sent = this.o.messages?.() ?? []
     if (sent.length === 0) return yes
     this.note("a message came while the question waited: the answer is set aside, and the run goes on with the message")
