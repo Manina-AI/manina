@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, goalHandlesPermission, iosSystemPermissionAlert, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -221,4 +221,67 @@ test("a slide the model asks for again on its line is made again from where it s
   expect(did.slice(0, 2)).toEqual([`drag 100 400 250 400 ${SLIDE_HOLD_MS} ${SLIDE_DWELL_MS}`, `drag 240 400 262 400 ${SLIDE_HOLD_MS} ${SLIDE_DWELL_MS}`])
   // Not on and on, a percent at a time: after three, the next is the planner's.
   expect(did.filter((d) => d.startsWith("drag"))).toHaveLength(3)
+})
+
+test("gateway ios_permission_needs_person guard pauses as needs_person without replanning or counting unsure, and refreshes keep-awake", async () => {
+  for (const mode of ["ask", "auto"] as const) {
+    let usedCalls = 0
+    let replans = 0
+    let stats: Record<string, unknown> | undefined
+    const { device, did } = phone({ used: () => void usedCalls++ })
+    const { actor } = scripted([
+      answer({ op: "WAIT", op_prob: 0.2, step: "step 1", guard: "ios_permission_needs_person", confirm_reason: "Camera permission alert" }),
+    ])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" && replans++, "1. Tap Allow") }
+    const res = await run({ actor, planner }, device, { goal: "Take a photo", steps: "Tap Camera", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
+    expect(res.status).toBe("needs")
+    expect(replans).toBe(0)
+    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
+    expect(did).toEqual([])
+    expect(usedCalls).toBeGreaterThanOrEqual(1)
+  }
+})
+
+test("local OCR detects unmistakable iOS system permission alerts (EN & ZH) and skips them when the goal explicitly handles permissions", async () => {
+  const tok = (text: string) => ({ text, left: 0.2, top: 0.4, right: 0.8, bottom: 0.45 })
+  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Photos"), tok("Don't Allow"), tok("Allow Full Access")])).toContain("Would Like to Access Your Photos")
+  expect(iosSystemPermissionAlert([tok("应用想访问您的相机"), tok("不允许"), tok("允许")])).toContain("想访问您的相机")
+  // Narrow match: normal app dialog without system access wording or without Don't Allow never triggers.
+  expect(iosSystemPermissionAlert([tok("Enable notifications for updates?"), tok("Don't Allow"), tok("Allow")])).toBeUndefined()
+  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Camera"), tok("Continue")])).toBeUndefined()
+  expect(goalHandlesPermission("Allow camera permission in the app")).toBe(true)
+  expect(goalHandlesPermission("Open Notes and write a memo")).toBe(false)
+
+  for (const mode of ["ask", "auto"] as const) {
+    let replans = 0
+    let stats: Record<string, unknown> | undefined
+    const { device, did } = phone({
+      blocked: async () => undefined,
+      texts: async () => [tok("App Would Like to Access Your Microphone"), tok("Don't Allow"), tok("Allow")],
+    })
+    const { actor } = scripted([answer({ op: "TAP", point: { x: 200, y: 400 }, present_prob: 0.99, step_text: "Tap Allow" })])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => (replans++, "1. Tap Allow") }
+    const res = await run({ actor, planner }, device, { goal: "Record a voice note", steps: "Tap Record", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
+    expect(res.status).toBe("needs")
+    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
+    expect(did).toEqual([])
+    expect(replans).toBe(0)
+  }
+})
+
+test("save/done taps allow a longer settle window while frames keep changing, whereas normal taps keep the 700 ms ceiling", async () => {
+  const settles: number[] = []
+  const { device } = phone({
+    settle: async (most) => {
+      settles.push(most)
+      return "still"
+    },
+  })
+  const { actor } = scripted([
+    answer({ op: "TAP", step: "step 1", step_text: "Tap Title", point: { x: 200, y: 300 }, present_prob: 0.99 }),
+    answer({ op: "TAP", step: "step 2", step_text: "Tap Save", point: { x: 480, y: 80 }, present_prob: 0.99 }),
+    done(),
+  ])
+  await runTask({ actor }, device, { goal: "Save note", steps: "1. Tap Title\n2. Tap Save", mode: "auto", maxSteps: 4 })
+  expect(settles).toEqual([700, 2200])
 })

@@ -238,6 +238,7 @@ export function render(v: PairView, st: Style): string[] {
         ]
       : []),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Touch → AssistiveTouch on")}`,
+    ...(step("assistive")?.mark === "done" ? [] : [st.dim(`      Tip: turn off Always Show Menu under AssistiveTouch to hide the floating dot while connected.`)]),
     `3  ${mark(s.mirroring || v.reached ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
@@ -470,7 +471,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
     if (done) {
       const settled = await settle(api, status, out)
-      return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line].filter(Boolean).join("\n")), 0
+      const tip = "Tip: turn off Settings → Accessibility → Touch → AssistiveTouch → Always Show Menu to hide the floating dot while the Bluetooth pointer is connected."
+      return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line, tip].filter(Boolean).join("\n")), 0
     }
     if (over) break
     await Bun.sleep(1000)

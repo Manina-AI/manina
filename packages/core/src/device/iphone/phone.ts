@@ -1533,7 +1533,7 @@ export class IPhone implements Device {
       if (arriving !== this.saved.phoneIp) this.save({ phoneIp: arriving })
       this.checkNote = ""
     } else if (!loadAll().some((p) => p.mirrors?.includes(id))) {
-      this.checkNote = `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again`
+      this.checkNote = `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again; to add another iPhone without replacing "${this.saved.name}", run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\``
       this.air.close()
       this.air.admit("any")
     }
@@ -2815,6 +2815,7 @@ export class IPhone implements Device {
       source: this.source,
       aim: this.aim,
       verify: () => this.verify(),
+      used: () => this.used(),
       calibration: () => this.calibration(),
       frame: () => this.frame(),
       tap: (x, y) => this.tap(x, y),

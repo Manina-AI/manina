@@ -136,7 +136,7 @@ b { color: var(--ink); }
 <p class="sub">Do these on this iPhone. Each step is ticked here when <span class="here">${escapeHtml(s.here)}</span> sees it done.</p>
 <ol>
 ${step("pair", s.pair, 1, `Settings → Bluetooth → tap <b class="bluetooth">${escapeHtml(s.bluetooth)}</b> → Pair`)}
-${step("assistive", s.assistive, 2, `Settings → Accessibility → Touch → AssistiveTouch on`)}
+${step("assistive", s.assistive, 2, `Settings → Accessibility → Touch → AssistiveTouch on<div class="note">Optional: turn off <b>Always Show Menu</b> under Pointer Devices to hide the floating dot while connected.</div>`)}
 ${step("wifi", true, 3, `Same Wi-Fi as <span class="here">${escapeHtml(s.here)}</span><div class="note">This page came from it over Wi-Fi.</div>`)}
 ${step("mirroring", s.mirroring, 4, `Control Centre → Screen Mirroring → <b class="receiver">${escapeHtml(s.receiver)}</b><div class="mirror">${TILE}<span class="note">Swipe down from the top-right corner; it is this tile.</span></div>`)}
 </ol>
