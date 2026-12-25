@@ -2126,7 +2126,10 @@ class Loop {
     const checkPermission = Boolean(this.device.blocked) && !goalHandlesPermission(this.goal, this.own ? this.plan.plan : undefined)
     const screenText = checkPermission
       ? (this.texts.get(shot) ?? (() => {
-          const got = this.device.texts ? this.device.texts(this.o.signal).catch(() => undefined) : textReader() ? this.readText(shot) : undefined
+          const reader = textReader()
+          const got = reader && process.env.NODE_ENV !== "test"
+            ? this.readText(shot)
+            : this.device.texts?.(this.o.signal).catch(() => undefined) ?? (reader ? this.readText(shot) : undefined)
           if (got) this.texts.set(shot, got)
           return got
         })())

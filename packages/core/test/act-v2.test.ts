@@ -224,20 +224,22 @@ test("a slide the model asks for again on its line is made again from where it s
 })
 
 test("gateway ios_permission_needs_person guard pauses as needs_person without replanning or counting unsure, and refreshes keep-awake", async () => {
-  let usedCalls = 0
-  let replans = 0
-  let stats: Record<string, unknown> | undefined
-  const { device, did } = phone({ used: () => void usedCalls++ })
-  const { actor } = scripted([
-    answer({ op: "WAIT", op_prob: 0.2, step: "step 1", guard: "ios_permission_needs_person", confirm_reason: "Camera permission alert" }),
-  ])
-  const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" && replans++, "1. Tap Allow") }
-  const res = await run({ actor, planner }, device, { goal: "Take a photo", steps: "Tap Camera", mode: "ask", onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
-  expect(res.status).toBe("needs")
-  expect(replans).toBe(0)
-  expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
-  expect(did).toEqual([])
-  expect(usedCalls).toBeGreaterThanOrEqual(1)
+  for (const mode of ["ask", "auto"] as const) {
+    let usedCalls = 0
+    let replans = 0
+    let stats: Record<string, unknown> | undefined
+    const { device, did } = phone({ used: () => void usedCalls++ })
+    const { actor } = scripted([
+      answer({ op: "WAIT", op_prob: 0.2, step: "step 1", guard: "ios_permission_needs_person", confirm_reason: "Camera permission alert" }),
+    ])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" && replans++, "1. Tap Allow") }
+    const res = await run({ actor, planner }, device, { goal: "Take a photo", steps: "Tap Camera", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
+    expect(res.status).toBe("needs")
+    expect(replans).toBe(0)
+    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
+    expect(did).toEqual([])
+    expect(usedCalls).toBeGreaterThanOrEqual(1)
+  }
 })
 
 test("local OCR detects unmistakable iOS system permission alerts (EN & ZH) and skips them when the goal explicitly handles permissions", async () => {
@@ -250,17 +252,21 @@ test("local OCR detects unmistakable iOS system permission alerts (EN & ZH) and 
   expect(goalHandlesPermission("Allow camera permission in the app")).toBe(true)
   expect(goalHandlesPermission("Open Notes and write a memo")).toBe(false)
 
-  let replans = 0
-  const { device, did } = phone({
-    blocked: async () => undefined,
-    texts: async () => [tok("App Would Like to Access Your Microphone"), tok("Don't Allow"), tok("Allow")],
-  })
-  const { actor } = scripted([answer({ op: "TAP", point: { x: 200, y: 400 }, present_prob: 0.99, step_text: "Tap Allow" })])
-  const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => (replans++, "1. Tap Allow") }
-  const res = await run({ actor, planner }, device, { goal: "Record a voice note", steps: "Tap Record", mode: "ask" })
-  expect(res.status).toBe("needs")
-  expect(did).toEqual([])
-  expect(replans).toBe(0)
+  for (const mode of ["ask", "auto"] as const) {
+    let replans = 0
+    let stats: Record<string, unknown> | undefined
+    const { device, did } = phone({
+      blocked: async () => undefined,
+      texts: async () => [tok("App Would Like to Access Your Microphone"), tok("Don't Allow"), tok("Allow")],
+    })
+    const { actor } = scripted([answer({ op: "TAP", point: { x: 200, y: 400 }, present_prob: 0.99, step_text: "Tap Allow" })])
+    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => (replans++, "1. Tap Allow") }
+    const res = await run({ actor, planner }, device, { goal: "Record a voice note", steps: "Tap Record", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
+    expect(res.status).toBe("needs")
+    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
+    expect(did).toEqual([])
+    expect(replans).toBe(0)
+  }
 })
 
 test("save/done taps allow a longer settle window while frames keep changing, whereas normal taps keep the 700 ms ceiling", async () => {
