@@ -20,7 +20,7 @@ manina doctor
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
 When manina says a newer version is out (a line on stderr, `update` in `--json`, the end of an MCP result), tell the
-person right away, with the command it gives: older versions lack fixes for driving the phone. Run it only with
+person right away (once: it comes with every command until they update), with the command it gives: older versions lack fixes for driving the phone. Run it only with
 their OK; after it, restart the Manina MCP server if you use one.
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).
@@ -28,7 +28,7 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 ## Sign in first
 
 If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` and end your turn.
-Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
+The same when a command ends with "nobody is signed in to Manina" (`login` in `--json`). Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
 
