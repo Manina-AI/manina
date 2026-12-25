@@ -1848,8 +1848,11 @@ export class IPhone implements Device {
     const ratios = (this.fastRatio ??= [FAST_RATIO, FAST_RATIO])
     const fast = before && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
     const line = fast ? `move ${fast.join(" ")} 40` : `move ${move.join(" ")} 10`
+    this.moveStarted = undefined
+    let movedAt = Date.now()
     if (guard) await this.enqueue(line, guard)
     else await this.input(line)
+    movedAt = this.moveStarted ?? movedAt
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -1904,11 +1907,23 @@ export class IPhone implements Device {
     let was: [number, number] | undefined
     // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
     const frameMs = this.frameMs()
+    // The picture before the move sent since the last look, if one was, and when that move began to go.
+    let lastFrame: Uint8Array | undefined = home
     for (let round = 0; ; round++) {
       this.aimTimes?.rounds.push(Date.now())
+      // On a PC, the first look is made once the picture changed from home (`pictureChanged`), which says how late it
+      // comes here (`noteLag`) without a measurement: with the picture made to come 1200 ms late on our test PC, the
+      // looks 0.3 s after the move saw the picture from before it, the pointer nowhere or where it was, and the click
+      // went unconfirmed. A correction's look, where the picture comes later than the host's, waits so too: from the
+      // picture before it, the pointer was corrected again and left off.
       // After a fast move, 0.15 s more: the keys it passed over lit up under it and were still fading (on our test 13
       // Pro, the keypad's), and the pointer among them was not seen 5 times in 37.
-      await Bun.sleep(100 + frameMs + (fast && round === 0 ? 150 : 0))
+      const wait = 100 + frameMs + (fast && round === 0 ? 150 : 0)
+      if (this.pc && lastFrame && (round === 0 || this.lateBy() > 0)) {
+        await this.pictureChanged(lastFrame, movedAt, () => signal?.throwIfAborted())
+        await Bun.sleep(Math.max(0, movedAt + wait - Date.now()))
+      } else await Bun.sleep(wait)
+      lastFrame = undefined
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
@@ -1988,6 +2003,7 @@ export class IPhone implements Device {
         if (!lifted && y >= LIFT_FROM && round < last) {
           lifted = true
           logLine(`aim ${x},${y}: pointer not seen at the bottom edge, lifted to look again`)
+          ;[lastFrame, movedAt] = [frame, Date.now()]
           await this.input(`move 0 ${-Math.round((LIFT * height) / 1000)} 10`)
           ;[sent, was] = [undefined, undefined]
           continue
@@ -2017,6 +2033,7 @@ export class IPhone implements Device {
         return undefined
       }
       signal?.throwIfAborted()
+      ;[lastFrame, movedAt] = [frame, Date.now()]
       await this.input(`move ${dx} ${dy} 10`)
       ;[sent, was] = [[dx!, dy!], now]
       this.aim.corrections++

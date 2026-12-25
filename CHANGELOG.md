@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- iPhone on Windows: a tap waits for a picture that comes late, as a measurement does since 0.2.49. A phone whose
+  pointer travel was measured before does not measure again, so its taps went on assuming the 250 ms the PC's
+  picture usually comes in: their first look, about 0.3 s after the move, saw the picture from before it, with the
+  pointer nowhere or where the last tap left it, and the click went unconfirmed or a correction moved it off. The
+  first look now waits for the picture to change, which also says how late it comes, and once it is late the look
+  after each correction waits so too. Reproduced on our test PC and iPhone 15 with the picture made to come later
+  on purpose, 12 taps each: 600 ms later, 5 confirmed before and 10 after; 1200 ms later, 0 before and 11 after
+  (3.2 s a tap); unmade, 12 and 12 (1.6 and 1.2 s a tap). Every tap after the change opened the row it aimed at.
 - iPhone: an update keeps the iPhone mirroring when it did not change the AirPlay receiver. Each release built the
   receiver anew, with its link time in it on Windows and its build folder on a Mac, so every update found another
   build, ended it and stopped the mirroring, and the receiver had to be chosen again on the iPhone. Reproduced on our

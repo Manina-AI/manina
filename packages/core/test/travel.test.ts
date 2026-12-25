@@ -394,6 +394,16 @@ test("a picture that comes much later than the computer's usual lag is waited fo
   }
 }, 30_000)
 
+test("on a PC, a tap waits for a picture that comes late, with no measurement in the session, and is confirmed", async () => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const { fake, sent } = phone(X, "still", { lag: 1200 })
+  Object.assign(fake, { pc: true, pictureLag: 250, hostLag: 250, thousandths: async (x: number, y: number) => [x, y] })
+  expect(await fake.verify()).toBe(true)
+  await fake.tap(700, 600)
+  expect(fake.aim.notFound + fake.aim.gaveUp).toBe(0)
+  expect(sent.filter((line) => line === "click")).toHaveLength(1)
+}, 30_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)

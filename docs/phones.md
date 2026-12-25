@@ -405,14 +405,18 @@ runs on two phones go at once and two on one phone do not.
   (`CALIBRATE_TRIES`).
 - **A picture that comes late.** A measurement waits for the picture to show the pointer going home before it
   pictures home, and that says how late the picture comes after the pointer moved; so does the pointer check
-  (`checkNow`), whose first look waits for the picture to change. Clearly later than the host's own lag (250 ms on a
-  PC; by two pictures' time and more), the longest seen in the mirroring session is the lag from then on
+  (`checkNow`), whose first look waits for the picture to change, and on a PC every aim (`steer`): its first look
+  waits for the picture to change from home, and once the picture is late, so does the look after each correction.
+  Clearly later than the host's own lag (250 ms on a PC; by two pictures' time and more), the longest seen in the mirroring session is the lag from then on
   (`pictureLag`): the looks after each move, the check's looks and every wait for the picture wait that much longer,
   and a picture that still shows the pointer where the move before left it is not taken for this one. A round that
   saw the pointer nowhere is made once more with every wait twice as long. On our test PC and iPhone 15, with the
   picture made to come 600 ms later, 4 measurements of 4 took 42 to 54 s before (most only approximate) and 18 to
   39 s after; 1200 ms later, 0 of 4 before (the pointer check failed too, after a restart) and 4 of 4 after (22 to
-  66 s); unmade, 12.6 to 13.0 s before and 12.1 to 12.7 s after.
+  66 s); unmade, 12.6 to 13.0 s before and 12.1 to 12.7 s after. A phone whose travel was measured before never
+  measures in the session, so it is its taps that see the lag: with the picture made to come 600 ms later, 5 taps
+  of 12 at a place were confirmed before and 10 of 12 after; 1200 ms later, 0 of 12 before and 11 of 12 after
+  (about 3.2 s a tap); unmade, 12 of 12 both, 1.6 and 1.2 s a tap.
   A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, and twice as long once a round was made again) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
