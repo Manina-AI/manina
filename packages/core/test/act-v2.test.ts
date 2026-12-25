@@ -2,7 +2,7 @@
 // phone can make it, and given to the planner where it cannot.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, goalHandlesPermission, iosSystemPermissionAlert, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
+import { CARRY_DWELL_MS, decide, DRAG_DWELL_MS, dragKind, SLIDE_DWELL_MS, SLIDE_HOLD_MS, fromBeta, simpleGoal, DRAG_HOLD_MS, readAct, run as runTask, scrollPath, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The model's own first plan is asked for only with MANINA_ACT_PLAN=1: these tests are of it.
@@ -223,50 +223,16 @@ test("a slide the model asks for again on its line is made again from where it s
   expect(did.filter((d) => d.startsWith("drag"))).toHaveLength(3)
 })
 
-test("gateway ios_permission_needs_person guard pauses as needs_person without replanning or counting unsure, and refreshes keep-awake", async () => {
-  for (const mode of ["ask", "auto"] as const) {
-    let usedCalls = 0
-    let replans = 0
-    let stats: Record<string, unknown> | undefined
-    const { device, did } = phone({ used: () => void usedCalls++ })
-    const { actor } = scripted([
-      answer({ op: "WAIT", op_prob: 0.2, step: "step 1", guard: "ios_permission_needs_person", confirm_reason: "Camera permission alert" }),
-    ])
-    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async ({ ask }) => (ask.kind === "check" && replans++, "1. Tap Allow") }
-    const res = await run({ actor, planner }, device, { goal: "Take a photo", steps: "Tap Camera", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
-    expect(res.status).toBe("needs")
-    expect(replans).toBe(0)
-    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
-    expect(did).toEqual([])
-    expect(usedCalls).toBeGreaterThanOrEqual(1)
-  }
-})
-
-test("local OCR detects unmistakable iOS system permission alerts (EN & ZH) and skips them when the goal explicitly handles permissions", async () => {
-  const tok = (text: string) => ({ text, left: 0.2, top: 0.4, right: 0.8, bottom: 0.45 })
-  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Photos"), tok("Don't Allow"), tok("Allow Full Access")])).toContain("Would Like to Access Your Photos")
-  expect(iosSystemPermissionAlert([tok("应用想访问您的相机"), tok("不允许"), tok("允许")])).toContain("想访问您的相机")
-  // Narrow match: normal app dialog without system access wording or without Don't Allow never triggers.
-  expect(iosSystemPermissionAlert([tok("Enable notifications for updates?"), tok("Don't Allow"), tok("Allow")])).toBeUndefined()
-  expect(iosSystemPermissionAlert([tok("App Would Like to Access Your Camera"), tok("Continue")])).toBeUndefined()
-  expect(goalHandlesPermission("Allow camera permission in the app")).toBe(true)
-  expect(goalHandlesPermission("Open Notes and write a memo")).toBe(false)
-
-  for (const mode of ["ask", "auto"] as const) {
-    let replans = 0
-    let stats: Record<string, unknown> | undefined
-    const { device, did } = phone({
-      blocked: async () => undefined,
-      texts: async () => [tok("App Would Like to Access Your Microphone"), tok("Don't Allow"), tok("Allow")],
-    })
-    const { actor } = scripted([answer({ op: "TAP", point: { x: 200, y: 400 }, present_prob: 0.99, step_text: "Tap Allow" })])
-    const planner: Planner = { id: "manina", sees: true, plansSeeing: true, plan: async () => (replans++, "1. Tap Allow") }
-    const res = await run({ actor, planner }, device, { goal: "Record a voice note", steps: "Tap Record", mode, onStats: (s) => void (stats = s as unknown as Record<string, unknown>) })
-    expect(res.status).toBe("needs")
-    expect(stats).toMatchObject({ failure_code: "needs_person", unsure: 0 })
-    expect(did).toEqual([])
-    expect(replans).toBe(0)
-  }
+test("a run that hands back as needs refreshes keep-awake so the phone does not lock while waiting on the person", async () => {
+  let usedCalls = 0
+  const { device, did } = phone({ used: () => void usedCalls++ })
+  const { actor } = scripted([
+    answer({ op: "ASK_CONFIRM", step: "", confirm_kind: "payment", confirm_reason: "Confirm payment $12.00" }),
+  ])
+  const res = await run({ actor }, device, { goal: "Pay $12.00", steps: "Tap Pay", mode: "auto" })
+  expect(res.status).toBe("needs")
+  expect(did).toEqual([])
+  expect(usedCalls).toBeGreaterThanOrEqual(1)
 })
 
 test("save/done taps allow a longer settle window while frames keep changing, whereas normal taps keep the 700 ms ceiling", async () => {

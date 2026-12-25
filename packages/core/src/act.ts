@@ -113,8 +113,8 @@ function queuedOf(list: unknown): Queued[] {
   return out
 }
 
-export type ConfirmKind = "payment" | "send" | "delete" | "auth" | "permission"
-const CONFIRM_KINDS = new Set<string>(["payment", "send", "delete", "auth", "permission"])
+export type ConfirmKind = "payment" | "send" | "delete" | "auth"
+const CONFIRM_KINDS = new Set<string>(["payment", "send", "delete", "auth"])
 const DIRECTIONS = new Set<string>(["up", "down", "left", "right"])
 const isPoint = (p: any): p is Point => p != null && typeof p.x === "number" && typeof p.y === "number"
 
@@ -300,11 +300,7 @@ export const AUTO_MIN_OP_PROB = 0.7
 const PRESENT_THRESHOLD = 0.5
 
 export function decide(r: ActResult, threshold = AUTO_MIN_OP_PROB): Decision {
-  // Gateway flagged an iOS system permission alert: pause for the person without counting as unsure or replanning.
-  if (r.guard === "ios_permission_needs_person") {
-    return { kind: "confirm", confirmKind: "permission", reason: r.confirmReason ?? r.stepText ?? "iOS system permission alert on screen" }
-  }
-  // A stop before paying, sending, deleting, signing in or a system permission alert: never taken for an unsure step that is guessed again.
+  // A stop before paying, sending, deleting or signing in: never taken for an unsure step that is guessed again.
   if (r.op === "ASK_CONFIRM") return { kind: "confirm", ...(r.confirmKind ? { confirmKind: r.confirmKind } : {}), reason: r.confirmReason ?? r.stepText ?? "" }
   if (r.op === "DONE" || r.step === "done") return { kind: "done" }
   if (r.step === "other") return { kind: "handback", reason: "lost" }
