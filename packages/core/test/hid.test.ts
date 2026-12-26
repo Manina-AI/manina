@@ -550,6 +550,45 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     expect(typed.state.field).toBe("see you at 10")
   }))
 
+test("type puts emoji and new lines inside the text in through this Mac's clipboard, a new line at the end still as Return; on a PC it types as before", async () => {
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+  try {
+    const frame = pngOfRows({ width: 100, height: 200, data: new Uint8Array(100 * 200) }, 0, 200)
+    const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
+    const copied: string[] = []
+    const clipboard = (text: string) => (copied.push(text), () => {})
+    // The bio on the screen once Cmd+V went: one line each, the emoji not read.
+    const bio = [token("Coffee lover", 0.1, 0.2), token("DM for collabs", 0.1, 0.24), ...english]
+    const mac = fakeIPhone()
+    Object.assign(mac.phone, { clipboard, frame: async () => frame, textOn: async () => (mac.sent.includes("key cmd+v") ? bio : english), read: async () => (mac.sent.includes("key cmd+v") ? bio : english) })
+    expect(await mac.phone.type("Coffee lover ☕️\nDM for collabs 🔥\n")).toBeUndefined()
+    expect(copied).toEqual(["Coffee lover ☕️\nDM for collabs 🔥"])
+    expect(mac.sent).toEqual(["key cmd+v", "key enter"])
+    // Text the keys make, on one line: typed, the clipboard not touched.
+    const plain = typist({ cycle: ["english", "pinyin"] })
+    Object.assign(plain.phone, { clipboard })
+    await plain.phone.type("see you at 10\n")
+    expect(plain.state.field).toBe("see you at 10\n")
+    expect(copied).toHaveLength(1)
+    // A new line inside text the keys make, and the paste never shows (the phone on another Apple ID): typed as before.
+    const other = typist({ cycle: ["english", "pinyin"] })
+    Object.assign(other.phone, { clipboard, frame: async () => frame })
+    await other.phone.type("good\nmorning")
+    expect(other.sent).toContain("key cmd+v")
+    expect(other.state.field).toBe("good\nmorning")
+    // From a PC (no clipboard reaches the phone): the emoji is refused with nothing sent, and a new line is Return.
+    const pc = fakeIPhone()
+    expect(codeOf(await pc.phone.type("hi 🔥").catch((e: unknown) => e))?.code).toBe("input_invalid")
+    expect(pc.sent).toEqual([])
+    const pcLines = typist({ cycle: ["english", "pinyin"] })
+    await pcLines.phone.type("good\nmorning")
+    expect(pcLines.sent).not.toContain("key cmd+v")
+    expect(pcLines.sent).toContain("key enter")
+  } finally {
+    sleep.mockRestore()
+  }
+})
+
 test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, taps iOS's Allow Paste, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
   const waits: number[] = []
   const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => void waits.push(Number(ms)))

@@ -8,6 +8,13 @@
   stopped"). The helper is now started again as Manina itself: macOS asks once whether "Manina" may use Bluetooth, and
   the steps name Manina in System Settings. A terminal that was allowed before is not asked about again.
 - Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
+- iPhone from a Mac: `type` (and a run's typing) puts in text with emoji, accented letters or line breaks inside it
+  through the Mac's clipboard, as `manina paste` does. Before, an emoji was refused with nothing typed, and each
+  line break pressed Return (in a web page's text box the two lines ran together). A line break at the end is still
+  Return. Text the keys can make is typed as before when the paste does not show (the phone on another Apple ID).
+  From Windows nothing changes: no clipboard of a PC reaches an iPhone. Reproduced on our test 13 Pro: "Coffee ☕️"
+  in a web page's text box was refused before and went in after (13 s); two lines with emoji and a Return at the end
+  went into a note 3 times in 3, line breaks and emoji kept (13 to 16 s).
 - iPhone on Windows: a tap waits for a picture that comes late, as a measurement does since 0.2.49. A phone whose
   pointer travel was measured before does not measure again, so its taps went on assuming the 250 ms the PC's
   picture usually comes in: their first look, about 0.3 s after the move, saw the picture from before it, with the
