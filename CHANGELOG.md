@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.52 · 2026-12-26
 
 - The safety stop is lighter and on by default: a run stops only before it pays, places an order (立即购买, 结算,
   提交订单, Buy now, Checkout, Pay) or deletes what the goal does not ask to delete. Sending, posting, a form's
