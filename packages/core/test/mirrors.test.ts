@@ -192,6 +192,25 @@ test("a silent receiver with an old picture survives a fresh frame, but drops a 
   }
 })
 
+test("a still screen whose sender still says it is there is not probed; one gone silent is", async () => {
+  two()
+  for (const silent of [false, true]) {
+    const { phone } = phone_("main", "M1")
+    let probed = false
+    Object.assign(phone, {
+      checked: "A|1", lastVideoAt: Date.now() - 90_000,
+      input: async () => { probed = true; Object.assign(phone, { lastVideoAt: Date.now() }) },
+      video: { reset() {} }, air: { async stop() {} }, startAir: () => {},
+    })
+    const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
+    heard({ type: "heartbeat" })
+    if (silent) Object.assign(phone, { lastHeartbeatAt: Date.now() - 20_000 })
+    expect(phone.pictureIdle()).toBe(silent)
+    expect((await phone.mirrorBack()).ok).toBe(true)
+    expect(probed).toBe(silent)
+  }
+})
+
 test("a phone that mirrors here with no picture to decode is not said to mirror, once its picture is late", () => {
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
   Object.assign(phone, {
