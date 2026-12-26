@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.50 · 2026-12-26
+## Unreleased
 
 - Mac: Bluetooth starts when a coding agent starts Manina. macOS asks for Bluetooth on behalf of the app a program was
   started from; where that app does not say what it uses Bluetooth for (Claude Code's own program does not), macOS
@@ -8,6 +8,9 @@
   stopped"). The helper is now started again as Manina itself: macOS asks once whether "Manina" may use Bluetooth, and
   the steps name Manina in System Settings. A terminal that was allowed before is not asked about again.
 - Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
+
+## 0.2.50 · 2026-12-26
+
 - iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
   and the MCP instructions say that a permission the task needs (photo access to upload an avatar, the camera to
   scan a code) is no reason to stop or to warn the person first. Only when the tap leaves the same alert on the
