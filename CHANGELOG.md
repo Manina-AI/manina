@@ -12,6 +12,10 @@
   7 times in 10 before and 10 in 10 after, with no preview menu. A tap on Save, Done or Submit waits up to 2.2 s for
   the screen to settle (others 0.7 s). The phone is kept awake while a run or `wait` waits for the person. Pairing
   and `doctor` say how to hide the AssistiveTouch button, and how to add a second iPhone.
+- A task stopped while its planner is writing no longer says "planner unavailable, carrying on", and the task is
+  no longer marked as one whose planning failed: the stop cut the request off, the planner did not fail.
+  Reproduced on our test Android phone with a planner of one's own, on 0.2.47 and 0.2.49 alike; after, the same
+  stop ended as stopped with no planning failure, 2 times in 2.
 - iPhone from a Mac: `type` (and a run's typing) puts in text with emoji, accented letters or line breaks inside it
   through the Mac's clipboard, as `manina paste` does. Before, an emoji was refused with nothing typed, and each
   line break pressed Return (in a web page's text box the two lines ran together). A line break at the end is still

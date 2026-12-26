@@ -1607,6 +1607,9 @@ class Loop {
       if (!answer && ask.kind === "replan") this.note("the planner wrote no new plan: carrying on with this one")
       return answer
     } catch (error) {
+      // Stopped meanwhile: the stop cut the planner's request off, the planner did not fail. Nothing is said and no
+      // plan failure counted (on our test phone, Stop while the planner wrote was counted as one, model_error).
+      if (this.stopped) return ""
       if (needsCredit(error)) throw error
       if (error instanceof ApiError && error.kind === "limit") {
         // Out for today: carry on with what we have, ask no more this run.
