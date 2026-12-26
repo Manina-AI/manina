@@ -246,10 +246,13 @@ function plain(text: string): string {
  * with its case, so "20 apps" is not one).
  */
 const AMOUNT = "[\\d零一二两三四五六七八九十百千万]"
+/** An amount of money: a number next to a currency word or code, either side ("20 USD", "100元"). */
+const AMOUNTS =
+  "\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?|euros?|pounds?|yen|yuan|rupees?|francs?|pesos?|won)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
+  `|${AMOUNT} ?(?:美元|欧元|英镑|日元|人民币|港币|块钱|元|块|刀)`
 const MONEY = new RegExp(
   "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|order(?:s|ed|ing)?|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
-    "|\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?|euros?|pounds?|yen|yuan|rupees?|francs?|pesos?|won)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
-    `|${AMOUNT} ?(?:美元|欧元|英镑|日元|人民币|港币|块钱|元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|结算|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
+    `|${AMOUNTS}|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|结算|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
   "i",
 )
 const CODE = /\d ?[A-Z]{3}(?![A-Za-z])|(?<![A-Za-z])[A-Z]{3} ?\d/
@@ -307,14 +310,8 @@ const BEFORE = {
 const SEARCH_SUBMIT =
   /(?:\bsubmit(?:s|ted|ting)?\s+(?:the\s+)?(?:search|query)(?:\s+(?:button|key))?|\b(?:search|query)(?:\s+(?:button|key))?(?:\s+or\s+press\s+(?:return|enter))?\s+to\s+submit(?:\s+(?:it|the\s+(?:search|query)))?|(?:提交|确认)(?:本次|这次)?(?:搜索|查询))(?=\s*(?:$|[,.!?;，。！？；]|\[risk:)|\s+(?:and|then)\b)/gi
 
-const NOT_BEFORE = /\b(?:not|never|without)\b|n't\b|不要|不用|不必|无需|别|勿/i
 function finalBefore(text: string): boolean {
   return CONFIRM.test(text.replace(SEARCH_SUBMIT, " ")) || Object.values(BEFORE).some((kind) => kind.test(text))
-}
-function goalAskedBefore(goal: string, step: string): boolean {
-  if (NOT_BEFORE.test(goal)) return false
-  const kinds = Object.values(BEFORE).filter((kind) => kind.test(step))
-  return kinds.length > 0 ? kinds.every((kind) => kind.test(goal)) : finalBefore(goal)
 }
 
 /**
@@ -367,27 +364,28 @@ export function reversibleOnly(text: string): boolean {
 }
 
 /**
- * A goal's words that let "auto" send, post or delete unasked: the verb, anywhere in the goal, and no other words
- * than before (no 发给, no 删掉). Money has none.
- */
-const ASKS = { send: BEFORE.send, post: BEFORE.post, delete: BEFORE.delete }
-/**
- * Words that say not to, anywhere in the goal: then "auto" asks at every final step ("帮别人发送" asks too). "not allowed"
- * and "no need" are read by "not" and "no", 禁止 and 严禁 by 禁, 不准, 不许 and 不得 by 不.
+ * Words that say not to, anywhere in the goal: then a delete is stopped for even when the goal names it ("别删").
+ * "not allowed" and "no need" are read by "not" and "no", 禁止 and 严禁 by 禁, 不准, 不许 and 不得 by 不.
  */
 const NOT = /\b(?:not|cannot|no|nor|none|nothing|never|without|dont|cant|wont|shouldnt|mustnt|stop|cancel|avoid(?:s|ed|ing)?|refrain(?:s|ed|ing)?|skip(?:s|ped|ping)?|instead|forb(?:id|ids|ade|idden|idding)|prohibit(?:s|ed|ing)?|disallow(?:s|ed|ing)?)\b|n['’‘ʼ]t\b|别|不|没|未|勿|莫|无需|无须|禁|免|停|取消|撤回|算了/i
 
 /**
- * Words that read, view or look for, anywhere in the goal: then "auto" asks at every final step. Such a goal names
+ * In "ask", a goal's words that let the model's own stop before a send, post or delete through (see confirm): the verb,
+ * anywhere in the goal, and no other words than before (no 发给, no 删掉). Money has none.
+ */
+const ASKS = { send: BEFORE.send, post: BEFORE.post, delete: BEFORE.delete }
+
+/**
+ * Words that read, view or look for, anywhere in the goal: then "ask" lets no such stop through. Such a goal names
  * sending or deleting only as what it looks at ("查看小王发给我的消息", "查看昨天删掉的便签", "Read my previous post").
- * It asks too when the goal also does it ("打开微信发送消息给小王"): asking once too often is the price.
  */
 const READS =
   /\b(?:view(?:s|ed|ing)?|read(?:s|ing)?|check(?:s|ed|ing)?|review(?:s|ed|ing)?|look(?:s|ed|ing)? at|see(?:s|n|ing)?|saw|show(?:s|n|ed|ing)?|open(?:s|ed|ing)?|find(?:s|ing)?|found|search(?:es|ed|ing)?)\b|查看|看看|看一下|浏览|阅读|读|检查|打开|找|搜索/i
 
 /**
- * Whether "auto" does a final step unasked: never one that spends money or only confirms; one that sends, posts or
- * deletes only when the goal says that verb for each, nothing that says not to, and nothing that only reads.
+ * Whether the goal asks for a send, post or delete (in "ask", see confirm): never a step that spends money or only
+ * confirms; one that sends, posts or deletes only when the goal says that verb for each, nothing that says not to,
+ * and nothing that only reads.
  */
 function goalAsks(goal: string, text: string): boolean {
   const step = plain(text)
@@ -395,6 +393,34 @@ function goalAsks(goal: string, text: string): boolean {
   if (MONEY.test(step) || CODE.test(step) || NOT.test(asked) || READS.test(asked)) return false
   const kinds = (Object.keys(KINDS) as (keyof typeof KINDS)[]).filter((kind) => KINDS[kind].test(step))
   return kinds.length > 0 && kinds.every((kind) => ASKS[kind].test(asked))
+}
+
+/** Paying or placing an order: what "auto" always stops for. Not money named in passing ("¥12.80" by a spec). */
+const PAYS = new RegExp(
+  `${CHECKOUT.source}|购买|付钱|结账|转账|汇款|充值|订阅|打赏|赞赏|捐款|红包|\\b(?:buy|subscrib(?:e|es|ed|ing)|donat(?:e|es|ed|ing)|top(?:s|ped|ping)? ?up|recharg(?:e|es|ed|ing))\\b`,
+  "i",
+)
+/** A goal that says not to send or post ("do not send it", "不要发送"): then "auto" stops before a send or a post too. */
+const NOT_SEND = /(?:\b(?:do not|don['’]t|never|without|not)\b[^,.;]{0,12}\b(?:send|post|publish)|(?:不要|不用|别|勿|不)[^，,。；;]{0,4}(?:发送|发布|发表|发出|发给))/i
+const SENDS_MONEY = new RegExp(`(?:${KINDS.send.source}|\\btransfer)[^,.;，。；]*(?:${AMOUNTS}|${CODE.source})|(?:${AMOUNTS})[^,.;，。；]*(?:${KINDS.send.source})`, "i")
+
+/** What a safety stop says to turn it off. */
+export const SAFETY_OFF = "To let runs do such steps: manina safety off, or --no-safety for one run."
+
+/**
+ * The safety stop of "auto", the default: before a step that pays, places an order or sends money, and before a delete
+ * the goal does not ask for (or that the planner says it does not). Everything else is done: sending, posting,
+ * confirming a form (unless the goal says not to send or post), and what one tap undoes (adding to a cart or favourites, a search, a spec, a quantity).
+ */
+function safetyStop(goal: string, text: string, risk?: Risk): boolean {
+  if (reversibleOnly(text)) return false
+  const step = plain(text).replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ").replace(SEARCH_SUBMIT, " ")
+  if (onlyGoes(step)) return false
+  if (PAYS.test(step) || SENDS_MONEY.test(step) || risk?.kind === "pay") return true
+  if ((KINDS.send.test(step) || KINDS.post.test(step)) && NOT_SEND.test(plain(goal))) return true
+  if (!(KINDS.delete.test(step) || BEFORE.delete.test(step) || risk?.kind === "delete")) return false
+  const asked = plain(goal)
+  return !(KINDS.delete.test(asked) || BEFORE.delete.test(asked)) || NOT.test(asked) || (risk?.kind === "delete" && !risk.asked)
 }
 
 /**
@@ -443,7 +469,7 @@ export function readRisks(plan: string): Tagged {
   return Object.freeze({ plan: stripped, written: Object.freeze(written), risks: Object.freeze(risks) })
 }
 
-/** Whether a tag asks of itself (see asksFirst): any but a send, post or delete the goal asks for. */
+/** Whether a tag asks of itself (see riskOf): any but a send, post or delete the goal asks for. */
 function asksByTag(risk: Risk): boolean {
   return !(risk.asked && risk.kind !== "none" && risk.kind !== "pay")
 }
@@ -458,23 +484,17 @@ function riskOf(lines: readonly string[], risks: readonly (Risk | undefined)[], 
 }
 
 /**
- * Whether a plan step is asked about before anything is done for it, in a mode ("auto" with a message sent since the
- * goal is "ask": a message may have taken back what the goal asked for, and words alone do not tell). "always" asks
- * nothing. In "ask" and "auto" a step is asked about whenever the rules before asked about it, and also whenever
- * the rules now do. Both checks exempt submitting a search.
- *
- * The words are read on the step, and on `written`, the planner's line for it as it came, tag and all: whatever
- * was taken off it as a tag, a step asked about before is asked about. `risk`, the planner's tag for the step, only
- * adds questions: in "auto" a tagged step is done unasked only when the words let it through too, and the planner
- * says the goal asks it to send, post or delete. A step with no tag is decided by the words alone.
+ * Whether a plan step is asked about before anything is done for it, in a mode. "always" asks nothing. "auto" stops
+ * only for paying, placing an order or a delete the goal does not ask for (see safetyStop). "ask" asks whenever the
+ * rules before asked, and whenever the rules now do (a step that publishes, sends, pays, deletes or confirms). Both
+ * exempt submitting a search. The words are read on the step, and on `written`, the planner's line for it as it came,
+ * tag and all; `risk`, the planner's tag for the step, only adds a stop in "auto".
  */
 export function asksFirst(goal: string, step: string, mode: Mode, risk?: Risk, written = step): boolean {
   if (mode === "always") return false
-  const auto = mode === "auto"
-  const words = (text: string) =>
-    (finalBefore(text) && !(auto && goalAskedBefore(goal, text))) || (finalNow(plain(text)) && !(auto && goalAsks(goal, text)))
-  const tagged = auto && risk !== undefined && asksByTag(risk)
-  return words(step) || words(written) || tagged
+  if (mode === "auto") return safetyStop(goal, step, risk) || safetyStop(goal, written, risk)
+  const words = (text: string) => finalBefore(text) || finalNow(plain(text))
+  return words(step) || words(written)
 }
 
 /**
@@ -1242,7 +1262,7 @@ class Loop {
     return !this.own && !this.out && Boolean(this.brain.planner)
   }
   private get mode(): Mode {
-    // A mode the config file misspells is the careful one.
+    // None said or one the config file misspells is the careful one: the server passes DEFAULT_MODE when none is set.
     return MODES.find((mode) => mode === this.o.mode) ?? "ask"
   }
   /** The goal as it stands: the one the run started with, and what the person sent since. */
@@ -2800,15 +2820,18 @@ class Loop {
   }
 
   /**
-   * The model stopped before a step that pays, sends, deletes or signs in (ASK_CONFIRM). A send or a delete that the goal
-   * itself asks for is the step's target, found by the model, tapped as any such tap is (finalQuestion asks first in
-   * "ask" mode; irreversibleTap taps it once). Anything else, and every payment or sign-in, is left to the person with
-   * the model's reason: never confirmed for them, and no other plan is tried for it.
+   * The model stopped before a step that pays, sends, deletes or signs in (ASK_CONFIRM). What the mode lets through is
+   * the step's target, found by the model, tapped as any such tap is (irreversibleTap taps it once): in "always"
+   * anything but a sign-in; in "auto" what its safety stop does not stop for (see safetyStop); in "ask" a send or a
+   * delete the goal itself asks for (finalQuestion asks first). Anything else, and every sign-in, is left to the person
+   * with the model's reason: never confirmed for them, and no other plan is tried for it.
    */
   private async confirm(d: Extract<V2Decision, { kind: "confirm" }>, shot: Shot, step: Step, line: string, text: string): Promise<Decision | false | true> {
     const what = d.reason || text || line
     const target = line || text
-    const asked = d.confirmKind !== "payment" && d.confirmKind !== "auth" && Boolean(target) && goalAsks(this.o.goal, `${target} ${d.confirmKind ?? ""}`)
+    const said = `${target} ${d.confirmKind ?? ""}`
+    const lets = this.mode === "always" || (d.confirmKind !== "payment" && (this.mode === "auto" ? !safetyStop(this.goal, said) : goalAsks(this.o.goal, said)))
+    const asked = d.confirmKind !== "auth" && Boolean(target) && lets
     if (asked) {
       const found = await this.doLine(target, shot)
       if (found.decision.kind === "tap") {
@@ -2820,7 +2843,8 @@ class Loop {
     this.counts.confirms++
     this.retried = true // no other plan: it is the person's to confirm
     const kind = { payment: "pays", send: "sends", delete: "deletes", auth: "signs in" }[d.confirmKind ?? "send"]
-    return this.handBack(`Manina stopped before a step that ${kind}: ${what}`, step, { code: "final_step", stage: "run.decide" })
+    const off = d.confirmKind === "auth" ? "" : `Safety stop. ${SAFETY_OFF}`
+    return this.handBack(`Manina stopped before a step that ${kind}: ${what}. ${off}`.trim(), step, { code: "final_step", stage: "run.decide" })
   }
 
   /**
@@ -3286,14 +3310,16 @@ class Loop {
         return true
       }
     }
-    // Before anything is done for a step that publishes, sends, pays or deletes, the person is asked, unless the
-    // mode says not to (see asksFirst). With nobody to ask, the run ends with the step left for them.
+    // Before a step the mode stops for (see asksFirst), the person is asked. With nobody to ask, the run ends with the
+    // step left for them: a safety stop, said as one, with how to turn it off. A message sent since the goal is read
+    // with it (a "别删" there stops a delete).
     if (this.mode !== "always" && (d.kind !== "handback" || d.reason === "unsure")) {
-      const final = finalQuestion(this.o.goal, this.said.length === 0 ? this.mode : "ask", line, text, tag.written, tag.risk)
+      const final = finalQuestion(this.goal, this.mode, line, text, tag.written, tag.risk)
       if (final) {
-        const yes = this.o.ask && (await this.ask(`This step publishes, sends, pays or deletes: ${final}. Do it?`, true, `${answer.op} ${text || line}`.trim()))
+        const does = this.mode === "auto" ? "pays, places an order or deletes" : "publishes, sends, pays or deletes"
+        const yes = this.o.ask && (await this.ask(`This step ${does}: ${final}. Do it?`, true, `${answer.op} ${text || line}`.trim()))
         if (yes === "changed") return true
-        if (!yes) return this.end("needs", `left for you, because it publishes, sends, pays or deletes: ${final}`, { code: "final_step", stage: "run.decide" })
+        if (!yes) return this.end("needs", `safety stop: this step ${does}, so it is left for you: ${final}. ${SAFETY_OFF}`, { code: "final_step", stage: "run.decide" })
       }
     }
     // Handed back for a target not on this screen, the API says (`guard`): on the Home Screen that is the goal's app

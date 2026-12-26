@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The safety stop is lighter and on by default: a run stops only before it pays, places an order (立即购买, 结算,
+  提交订单, Buy now, Checkout, Pay) or deletes what the goal does not ask to delete. Sending, posting, a form's
+  Submit or 确认, adding to a cart, choosing a spec or a quantity and searching never stop. This is the `auto` mode,
+  now the default (before, `ask`, which also asks when unsure and before sending). `manina safety off` turns the stop
+  off for every run (`manina safety on` back on), `--no-safety` for one run. When a run stops for it, it says it was
+  a safety stop and how to turn it off. `manina mode ask` keeps the careful mode.
+
 ## 0.2.51 · 2026-12-26
 
 - Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in

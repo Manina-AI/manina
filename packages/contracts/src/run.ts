@@ -1,12 +1,13 @@
 /**
- * How much a run does without asking. "ask": it asks before a step the actor is unsure of, and before one that
- * publishes, sends, pays or deletes. "auto": it does the unsure ones, and a step that sends, publishes or deletes
- * when the goal says that verb, nothing that says not to, and nothing that reads, views or looks for something; it
- * always asks before a step that spends money.
- * "always": it asks nothing, payments included. With nobody to ask, a step it would ask about is left for
- * the person and the run ends as "needs".
+ * How much a run does without asking. "auto" (the default, safety on): it does everything but pay, place an order or
+ * delete what the goal does not ask to delete; before those it stops (a safety stop). "ask": it also asks before a
+ * step the actor is unsure of, and before one that publishes, sends or confirms. "always" (safety off): it asks
+ * nothing, payments included. With nobody to ask, a step it would ask about is left for the person and the run ends
+ * as "needs".
  */
 export const MODES = ["ask", "auto", "always"] as const
+/** The mode of a run when neither the run nor `manina mode` / `manina safety` says one. */
+export const DEFAULT_MODE = "auto"
 export type Mode = (typeof MODES)[number]
 
 /** One action, as kept in the run's history. */

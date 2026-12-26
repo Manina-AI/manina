@@ -363,9 +363,9 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
     act: async () => answer({ step_text: "Tap Send", point: { x: 270, y: 585 }, present_prob: 0.9 }),
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
   })
-  // Nobody to ask, and the goal does not ask for it: the step is left for the person.
+  // Nobody to ask, in "ask": the step is left for the person, as a safety stop that says how to turn it off.
   const alone = phone(true)
-  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", mode: "auto" })).toMatchObject({ status: "needs", text: expect.stringContaining("Tap Send") })
+  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", mode: "ask" })).toMatchObject({ status: "needs", text: expect.stringContaining("safety stop") })
   expect(alone.did).toEqual([])
   // Asked, and told no.
   const asked: string[] = []
@@ -379,8 +379,8 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
   await run({ actor: sending() }, agreed.device, { goal: "g", steps: "Tap Send", ask: async (_, final) => (finals.push(final), true), maxSteps: 1 })
   expect(finals).toEqual([true])
   expect(agreed.did).toEqual(["tap 270 585"])
-  // Not asked: the goal itself asks for it ("auto"), or nothing is asked ("always").
-  for (const o of [{ goal: "Send the draft", mode: "auto" }, { goal: "g", mode: "always" }] as const) {
+  // Not asked: a send in "auto", the default, or anything in "always".
+  for (const o of [{ goal: "g", mode: "auto" }, { goal: "g", mode: "always" }] as const) {
     const free = phone(true)
     await run({ actor: sending() }, free.device, { ...o, steps: "Tap Send", maxSteps: 1 })
     expect(free.did).toEqual(["tap 270 585"])
@@ -401,7 +401,7 @@ test("adding to the cart or to favourites is no final step; checking out, paying
   const asked = (step: string) => finalQuestion(goal, "auto", step, step) !== ""
   // The price, the spec sheet's 确认, and what not to tap, all in the step.
   expect(["点击「加入购物车」", "Tap 'Add to Cart'", "点击底部的加入购物车，不要立即购买", "点击「确认」加入购物车", "点击加入购物车（¥12.80）", "点击收藏"].filter(asked)).toEqual([])
-  expect(["点击立即购买", "点击结算", "点击提交订单", "加入购物车后去结算", "收藏后发送给小王", "Add to cart and checkout", "Tap Buy Now"].filter((step) => !asked(step))).toEqual([])
+  expect(["点击立即购买", "点击结算", "点击提交订单", "加入购物车后去结算", "收藏后删除", "Add to cart and checkout", "Tap Buy Now"].filter((step) => !asked(step))).toEqual([])
 })
 
 test("clearing what is typed in a field is no final step; clearing a history or a list still is", () => {
@@ -468,12 +468,17 @@ async function finalStep(goal: string, step: string, mode: "ask" | "auto", tag?:
 const ASKED = { asked: 1, taps: 0 }
 const DONE = { asked: 0, taps: 1 }
 
-// In "auto" a payment is asked about whatever the goal says; a send, post or delete is done unasked only when the goal
-// says that verb and no word says not to ("备注部分别再发送" was read as 分别 and sent in a review of #90).
-test("in auto mode money is always asked about, and a send, post or delete only when the goal does not ask for it", async () => {
-  for (const [goal, step] of [["查看购买记录", "确认付款"], ["Buy a coffee", "Tap Pay"], ["给妈妈转账100元", "确认转账"]]) expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, ASKED])
-  for (const [goal, step] of [["发送消息给小王", "点击发送"], ["Delete the old note", "Tap Delete"]]) expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, DONE])
-  for (const goal of ["备注部分别再发送", "Review the draft, do not send it", "打开微信"]) expect([goal, await finalStep(goal, "点击发送", "auto")]).toEqual([goal, ASKED])
+// "auto", the default, stops only for paying or ordering, and a delete the goal does not ask for: a send, a post or a
+// form's confirm is done, unless the goal says not to send.
+test("in auto mode only paying, ordering and an unasked delete stop", async () => {
+  for (const [goal, step] of [["查看购买记录", "确认付款"], ["Buy a coffee", "Tap Pay"], ["给妈妈转账100元", "确认转账"], ["在淘宝买充电宝", "点击提交订单"], ["打开备忘录", "Tap Delete"], ["Tidy my notes, don't delete any", "Tap Delete"]])
+    expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, ASKED])
+  for (const [goal, step] of [["打开微信", "点击发送"], ["发送消息给小王", "点击发送"], ["Delete the old note", "Tap Delete"], ["填写表单", "点击提交"], ["Post my photo", "Tap Post"], ["在淘宝搜索充电宝", "选择规格 2A（¥39）"]])
+    expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, DONE])
+  expect(await finalStep("Review the draft, do not send it", "点击发送", "auto")).toEqual(ASKED)
+  // The planner's tag adds a stop for paying or an unasked delete, not for a send.
+  expect(await finalStep("Delete the old note", "Tap Delete", "auto", " [risk: delete, not asked]")).toEqual(ASKED)
+  expect((await finalStep("打开微信", "点击发送", "auto", " [risk: send, not asked]")).asked).toBe(0)
 })
 
 test("a planner's tags are taken off its plan: the actor and the person see the steps alone", async () => {

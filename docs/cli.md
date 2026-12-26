@@ -450,16 +450,24 @@ changing it. Manina's own models do not answer questions in words, so with only 
 
 ## What it asks before doing
 
-How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
+A run stops before a step that pays, places an order or deletes something: the **safety stop**, on by default.
+`manina safety off` turns it off for every run (`manina safety on` back on), and `--no-safety` for one run
+(`--safety` turns it on for one run). When it stops, the run ends as `needs` with failure code `final_step`, and says
+it was a safety stop and how to turn it off. In a terminal it asks instead, and goes on when you say yes.
 
-| Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
-|---|---|---|---|
-| `ask` (default) | asks you | asks you | asks you |
-| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, earlier versions did it too, and a planner that tags its steps says the goal asks for it; else asks you | asks you |
-| `always` | does it | does it | does it |
+The safety stop is one of three **modes**: `manina mode ask|auto|always`, or `--mode` on one run.
 
-- **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
-  Only `always` pays without asking.
+| Mode | A step Manina is unsure of | A step that sends, posts or confirms | A step that deletes | A step that pays or places an order |
+|---|---|---|---|---|
+| `auto` (default, safety on) | does it | does it | does it when the goal says to delete and nothing in it says not to, and a planner that tags its steps does not say the goal does not ask for it; else asks you | asks you |
+| `ask` | asks you | asks you | asks you | asks you |
+| `always` (safety off) | does it | does it | does it | does it |
+
+- **Paying or ordering asks, except in `always`.** 立即购买, 结算, 提交订单, 确认订单, 付款, 支付 (not 支付宝), 转账,
+  充值, 红包, Buy, Buy now, Checkout, Place order, Pay, Purchase, Subscribe, Top up, and money sent ("Send 20 USD").
+  A price named in a step ("加入购物车（¥12.80）") is not paying. Only `always` pays without asking.
+- **What one tap undoes never asks**: adding to a cart or favourites, a search, choosing a spec or a quantity, clearing
+  a field.
 - **In every mode, an irreversible button is not tapped twice.** A button that places an order or pays (下单, 提交订单,
   支付 but not 支付宝, 付款, 购买, Pay, Place order, Buy, Purchase, with 确认/立即 before them or an amount after them)
   is tapped at most once a run; a send or submit button (发送, 提交, Send, Submit) is not tapped again while the
@@ -472,7 +480,7 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
   ends on an adding step). Else it ends as `needs` and says to check on the phone what was added.
 - **Adding to a cart or to favourites never asks** (加入购物车, 加购, 收藏, Add to cart, Add to bag, favorite, wish list):
   it is undone in the cart or the list. That holds with a price in the step, its spec sheet's 确认, or what not to
-  tap ("点击加入购物车，不要立即购买"). A step that also checks out, pays, sends or deletes still asks (立即购买, 结算,
+  tap ("点击加入购物车，不要立即购买"). A step that also checks out, pays or deletes still asks (立即购买, 结算,
   提交订单, 付款, Buy now, Checkout, Place order).
 - **In every mode, nothing goes into the cart twice from one page.** With a goal about a cart, the screen is read after
   each tap for the shop saying the item went in (加购成功, 已加入购物车, Added to cart). A tap to add to the cart again
@@ -481,7 +489,7 @@ How much a run does without asking is its **mode**. Set it with `manina mode ask
 - **A sort, a filter or a switch is not tapped twice for its step.** Once its tap changed the screen, a second tap at
   the same place for the same step (销量, 排序, 筛选, Sort, Filter, a switch) is not made: the screen is checked against
   the goal instead.
-- A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
+- In `ask`, a step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
   are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
   (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
   number next to a currency either side: a sign, a currency word, singular or plural, or any three capital letters
@@ -799,7 +807,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out (an actor or planner that named the provider goes back to the default). A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused, and so is an actor that does not take pictures. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
-| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired. With several phones connected, `run`, `find` and `tap --text` announce the default and the other choices. They prefer Android, then a paired iPhone, then a booted simulator. A tie in the preferred kind needs `--phone`. An iPhone away from this computer does not count beside a phone that can be used |
+| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--no-safety\|--safety\|--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired. With several phones connected, `run`, `find` and `tap --text` announce the default and the other choices. They prefer Android, then a paired iPhone, then a booted simulator. A tie in the preferred kind needs `--phone`. An iPhone away from this computer does not count beside a phone that can be used |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
 | `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
 | `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
@@ -813,6 +821,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer, at this computer's time; the list starts each with its id and, for a run that did not finish, ends with how it ended and why; `show` takes the start of an id and tells the run in words (`--json`: the record as kept) |
 | `feedback [RUN_ID] ["WORDS"]` | tell the developers about a run (the last one unless RUN_ID, the start of its id; something shaped like an id that names no run is refused, not taken as words). It first shows what goes, in short, and sends it on Enter (Esc does not): your words, Manina's version, the OS, the phone's model, the actor and planner, the run as `runs.jsonl` keeps it (without the name you gave the iPhone or the text each step typed), the lines of `server.log` written during that run, and a picture of its last screen when it was the last run; and, while Manina's server is running, the state of the phones (each one's kind and state, and an iPhone's Bluetooth, pairing and mirroring; not its name, serial or address). No GitHub account or sign-in is needed. `--show` prints all of it and sends nothing; `--yes` sends without asking (with `--json` or not in a terminal, only `--yes` sends); `--no-screenshot` leaves the picture out; `--contact EMAIL` adds where the developers may answer. It prints the feedback's id: `manina feedback --delete ID` deletes it. `--github` opens a new issue on github.com/Manina-AI/manina in your browser instead, filled in, for you to read and submit (`--no-open` prints its address). Until Manina's service takes feedback, it goes as a report of your Manina account when you are signed in, else as that GitHub issue, and it says so. A run that ends (not one you stopped) says how: `Wrong result? Tell the developers: manina feedback ID` under a done, `Not what you expected? Tell the developers: manina feedback ID` otherwise; in the interface it says `/feedback`, about the task that just ended, and `/feedback [ID] [WORDS]` shows what goes and Enter sends it (anything else typed lets it go; `/feedback send` also sends it); on the page a link under the ended task opens a line to write in and Send, which sends the same, with no account |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
+| `safety [on\|off]` | the [safety stop](#what-it-asks-before-doing): on (the default), a run stops before it pays, places an order or deletes what the goal does not ask to delete; off, it stops for nothing |
 | `android [status] [--phone android:SERIAL]`<br>`android setup`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT`<br>`android disconnect [HOST:PORT]` | an Android phone: whether it takes input, video or screenshots, how taps arrive; adb downloaded for Manina when there is none; pairing, connecting and disconnecting over Wi-Fi (a wrapper over `adb pair`, `adb connect` and `adb disconnect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac or a Windows PC; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](../README.md#use-it-from-a-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it; with no `CLAUDE_CONFIG_DIR`, Claude Code's goes into `~/.claude` and each `~/.claude-*` profile folder), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |

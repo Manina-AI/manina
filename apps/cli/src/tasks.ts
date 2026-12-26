@@ -25,9 +25,9 @@ export interface Task {
   mode?: Mode
 }
 
-/** --mode's value, checked; --yes is "always". */
+/** --mode's value, checked; --yes and --no-safety are "always", --safety is "auto" (the safety stop on for this run). */
 function modeFlag(a: { value(name: string): string | undefined; flag(name: string): boolean }, usage: string): Mode | undefined {
-  const value = a.value("mode") ?? (a.flag("yes") ? "always" : undefined)
+  const value = a.value("mode") ?? (a.flag("yes") || a.flag("no-safety") ? "always" : a.flag("safety") ? "auto" : undefined)
   if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(`--mode takes ask, auto or always, not "${value}"\n${usage}`)
   return value as Mode | undefined
 }
@@ -376,8 +376,8 @@ export async function modelPhone(api: Connection, out: Output, named?: string): 
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--no-safety | --safety | --mode ask|auto|always] [--max-steps N] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
   // Checked, as the goal, before anything is saved or sent.
@@ -491,7 +491,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents add NAME --flow FILE
-manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
+manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--no-safety | --safety | --mode ask|auto|always]
 manina intents approve NAME [--phone P]
 manina intents rm NAME|ID`
 
@@ -558,7 +558,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     approveFlow(flow, a.value("phone") ?? "")
     out.print({ approved: flow.id, phase: flow.flow.approval }, `Approved ${flow.title} ${flow.flow.approval}: the phases after it may run in the next 15 minutes.`)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
     const flow = findFlow(a.rest[0]!)
     if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
