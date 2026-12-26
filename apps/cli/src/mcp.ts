@@ -123,7 +123,7 @@ export const TOOLS: Tool[] = [
     name: "type",
     title: "Type in the active phone field",
     description: "Enter text in the focused field, such as a search box. On iPhone a newline can submit a form or send a message. Returns confirmation status and available screen text. Unconfirmed input may already be in the field.",
-    inputSchema: schema({ text: { type: "string", description: "The text to type, as is. Each newline presses Return." } }, ["text"]),
+    inputSchema: schema({ text: { type: "string", description: "The text to type, as is. A newline at its end presses Return; on an iPhone driven from a Mac, emoji and newlines inside it go in through the Mac's clipboard, elsewhere each newline presses Return." } }, ["text"]),
     annotations: acting,
     argv: (input) => ["type", ...phone(input), "--", get(input, "text", "string", true)!],
   },

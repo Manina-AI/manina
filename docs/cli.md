@@ -683,9 +683,12 @@ When using the phone:
   page is scrolled, not carried: drag it with `--scroll`, a vertical drag paced to the distance and slowed at its end
   so the wheel does not fling past, with no check that something came along and no second try. `--slider` and
   `--scroll` go one at a time.
-- On iPhone every actual newline in `type` presses Return and can send a message. Keep drafts on one line. In ordinary shell quotes, `\n` types the two characters.
+- On iPhone a newline at the end of `type`'s text presses Return and can send a message. From a Mac, text with a
+  newline inside it or a character no key makes (an emoji, an accented letter) goes in through the Mac's clipboard
+  as `paste` does, line breaks and emoji kept; when that paste does not show and the keys can make the text, it is
+  typed instead. From Windows every newline presses Return and an emoji is refused: keep drafts on one line there. In ordinary shell quotes, `\n` types the two characters.
 - `paste "TEXT"` is for an iPhone driven from a Mac, when `type` cannot get the text in (a character not among the
-  candidates, a field the keyboard does not reach): it puts TEXT on this Mac's clipboard, waits 6 s for Universal
+  candidates, a field the keyboard does not reach; `type` already pastes emoji and line breaks itself): it puts TEXT on this Mac's clipboard, waits 6 s for Universal
   Clipboard to carry it to the phone, presses Cmd+V, taps Allow Paste when iOS asks ("… would like to paste from
   …", which it does for a paste from another device), reads the field back as `type` does (text the screen showed
   before the paste is not confirmed by it), and puts back the text the Mac's clipboard held. A picture there is not

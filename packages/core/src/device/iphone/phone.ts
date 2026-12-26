@@ -3695,7 +3695,7 @@ export class IPhone implements Device {
     logLine(`pasting ${[...text].length} characters`)
     const before = await this.read()
     const up = keyboardUp(before)
-    const seen = (tokens: Token[]) => inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))
+    const seen = (tokens: Token[]) => pastedSeen(tokens, text)
     // Text the screen showed before the paste (a chat with the same address) says nothing of what Cmd+V put in.
     const already = seen(before)
     const putBack = this.clipboard!(text)
@@ -3725,7 +3725,8 @@ export class IPhone implements Device {
     if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
     const reads = fieldReads(tokens, text)?.text
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
-    if (some) return note
+    // Nothing in it OCR reads (emoji alone): it cannot be confirmed either way, and saying it failed would paste it twice.
+    if (some || (up && !readable(text))) return note
     throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, and now and then more time (paste again). If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
   }
 
@@ -3775,6 +3776,21 @@ export class IPhone implements Device {
   private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
+    if (this.clipboard && pastedInstead(text)) {
+      // A new line at the end is still the Return key (a search sent, a message posted), as when typed.
+      const body = text.replace(/\n$/, "")
+      logLine(`typing through the clipboard: ${dropped.length ? "characters no key makes" : "a new line inside the text"}`)
+      try {
+        const said = await this.pasteText(body)
+        if (body !== text) await this.keys("\n")
+        return said
+      } catch (error) {
+        // Text the keys can make is typed as before when the paste did not show (another Apple ID on the phone); with
+        // characters no key makes, the paste's own error says what to do.
+        if (dropped.length || codeOf(error)?.code !== "typed_not_seen") throw error
+        logLine("typing: the paste did not show, typing the text instead")
+      }
+    }
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     this.placed = new Set()
@@ -4370,6 +4386,35 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
   if (ending.length !== 1) return undefined
   const line = ending[0]!
   return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
+}
+
+/**
+ * Whether `type` puts `text` in through the clipboard where it can (a Mac's, as `paste` does): text with what no key
+ * here makes (an emoji, an accented letter), or a new line inside it, which the Return key would turn into a send or
+ * a field left (a profile's bio saved half written). A new line only at its end is the Return key, as it always was.
+ */
+export function pastedInstead(text: string): boolean {
+  return runs(text).dropped.length > 0 || text.replace(/\n$/, "").includes("\n")
+}
+
+/**
+ * Pasted text read back: each of its lines on the screen, read as typing is, without what OCR does not read (an
+ * emoji). A line of nothing else is not looked for. Not seen when no line has anything to read.
+ */
+export function pastedSeen(tokens: Token[], text: string): boolean {
+  const lines = readable(text)
+  return lines.length > 0 && lines.every((line) => inField(tokens, line) === "seen" || (/^[\x00-\x7f]*$/.test(line) && asciiSeen(tokens, line)))
+}
+
+/** The lines of `text` OCR can read back: what no key makes taken out (an emoji), and lines with no letter or digit left out. */
+function readable(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => {
+      const skip = new Set(runs(line).dropped)
+      return [...line].filter((c) => !skip.has(c)).join("").trim()
+    })
+    .filter((line) => /[\p{L}\p{N}]/u.test(line))
 }
 
 /** How many times, half a second apart, the screen is looked at for iOS's Allow Paste alert after Cmd+V: about 3 s. */

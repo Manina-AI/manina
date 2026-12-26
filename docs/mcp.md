@@ -151,7 +151,7 @@ Hints: `readOnlyHint`, `idempotentHint`.
 
 Enter text in the focused field, such as a search box. On iPhone a newline can submit a form or send a message. Returns confirmation status and available screen text. Unconfirmed input may already be in the field.
 
-- `text` (string, required): The text to type, as is. Each newline presses Return.
+- `text` (string, required): The text to type, as is. A newline at its end presses Return; on an iPhone driven from a Mac, emoji and newlines inside it go in through the Mac's clipboard, elsewhere each newline presses Return.
 
 Hints: `destructiveHint`, `openWorldHint`.
 
