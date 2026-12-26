@@ -14,8 +14,8 @@ import { phoneUsed } from "./tasks.ts"
 
 export const PUSH_USAGE = "manina push FILE [--phone P]   a file from this computer onto the phone (Android: Download; iPhone: Files, through its browser)"
 
-/** The files `simctl addmedia` puts in a simulator's Photos. */
-const SIMULATOR_MEDIA = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|bmp|mov|mp4|m4v)$/i
+/** A photo or a video, which apps pick from Photos (and `simctl addmedia` puts in a simulator's Photos). */
+const MEDIA = /\.(jpe?g|png|heic|heif|gif|webp|tiff?|bmp|mov|mp4|m4v)$/i
 
 /** How long the iPhone gets to fetch the file once its browser is asked for it: 2 minutes, and more for a big file. */
 const fetchSeconds = (bytes: number) => 120 + Math.ceil(bytes / 1_000_000)
@@ -93,7 +93,7 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
   }
-  if (phone.startsWith("simulator:") && SIMULATOR_MEDIA.test(name)) {
+  if (phone.startsWith("simulator:") && MEDIA.test(name)) {
     // A photo or a video goes into the simulator's Photos, as dropping it on its window does.
     await addToSimulator(phone.slice("simulator:".length), file)
     phoneUsed(true)
@@ -215,7 +215,18 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     server.stop(true)
   }
   phoneUsed(true)
-  out.print({ phone, file: name, on: saved }, `ok  ${phone}  ${name} is on the iPhone in ${saved}`)
+  const next = photosNext(name, phone)
+  out.print({ phone, file: name, on: saved, ...(next ? { next } : {}) }, `ok  ${phone}  ${name} is on the iPhone in ${saved}${next ? `\n${next}` : ""}`)
+}
+
+/**
+ * What to do next with a photo or a video in an iPhone's Files: an app that asks for a picture (a profile photo, a
+ * post) shows Photos, where a download is not. Undefined for any other file.
+ */
+export function photosNext(name: string, phone: string): string | undefined {
+  if (!MEDIA.test(name)) return undefined
+  const goal = `In the Files app, find the file ${name}, open it, tap the share button and save it to Photos`
+  return `An app that picks from Photos does not see it in Files. To put it in Photos: manina run ${JSON.stringify(goal)} --phone ${JSON.stringify(phone)}`
 }
 
 /**
