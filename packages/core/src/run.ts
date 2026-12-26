@@ -2217,7 +2217,11 @@ class Loop {
         ordered = this.dueIn(shown)
       }
     }
-    const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : shown.plan
+    // The person's own steps, from the first not done yet (see ownAt): the lines done are not sent, so the actor does
+    // not choose one again (on our test 13 Pro it chose "tap the address bar" again after the text was in). Its
+    // "step N" is then counted from there, and read back below. The last line is always sent.
+    const skip = !ordered && this.ownPlan(shown) ? Math.min(this.ownAt, planLines(shown.plan).length - 1) : 0
+    const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
     this.inOrder = ordered
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
@@ -2230,7 +2234,8 @@ class Loop {
     this.preaimNow(shot)
     const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
     const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
-    const ask = () => askFor(left)
+    let tail = false
+    const ask = () => ((tail = skip > 0), askFor(left))
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (queued) answer = queued
@@ -2289,6 +2294,8 @@ class Loop {
     }
     // The one step it was shown, by its number in the whole plan.
     if (ordered && /^step \d+$/i.test(answer.step)) answer = { ...answer, step: `step ${this.due.at + 1}` }
+    const counted = tail ? /^step (\d+)$/i.exec(answer.step) : null
+    if (counted) answer = { ...answer, step: `step ${Math.min(Number(counted[1]) + skip, planLines(shown.plan).length)}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
     const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(answer.latencyMs > 0 ? { act_server_ms: Math.round(answer.latencyMs) } : {}), ...(planMs > 0 ? { plan_ms: planMs } : {}) }

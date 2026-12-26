@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { acted, ApiError, Client, coded, finalQuestion, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { acted, ApiError, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -715,7 +715,8 @@ test("with the person's own steps, an app asked for again just after it was open
   const result = await run({ actor, planner }, device, { goal: "Open the latest photo in Photos", steps: "Open Photos\nTap the most recent photo", maxSteps: 40 })
   expect(result.status).toBe("needs")
   expect(did.filter((d) => d === "open Photos")).toHaveLength(1)
-  expect(asked).toContain("check reopen")
+  // Checked once: with "Open Photos" done, the actor is shown only the line after it.
+  expect(asked).toHaveLength(1)
 })
 
 test("a check that keeps asking for the app in front cannot send the phone back through the launcher", async () => {
@@ -1555,9 +1556,11 @@ test("an adding button that took is not tapped again where the plan names it onc
     let checks = 0
     const actor: Actor = {
       id: "a",
-      act: async () => {
+      act: async (input) => {
         const at = n++ < 3 ? n - 1 : 1 + ((n - 4) % 2) // Alarms, +, Save, then + and Save in turn
-        return answer({ step: `step ${at + 1}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+        // Counted on the plan it is shown, as the model counts: the lines done are not shown.
+        const shown = planLines(input.plan)
+        return answer({ step: `step ${Math.max(1, shown.indexOf(lines[at]!) + 1)}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
       },
       locate: nowhere,
     }
