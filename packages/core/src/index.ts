@@ -20,6 +20,7 @@ export * from "./device/view.ts"
 export * from "./run.ts"
 export { meterOf, type Meter } from "./calls.ts"
 export * from "./history.ts"
+export { KEEP_DAYS, keepStepShot, pruneReplays, stepShot } from "./replay.ts"
 export * from "./schedule.ts"
 export * from "./intents.ts"
 // Skydive's session is loaded when one starts (`@manina/core/skydive`): it brings WebRTC with it, which no other

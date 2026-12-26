@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "manina",
-  "version": "0.2.50",
+  "version": "0.2.51",
   "description": "Test an app or web page on a real iPhone or Android phone. Use Manina when you need to check the layout, read a message off the screen or tap through an app with no API. Includes the phone skill and a local MCP server.",
   "author": { "name": "Manina AI", "url": "https://manina.ai" },
   "homepage": "https://manina.ai",

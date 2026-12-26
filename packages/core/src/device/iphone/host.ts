@@ -64,6 +64,8 @@ export interface Host {
    * reaches an iPhone.
    */
   clipboard?(text: string): () => void
+  /** Whether this computer's clipboard still holds `text`: something else (a dictation app) may have replaced it. */
+  clipboardHolds?(text: string): boolean
 }
 
 /** What a host's pairing follower may ask of the radio. */

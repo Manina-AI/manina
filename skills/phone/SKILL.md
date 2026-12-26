@@ -157,6 +157,9 @@ EOF
 manina storyboard --steps steps.json --out replay.png
 ```
 
+When every step was done by runs, `manina storyboard --runs 3 --out replay.png` builds it from the last 3 runs
+alone (any number), with each step's screen and tap kept by Manina: no manifest.
+
 Image paths are from the folder `steps.json` is in. Without `rsvg-convert` on the computer it writes `replay.svg`
 instead and says so: show that.
 

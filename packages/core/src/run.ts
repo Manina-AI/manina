@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
-import { appFromGoal, appFromStep, goalApp as goalOpens, namedApp, sameApp, textFromStep, typedText } from "./apps.ts"
+import { appFromGoal, appFromStep, goalApp as goalOpens, namedApp, pastedStep, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
 import { MODES, type Mode } from "./config.ts"
@@ -14,6 +14,7 @@ import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
+import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { dhash, frameThumb, hamming, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
@@ -248,7 +249,7 @@ const AMOUNT = "[\\d零一二两三四五六七八九十百千万]"
 const MONEY = new RegExp(
   "\\b(?:pa(?:ys?|id|ying)|purchas(?:es?|ed|ing)|buy(?:s|ing)?|bought|subscrib(?:es?|ed|ing)|transfer(?:s|red|ring)?|donat(?:es?|ed|ing)|tip(?:s|ped|ping)?|tops? ?up|topp(?:ed|ing) ?up|recharg(?:es?|ed|ing)|order(?:s|ed|ing)?|checkout|money|cash|funds?|red (?:packets?|envelopes?))\\b" +
     "|\\d ?(?:usd|eur|gbp|cny|rmb|jpy|dollars?|bucks?|euros?|pounds?|yen|yuan|rupees?|francs?|pesos?|won)\\b|\\b(?:usd|eur|gbp|cny|rmb|jpy) ?\\d" +
-    `|${AMOUNT} ?(?:美元|欧元|英镑|日元|人民币|港币|块钱|元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
+    `|${AMOUNT} ?(?:美元|欧元|英镑|日元|人民币|港币|块钱|元|块|刀)|[$€£¥￥]|付款|支付(?!宝)|付钱|购买|买|下单|下订单|结算|订购|订阅|抢购|转账|汇款|充值|打赏|赞赏|捐|红包|结账|钱|元`,
   "i",
 )
 const CODE = /\d ?[A-Z]{3}(?![A-Za-z])|(?<![A-Za-z])[A-Z]{3} ?\d/
@@ -321,7 +322,7 @@ function goalAskedBefore(goal: string, step: string): boolean {
  * "Tap the clear button in the search field", "Clear the text field". Clearing a search history or a list is still asked.
  */
 const FIELD_CLEAR =
-  /(?:搜索框|输入框|文本框|search (?:field|bar|box)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框)(?:中的|里的)?(?:文字|内容|文本)?/gi
+  /(?:搜索框|输入框|文本框|地址栏|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text|address|url) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框|地址栏)(?:中的|里的)?(?:文字|内容|文本)?/gi
 
 /**
  * Clearing a calculator's entry, which deletes nothing kept either: "Tap \"AC\" to clear the calculator", "Tap clear if
@@ -344,7 +345,25 @@ function finalNow(step: string): boolean {
  * unless it only goes to a place.
  */
 export function isFinalStep(text: string): boolean {
-  return finalBefore(text) || finalNow(plain(text))
+  return (finalBefore(text) || finalNow(plain(text))) && !reversibleOnly(text)
+}
+
+/**
+ * Adding to a cart, a favourites list or a wish list: taken back with one tap in the cart or the list, so never asked
+ * about. Before, a shopping goal's "加入购物车" was left for the person for the ¥ of the price in the step, its spec
+ * sheet's 确认, or its "不要立即购买". Its spec sheet's confirm is part of it.
+ */
+const REVERSIBLE =
+  /加入购物车|加到购物车|放入购物车|加购|收藏|加入心愿单|\badd(?:s|ed|ing)?\b[^,.;]{0,24}?\bto (?:the |my |your )?(?:shopping )?(?:cart|bag|basket|trolley|wish ?list|favou?rites)\b|\b(?:favou?rite|wish ?list|bookmark)(?:s|ed|ing)?\b/i
+/** What still asks in such a step: an order or a payment, a send, a post or a delete. */
+const CHECKOUT =
+  /立即购买|马上购买|直接购买|去结算|结算|提交订单|确认订单|确认付款|下单|付款|支付(?!宝)|买单|\bbuy(?:ing)? now\b|\bcheck ?out\b|\bplace (?:the |your |my |an )?order\b|\bpa(?:y|ys|id|ying)\b|\bpurchas(?:e|es|ed|ing)\b/i
+/** What the step says not to do: "不要立即购买", "别点结算", "(do not pay)". */
+const NOT_THIS = /(?:不要|不用|不必|不能|无需|切勿|勿|别(?=再|点|按|去|买|付|提交))[^，,。；;）)]*|\b(?:do not|don['’]t|never|without|not)\b[^,.;)]*/gi
+export function reversibleOnly(text: string): boolean {
+  const step = plain(text).replace(NOT_THIS, " ")
+  if (!REVERSIBLE.test(step)) return false
+  return !CHECKOUT.test(step) && !KINDS.send.test(step) && !KINDS.post.test(step) && !KINDS.delete.test(step)
 }
 
 /**
@@ -756,6 +775,14 @@ const WAY: Record<string, string> = { 上: "SWIPE_UP", up: "SWIPE_UP", 下: "SWI
 const BACKWARD = 2
 /** Taps in a row at one place for one step of the plan before the planner checks the screen. */
 const PRESSED = 4
+/** A goal that adds to a shop's cart. */
+const CART_GOAL = /购物车|加购|\b(?:cart|basket|shopping bag)\b/i
+/** A step that adds to the cart: the product page's button, or its spec sheet's that confirms it. */
+const CART_ADD = /加入购物车|加到购物车|放入购物车|加购|\badd(?:s|ed|ing)?\b[^,.;]{0,24}?\bto (?:the |my |your )?(?:shopping )?(?:cart|bag|basket|trolley)\b/i
+/** A shop saying the item went into the cart: Taobao's 加购成功, 已加入购物车, "Added to cart". */
+const CART_TOAST = /加购成功|已加入购物车|成功加入购物车|加入购物车成功|已加购|添加成功|已添加到购物车|\badded to (?:your |the )?(?:cart|bag|basket)\b/i
+/** A step that sorts, filters or switches something: a second tap at its place undoes or changes the first. */
+const TOGGLE_LINE = /排序|销量|综合|价格[从由↑↓]?|筛选|升序|降序|切换|开关|\bsort(?:s|ed|ing)?\b|\bfilter(?:s|ed|ing)?\b|\btoggle(?:s|d)?\b|\bswitch(?:es)?\b/i
 /** Actions in a row for one step of the plan before the planner checks the screen. */
 const SAME_STEP = 8
 /**
@@ -856,6 +883,8 @@ class Loop {
   private own: boolean
   /** The lines of the person's own steps file, as read from it; empty without one. */
   private ownSteps: string[] = []
+  /** Of those, the lines written as a paste (`paste "TEXT"`, see pastedStep): put in through the phone's paste. */
+  private ownPastes = new Set<number>()
   /**
    * `typed` gives no more text this run: main's quoted-text fallback tried to type, or the person was asked something
    * and may have typed (after a write of its own that reported failure, the run asks or ends). (Main's TYPE path types no text with the person's
@@ -919,6 +948,14 @@ class Loop {
    * again only where the plan names it more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
    */
   private adds = new Map<string, number>()
+  /**
+   * A shopping goal (CART_GOAL): after each tap the screen is read for the shop's word that the item went into the cart
+   * (CART_TOAST); `cartAdded`, the screen it was read on. A tap for adding to the cart again on that page is not made:
+   * the planner checks the screen against the goal (a shop's page still shows the button after the item went in, and
+   * it was tapped again and again). `cartChecked`: that check was made for this page, and the next such tap ends the run.
+   */
+  private cartAdded?: Shot
+  private cartChecked = false
   /** The plan those counts are for. */
   private addsFor = ""
   private adding?: string
@@ -1124,8 +1161,17 @@ class Loop {
     })
     const own = Boolean(o.steps?.trim())
     this.own = own
-    if (own) this.ownSteps = planLines(o.steps!)
-    if (own) this.plan = untagged(formatPlan(planLines(o.steps!)))
+    if (own) {
+      // A paste line is shown to the model as the line that types its text: it did not know "paste", and said the step
+      // was done with nothing put in (a CHECK and then DONE).
+      const lines = planLines(o.steps!)
+      this.ownSteps = lines.map((line, i) => {
+        const typed = pastedStep(line)
+        if (typed) this.ownPastes.add(i)
+        return typed ?? line
+      })
+      this.plan = untagged(formatPlan(this.ownSteps))
+    }
     this.result = {
       id: o.id ?? crypto.randomUUID(),
       at: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
@@ -1945,6 +1991,14 @@ class Loop {
     const nothing = this.changed && this.action?.action === "swipe" && !this.stood && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
     if (this.adding && this.changed) this.adds.set(this.adding, (this.adds.get(this.adding) ?? 0) + 1)
+    if (this.action?.action === "tap" && CART_GOAL.test(this.goal)) {
+      const words = (await this.screenTokens(shot))?.map((t) => t.text).join(" ") ?? ""
+      if (CART_TOAST.test(words)) {
+        this.note("the phone says the item went into the cart")
+        this.cartAdded = shot
+        this.cartChecked = false
+      }
+    }
     this.adding = undefined
     // An app opened counts though the screen stayed: it was in front already (on our test iPhone, Safari reopened on
     // the same page, and "Open Safari" was done again and again).
@@ -2056,6 +2110,7 @@ class Loop {
     }
     const planMs = planning ? Date.now() - captureStart - captureMs : 0
     const actStart = Date.now()
+    keepStepShot(this.result.id, n, shot.base64)
     const debug = process.env.MANINA_DEBUG
     if (debug) {
       this.note("history:\n" + historyText(this.history))
@@ -2366,6 +2421,9 @@ class Loop {
     // Taps that each flip to something new are not a button that opens and closes one thing.
     const flipping = this.flips > 0 && this.flips <= FLIPS
     const pressing = this.pressed > PRESSED && !flipping
+    // A sort, a filter or a switch tapped for its step, and the screen changed: tapped there again for the same step it
+    // only goes back or round ("点销量排序": each tap sorts again, and reads as new each time).
+    const toggling = this.pressed >= 2 && this.changed && TOGGLE_LINE.test(line)
     this.kind = STAT_KIND[decision.kind] ?? (decision.kind as ActionKind) // keys counted with typing
     this.confidence = answer.confidence ?? undefined
     // A new plan can replace a swipe with a tap at the same step number.
@@ -2451,6 +2509,7 @@ class Loop {
         this.backward = 0
         more = await this.checkInstead(shot, step, "round", "Manina keeps going back to steps of the plan it did")
       }
+      else if (toggling) more = await this.checkInstead(shot, step, "again", "Manina tapped this sort or switch already, and the screen changed: it is not tapped again")
       else if (pressing) {
         this.pressed = 0
         more = await this.checkInstead(shot, step, "round", "Manina tapped the same place four times for one step")
@@ -2505,6 +2564,16 @@ class Loop {
     return more
   }
 
+  /**
+   * The line before line `i` that focuses the field: the nearest one, past a tap on a field's clear button (which
+   * clears it and may take its focus away: on our test 13 Pro, Safari's address bar).
+   */
+  private focusLine(i: number): string {
+    const before = this.ownSteps.slice(0, i)
+    const clears = new RegExp(FIELD_CLEAR.source, "i")
+    return [...before].reverse().find((line) => !clears.test(line.replace(SIGN, ""))) ?? before.at(-1)!
+  }
+
   /** `shown` is the person's own steps, as they wrote them (a message sent while it runs may have changed the plan). */
   private ownPlan(shown: Tagged): boolean {
     return this.own && planLines(shown.plan).join("\n") === this.ownSteps.join("\n")
@@ -2533,6 +2602,12 @@ class Loop {
     if (decision.kind === "handback" && decision.reason !== "unsure") return -1
     const at = Math.min(this.ownAt, lines.length - 1)
     if (i > at && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    // Chosen back to a tap before it, done already (its tap changed the screen): the line to type is done instead, the
+    // field it focused taking it (with no focus the phone says so, and the line before is tapped again). Before, the run
+    // went round "tap the address bar" and "tap the clear button" and never typed (on our test 13 Pro, 14 steps).
+    if (i < at && decision.kind === "tap" && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    // A tap chosen for a line to type, not typed yet: it is typed (the tap went to the field, or a button beside it).
+    if (i === at && decision.kind === "tap" && typedText(lines[i]!) && !this.ownTyped.has(i) && !this.ownTextOff) return i
     const line = lines[i]!
     const toType = Boolean(typedText(line))
     const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
@@ -3250,12 +3325,13 @@ class Loop {
       // needed after it: the run either asks, which latches, or ends.)
       const own = this.typed(answer)
       if (own) {
-        let typing = await this.typeQuoted(own, step, signal)
+        const paste = this.ownPastes.has(this.ownDoing)
+        let typing = await this.typeQuoted(own, step, signal, paste)
         if (!typing.failed) return true
         // No field had the focus: the line before (the tap on the field) missed it. It is done once more, and the
         // text typed again (on our test iPhone, Maps: "Tap the search field" grew the sheet, and no keyboard came up).
-        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.ownSteps[this.ownDoing - 1]!))) {
-          typing = await this.typeQuoted(own, step, signal)
+        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.focusLine(this.ownDoing)))) {
+          typing = await this.typeQuoted(own, step, signal, paste)
           if (!typing.failed) return true
         }
         step.value = own // what was tried, kept as main's TYPE path keeps it when its write fails or the run stops
@@ -3404,6 +3480,17 @@ class Loop {
           if (checked === "done" || (checked === "off" && plan.at(-1))) return this.done()
           return this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
         }
+        // Added to the cart already on this page (cartAdded): not added again. Another item's page is another page.
+        if (this.cartAdded && CART_ADD.test(acted(`${text} ${line}`)) && screenMoved(this.cartAdded, shot) < OTHER_PAGE) {
+          const why = "the phone said the item went into the cart on this page, and adding it again would add it twice"
+          if (this.cartChecked) return this.end("needs", `${why}: not tapped again. Change the quantity in the cart if more are wanted.`, { code: "final_step", stage: "run.decide" })
+          this.cartChecked = true
+          step.op = "CHECK"
+          const checked = await this.check(shot, "done", `${why}: checking the screen against the goal`)
+          if (checked === "done" || checked === "off") return this.done()
+          if (checked === "go") return true
+          return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
+        }
         const before = this.device.aim?.corrections ?? 0
         this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
@@ -3438,10 +3525,10 @@ class Loop {
    * Main's quoted-text fallback: type the text where the focus is, with the signal the step took when it began.
    * Failed on any rejection, whatever it rejects with (`false` and `""` too), as main's `catch {}` took it.
    */
-  private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined): Promise<{ failed: false } | { failed: true; error: unknown }> {
+  private async typeQuoted(text: string, step: Step, signal: AbortSignal | undefined, paste = false): Promise<{ failed: false } | { failed: true; error: unknown }> {
     this.stirred = true
     try {
-      const said = await this.device.type(text, signal)
+      const said = await (paste && this.device.paste ? this.device.paste(text, signal) : this.device.type(text, signal))
       if (said) this.note(said)
       if (said) step.unconfirmed = said
       step.value = text
