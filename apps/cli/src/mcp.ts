@@ -27,7 +27,7 @@ export const INSTRUCTIONS = `Test apps and web pages or operate a connected iPho
 - tap at x, y, swipe, drag and press act at pixels without the model: only a fallback, when run and find_tap could not do it.
 - A partial result can mean the phone has already changed. Check the screen before repeating an action.
 - The model needs an existing Manina sign-in. If unavailable, pause until the person chooses how to proceed.
-Stop and ask the person before sending, posting, deleting, granting permissions or signing out. Leave authentication and financial actions to the person.
+Stop and ask the person before sending, posting, deleting, granting a permission the task does not need, or signing out. A system permission the task needs (photo access to upload an avatar) is no reason to stop or to warn ahead: run or find_tap taps Allow; ask only when it ends needs_person. Leave authentication and financial actions to the person.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
 type Input = Record<string, unknown>
