@@ -446,8 +446,8 @@ export const EVENTS = {
   /**
    * Whether pairing gets all the way, and what was missing when it did not; and what was seen of why. Not mirroring:
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
-   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
-   * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
+   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first from `manina iphone
+   * pair`, "unknown" without it; the firewall from it too, else as the server found it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
    * Bluetooth not usable: what the helper said of it (RADIO_STATES). Paired, not connected: whether the iPhone held a
    * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
    * neither was said ("other").
