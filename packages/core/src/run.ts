@@ -322,7 +322,7 @@ function goalAskedBefore(goal: string, step: string): boolean {
  * "Tap the clear button in the search field", "Clear the text field". Clearing a search history or a list is still asked.
  */
 const FIELD_CLEAR =
-  /(?:搜索框|输入框|文本框|search (?:field|bar|box)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框)(?:中的|里的)?(?:文字|内容|文本)?/gi
+  /(?:搜索框|输入框|文本框|地址栏|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text|address|url) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框|地址栏)(?:中的|里的)?(?:文字|内容|文本)?/gi
 
 /**
  * Clearing a calculator's entry, which deletes nothing kept either: "Tap \"AC\" to clear the calculator", "Tap clear if
@@ -2564,6 +2564,16 @@ class Loop {
     return more
   }
 
+  /**
+   * The line before line `i` that focuses the field: the nearest one, past a tap on a field's clear button (which
+   * clears it and may take its focus away: on our test 13 Pro, Safari's address bar).
+   */
+  private focusLine(i: number): string {
+    const before = this.ownSteps.slice(0, i)
+    const clears = new RegExp(FIELD_CLEAR.source, "i")
+    return [...before].reverse().find((line) => !clears.test(line.replace(SIGN, ""))) ?? before.at(-1)!
+  }
+
   /** `shown` is the person's own steps, as they wrote them (a message sent while it runs may have changed the plan). */
   private ownPlan(shown: Tagged): boolean {
     return this.own && planLines(shown.plan).join("\n") === this.ownSteps.join("\n")
@@ -2592,6 +2602,12 @@ class Loop {
     if (decision.kind === "handback" && decision.reason !== "unsure") return -1
     const at = Math.min(this.ownAt, lines.length - 1)
     if (i > at && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    // Chosen back to a tap before it, done already (its tap changed the screen): the line to type is done instead, the
+    // field it focused taking it (with no focus the phone says so, and the line before is tapped again). Before, the run
+    // went round "tap the address bar" and "tap the clear button" and never typed (on our test 13 Pro, 14 steps).
+    if (i < at && decision.kind === "tap" && typedText(lines[at]!) && !this.ownTyped.has(at) && !this.ownTextOff) return at
+    // A tap chosen for a line to type, not typed yet: it is typed (the tap went to the field, or a button beside it).
+    if (i === at && decision.kind === "tap" && typedText(lines[i]!) && !this.ownTyped.has(i) && !this.ownTextOff) return i
     const line = lines[i]!
     const toType = Boolean(typedText(line))
     const typing = decision.kind === "type" || (decision.kind === "handback" && toType)
@@ -3314,7 +3330,7 @@ class Loop {
         if (!typing.failed) return true
         // No field had the focus: the line before (the tap on the field) missed it. It is done once more, and the
         // text typed again (on our test iPhone, Maps: "Tap the search field" grew the sheet, and no keyboard came up).
-        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.ownSteps[this.ownDoing - 1]!))) {
+        if (codeOf(typing.error)?.code === "no_focus" && this.ownDoing > 0 && !this.stopped && (await this.focusAgain(this.focusLine(this.ownDoing)))) {
           typing = await this.typeQuoted(own, step, signal, paste)
           if (!typing.failed) return true
         }

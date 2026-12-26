@@ -3791,8 +3791,10 @@ export class IPhone implements Device {
       }
       await this.input("key cmd+v")
       // Answered while the text is still on the Mac's clipboard: allowed after it was put back, the old one went in.
-      await this.allowPaste((tokens) => !already && seen(tokens))
-      for (let look = 0; look < 2; look++) {
+      const asked = await this.allowPaste((tokens) => !already && seen(tokens))
+      // After iOS's Allow Paste, the text can take more than a second to show (on our test 13 Pro, read back on the
+      // third look): looked at longer, so the text is not typed over it.
+      for (let look = 0; look < (asked ? 4 : 2); look++) {
         await Bun.sleep(600)
         tokens = await this.read()
         if (!already && seen(tokens)) return undefined
@@ -3831,13 +3833,13 @@ export class IPhone implements Device {
    * so with the pointer's travel measured it is clicked there all the same: the read-back says whether the text went
    * in, and a click beside it is never said to be ok. With the default travel it is not clicked, and says so.
    */
-  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<void> {
+  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<boolean> {
     for (let look = 0; look < PASTE_ALERT_LOOKS; look++) {
       const frame = await this.frame()
       const tokens = await this.textOn(frame)
       const button = allowPasteButton(tokens)
       if (!button) {
-        if (pasted(tokens)) return
+        if (pasted(tokens)) return false
         await Bun.sleep(500)
         continue
       }
@@ -3861,8 +3863,9 @@ export class IPhone implements Device {
         }
         await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
       }
-      return
+      return true
     }
+    return false
   }
 
   private async typeText(text: string): Promise<string | undefined> {

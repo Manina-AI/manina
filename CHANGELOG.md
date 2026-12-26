@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in
+  `--mode auto` (a price or 确认 on the spec sheet made it one). Checking out, buying now, submitting an order,
+  paying, sending and deleting still ask. After the shop says the item went in (加购成功, Added to cart), the run
+  does not add it again from the same page. A sort, filter or switch step is not tapped a second time once its tap
+  changed the screen. Reproduced on our test 13 Pro with a test shop page: added once with the chosen spec, done in
+  22 steps; 立即购买 still stopped as `needs you`; 点销量排序 tapped once.
+- iPhone from a Mac: Chinese mixed with Latin letters or digits (`CP-2015 吸锡带 2.0mm`) goes in through the
+  clipboard, and a paste checks the Mac's clipboard still holds the text right before Cmd+V (set again twice at
+  most). On our test 13 Pro the mixed text went in exactly, and a clipboard overwritten mid-paste was set again and
+  the right text pasted.
+- `--steps`: `paste "TEXT"` and `粘贴 TEXT` lines are done, through the phone's paste. A run no longer goes back and
+  forth between tapping a field and its clear button without typing (on our test 13 Pro, 14 steps before; 6 after).
+- iPhone: the pointer goes around the Dynamic Island instead of under it, nothing is tapped on the island, and a
+  tap near the top is not made while Screen Mirroring's capsule shows Stop Mirroring.
+- iPhone: `Open Taobao` also looks for the icon under 淘宝.
+- `manina run` stops its run when its terminal hangs up, as on Ctrl-C.
+- `manina storyboard --runs N`: one replay picture of the last N runs, from step pictures kept on this computer for
+  3 days (`MANINA_NO_REPLAY=1` keeps none). Typed text is not shown.
+
 ## 0.2.50 · 2026-12-26
 
 - iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
