@@ -72,8 +72,8 @@ themselves are in [cli.md](cli.md).
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
 - **A newer release:** about every four hours, after a command in a terminal or in `manina`, a release build asks
   github.com which release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the
-  background, and while one is out says so after each command (to an agent: once an hour in `--json` output, in a
-  script's or an agent's shell and in an MCP tool's result, and in the server's `GET /devices`); a newer release that
+  background, and while one is out says so after each command (to an agent: at most once an hour in `--json` output or in
+  its shell, once in an MCP session, and in the server's `GET /devices`); a newer release that
   Manina's API names with its answers (`X-Manina-CLI-Latest`) is taken as well, with nothing more sent; `manina doctor`
   and `manina update` ask it too, and
   `manina update` downloads from GitHub (the server runs it by itself after an hour unused, for an install made by
