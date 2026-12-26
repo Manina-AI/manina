@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.53 · 2026-12-27
+
+- iPhone: a still screen is no longer taken for a dead picture. Before a command, a picture with no video for 8 s
+  was probed with a pointer move and the receiver restarted when nothing followed in 2 s, which ended the mirroring
+  until the receiver was chosen again. The receiver now passes on the phone's heartbeat (every 2 s while it mirrors),
+  and the picture is checked only once that has stopped too. On our test Mac and 13 Pro the old check ended a healthy
+  mirroring three times in four days; on this build a 2-hour run on that pair and one on our test PC and iPhone 15
+  had no mirroring drop (501 looks, 59 of 59 commands done), and a receiver made silent was still found and
+  restarted. The receiver program changed: this update starts a new one, so the iPhone has to be mirrored again
+  once.
+- Pairing: a pairing opened from the page or by an agent says, in the usage stats, what the server found of the
+  firewall when it ends not mirroring (`manina iphone pair` already did).
+
 ## 0.2.52 · 2026-12-26
 
 - The safety stop is lighter and on by default: a run stops only before it pays, places an order (立即购买, 结算,
