@@ -117,6 +117,8 @@ export interface Ask {
   step?: string
   /** What the phone does its own way (`Device.ways`): said after a check that may write the plan for what is left. */
   ways?: string
+  /** The app the run last opened, which is likely in front. */
+  app?: string
 }
 
 /** A goal that asks for something to be found out is answered with the DONE: the run ends with it. */
@@ -418,19 +420,29 @@ export class Client {
     const why = ask.why ?? "done"
     // The phone's own ways go after every check that may write steps in the app in front: not where the run only
     // goes back and forth, nor where it leaves the app.
-    const said = CHECKS[why] + (why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? ""))
+    const ways = why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? "")
     // A replan can include three earlier plans. Keep whole recent lines and the final check
     // within the planner's 8,000 UTF-16 unit limit, including the instructions added above.
-    let history = check ? [ask.history, said].filter(Boolean).join("\n") : ask.history
-    if (history && history.length > 8000) {
-      const newline = history.indexOf("\n", history.length - 8000 - 1)
-      history = newline < 0 ? "" : history.slice(newline + 1)
+    const told = (text: string | undefined) => {
+      if (!text || text.length <= 8000) return text || null
+      const newline = text.indexOf("\n", text.length - 8000 - 1)
+      return newline < 0 ? null : text.slice(newline + 1)
     }
-    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
+    const historyWith = (extra: string) => (check ? told([ask.history, CHECKS[why] + extra].filter(Boolean).join("\n")) : told(ask.history))
+    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: historyWith("") })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
+    // The phone's ways and the app in front go as their own fields. An API from before them (400) is asked again
+    // with the ways in the history, as before.
+    const fields = { ...(ways ? { ways } : {}), ...(ask.app ? { app: ask.app } : {}) }
     let out: any
     try {
-      out = JSON.parse(await this.retried("/api/playground/plan", body, 30_000, signal, this.planFirstTryMs))
+      try {
+        out = JSON.parse(await this.retried("/api/playground/plan", { ...body, ...fields }, 30_000, signal, this.planFirstTryMs))
+      } catch (error) {
+        if (!(Object.keys(fields).length && error instanceof ApiError && error.status === 400)) throw error
+        if (ask.kind !== "plan") body.history = historyWith(ways)
+        out = JSON.parse(await this.retried("/api/playground/plan", body, 30_000, signal, this.planFirstTryMs))
+      }
     } catch (error) {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
       throw error
@@ -450,14 +462,26 @@ export class Client {
    * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
    * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false): Promise<ActResult> {
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = []): Promise<ActResult> {
     const model = actModel()
     // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
-    const body = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
+    const body: Record<string, unknown> = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
+    // The lines done already (done_steps, on /api/playground/act only): it chooses among the others. An API from before
+    // done_steps (400) is sent the lines after them alone, and its "step N" is counted back on the whole plan.
+    const doneSteps = !model && body.plan && done.length ? done : []
+    let skipped = 0
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text: string
     try {
-      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal, crypto.randomUUID())
+      const path = model ? "/api/playground/act/beta" : "/api/playground/act"
+      try {
+        text = await this.call("POST", path, doneSteps.length ? { ...body, done_steps: doneSteps } : body, 15_000, signal, crypto.randomUUID())
+      } catch (error) {
+        if (!(doneSteps.length && error instanceof ApiError && error.status === 400)) throw error
+        const lines = planLines(plan)
+        skipped = Math.min(Math.max(...doneSteps), lines.length - 1)
+        text = await this.call("POST", path, { ...body, plan: formatPlan(lines.slice(skipped)) }, 15_000, signal, crypto.randomUUID())
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
       throw error
@@ -478,6 +502,8 @@ export class Client {
       // Sent no plan, an actor can name the goal itself as the step it does (on our test 13 Pro, "Open Settings and go
       // to General" taken for the app to open, reopened step after step): the goal is no step of a plan.
       if (!body.plan && answer.stepText && answer.stepText.trim() === goal.trim()) answer = { ...answer, stepText: null }
+      const counted = skipped ? /^step (\d+)$/i.exec(answer.step) : null
+      if (counted) answer = { ...answer, step: `step ${Math.min(Number(counted[1]) + skipped, planLines(plan).length)}` }
     } catch (error) {
       keep(error, said)
       throw error

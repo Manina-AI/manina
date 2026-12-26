@@ -1667,6 +1667,7 @@ class Loop {
       if (again && ask.history !== undefined) ask = { ...ask, history: this.told() }
       // What this phone does its own way goes with a check: the loop does not read it.
       if (ask.kind === "check" && this.device.ways) ask = { ...ask, ways: this.device.ways }
+      if (this.lastOpen) ask = { ...ask, app: this.lastOpen }
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
@@ -2168,9 +2169,9 @@ class Loop {
     let shown = this.plan
     let ordered = this.dueIn(shown)
     // One ask of the actor about this screenshot for the step `left`, counted as one.
-    const askFor = (left: string, signal = this.o.signal) => {
+    const askFor = (left: string, signal = this.o.signal, done: number[] = []) => {
       this.tally.count("act")
-      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal })
+      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal, ...(done.length ? { done } : {}) })
     }
     // The actor asked while the planner checks the app just opened, with the plan as it stands: the check most often
     // gives it back as it was, and the answer is then the one this step would ask for after it (0.9-1.1 s sooner).
@@ -2220,7 +2221,10 @@ class Loop {
     // The person's own steps, from the first not done yet (see ownAt): the lines done are not sent, so the actor does
     // not choose one again (on our test 13 Pro it chose "tap the address bar" again after the text was in). Its
     // "step N" is then counted from there, and read back below. The last line is always sent.
-    const skip = !ordered && this.ownPlan(shown) ? Math.min(this.ownAt, planLines(shown.plan).length - 1) : 0
+    // An actor that takes the lines done (Manina's) is sent the whole plan and told them instead.
+    const done = !ordered && this.ownPlan(shown) ? Math.min(this.ownAt, planLines(shown.plan).length - 1) : 0
+    const toldDone = this.brain.actor.takesDone ? done : 0
+    const skip = done - toldDone
     const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
     this.inOrder = ordered
     // The model's time counts whether it answers or fails.
@@ -2235,7 +2239,7 @@ class Loop {
     const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
     const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
-    const ask = () => ((tail = skip > 0), askFor(left))
+    const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (queued) answer = queued

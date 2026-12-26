@@ -14,11 +14,14 @@ afterEach(() => {
 })
 
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
+let old = false
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname
     seen.push({ method: req.method, path, auth: req.headers.get("authorization"), body: await req.json().catch(() => null) })
+    // An API from before the ways, app and done_steps fields refuses them, as a strict schema does.
+    if (old && ["ways", "app", "done_steps"].some((key) => key in (seen.at(-1)!.body ?? {}))) return new Response("", { status: 400 })
     if (path === "/api/playground/plan") return Response.json({ plan: ["1) Open Settings", "Tap WLAN"], text: "hi", app: "Settings" })
     if (path === "/api/playground/act") return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 5 })
     if (path === "/api/account") return new Response("", { status: 402 })
@@ -47,8 +50,14 @@ test("a check is a replan to the account's planner, with the check as the last o
   await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x" })
   expect(seen.at(-1)!.body.history).toBe(CHECK)
   // What the phone does its own way (an iPhone's time wheel) is said after the check, for that phone only.
-  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x", ways: " A wheel is typed." })
+  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x", ways: " A wheel is typed.", app: "Clock" })
+  expect(seen.at(-1)!.body).toMatchObject({ history: CHECK, ways: " A wheel is typed.", app: "Clock" })
+  // An API from before those fields: asked again as before, the ways in the history.
+  old = true
+  await client.plan("goal", "img", "run1", { kind: "check", plan: "1. x", ways: " A wheel is typed.", app: "Clock" })
+  old = false
   expect(seen.at(-1)!.body.history).toBe(CHECK + " A wheel is typed.")
+  expect(seen.at(-1)!.body).not.toHaveProperty("app")
   await client.plan("goal", "img", "run1", { kind: "check", why: "bouncing", plan: "1. x" })
   expect(seen.at(-1)!.body).toMatchObject({ kind: "replan", history: CHECK_BOUNCING })
   await client.plan("goal", "img", "run1", { kind: "check", why: "again", plan: "1. x" })
@@ -202,4 +211,15 @@ test("a newer CLI the API names in X-Manina-CLI-Latest is noted where the update
   } finally {
     api.stop(true)
   }
+})
+
+test("the lines done go to /act as done_steps; an API from before them is sent the lines after, counted back", async () => {
+  const answer = await client.act("goal", "img", "1. a\n2. b\n3. c", "", "run1", undefined, false, [1, 2])
+  expect(seen.at(-1)!.body).toMatchObject({ plan: "1. a\n2. b\n3. c", done_steps: [1, 2] })
+  expect(answer.step).toBe("step 1")
+  old = true
+  const before = await client.act("goal", "img", "1. a\n2. b\n3. c", "", "run1", undefined, false, [1, 2])
+  old = false
+  expect(seen.at(-1)!.body.plan).toBe("1. c")
+  expect(before.step).toBe("step 3")
 })
