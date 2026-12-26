@@ -44,7 +44,8 @@ without mirroring, from `manina iphone pair`, /connect or the page alike. Typed 
 then offers to start `manina` as on a Mac (`MANINA_NO_START=1` skips that). `manina update` works as on a Mac.
 
 The same releases are in Homebrew (`brew install Manina-AI/tap/manina` on macOS or Linux; `brew upgrade manina` updates
-it), on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
+it), on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it; the program of each version it runs is
+kept in `~/.manina/versions`, and one not run for 14 days is removed) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on
 your `PATH`, so `manina` stays beside its iPhone helpers in `native/`.
 

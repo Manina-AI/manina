@@ -316,6 +316,10 @@
   stop that program, or to run `manina remote off` and `manina remote setup` for another port and a new token.
   `manina remote status` says when the server is on another port than the one remote requests go to.
 
+- npm: the launcher no longer keeps every version it ever unpacked in `~/.manina/versions` (about 70 MB each).
+  Each run marks its own version as used, and removes the versions not run for 14 days, but never the one the
+  installer named current or the one Manina's server is running. Nothing changes with `MANINA_INSTALL_DIR`.
+
 - `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
   (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
   was, so such a file was not indexed, and a name made for it could run a command on the phone.
