@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.50 · 2026-12-26
 
 - iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
   and the MCP instructions say that a permission the task needs (photo access to upload an avatar, the camera to
