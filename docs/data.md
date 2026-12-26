@@ -35,7 +35,9 @@ themselves are in [cli.md](cli.md).
   where it went; a typed text only by its length, except its Chinese on an iPhone: each part, the candidates read
   for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. Past 5 MB the
   file is turned over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
-  one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces.
+  one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces. For
+  `manina storyboard --runs N` it keeps the picture each step of a run was chosen on, in `replay/RUN_ID/` in the
+  config dir, readable by you only, for 3 days (`MANINA_NO_REPLAY=1` keeps none). They are never sent.
 - **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
   record as kept here (without the name you gave the iPhone or the text each step typed), the lines of `server.log` of that run, the picture of

@@ -73,6 +73,18 @@ export const IOS_ENGLISH: Record<string, string> = {
   "QQ音乐": "QQ Music", "谷歌地图": "Google Maps", "谷歌浏览器": "Chrome",
 }
 
+/**
+ * The Chinese name of an app asked for by its English one ("Taobao" is 淘宝), from the apps known by name: on a phone in
+ * Chinese its icon is labelled so (an "Open Taobao" found the app in Spotlight under 淘宝, and was taken for not found).
+ */
+export function chineseName(app: string): string | undefined {
+  const wanted = clean(app)
+  // Apple's own apps have their own Chinese names (IOS_APPS): Notes is 备忘录 on an iPhone, not Android's 便签.
+  if (Object.values(IOS_APPS).some((name) => clean(name) === wanted)) return undefined
+  const row = wanted ? apps.find(([, ...names]) => names.some((name) => clean(name) === wanted)) : undefined
+  return row?.slice(1).find((name) => /\p{Script=Han}/u.test(name) && clean(name) !== wanted)
+}
+
 /** The name Spotlight is searched by for `app`: its English name when it has one above, else `app` as it is. */
 export function spotlightName(app: string): string {
   return IOS_ENGLISH[app.trim()] ?? app
@@ -175,6 +187,19 @@ export function appFromGoal(goal: string): string {
 export function goalApp(goal: string): string {
   const path = /^\s*([^>›»]+?)\s*[>›»]/.exec(goal)?.[1] ?? ""
   return appFromGoal(goal) || (path && appFromGoal("Open " + path))
+}
+
+/**
+ * A step of the person's own that pastes a text (`paste "TEXT"`, `paste: TEXT`, 粘贴"TEXT", 粘贴 TEXT; not `paste TEXT`): the same step
+ * as typing it (`type "TEXT"`), which is what the model is shown, or undefined for any other step. The run puts the
+ * text in through the phone's paste where it has one (an iPhone from a Mac), else types it.
+ */
+export function pastedStep(step: string): string | undefined {
+  const m = /^(?:\d+\.\s*)?(?:paste|粘贴)(\s*[:：]|\s+|(?=["“「]))(.*)$/iu.exec(step.trim())
+  // "Paste the link" pastes what the clipboard holds: only a quoted text, or one after a colon, is the text (粘贴 too).
+  if (!m || (/^paste/i.test(step.trim().replace(/^\d+\.\s*/, "")) && !m[1]!.trim() && !/^["“「]/.test(m[2]!))) return undefined
+  const text = typedText("type" + (m[1]!.trim() ? m[1]! : " ") + m[2]!)
+  return text ? `type "${text.replace(/["\\]/g, "\\$&")}"` : undefined
 }
 
 /**

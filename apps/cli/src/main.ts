@@ -102,6 +102,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    combine step screenshots into one side-by-side replay image with tap/drag markers (EN & ZH)
   storyboard IMG1 IMG2 ... [--out OUT.png|.svg]
                                    the same from pictures alone, in that order (docs/cli.md has the manifest's fields)
+  storyboard --runs N [--out OUT.png|.svg]   the same from the last N runs on this computer, oldest first: each step
+                                   on the screen it was chosen on (kept 3 days), its tap where it went
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard

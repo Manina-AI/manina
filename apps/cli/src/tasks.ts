@@ -91,6 +91,10 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
   let interrupted = false
   const interrupt = () => ((interrupted = true), stop())
   process.once("SIGINT", interrupt)
+  // The terminal or the shell it was started from went away (SIGHUP): the run is stopped too, and does not keep the
+  // phone with nobody to follow it until `manina stop`. A run
+  // whose command is only cut off (a timeout: SIGTERM, SIGKILL) goes on, as before: `manina runs` finds it.
+  process.once("SIGHUP", interrupt)
   let started: RunStarted
   let answers = false
   try {
@@ -99,6 +103,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     started = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
   } catch (error) {
     process.off("SIGINT", interrupt)
+    process.off("SIGHUP", interrupt)
     throw error
   }
   const { phone, chosen } = started
@@ -240,6 +245,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     over = true
     clearInterval(alive)
     process.off("SIGINT", interrupt)
+    process.off("SIGHUP", interrupt)
     await sending
     while (told.size > 0) await Promise.allSettled([...told])
   }
