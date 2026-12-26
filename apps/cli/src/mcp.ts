@@ -301,7 +301,7 @@ let shots = 0
 
 /**
  * One tool call: the tool's command line, run, and what it answered as the tool's result; with `hint`'s line (a
- * newer release, no sign-in) as a text of its own after the answer, when it has one.
+ * newer release, no sign-in; once each in a session) as a text of its own after the answer, when it has one.
  */
 export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined, session: Session = {}): Promise<ToolResult> {
   const result = await answerTool(name, input, command, onLine, session)
@@ -676,17 +676,20 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
 }
 
 /**
- * What each tool result ends with: that nobody is signed in to Manina, and that a newer release is out. The MCP server
- * goes on as the old version until the agent restarts it, which the line says.
+ * What a tool result ends with, once each in this MCP session (`said`): that nobody is signed in to Manina, and that a
+ * newer release is out. The MCP server goes on as the old version until the agent restarts it, which the line says.
  */
-export function mcpHint(o?: Parameters<typeof hints>[1]): string | undefined {
+export function mcpHint(o?: Parameters<typeof hints>[1], said = mcpSaid): string | undefined {
   const { login, update } = hints([], o)
   const lines = [
-    ...(login ? [`${login.message}. ${ASK_LOGIN}.`] : []),
-    ...(update ? [`${update.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`] : []),
+    ...(login && !said.has("login") ? [`${login.message}. ${ASK_LOGIN}.`] : []),
+    ...(update && !said.has("update") ? [`${update.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`] : []),
   ]
+  if (login) said.add("login")
+  if (update) said.add("update")
   return lines.length ? lines.join("\n") : undefined
 }
+const mcpSaid = new Set<"login" | "update">()
 
 /** `manina mcp [--phone P]`: serve on stdin and stdout until stdin ends; with a phone, every call goes to it. */
 export async function mcp(command: Command, pinned?: string): Promise<void> {

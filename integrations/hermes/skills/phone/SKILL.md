@@ -20,7 +20,7 @@ manina doctor
 It checks the server, Bluetooth, mirroring, text reading and the account, and gives the next step for each
 failure. Anything left over: [references/iphone.md](references/iphone.md), [references/android.md](references/android.md).
 When manina says a newer version is out (a line on stderr, `update` in `--json`, the end of an MCP result), tell the
-person right away (once: it comes with every command until they update), with the command it gives: older versions lack fixes for driving the phone. Run it only with
+person right away, with the command it gives: older versions lack fixes for driving the phone. Run it only with
 their OK; after it, restart the Manina MCP server if you use one.
 With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulator:UDID` (see `manina devices`;
 `--phone iphone` is the only iPhone). Two at once: [references/two-phones.md](references/two-phones.md).

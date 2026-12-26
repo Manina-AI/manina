@@ -9,7 +9,7 @@ import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
 import { UpdateLine } from "../src/tui/index.ts"
-import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, ASK, update, hints, notices, updateHint, type UpdateDeps } from "../src/update.ts"
+import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, agentHints, ASK, update, hints, notices, updateHint, type UpdateDeps } from "../src/update.ts"
 import { callTool, counted, mcpHint } from "../src/mcp.ts"
 import { hintWith } from "../src/output.ts"
 import { withUpdate } from "@manina/server"
@@ -214,8 +214,8 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   after(["update"])
   after(["doctor"])
   expect(said).toHaveLength(4)
-  // Off a terminal (a script, an agent's shell): each time too, with what the agent is to do.
-  for (const now of [5000, 6000]) after(["screen", "--text"], { tty: false, now })
+  // Off a terminal (a script, an agent's shell): once an hour, with what the agent is to do.
+  for (const now of [5000, 6000, 5000 + 3_600_000]) after(["screen", "--text"], { tty: false, now })
   expect(said).toHaveLength(6)
   expect(said[5]).toBe(`${said[0]}. ${ASK}`)
   // This version or older is nothing to say; an npm install is told its own command.
@@ -249,7 +249,7 @@ test("an install made by the installer updates itself after an hour unused, not 
   expect(started).toHaveLength(1)
 })
 
-test("an agent hears of a newer release with every answer (--json, MCP) while it is out, and GET /devices says it, from the cached check only", async () => {
+test("an agent hears of a newer release once an hour from commands and once in an MCP session, and GET /devices says it each time, from the cached check only", async () => {
   const { root, exe, dir } = managed()
   const file = join(dir, "update-check.json")
   const env = { MANINA_MANAGED_INSTALL_ROOT: root }
@@ -261,10 +261,12 @@ test("an agent hears of a newer release with every answer (--json, MCP) while it
   expect(asked).toBe(1)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   const line = `${hint.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`
-  for (const now of [2000, 3000]) {
-    expect(updateHint(["tap", "1", "2"], o(now))).toEqual(hint)
-    expect(mcpHint({ ...o(now), signedOut: () => false })).toBe(line)
-  }
+  const signedIn = { signedOut: () => false }
+  expect([2000, 3000, 2000 + 3_600_000].map((now) => agentHints(["tap", "1", "2"], { ...o(now), ...signedIn }))).toEqual([{ update: hint }, {}, { update: hint }])
+  const session = new Set<"login" | "update">()
+  expect([2000, 3000, 2000 + 3_600_000].map((now) => mcpHint({ ...o(now), ...signedIn }, session))).toEqual([line, undefined, undefined])
+  // Signed out later in the session: that is said once too.
+  expect(mcpHint({ ...o(), signedOut: () => true }, session)).toMatch(/^nobody is signed in/)
   expect(asked).toBe(1)
   // Four hours on, GitHub is asked again in its own process.
   expect(updateHint(["devices"], o(2000 + 4 * 3_600_000))).toEqual(hint)
@@ -284,16 +286,18 @@ test("an agent hears of a newer release with every answer (--json, MCP) while it
   expect(asked).toBe(2)
 })
 
-test("while nobody is signed in, every command says so with `manina login`, to an agent too; not the commands about signing in", () => {
+test("while nobody is signed in, a command says so with `manina login`, to an agent once an hour; not the commands about signing in", () => {
   const { exe, dir } = managed()
   const o = { env: {}, compiled: false, program: exe, file: join(dir, "update-check.json"), signedOut: () => true }
   const said: string[] = []
   const say = (line: string) => void said.push(line)
   notices(["screen"], false, { ...o, tty: true, say })
   notices(["screen"], false, { ...o, tty: false, say })
+  notices(["screen"], false, { ...o, tty: false, say })
+  expect(agentHints(["screen"], o)).toEqual({})
   expect(said).toEqual([expect.stringMatching(/run `manina login`/), expect.stringMatching(/run `manina login`.*Ask the person to run it now/)])
   expect(hints(["devices"], o)).toEqual({ login: { command: "manina login", message: said[0]! } })
-  expect(mcpHint(o)).toBe(said[1])
+  expect(mcpHint(o, new Set())).toBe(said[1])
   for (const command of ["login", "auth", "doctor", "mcp"]) expect(hints([command], o)).toEqual({})
   expect(hints(["devices"], { ...o, signedOut: () => false })).toEqual({})
 })

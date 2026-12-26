@@ -1,4 +1,4 @@
-// The reminder to sign in to Manina, with every command while nobody is: most of what makes Manina quick and exact (its
+// The reminder to sign in to Manina while nobody is (how often: update.ts): most of what makes Manina quick and exact (its
 // model that finds and taps, `run`) needs the account, and an agent that never runs `manina doctor` would not know.
 
 import { account, credential, readConfig } from "@manina/core"
