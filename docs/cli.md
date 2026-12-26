@@ -262,10 +262,12 @@ tells a coding agent how to test with two phones, such as a message sent on one 
   ask after that hands the run back.
 - **A key of the keyboard** a step names (换行, Return, the field's search or send key; delete) is pressed on the
   computer's keyboard link, not looked for on the screen: Return, or Backspace when the step says delete.
-- **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) takes only a
-  finger: the pointer's clicks do nothing on it. A run that taps twice with nothing changing reads the screen, and
-  on such an alert it stops and says so (`needs you`, failure code `person_only`), with the alert's question, in place
-  of planning again.
+- **A permission alert of iOS** ("TikTok" would like to access the Camera, with Allow and Don't Allow) is tapped as
+  any other button. When that tap left the alert where it was, the run stops and says so (`needs you`, failure code
+  `needs_person`, with the alert's question) in place of planning again; one stuck on such an alert later ends the same
+  way (`person_only`). Some of these alerts are not in the mirrored picture at all: on our test iPhone 13 Pro, the
+  location alert of Maps showed on the phone but not in the picture, so a run did not see it (a click of the pointer
+  on Allow was taken).
 - **The Lock Screen or its passcode** is for the person only: where a run is stuck or checks the screen, it reads it,
   and on "Enter Passcode" or the Lock Screen's swipe-up line it ends as `needs` with failure code `person_only` ("the
   phone is locked: unlock it, then give the task again"). Auto-Lock set to Never keeps a test phone from locking during runs.

@@ -12,9 +12,11 @@
 - iPhone: a click holds the button 140 ms instead of 60, still far below the press that opens a menu, and taps on
   photo thumbnails and on buttons at the bottom of a sheet are taken more often. After a tap on Save, Done or Submit
   the next look waits until the screen is still (at most 2.2 s), so the next step sees the page that came after.
-- iPhone: a run taps Allow on an iOS permission alert (Photos, Camera, Microphone, Contacts, Location, Local
-  Network, Bluetooth) as on any other button, and asks for the person only when that tap left the alert where it
-  was. The iPhone is kept from locking while a run or `manina wait` waits for the person.
+- iPhone: a permission alert of iOS (Photos, Camera, Microphone, Contacts, Location, Local Network, Bluetooth) is
+  tapped as any other button, and the run asks for the person only when that tap left the alert where it was. Some
+  of these alerts are not in the mirrored picture: on our test iPhone 13 Pro, the location alert of Maps showed on
+  the phone but not in the picture, so a run did not see it (a click of the pointer on Allow was taken). The iPhone is
+  kept from locking while a run or `manina wait` waits for the person.
 - iPhone: setup says how to hide AssistiveTouch's floating dot while the Bluetooth pointer is linked, and what to
   run to add a second iPhone instead of replacing the first.
 - iPhone on Windows: a tap waits for a picture that comes late, as a measurement does since 0.2.49. A phone whose
