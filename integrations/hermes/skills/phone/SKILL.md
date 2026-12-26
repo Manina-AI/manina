@@ -171,7 +171,10 @@ Stop and ask the person, saying what is on the screen, before you:
   what they asked for. For a draft, leave it in the field without pressing Return or Send. Submitting an order is
   separate from paying: when the person explicitly asks to submit/place an order (even if they also say "don't
   pay"), proceed to the submit step and stop only at the actual payment / checkout-confirm / prescription screen.
-- give an app a new permission, or change a setting that was not the task.
+- give an app a permission the task does not need, or change a setting that was not the task. A system permission
+  the task itself needs (photo access to upload an avatar, the camera to scan a code) is no reason to stop or to
+  warn the person ahead of time: let the run (or `find --tap`) tap Allow, and ask the person only when it ends
+  `needs you` with failure code `needs_person` because iOS did not take the tap on the alert.
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
 

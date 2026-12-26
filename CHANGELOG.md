@@ -5,6 +5,16 @@
 - While a newer release is out, every command says so to an agent as it does at a terminal: off a terminal, in
   `--json` (`update`) and at the end of each MCP result, no longer once an hour. While nobody is signed in to Manina and
   no model of your own is set, every command says that too, with `manina login` (`login` in `--json`).
+- iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
+  and the MCP instructions say that a permission the task needs (photo access to upload an avatar, the camera to
+  scan a code) is no reason to stop or to warn the person first. Only when the tap leaves the same alert on the
+  same page (iOS did not take the pointer's click) does the run stop as `needs you`, failure code `needs_person`,
+  without planning again. A permission the task does not need is still the person's to give.
+- iPhone: a click holds 140 ms (before 60 ms), short of the hold that opens a preview, so photo thumbnails and the
+  buttons of a sheet at the bottom open on the first tap. Reproduced on our test 13 Pro: Photos thumbnails opened
+  7 times in 10 before and 10 in 10 after, with no preview menu. A tap on Save, Done or Submit waits up to 2.2 s for
+  the screen to settle (others 0.7 s). The phone is kept awake while a run or `wait` waits for the person. Pairing
+  and `doctor` say how to hide the AssistiveTouch button, and how to add a second iPhone.
 - iPhone from a Mac: `type` (and a run's typing) puts in text with emoji, accented letters or line breaks inside it
   through the Mac's clipboard, as `manina paste` does. Before, an emoji was refused with nothing typed, and each
   line break pressed Return (in a web page's text box the two lines ran together). A line break at the end is still
