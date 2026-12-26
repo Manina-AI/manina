@@ -5,7 +5,7 @@ import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
 import { NoEffectError, type Box, type Device, type DirectDevice, type Settled } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
-import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
+import { chineseName, IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
 import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
@@ -249,6 +249,36 @@ const FAR_IN_A_ROW = 3
  * and 3.4 measured on our test 13 Pro, 2.9 to 3.1 learned over its keypad's taps).
  */
 const FAST_FROM = 250
+/** The capsule's button that ends the mirroring, in the phone's English or Chinese. */
+const STOP_MIRRORING = /stop\s*mirroring|停止(?:屏幕)?镜像/i
+/**
+ * The top middle of the screen, in thousandths, where the Dynamic Island is (the notch on older iPhones): the pointer
+ * over it opens Screen Mirroring's capsule, with a big Stop Mirroring button (aiming at a search icon at the top
+ * right went over it). Nothing is tapped there (`onIsland`), and no move passes over it from below `below` up.
+ */
+const ISLAND = { left: 280, right: 720, top: 0, bottom: 60, below: 130 }
+const ON_ISLAND =
+  "nothing was tapped: the place is on the Dynamic Island at the top of the screen, where a click can stop the screen mirroring. Tap something below it"
+export function onIsland(x: number, y: number): boolean {
+  return y < ISLAND.bottom && x > ISLAND.left && x < ISLAND.right
+}
+/**
+ * Where a move from `start` to `end` (thousandths) stops on its way so that it passes below the island: undefined
+ * when its straight line does not come over it. Down to `below` first, across, then up.
+ */
+export function islandLegs(start: readonly [number, number], end: readonly [number, number]): [number, number][] | undefined {
+  const over = (t: number) => {
+    const [px, py] = [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]
+    return py < ISLAND.below && px > ISLAND.left - 40 && px < ISLAND.right + 40
+  }
+  let crosses = false
+  for (let t = 0; t <= 1 && !crosses; t += 0.02) crosses = over(t)
+  if (!crosses) return undefined
+  return [
+    [start[0], Math.max(start[1], ISLAND.below)],
+    [end[0], Math.max(end[1], ISLAND.below)],
+  ]
+}
 const FAST_RATIO = 3.2
 /**
  * A place this low (thousandths of the height) is at the bottom edge, and the pointer, not seen after the move to it,
@@ -694,6 +724,8 @@ export class IPhone implements Device {
   private pc = false
   /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
   private clipboard?: (text: string) => () => void
+  /** Whether that clipboard still holds a text (the host's `clipboardHolds`). */
+  private clipboardHolds?: (text: string) => boolean
   /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
   private placed = new Set<string>()
   /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
@@ -711,6 +743,7 @@ export class IPhone implements Device {
     this.pictureLag = this.hostLag = host.pictureLag
     this.pc = Boolean(host.pc)
     this.clipboard = host.clipboard
+    this.clipboardHolds = host.clipboardHolds
     readByPc(this.pc)
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
@@ -1716,6 +1749,15 @@ export class IPhone implements Device {
 
   private async goHome(guard?: () => void): Promise<void> {
     if (!this.homedAt || this.homedAt.moves !== this.moves) {
+      // Home goes left first, then up: from the top right it would go left across the Dynamic Island (ISLAND). Down
+      // below it first.
+      const seen = this.lastSeen()
+      if (seen && seen[1] < ISLAND.below && seen[0] > ISLAND.left) {
+        const [, , height] = this.travel()
+        const down = `move 0 ${Math.ceil(((ISLAND.below - seen[1]) * height) / 1000)} 10`
+        if (guard) await this.enqueue(down, guard)
+        else await this.input(down)
+      }
       if (guard) await this.enqueue("home", guard)
       else await this.input("home")
     }
@@ -1847,12 +1889,25 @@ export class IPhone implements Device {
     // check that the pointer reaches the phone, nor while it is measured.
     const ratios = (this.fastRatio ??= [FAST_RATIO, FAST_RATIO])
     const fast = before && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
-    const line = fast ? `move ${fast.join(" ")} 40` : `move ${move.join(" ")} 10`
+    // Not across the top of the screen: there the pointer over the Dynamic Island opens Screen Mirroring's capsule,
+    // whose Stop Mirroring button a click would end the mirroring with. A move that would pass over it goes down
+    // first, across below it, and up to the place (`islandLegs`).
+    const start: [number, number] = from ?? [0, 0]
+    const unitsAt = (p: readonly [number, number]) => [(from ? 0 : x0) + Math.floor(((p[0] - start[0]) * width) / 1000), Math.floor(((p[1] - start[1]) * height) / 1000)]
+    const stops = [...(islandLegs(start, [x, y]) ?? []).map(unitsAt), move]
     this.moveStarted = undefined
     let movedAt = Date.now()
-    if (guard) await this.enqueue(line, guard)
-    else await this.input(line)
-    movedAt = this.moveStarted ?? movedAt
+    let at: readonly number[] = [0, 0]
+    for (const [i, stop] of stops.entries()) {
+      const leg = [stop[0]! - at[0]!, stop[1]! - at[1]!]
+      at = stop
+      // Only a move in one go is made fast: its ratio was learnt on those.
+      const quick = fast && stops.length === 1 ? fast : undefined
+      const line = quick ? `move ${quick.join(" ")} 40` : `move ${leg.join(" ")} 10`
+      if (guard) await this.enqueue(line, guard)
+      else await this.input(line)
+      if (i === 0) movedAt = this.moveStarted ?? movedAt
+    }
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -2734,6 +2789,7 @@ export class IPhone implements Device {
   /** Tap at a place given in thousandths of the screen. */
   private async tapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
+    if (onIsland(x, y)) throw coded(new InputError(ON_ISLAND), "input_invalid", "iphone.input")
     const last = this.unseenTap
     this.unseenTap = undefined
     // Approximate measurements work too. Only a confirmed aim can use the shortcut.
@@ -2745,14 +2801,35 @@ export class IPhone implements Device {
       const gray = await this.gray(frame)
       if (clearOf(gray, last.at, x, y)) {
         this.atHome = { frame, estimate: gray, moves: last.moves, from: last.at }
-        if (await this.point(x, y, { confirm: true, signal })) return this.sendInput("click", signal)
+        const seen = await this.point(x, y, { confirm: true, signal })
+        if (seen) {
+          await this.islandShut(y, seen.frame)
+          return this.sendInput("click", signal)
+        }
       }
     }
     const there = await this.point(x, y, { signal })
+    await this.islandShut(y, there?.frame)
     await this.sendInput("click", signal)
     if (!there && measured && !this.drifted) {
       this.unseenTap = { at: [x, y], moves: this.moves, session: this.session, time: Date.now() }
     }
+  }
+
+  /**
+   * Before a click near the top (`y` in thousandths): Screen Mirroring's capsule open over the screen (its Stop
+   * Mirroring button read on it) is shut by taking the pointer away from the top, and nothing is clicked: a click on
+   * it ends the mirroring, and one beside it may land on what the capsule covers.
+   */
+  private async islandShut(y: number, frame?: Uint8Array): Promise<void> {
+    if (y > 250) return
+    const tokens = await this.textOn(frame ?? (await this.frame())).catch(() => [] as Token[])
+    if (!tokens.some((t) => t.top < 0.5 && STOP_MIRRORING.test(t.text))) return
+    logLine("Screen Mirroring's capsule is open: the pointer is taken away from the top, and nothing is clicked")
+    const [, , height] = this.travel()
+    await this.input(`move 0 ${Math.ceil((400 * height) / 1000)} 10`)
+    this.lastAt = undefined
+    throw coded(new InputError("nothing was tapped: Screen Mirroring's capsule opened at the top of the screen, and was closed by moving the pointer away. Look again with `manina screen`, then tap again"), "input_invalid", "iphone.input")
   }
 
   /**
@@ -3200,7 +3277,7 @@ export class IPhone implements Device {
   private async launch(app: string, signal?: AbortSignal, go?: () => Promise<boolean>): Promise<void> {
     const english = spotlightName(app)
     // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
-    const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
+    const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase()) ?? chineseName(app)
     if (english === app) return this.openAs(app, chinese ?? app, signal, go)
     try {
       return await this.openAs(english, app, signal, go)
@@ -3698,10 +3775,20 @@ export class IPhone implements Device {
     const seen = (tokens: Token[]) => pastedSeen(tokens, text)
     // Text the screen showed before the paste (a chat with the same address) says nothing of what Cmd+V put in.
     const already = seen(before)
-    const putBack = this.clipboard!(text)
+    let putBack = this.clipboard!(text)
     let tokens: Token[] = []
     try {
       await Bun.sleep(PASTE_WAIT)
+      // Something else on this Mac may have put its own text on the clipboard meanwhile (a dictation app does: the dictated
+      // words would be pasted, and searched for). The text is set again, and with it still not there
+      // nothing is pasted: Cmd+V would put in whatever the clipboard holds now.
+      for (let again = 0; this.clipboardHolds && !this.clipboardHolds(text); again++) {
+        if (again === PASTE_RESETS) throw coded(new InputError(`nothing was pasted: something else on this Mac kept replacing the clipboard (a dictation or clipboard app). Stop it for a moment and paste again`), "typed_not_seen", "iphone.type")
+        logLine("pasting: this Mac's clipboard was changed meanwhile, set again")
+        putBack()
+        putBack = this.clipboard!(text)
+        await Bun.sleep(PASTE_WAIT)
+      }
       await this.input("key cmd+v")
       // Answered while the text is still on the Mac's clipboard: allowed after it was put back, the old one went in.
       await this.allowPaste((tokens) => !already && seen(tokens))
@@ -3724,6 +3811,11 @@ export class IPhone implements Device {
     if (already) return `pasted "${text}", not confirmed: the screen showed it before the paste too. Look at the field with \`manina screen\`, and correct it if it is not the text`
     if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
     const reads = fieldReads(tokens, text)?.text
+    // The field reads something with none of the text in it: another clipboard went in. Said as a failure, so nothing
+    // goes on with the wrong text (a search sent for it).
+    if (reads && !some && readable(text).length > 0) {
+      throw coded(new InputError(`pasted, but the field reads "${reads}", not the text: the iPhone pasted another clipboard. Clear the field and paste again`), "input_invalid", "iphone.type")
+    }
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     // Nothing in it OCR reads (emoji alone): it cannot be confirmed either way, and saying it failed would paste it twice.
     if (some || (up && !readable(text))) return note
@@ -3776,10 +3868,10 @@ export class IPhone implements Device {
   private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
-    if (this.clipboard && pastedInstead(text)) {
+    if (this.clipboard && (pastedInstead(text) || mixedHan(text))) {
       // A new line at the end is still the Return key (a search sent, a message posted), as when typed.
       const body = text.replace(/\n$/, "")
-      logLine(`typing through the clipboard: ${dropped.length ? "characters no key makes" : "a new line inside the text"}`)
+      logLine(`typing through the clipboard: ${dropped.length ? "characters no key makes" : mixedHan(text) ? "Chinese with other characters" : "a new line inside the text"}`)
       try {
         const said = await this.pasteText(body)
         if (body !== text) await this.keys("\n")
@@ -4389,6 +4481,15 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
 }
 
 /**
+ * Chinese with Latin letters or digits in one text ("CP-2015 吸锡带 2.0mm"): on a Mac it goes through the clipboard.
+ * Typed, every change between the English and pinyin keyboards could fail, and a product name's Chinese is often no
+ * candidate of its pinyin (助焊膏, a product's word, is not among the first candidates for its pinyin).
+ */
+export function mixedHan(text: string): boolean {
+  return /\p{Script=Han}/u.test(text) && /[A-Za-z0-9]/.test(text)
+}
+
+/**
  * Whether `type` puts `text` in through the clipboard where it can (a Mac's, as `paste` does): text with what no key
  * here makes (an emoji, an accented letter), or a new line inside it, which the Return key would turn into a send or
  * a field left (a profile's bio saved half written). A new line only at its end is the Return key, as it always was.
@@ -4448,6 +4549,8 @@ export function allowPasteButton(tokens: Token[]): Token | undefined {
 
 /** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */
 const PASTE_WAIT = 6500
+/** Times the clipboard is set again when something else replaced it before the paste. */
+const PASTE_RESETS = 2
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so tapping Paste is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"

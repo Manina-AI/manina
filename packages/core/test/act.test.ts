@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, goalApp, appPackages, namedApp, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, chineseName, goalApp, appPackages, namedApp, pastedStep, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -76,4 +76,17 @@ test("the text a step of the person's own types: only a step that is just that",
 
 test("KEY is an answer: a key of the keyboard is pressed", () => {
   expect(decide(readAct(`{"op":"KEY","op_prob":0.9,"step":"step 2","latency_ms":1}`))).toEqual({ kind: "key" })
+})
+
+test("a paste line of the person's own is shown to the model as the line that types its text", () => {
+  expect(pastedStep('paste "CP-2015 吸锡带 2.0mm"')).toBe('type "CP-2015 吸锡带 2.0mm"')
+  expect(pastedStep("粘贴 助焊膏")).toBe('type "助焊膏"')
+  expect(pastedStep("paste: hello")).toBe('type "hello"')
+  // What the clipboard holds is pasted as it is: no text of the line's own.
+  expect(["Paste the link", "pastebin", "paste"].map(pastedStep)).toEqual([undefined, undefined, undefined])
+})
+
+test("an app asked for by its English name is also looked for under its Chinese one, but not Apple's own", () => {
+  expect(chineseName("Taobao")).toBe("淘宝")
+  expect(chineseName("Notes")).toBeUndefined()
 })

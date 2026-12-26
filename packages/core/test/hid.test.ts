@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
@@ -816,4 +816,20 @@ test("the field's text is found on a line read in several boxes, or wrapped onto
   expect(inField([at("亡玥 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("near")
   // 玥 read as 明 on our test PC: typing "yue" cannot give 明, so it is 玥 there.
   expect(inField([at("王明 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("seen")
+})
+
+test("no move to a place at the top of the screen passes over the Dynamic Island, and nothing is tapped on it", () => {
+  // From home (the top left corner) to a search icon at the top right: down first, across below the island, then up.
+  expect(islandLegs([0, 0], [900, 95])).toEqual([
+    [0, 130],
+    [900, 130],
+  ])
+  expect(islandLegs([0, 0], [500, 700])).toBeUndefined()
+  expect(onIsland(500, 30)).toBe(true)
+  expect(onIsland(900, 30)).toBe(false)
+})
+
+test("Chinese with Latin letters or digits goes through the clipboard on a Mac; Chinese alone is typed", () => {
+  expect(["CP-2015 吸锡带 2.0mm", "559 免洗助焊膏 10cc 针筒"].every(mixedHan)).toBe(true)
+  expect(["助焊膏", "hello"].some(mixedHan)).toBe(false)
 })
