@@ -338,6 +338,25 @@ test("a stopped run ends as stopped, and a run that goes nowhere ends at the lim
   expect(await run({ actor }, phone(true).device, { goal: "g", steps: "Go back", maxSteps: 2 })).toMatchObject({ status: "max_steps", steps: { length: 2 } })
 })
 
+test("a stop while the planner writes ends the run as stopped, with no plan failure and no 'planner unavailable'", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const stop = new AbortController()
+  // A planner whose request the stop cuts off, as a chat provider's does ("aborted" is its model_error).
+  const planner: Planner = {
+    id: "p",
+    plan: ({ signal }) => {
+      queueMicrotask(() => stop.abort())
+      return new Promise((_, reject) => signal!.addEventListener("abort", () => reject(coded(new Error("aborted"), "model_error", "provider.chat"))))
+    },
+  }
+  let stats: RunStats | undefined
+  const events: RunEvent[] = []
+  const result = await run({ actor, planner }, phone(true).device, { goal: "g", signal: stop.signal, onStats: (s) => (stats = s), onEvent: (e) => events.push(e) })
+  expect(result.status).toBe("stopped")
+  expect(stats).toMatchObject({ plan_failures: 0, plan_failure_code: "none" })
+  expect(events.some((e) => e.type === "note" && /planner unavailable/.test(String((e as { text?: string }).text)))).toBe(false)
+})
+
 test("a step that sends, pays or deletes is the person's unless they said otherwise", async () => {
   const sending = (): Actor => ({
     id: "a",
