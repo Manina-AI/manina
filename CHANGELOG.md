@@ -1,10 +1,13 @@
 # Changelog
 
-## 0.2.50 · 2026-12-26
+## Unreleased
 
 - While a newer release is out, every command says so to an agent as it does at a terminal: off a terminal, in
   `--json` (`update`) and at the end of each MCP result, no longer once an hour. While nobody is signed in to Manina and
   no model of your own is set, every command says that too, with `manina login` (`login` in `--json`).
+
+## 0.2.50 · 2026-12-26
+
 - iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
   and the MCP instructions say that a permission the task needs (photo access to upload an avatar, the camera to
   scan a code) is no reason to stop or to warn the person first. Only when the tap leaves the same alert on the
