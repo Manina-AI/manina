@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.51 · 2026-12-26
 
 - Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in
   `--mode auto` (a price or 确认 on the spec sheet made it one). Checking out, buying now, submitting an order,
