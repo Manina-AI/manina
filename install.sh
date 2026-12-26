@@ -102,11 +102,11 @@ install_ended() {
   case "${DO_NOT_TRACK:-0}" in 0) ;; *) return 0 ;; esac
   [ -x "$home/bin/manina" ] && [ -r "$home/current-version" ] || return 0
   case "$(cat "$home/current-version")" in 0.2.[0-9]|0.2.1[0-3]) return 0 ;; esac
-  MANINA_INSTALL_NOTICE=6 "$home/bin/manina" __install-ended "$kind" sh "$failure" </dev/null >/dev/null || :
+  MANINA_INSTALL_NOTICE=7 "$home/bin/manina" __install-ended "$kind" sh "$failure" </dev/null >/dev/null || :
 }
 
 main() {
-  say "Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
+  say "Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts, how its helper ended and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;

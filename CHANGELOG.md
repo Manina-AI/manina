@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Mac: Bluetooth starts when a coding agent starts Manina. macOS asks for Bluetooth on behalf of the app a program was
+  started from; where that app does not say what it uses Bluetooth for (Claude Code's own program does not), macOS
+  ended Manina's Bluetooth helper each time instead of asking, and no iPhone could pair ("the Bluetooth helper
+  stopped"). The helper is now started again as Manina itself: macOS asks once whether "Manina" may use Bluetooth, and
+  the steps name Manina in System Settings. A terminal that was allowed before is not asked about again.
+- Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
+
 ## 0.2.51 · 2026-12-26
 
 - Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in

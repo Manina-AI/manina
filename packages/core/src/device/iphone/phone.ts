@@ -1072,6 +1072,7 @@ export class IPhone implements Device {
       ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
       ...(!this.saved.owner && !this.saved.pending && this.pairedBefore() ? { pairedBefore: true } : {}),
       bluetooth: radio.radio,
+      ...(radio.own ? { bluetoothOwn: true } : {}),
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
       keyboard: radio.ready,

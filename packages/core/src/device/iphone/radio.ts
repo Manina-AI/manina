@@ -5,7 +5,8 @@ import { dirname, join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
 import { forgetResident, launchOutside, noteResident, resident, stamp, type Resident } from "./keep.ts"
-import { coded } from "../../stats.ts"
+import { logLine } from "../../log.ts"
+import { coded, type HelperEnd, span, stat } from "../../stats.ts"
 
 /**
  * The helper as this server talks to it: its own child on stdin and stdout, or one that stays between servers
@@ -20,10 +21,13 @@ interface Helper {
   exited: Promise<unknown>
   kill(): void
   pid?: number
+  /** How it ended, once it did: the signal that ended it, or the code it exited with. Not known of one that stays. */
+  ending?(): { signal: string | null; code: number | null }
 }
 
-function spawned(program: string): Helper {
-  const child = Bun.spawn([program, "radio"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
+/** `own`: it asks for Bluetooth as Manina.app, not as the app the server was started from (a Mac). */
+function spawned(program: string, own = false): Helper {
+  const child = Bun.spawn([program, "radio", ...(own ? ["--own"] : [])], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
   return {
     write: (line) => (child.stdin.write(line), child.stdin.flush()),
     end: () => child.stdin.end(),
@@ -31,6 +35,7 @@ function spawned(program: string): Helper {
     exited: child.exited,
     kill: () => child.kill(),
     pid: child.pid,
+    ending: () => ({ signal: child.signalCode === null ? null : String(child.signalCode), code: child.exitCode }),
   }
 }
 
@@ -177,6 +182,17 @@ const POWER = ["unknown", "resetting", "unsupported", "permission denied", "powe
 export const HELPER_OUTDATED =
   "the Bluetooth helper is older than this Manina: build it again (./native/build.sh) or install Manina again, then restart the server (`manina serve --stop`)"
 
+/** Said, with how it ended, while the helper is down after it ended by itself. */
+export const HELPER_STOPPED = "the Bluetooth helper stopped"
+
+/** How a helper ended by itself. macOS ends one with SIGABRT, before it says anything, for asking for Bluetooth on behalf of an app that does not say why. */
+function endOf(ending: { signal: string | null; code: number | null } | undefined, saidRadio: boolean): HelperEnd {
+  if (!ending) return "unknown"
+  if (ending.signal === "SIGABRT" && !saidRadio && process.platform === "darwin") return "privacy"
+  if (ending.signal === "SIGKILL" || ending.signal === "SIGTERM") return "killed"
+  return ending.signal || (ending.code ?? 0) > 128 ? "crashed" : "exited"
+}
+
 export interface RadioStatus {
   /** The computer's Bluetooth: "powered on", "powered off", "permission denied", … */
   radio: string
@@ -187,6 +203,8 @@ export interface RadioStatus {
   stage: string
   /** The Bluetooth identity of the device the reports go to, when one listens. */
   phone?: string
+  /** macOS asks for Bluetooth for Manina itself, not for the app the server was started from. */
+  own?: boolean
 }
 
 export interface RadioOptions {
@@ -287,6 +305,18 @@ export class Radio {
    */
   private ended = 0
   private spawnedAt = 0
+  /**
+   * The helper asks for Bluetooth as Manina itself: macOS ended one that asked on behalf of the app the server was
+   * started from (a coding agent's program, with no word of what it uses Bluetooth for). For this server's life; not
+   * so from the start, since a person who allowed their terminal would be asked again.
+   */
+  private own = false
+  /** The helper this server told to end, or let go of (`end`). */
+  private letGo?: Helper
+  /** The helper that runs now said the state of this computer's Bluetooth. */
+  private saidRadio = false
+  /** The ways a helper ended that the usage stats have from this server: a crash every 30 s is one event. */
+  private told = new Set<string>()
   /** When a Bluetooth central last connected, subscribed or asked to pair (for the usage stats: `contactSince`). */
   private contactAt = 0
   /** When a paired phone last asked to pair again with no window open (the helper let it through); 0 once answered. */
@@ -329,8 +359,9 @@ export class Radio {
   private spawn(denied: string[]): Helper {
     this.denied = [...denied]
     this.spawnedAt = Date.now()
+    this.saidRadio = false
     const program = nativePath(this.o.host.helper)
-    const child = (this.child = this.o.host.residentRadio ? residentHelper(program) : spawned(program))
+    const child = (this.child = this.o.host.residentRadio ? residentHelper(program) : spawned(program, this.own))
     this.send({ op: "init", name: this.o.name, owners: this.owners, accepting: Boolean(this.accepting), denied })
     void this.read(child)
     return child
@@ -357,7 +388,7 @@ export class Radio {
    * for the next server. One that does not end within 2 s is ended.
    */
   private async end(stop?: { op: "stop" }): Promise<void> {
-    const child = this.child
+    const child = (this.letGo = this.child)
     if (stop) this.send(stop)
     child.end()
     if ((await Promise.race([child.exited.then(() => true), Bun.sleep(2000).then(() => false)])) === false) child.kill()
@@ -386,6 +417,7 @@ export class Radio {
         }
         if (m.event === "log") process.stderr.write(`${m.line}\n`)
         else if (m.event === "radio") {
+          this.saidRadio = true
           this.status.radio = POWER[m.state] ?? "unknown"
           this.status.advertising = false
         } else if (m.event === "advertising") this.status.advertising = true
@@ -442,7 +474,16 @@ export class Radio {
     if (child !== this.child) return
     this.leftAll()
     this.status.advertising = false
-    if (["starting", "powered on", "unknown"].includes(this.status.radio)) this.status.radio = "the Bluetooth helper stopped"
+    // How it ended is known a moment after its output ends. One told to end (`end`) did not end by itself.
+    const byItself = !this.stopped && this.letGo !== child
+    if (byItself) await Promise.race([child.exited, Bun.sleep(2000)])
+    if (child !== this.child) return
+    const ending = byItself ? child.ending?.() : undefined
+    const how = endOf(ending, this.saidRadio)
+    const asOwn = how === "privacy" && !this.own
+    if (byItself) this.tell(how)
+    if (["starting", "powered on", "unknown"].includes(this.status.radio))
+      this.status.radio = asOwn ? "starting" : `${HELPER_STOPPED}${ending ? ` (${ending.signal ?? `exit code ${ending.code}`})` : ""}`
     for (const done of this.pending.values()) done(false)
     this.pending.clear()
     // A helper that ended by itself (it crashed, or was killed) is started again: without it this computer is no
@@ -450,6 +491,7 @@ export class Radio {
     // alone was stopped). Its phones reconnect by themselves, as after `restart`.
     if (this.stopped) return
     if (Date.now() - this.spawnedAt >= HELPER_SETTLED_MS) this.ended = 0
+    if (asOwn) this.own = true
     // One that cannot be started (security software took its program away) is said in the radio's status, with what
     // brings it back, and tried again later: else the server would end with it, and every phone with the server.
     const again = () =>
@@ -459,11 +501,22 @@ export class Radio {
         try {
           this.spawn(this.denied)
         } catch (error) {
+          this.tell("not_started")
           this.status.radio = error instanceof Error ? error.message : String(error)
           again()
         }
-      }, Math.max(process.platform === "win32" ? WIN_HELPER_DOWN_MS : 0, Math.min(30_000, 1000 * 2 ** this.ended++)))
+      }, asOwn && this.ended === 0 ? 0 : Math.max(process.platform === "win32" ? WIN_HELPER_DOWN_MS : 0, Math.min(30_000, 1000 * 2 ** this.ended++)))
     again()
+  }
+
+  /** The helper ended by itself, or could not be started: said in the server's log each time, in the usage stats once. */
+  private tell(how: HelperEnd) {
+    const ending = this.child.ending?.()
+    logLine(`iphone: the Bluetooth helper ended: ${how}${ending ? ` (${ending.signal ?? `exit code ${ending.code}`})` : ""} after ${Math.round((Date.now() - this.spawnedAt) / 1000)} s${this.own ? ", asking as Manina" : ""}`)
+    const key = `${how} ${this.own}`
+    if (this.told.has(key)) return
+    this.told.add(key)
+    stat("helper_ended", { how, ran: span(Date.now() - this.spawnedAt), radio_seen: this.saidRadio, own: this.own })
   }
 
   /**
@@ -514,7 +567,7 @@ export class Radio {
   statusOf(owner: string | undefined): RadioStatus {
     const ready = Boolean(owner && this.listening.includes(owner))
     const stage = (owner ? this.stages.get(owner) : this.bond) || this.status.stage
-    return { ...this.status, stage, ready, phone: ready ? owner : undefined }
+    return { ...this.status, stage, ready, phone: ready ? owner : undefined, ...(this.own ? { own: true } : {}) }
   }
 
   /** The devices that paired as this computer's phones, from now on. */

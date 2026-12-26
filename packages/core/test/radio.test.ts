@@ -393,3 +393,24 @@ test.skipIf(process.platform !== "darwin" || !Bun.which("swiftc"))("Mac suspend 
     { event: "ack", ticket: 2, ok: false },
   ])
 }, 30_000)
+
+// A Mac only: macOS ends a helper with SIGABRT when the app the server was started from does not say why it uses Bluetooth.
+test.if(process.platform === "darwin")("a helper macOS ends before it says anything is started again at once as Manina itself, and the phone connects", async () => {
+  writeFileSync(join(dir, "private-helper"), `#!/bin/sh
+echo "$*" >> "${dir}/private-args"
+[ "$2" = --own ] || kill -ABRT $$
+echo '{"event":"radio","state":5}'
+echo '{"event":"hid","ready":["A"]}'
+while IFS= read -r line; do case "$line" in *'"op":"stop"'*) exit 0 ;; esac; done
+`)
+  chmodSync(join(dir, "private-helper"), 0o755)
+  const radio = new Radio({ host: { helper: "private-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined }, name: "Manina", owners: ["A"] })
+  const a = radio.view({ owner: () => "A", paired: () => {} })
+  const said = new Set<string>()
+  for (let i = 0; i < 1000 && !a.status.ready; i++) said.add(a.status.radio), await Bun.sleep(5)
+  expect(a.status).toMatchObject({ radio: "powered on", ready: true, own: true })
+  // It is never said to have stopped: the person has nothing to turn on.
+  expect([...said].filter((radio) => radio.includes("stopped"))).toEqual([])
+  expect(readFileSync(join(dir, "private-args"), "utf8").trim().split("\n")).toEqual(["radio", "radio --own"])
+  await a.stop()
+})
