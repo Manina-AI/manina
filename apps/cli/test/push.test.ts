@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { NetworkInterfaceInfo } from "node:os"
-import { lanAddress, shellWord } from "../src/push.ts"
+import { lanAddress, photosNext, shellWord } from "../src/push.ts"
 import { formatSize, pushPage } from "../src/push-page.ts"
 
 test("the push page names the file escaped, shows its size and one Download button that links to the file", () => {
@@ -37,4 +37,9 @@ test.skipIf(process.platform === "win32")("a file name for the phone's shell is 
   const name = "file:///sdcard/Download/IMG 1 (1) it's $(id); `id` \"x\".jpg"
   const said = Bun.spawnSync(["sh", "-c", `printf '%s|' ${shellWord(name)}`]).stdout.toString()
   expect(said).toBe(name + "|")
+})
+
+test("a photo pushed to an iPhone is said to need saving to Photos, with the run that does it; a document is not", () => {
+  expect(photosNext("Tom's face.PNG", "iphone:main")).toContain(`manina run "In the Files app, find the file Tom's face.PNG, open it, tap the share button and save it to Photos" --phone "iphone:main"`)
+  expect(photosNext("receipt.pdf", "iphone:main")).toBeUndefined()
 })

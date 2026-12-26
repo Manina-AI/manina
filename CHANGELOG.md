@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- iPhone: `manina push` of a photo or a video says how to put it in Photos too. It lands in Files, and an app that asks
+  for a picture (a profile photo, a post) shows only Photos: the answer now ends with the `manina run` that saves it
+  there (`next` in `--json`), and the phone skill says the same.
+
 ## 0.2.50 · 2026-12-26
 
 - iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill

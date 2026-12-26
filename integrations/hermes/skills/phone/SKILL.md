@@ -135,7 +135,9 @@ and look again. An app opens where it was left: look before acting. Buttons and 
 **Put a file on the phone** (a photo, PDF or document the task needs there): `manina push FILE`. On Android
 it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's default browser
 (Safari or Chrome) saves it in Files (Safari: Downloads; Chrome: On My iPhone → Chrome): the phone and the computer must be on the same Wi-Fi (on Windows the firewall must
-allow manina on private networks). It is done when the phone has fetched all of it. On a Simulator a photo or a
+allow manina on private networks). It is done when the phone has fetched all of it. An app that asks for a picture
+or a video (a profile photo, a post) shows Photos, not Files: after the push, save it there with
+`manina run "In the Files app, find the file NAME, open it, tap the share button and save it to Photos"`. On a Simulator a photo or a
 video goes into Photos; for another file, ask the person to drag it onto the Simulator's window.
 
 Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
