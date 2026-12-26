@@ -431,7 +431,10 @@ runs on two phones go at once and two on one phone do not.
 - **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
   On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring
   session, the next tap can start a relative move from where the last tap aimed. The new target must be clear
-  of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual.
+  of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual. A swipe,
+  back's edge swipe and the home flick send the pointer home as soon as they let go, while the page still glides:
+  the next tap aims from there with no trip home of its own. Moves that are not looked at after (swipes, back, the
+  home flick) only rest at home, without waiting for the picture to stand still.
 - **Fast long moves (Mac).** A first move of 250 units or more goes in reports of 40 instead of 10, 8 ms apart as
   always: about 40 ms instead of 400 across a keypad. How far a report of 40 goes (about 3 units of 10; the pointer
   speeds up with its speed) is learned per phone while the server runs, from where each such move lands; the look

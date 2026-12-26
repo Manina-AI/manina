@@ -105,10 +105,10 @@ test("home with the consumer key, as on iOS 26: from an app and from Spotlight, 
 test("a phone where the key does nothing goes home with the flick, kept, and the key is still tried first afterwards", async () => {
   const first = phone("app", { flick: true })
   await first.fake.home()
-  expect([first.screen(), first.log.input.filter((line) => line !== "move 0 120 10"), ways()]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"], { home: "flick" }])
+  expect([first.screen(), first.log.input.filter((line) => line !== "move 0 120 10"), ways()]).toEqual(["home", ["consumer 64", "flick 0 -1000 40", "home"], { home: "flick" }])
   const next = phone("app", { flick: true })
   await next.fake.home()
-  expect([next.screen(), next.log.input.filter((line) => line !== "move 0 120 10")]).toEqual(["home", ["consumer 64", "flick 0 -1000 40"]])
+  expect([next.screen(), next.log.input.filter((line) => line !== "move 0 120 10")]).toEqual(["home", ["consumer 64", "flick 0 -1000 40", "home"]])
 }, 10_000)
 
 test("home on the Home Screen already: nothing changes, the Search button is read there, and it is not a failure", async () => {
@@ -140,7 +140,7 @@ test("home that changes nothing anywhere else says so instead of ok", async () =
   const tried = p.fake.home()
   await expect(tried).rejects.toBeInstanceOf(NoEffectError)
   await expect(tried).rejects.toThrow("the screen did not change")
-  expect(p.log.input.filter((line) => line !== "move 0 120 10")).toEqual(["consumer 64", "flick 0 -1000 40"])
+  expect(p.log.input.filter((line) => line !== "move 0 120 10")).toEqual(["consumer 64", "flick 0 -1000 40", "home"])
 }, 10_000)
 
 test("back with the edge swipe where it works, kept for the phone", async () => {
