@@ -492,8 +492,11 @@ export interface Acted {
   y?: number
 }
 
-/** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */
-export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
+/**
+ * POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. `text`: `what` is text that
+ * reads so on the screen (`tap --text`), and it is not there when no line of the screen's text has all its words.
+ */
+export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), text: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
 export interface Found {
   x: number
   y: number

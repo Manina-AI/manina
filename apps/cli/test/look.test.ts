@@ -118,7 +118,7 @@ test("tap --text: Manina-4B-Lite finds the label and taps it; not found there, t
   const tapped = await manina("tap", "--text", "General", "--json")
   expect(tapped.code).toBe(0)
   expect(JSON.parse(tapped.out).data).toMatchObject({ x: 360, y: 458, tapped: true, text: "General" })
-  expect([found, acted]).toEqual([[{ what: "General", tap: true }], []])
+  expect([found, acted]).toEqual([[{ what: "General", tap: true, text: true }], []])
 
   // The model says it is not there: the server reads the screen for it and taps that.
   findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1, tapped: false }

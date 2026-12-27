@@ -159,7 +159,7 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
   const phone = await modelPhone(api, out, a.value("phone"))
-  const found = await api.post<Found>("/find", { what: label, tap: true, phone }).catch((error) => {
+  const found = await api.post<Found>("/find", { what: label, tap: true, text: true, phone }).catch((error) => {
     // The model could not be used: the tap goes by the text read off the screen.
     if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) {
       noteUnusable(error.code)

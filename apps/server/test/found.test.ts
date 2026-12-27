@@ -27,3 +27,13 @@ test("find: a back arrow on the line of a page's title is still found", () => {
   const about = [piece("<", 68, 130, 20), piece("About", 360, 129)]
   expect(offScreen("the Settings back button", about, 70, 130, 1558)).toBe(false)
 })
+
+test("find for tap --text: text read nowhere on the screen is not there, wherever the model put it", () => {
+  // On our test phone, tap --text "Zzqx Nowhere" on the Home Screen was found by the model and tapped between two folders.
+  expect(offScreen("Zzqx Nowhere", settings, 275, 898, 1558, true)).toBe(true)
+  expect(offScreen("Zzqx Nowhere", settings, 275, 898, 1558)).toBe(false)
+  expect(offScreen("Bluetooth", settings, 211, 1015, 1558, true)).toBe(false)
+  // Read with a capital I for a small l (Windows), and over two pieces of one line.
+  expect(offScreen("Wi-Fi", [piece("Wi", 160, 918, 30), piece("Fi", 200, 918, 30)], 180, 918, 1558, true)).toBe(false)
+  expect(offScreen("Cellular", [piece("CeIIuIar", 190, 1100)], 190, 1100, 1558, true)).toBe(false)
+})

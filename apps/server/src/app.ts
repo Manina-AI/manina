@@ -957,7 +957,7 @@ export function createApp(options: AppOptions) {
     frames.set(device.id, [shot.frameWidth, shot.frameHeight])
     // The screen's text is read while the model looks: a label it says is there, read nowhere, is not (`offScreen`).
     // A computer that cannot read text leaves it to the model.
-    const view = labelWords(body.what).length ? makeView(frame) : undefined
+    const view = body.text || labelWords(body.what).length ? makeView(frame) : undefined
     const reading = view?.then(async (v) => ({ view: v, seen: await readText(v, c.req.raw.signal, device) })).catch(() => undefined)
     const hit = await brain.actor.locate({ shot, text: body.what })
     const [frameX, frameY] = toDevice(shot, hit.point.x, hit.point.y)
@@ -965,7 +965,7 @@ export function createApp(options: AppOptions) {
     const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
     const y = Math.min(viewHeight - 1, Math.max(0, Math.round((hit.point.y * viewHeight) / shot.height)))
     const read = hit.on_screen ? await reading : undefined
-    const missing = Boolean(read && offScreen(body.what, read.seen, (x * read.view.width) / viewWidth, (y * read.view.height) / viewHeight, read.view.height))
+    const missing = Boolean(read && offScreen(body.what, read.seen, (x * read.view.width) / viewWidth, (y * read.view.height) / viewHeight, read.view.height, body.text))
     const onScreen = hit.on_screen && !missing
     const tapped = Boolean(body.tap && onScreen)
     if (tapped) aimedUncalibrated(device)
