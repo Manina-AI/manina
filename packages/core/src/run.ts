@@ -828,6 +828,8 @@ const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
 /** Swipes in a row, one way, that moved nothing before the next is taken for the page's end (`stillSwipes`). */
 const STILL_SWIPES = 2
+/** How far (thousandths of the screen) the tap made may be from the answer's `now` point for its prediction to be armed. */
+const NOW_SLACK = 40
 /**
  * After an app is opened, and before the planner checks the screen against the goal: how often the picture is looked
  * at again, and how many looks in a row must show the same page. At most OPENED_MS = 3 s; a page that already holds
@@ -1957,6 +1959,13 @@ class Loop {
       return
     }
     const { envelope, now } = candidate
+    // A chunk or follow-up is planned from the screen `now` leaves: armed only when what was made on the phone is `now`
+    // itself. An answer the run made otherwise (Home for "Press Home", a swipe up for a covered row, the person's own
+    // line, another way round a tap that did nothing) would have its prediction made on a screen `now` never left.
+    if (!this.madeAsAnswered(now, shot)) {
+      this.predicted = undefined
+      return
+    }
     const hasWork =
       envelope.predictEligible &&
       !envelope.commitGuard.blocked &&
@@ -1977,10 +1986,29 @@ class Loop {
     }
   }
 
+  /** Whether this step's action on the phone (`this.action`) is the answer `now` as the model gave it: its op, and for a tap its place. */
+  private madeAsAnswered(now: ActResult, shot: Shot): boolean {
+    const made = this.action
+    if (!made) return false
+    const op = now.op.toUpperCase()
+    const want =
+      now.gesture === "drag" ? "drag" : now.gesture === "press" ? "press" : op === "TAP" ? "tap" : op.startsWith("SWIPE_") ? "swipe" : op === "HOTKEY" || op === "KEY" ? "key" : op.toLowerCase()
+    if (made.action !== want) return false
+    if (made.action !== "tap" || !now.point) return true
+    const asked = tapAction(now.point.x, now.point.y, shot.width, shot.height) as { x: number; y: number }
+    return Math.abs(made.x - asked.x) <= NOW_SLACK && Math.abs(made.y - asked.y) <= NOW_SLACK
+  }
+
   private fromPrediction(shot: Shot, n: number, shown: Tagged, ordered: boolean): ActResult | undefined {
     const pending = this.predicted
     this.predicted = undefined
     if (!pending || pending.step !== n - 1 || this.acted <= pending.acted) return undefined
+    // A same-screen chunk's tap is for the page `now` was tapped on: on another page it would land on whatever is there.
+    const chunkTap = pending.envelope.predictType === "SAME_SCREEN_CHUNK" && !pending.envelope.chunkActions[0]?.op.includes("DRAG")
+    if (chunkTap && screenMoved(pending.prevShot, shot) > OTHER_PAGE) {
+      logLine("predict abort (SAME_SCREEN_CHUNK): speculative_abort_other_page")
+      return undefined
+    }
     const lines = planLines(shown.plan)
     let nextAt = 0
     if (ordered) nextAt = Math.min(this.due.at, Math.max(0, lines.length - 1))
@@ -2447,6 +2475,22 @@ class Loop {
     } finally {
       this.counts.model_ms += Date.now() - modelStarted
       if (this.opening && (!answer! || answer.op !== "OPEN")) await this.dropOpening()
+    }
+    // A verified prediction is made with no model call in between, so the picture it was verified on is the newest:
+    // a page that turns over right after (on our test Redmi, About phone over Settings' search just after its search
+    // box was tapped) would be typed or tapped into. A new picture must show the same screen first; else the
+    // prediction is dropped and the screen read again, as the actor would have seen it.
+    if (predicted) {
+      // The same check as the one after an early settle below: one new picture serves both.
+      this.earlyShot = false
+      const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
+      if (now && screenChanged(shot, { ...shot, thumb: now }) && !isMacroJiggle(shot.thumb, now)) {
+        logLine(`predict abort (${predicted.fromPrediction ?? "predict"}): speculative_abort_screen_moved_before_action`)
+        this.note(`the screen moved after the prediction was verified, before ${predicted.op} was done: reading it again`)
+        this.stirred = true
+        this.free++
+        return true
+      }
     }
     // A picture taken as soon as the screen stood still after a change (`settle`, early): before anything is done
     // from the answer, a new picture must show the same screen (the status bar aside). One that moved since (a page
