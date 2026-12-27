@@ -12,10 +12,10 @@ import { Session, SignedOutError } from "./session.ts"
 import { CAPABILITIES, clientCapabilities, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 import { baseOf, directPath, endpointName, hostName, keepOnEdge, keepOnPassthrough, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
-type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
+type Kind = "signin" | "topup" | "limit" | "spend" | "soon" | "input" | "unavailable"
 
 /** What each kind of refusal is, for the usage stats. */
-const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
+const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", spend: "out_of_credit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
 
 /** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
@@ -30,6 +30,7 @@ export class ApiError extends Error {
         signin: "signed out: run `manina login`",
         topup: OUT_OF_CREDIT,
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
+        spend: "this API key has reached the spend limit set for it: raise the limit or use another key on your Manina account page",
         soon: "Run a task isn't open on this account yet",
         input: "the request was refused as malformed",
         unavailable: timedOut
@@ -59,6 +60,9 @@ export function plannerNeeds(text: string): string | undefined {
     return undefined
   }
 }
+
+/** The 409 code of a key that reached its own spend limit: no planner allowance, and act-predict falls back to /act. */
+const SPEND_LIMIT = "api_key_spend_limit_exceeded"
 
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
 
@@ -440,8 +444,11 @@ export class Client {
       const token = await this.session.token(both)
       let res = await this.send(method, path, body, token, both, key, to.region, to.via)
       // The same call, sent again while the first is still answered (a plan's second try): the API says when to ask again.
+      // A 409's body is read once here and kept: it is read again below for its code (an answer's body reads only once).
+      let refused: string | undefined
       while (res.status === 409 && key && !both.aborted) {
-        const code = errorCode(await res.text().catch(() => ""))
+        refused = await res.text().catch(() => "")
+        const code = errorCode(refused)
         if (code !== "idempotency_in_progress") {
           if (code === "idempotency_conflict") throw new ApiError("unavailable", 409)
           break
@@ -452,6 +459,7 @@ export class Client {
           const timer = setTimeout(done, after * 1000)
           both.addEventListener("abort", () => (clearTimeout(timer), done(undefined)), { once: true })
         })
+        refused = undefined
         res = await this.send(method, path, body, token, both, key, to.region, to.via)
       }
       if (res.status === 422) {
@@ -459,8 +467,9 @@ export class Client {
         if (why) throw new PlannerNeeds(why)
       }
       if (res.status >= 300) {
-        const errCode = errorCode(await res.text().catch(() => ""))
-        throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined, undefined, errCode)
+        const errCode = errorCode(refused ?? (await res.text().catch(() => "")))
+        const kind = res.status === 409 && errCode === SPEND_LIMIT ? "spend" : (KINDS[res.status] ?? "unavailable")
+        throw new ApiError(kind, res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined, undefined, errCode)
       }
       const text = await res.text()
       answeredAt = Date.now()
@@ -641,6 +650,11 @@ export class Client {
    * session so 404 is never probed twice. What the answer says of itself (its id, the balance after it) is kept for the
    * very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
+  /** Whether act() goes to /api/playground/act-predict for now: not switched off, and not refused on this API. */
+  predicts(): boolean {
+    return !actModel() && process.env.MANINA_ACT_PREDICT !== "0" && apiFeatures(this.session.env.api).actPredict !== false
+  }
+
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = []): Promise<ActResult> {
     const model = actModel()
     const features = apiFeatures(this.session.env.api)
@@ -682,7 +696,8 @@ export class Client {
             error instanceof ApiError &&
             ([404, 405, 501].includes(error.status) ||
               (error.status === 400 && error.code === "unknown_type") ||
-              ((error.status === 402 || error.status === 403) && error.code === "paid_account_required"))
+              ((error.status === 402 || error.status === 403) && error.code === "paid_account_required") ||
+              (error.status === 409 && error.code === SPEND_LIMIT))
           if (unsupportedRoute) {
             features.actPredict = false
             text = await callLegacy()

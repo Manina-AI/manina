@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { readAct, run as runTask, type Actor, type Device, type Planner } from "../src/index.ts"
+import { ApiError, Client, readAct, run as runTask, Session, type Actor, type Device, type Planner } from "../src/index.ts"
 import { png } from "./png.ts"
 
 const run: typeof runTask = (brain, device, options) => runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
@@ -179,4 +179,83 @@ test("FOCUS_THEN_TYPE: a screen that stays focused still types the prediction wi
   expect(res.status).toBe("done")
   expect(did).toEqual(["tap 270 158", "type WLAN"])
   expect(calls).toBe(2)
+})
+
+test("a plan of keys done in order sends act-predict the due key with the keys after it (up to 8); an actor not on act-predict, only the due one", async () => {
+  const sent: string[] = []
+  let predicts = true
+  const actor: Actor = {
+    id: "manina",
+    get predicts() {
+      return predicts
+    },
+    act: async ({ plan }) => (sent.push(plan), readAct({ op: "DONE", op_prob: 0.99, step: "done" })),
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const steps = Array.from("1234567890", (k) => `Tap "${k}"`).join("\n")
+  await run({ actor }, device({}), { goal: "keys", steps, mode: "auto", maxSteps: 2 })
+  expect(sent[0]).toBe(Array.from("12345678", (k, i) => `${i + 1}. Tap "${k}"`).join("\n"))
+  predicts = false
+  sent.length = 0
+  await run({ actor }, device({}), { goal: "keys", steps, mode: "auto", maxSteps: 2 })
+  expect(sent[0]).toBe('1. Tap "1"')
+})
+
+test("SEMANTIC_TARGET_PREFETCH: a target not in the screen's text is found by Manina's locate on the new screen and tapped there", async () => {
+  let page = false
+  const did: string[] = []
+  const located: string[] = []
+  let calls = 0
+  const actor: Actor = {
+    id: "manina",
+    act: async () =>
+      ++calls === 1
+        ? readAct({
+            now: { op: "TAP", op_prob: 0.97, step: "step 1", step_text: "Tap General", point: { x: 270, y: 600 }, present_prob: 0.99, target: "General" },
+            predict_eligible: true,
+            predict_type: "SEMANTIC_TARGET_PREFETCH",
+            predict_next: { op: "SEMANTIC_LOCATE", kind: "SEMANTIC_TARGET_PREFETCH", next_op: "TAP", target_query: "About" },
+          })
+        : readAct({ op: "DONE", op_prob: 0.99, step: "done" }),
+    locate: async ({ text }) => (located.push(text), { point: { x: 120, y: 300 }, on_screen: true, present_prob: 0.95 }),
+  }
+  await run({ actor }, device({ frame: async () => (page ? otherPage() : keypad(0)), tap: async (x, y) => void (did.push(`${x},${y}`), (page = true)) }), {
+    goal: "About",
+    steps: "1. Tap General\n2. Tap About",
+    mode: "auto",
+    maxSteps: 4,
+  })
+  expect(located).toContain("About")
+  expect(did.slice(0, 2)).toEqual(["270,600", "120,300"])
+  expect(calls).toBe(2)
+})
+
+test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refused there too, it says the key's spend limit, not the planner's day", async () => {
+  const paths: string[] = []
+  let actRefuses = false
+  const srv = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const u = new URL(req.url)
+      paths.push(u.pathname)
+      const spent = Response.json({ error: { code: "api_key_spend_limit_exceeded", message: "spend limit" } }, { status: 409 })
+      if (u.pathname === "/api/playground/act-predict") return spent
+      if (u.pathname === "/api/playground/act")
+        return actRefuses ? spent : Response.json({ id: "act_1", op: "BACK", op_prob: 0.94, step: "step 1", latency_ms: 5 })
+      return new Response("not found", { status: 404 })
+    },
+  })
+  try {
+    const api = `http://127.0.0.1:${srv.port}`
+    expect((await new Client(Session.fake(api)).act("Back", "aGVsbG8=", "1. Go back", "", "run-409")).op).toBe("BACK")
+    expect(paths).toEqual(["/api/playground/act-predict", "/api/playground/act"])
+    actRefuses = true
+    const error = await new Client(Session.fake(api)).act("Back", "aGVsbG8=", "1. Go back", "", "run-409").catch((e) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(409)
+    expect(error.message).toContain("spend limit")
+    expect(error.message).not.toContain("2,000")
+  } finally {
+    srv.stop(true)
+  }
 })

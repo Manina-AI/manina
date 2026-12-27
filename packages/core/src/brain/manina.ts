@@ -10,6 +10,9 @@ export function maninaBrain(client: Client): Actor & Planner {
     plansSeeing: true,
     plans: true,
     takesDone: true,
+    get predicts() {
+      return client.predicts()
+    },
     plan: ({ goal, shot, runId, ask, signal, served }) => client.plan(goal, shot.base64, runId, ask, signal, served),
     act: ({ goal, shot, plan, history, runId, signal, wantPlan, done }) => client.act(goal, shot.base64, plan, history, runId, signal, wantPlan, done),
     locate: ({ shot, text, runId, signal }) => client.locate(shot.base64, text, runId, signal),
