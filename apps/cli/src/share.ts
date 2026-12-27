@@ -90,8 +90,8 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   return near ? { text: phrase(near), kind: "switch" } : undefined
 }
 
-/** Rows whose value names this phone or its owner: About on an iPhone, About phone on Android, and the like. */
-const IDENTIFIER = /^(?:serial(?: number)?|imei ?\d?|meid|eid|iccid|seid|udid|wi-?fi address|wlan address|bluetooth address|mac address|bluetooth|phone number|my number|name|device name|序列号|序號|无线局域网地址|蓝牙地址|蓝牙|本机号码|电话号码|名称|设备名称)$/i
+/** Rows whose value names this phone, its owner or where it was sold (a Model Number ends in a region code): About on an iPhone, About phone on Android, and the like. */
+const IDENTIFIER = /^(?:serial(?: number)?|model number|imei ?\d?|meid|eid|iccid|seid|udid|wi-?fi address|wlan address|bluetooth address|mac address|bluetooth|phone number|my number|name|device name|序列号|型号号码|型号|序號|无线局域网地址|蓝牙地址|蓝牙|本机号码|电话号码|名称|设备名称)$/i
 
 /**
  * The parts of a screen to make unreadable before it is published: the value beside (or, on Android, under) each
@@ -99,17 +99,23 @@ const IDENTIFIER = /^(?:serial(?: number)?|imei ?\d?|meid|eid|iccid|seid|udid|wi
  */
 export function identifierBoxes(tokens: Token[]): Box[] {
   const boxes: Box[] = []
-  for (const label of tokens) {
-    if (!IDENTIFIER.test(label.text.trim().replace(/[:：]$/, ""))) continue
+  const sameLine = (a: Token, b: Token) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.bottom - a.top, b.bottom - b.top)
+  for (const first of tokens) {
+    // A row's label: its first words, read apart or not ("Model" "Number"), up to a gap.
+    const line = tokens.filter((t) => sameLine(t, first)).sort((a, b) => a.left - b.left)
+    if (line[0] !== first) continue
+    let end = 0
+    while (end < line.length - 1 && line[end + 1]!.left - line[end]!.right < 0.03) end++
+    const words = line.slice(0, end + 1)
+    if (!IDENTIFIER.test(words.map((t) => t.text.trim()).join(" ").replace(/[:：]$/, ""))) continue
+    const label = { left: first.left, right: words.at(-1)!.right, top: Math.min(...words.map((t) => t.top)), bottom: Math.max(...words.map((t) => t.bottom)) }
     const height = label.bottom - label.top
-    // The row's whole label: "Name" read apart from the "Model" before it is not one.
-    if (tokens.some((t) => t !== label && t.right <= label.left + 0.005 && t.top < label.bottom && t.bottom > label.top)) continue
-    const beside = tokens.filter((t) => t !== label && t.left > label.right && t.top < label.bottom + height * 0.4 && t.bottom > label.top - height * 0.4)
+    const beside = line.slice(end + 1)
     if (beside.length) {
       boxes.push({ left: Math.min(...beside.map((t) => t.left)) - 0.01, top: label.top - height * 0.5, right: Math.max(...beside.map((t) => t.right)) + 0.01, bottom: label.bottom + height * 0.5 })
       continue
     }
-    const under = tokens.filter((t) => t !== label && t.top >= label.bottom - height * 0.2 && t.top < label.bottom + height * 1.5 && t.left < label.right && t.right > label.left)
+    const under = tokens.filter((t) => !line.includes(t) && t.top >= label.bottom - height * 0.2 && t.top < label.bottom + height * 1.5 && t.left < label.right && t.right > label.left)
     for (const t of under) boxes.push({ left: t.left - 0.01, top: t.top - height * 0.3, right: t.right + 0.01, bottom: t.bottom + height * 0.3 })
   }
   return boxes

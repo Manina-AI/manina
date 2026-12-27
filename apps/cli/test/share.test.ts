@@ -107,11 +107,11 @@ test("pictures: at most 720 px wide with the mark drawn in, and a 1200x630 previ
 
 test("what names the phone is hidden: the value beside a row (iPhone), or under it (Android)", () => {
   const row = (text: string, left: number, top: number, right: number) => ({ text, left, top, right, bottom: top + 0.02 })
-  const about = [row("Name", 0.06, 0.15, 0.15), row("Test Phone", 0.7, 0.15, 0.94), row("Serial Number", 0.06, 0.40, 0.3), row("SYNTH3T1C0", 0.66, 0.40, 0.94), row("Model", 0.06, 0.25, 0.16), row("Name", 0.17, 0.25, 0.26), row("iPhone 17 Pro", 0.7, 0.25, 0.94), row("Songs", 0.06, 0.5, 0.18), row("0", 0.9, 0.5, 0.94)]
+  const about = [row("Name", 0.06, 0.15, 0.15), row("Test Phone", 0.7, 0.15, 0.94), row("Model", 0.06, 0.33, 0.16), row("Number", 0.17, 0.33, 0.3), row("A0000LL/A", 0.7, 0.33, 0.94), row("Serial Number", 0.06, 0.40, 0.3), row("SYNTH3T1C0", 0.66, 0.40, 0.94), row("Model", 0.06, 0.25, 0.16), row("Name", 0.17, 0.25, 0.26), row("iPhone 17 Pro", 0.7, 0.25, 0.94), row("Songs", 0.06, 0.5, 0.18), row("0", 0.9, 0.5, 0.94)]
   const boxes = identifierBoxes(about)
-  expect(boxes.length).toBe(2)
-  expect(boxes[1]!.left).toBeLessThan(0.66)
-  expect(boxes[1]!.right).toBeGreaterThan(0.94)
+  expect(boxes.length).toBe(3)
+  expect(boxes[2]!.left).toBeLessThan(0.66)
+  expect(boxes[2]!.right).toBeGreaterThan(0.94)
   expect(boxes.some((b) => b.top < 0.51 && b.bottom > 0.5)).toBe(false)
   const android = [row("IMEI", 0.08, 0.3, 0.2), row("358240051111110", 0.08, 0.325, 0.5)]
   expect(identifierBoxes(android)).toHaveLength(1)
