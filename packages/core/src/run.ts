@@ -16,7 +16,7 @@ import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
-import { dhash, frameThumb, hamming, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { changedBesideBar, dhash, frameThumb, hamming, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
@@ -823,6 +823,8 @@ const BOUNCES = 3
 /** Shares of the screen that differ: from this much it is another page; up to this much, the same page. */
 const OTHER_PAGE = 0.1
 const SAME_PAGE = 0.02
+/** Swipes in a row, one way, that moved nothing before the next is taken for the page's end (`stillSwipes`). */
+const STILL_SWIPES = 2
 /**
  * After an app is opened, and before the planner checks the screen against the goal: how often the picture is looked
  * at again, and how many looks in a row must show the same page. At most OPENED_MS = 3 s; a page that already holds
@@ -857,6 +859,7 @@ const WHY: Record<string, string> = {
   reopening: "Manina keeps opening the same thing, and the page it opens is not the goal",
   unmoved: "the last swipes moved nothing on the screen (only what plays on it changed), so Manina can't say it is done",
   locked: "the phone is locked: unlock it, then give the task again",
+  pageend: "Manina scrolled to the end of the page again and did not find what it looks for: it may not be on this phone, or have another name here",
 }
 
 /** Why the planner checks the screen against the goal where the run repeats itself (`checkRepeat`). */
@@ -956,6 +959,14 @@ class Loop {
   private changed = false
   /** Swipes in a row that moved nothing on a screen where something plays (`swipedNothing`). */
   private unmoved = 0
+  /**
+   * Swipes in a row, one way, that left the page where it was: the end of the page that way, and what the plan swipes
+   * for is not on it (on our test simulator, "Date & Time" looked for on a General page that has none: swiped up 70
+   * times to the step limit).
+   */
+  private stillSwipes: { direction: string; count: number } | undefined
+  /** The times this run came to a page's end (`stillSwipes`): the second ends it. */
+  private pageEnds = 0
   /**
    * The irreversible buttons tapped in this run (see irreversibleTap), each with the screen it was tapped on. Whatever
    * the plan or the mode says, a money button is tapped once a run, and any other not again on a screen that did not
@@ -2026,6 +2037,11 @@ class Loop {
     if (this.ownActed >= 0 && (this.changed || this.action?.action === "open")) this.ownAt = Math.max(this.ownAt, this.ownActed + 1)
     this.ownActed = -1
     if (this.action) this.unmoved = nothing ? this.unmoved + 1 : 0
+    // A swipe's scroll bar shows for a moment: a swipe that only moved that moved nothing, and changed nothing.
+    const swiped = this.action?.action === "swipe" ? this.action.direction : undefined
+    const still = swiped != null && (!this.changed || !changedBesideBar(this.last!, shot))
+    if (this.action) this.stillSwipes = still ? { direction: swiped!, count: this.stillSwipes?.direction === swiped ? this.stillSwipes!.count + 1 : 1 } : undefined
+    if (still) this.changed = false
     if (this.changed) this.tried = { back: false, replan: false, swipe: false }
     // Each screen another page than the last but about the same as the one before it: going back and forth. About:
     // on the real phone, a page come back to was up to 0.7% off the first time (a row's highlight fading, an
@@ -2442,7 +2458,14 @@ class Loop {
       this.taps = []
       this.lowTaps = 0
     }
-    const repeating = bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : alternating ? "it is tapping two places in turn" : returning ? "it keeps going back to tap one place" : ""
+    // About to swipe again the way STILL_SWIPES swipes in a row moved nothing (a list scrolled to its end is the step's own).
+    const finger = decision.kind === "swipe" ? decision.direction : undefined
+    const pageEnd = !toEnd && finger != null && this.stillSwipes?.direction === finger && this.stillSwipes.count >= STILL_SWIPES
+    if (pageEnd) {
+      this.stillSwipes = undefined
+      this.story.push(`Swiping ${finger} on this page moved nothing ${STILL_SWIPES} times: the page ends there. What the plan swipes for is not on it: look for it elsewhere (another page, the app's search), or say it is not there.`)
+    }
+    const repeating = pageEnd ? `swiping ${finger} moved nothing ${STILL_SWIPES} times: the page ends there, and what the plan looks for is not on it` : bouncing ? "it is going back and forth between two screens" : again ? "two taps there changed nothing" : this.guessing >= 2 ? "Manina is guessing on this screen" : alternating ? "it is tapping two places in turn" : returning ? "it keeps going back to tap one place" : ""
     // The same place tapped for the same step, PRESSED times in a row, and about to be tapped once more: a button
     // that opens and closes what it opens changes the screen each time, so nothing above sees it (on the real phone,
     // a web page's menu button, 55 times until max_steps).
@@ -2529,6 +2552,11 @@ class Loop {
       else if (this.auto && this.consecutiveHomes >= 2 && decision.kind === "handback" && decision.reason === "home") more = await this.checkInstead(shot, step, "round", "Manina pressed Home twice and asks for Home again")
       else if (reopening) more = await this.anotherThan(dead!, shot, step)
       else if (lastAgain) more = await this.lastStepAgain(shot, step)
+      // The end of a page a second time, after the planner was told of the first: what it looks for is not there.
+      else if (pageEnd && ++this.pageEnds >= 2) {
+        this.retried = true
+        more = await this.handBack("pageend", step, { code: "stuck", stage: "run.decide" })
+      }
       else if (repeating) more = await this.unstick(repeating, bouncing, answer, shot, step, line)
       else if (stillTap) more = await this.anotherWay(backSpot, decision, answer, shot, step, line, tag)
       else if (lost) {

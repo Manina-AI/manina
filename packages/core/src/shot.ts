@@ -67,6 +67,26 @@ export function screenChanged(before: Shot, after: Shot): boolean {
   return screenMoved(before, after) > 0.001
 }
 
+/**
+ * Whether the screen changed other than at its right edge, where a list's scroll bar shows for a moment after a swipe,
+ * also one that moved nothing (on our test simulator, a General page swiped at its end: 1.2% changed, all of it the bar).
+ */
+export function changedBesideBar(before: Shot, after: Shot): boolean {
+  const [a, b] = [before.thumb.data, after.thumb.data]
+  if (a.length !== b.length || a.length === 0) return true
+  const width = before.thumb.width
+  const bar = Math.ceil(width * 0.06)
+  const start = Math.ceil(before.thumb.height * 0.04) * width
+  let count = 0
+  let total = 0
+  for (let i = start; i < a.length; i++) {
+    if (i % width >= width - bar) continue
+    total++
+    if (Math.abs(a[i]! - b[i]!) > 24) count++
+  }
+  return count / Math.max(total, 1) > 0.001
+}
+
 /** The share of the screen that differs between two shots, as `screenChanged` counts it; 1 when they can't be compared. */
 export function screenMoved(before: Shot, after: Shot): number {
   const [a, b] = [before.thumb.data, after.thumb.data]

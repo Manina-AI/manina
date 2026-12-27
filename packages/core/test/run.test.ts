@@ -1868,3 +1868,30 @@ test("a step whose act got no answer in its try asks again with the same key, an
     api.stop(true)
   }
 })
+
+// On our test simulator (iOS 27.3), "Open Settings and turn on 24-Hour Time": the General page has no "Date & Time",
+// and "Swipe up" on a page that did not move was made 70 times, until the step limit.
+test("swipes one way that move nothing: the planner is told the page ends there, and the run ends as stuck, not at the step limit", async () => {
+  const { device, did } = phone(false)
+  // A list at its end: each swipe shows the scroll bar at the right edge for a moment, or not; nothing else moves.
+  let swipes = 0
+  device.swipe = async (direction) => void (did.push("swipe " + direction), swipes++)
+  device.frame = async () => png(540, 1170, (x, y) => (y > 300 && y < 700 && x < 400 ? 200 : x > 530 && y > 200 && y < 500 && swipes % 2 ? 160 : 0))
+  const told: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.history && told.push(ask.history), '1. Swipe up\n2. Tap "Date & Time"') }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "Swipe up" }), locate: nowhere }
+  const result = await run({ actor, planner }, device, { goal: "Open Settings > General and turn on 24-Hour Time", mode: "auto", maxSteps: 100 })
+  expect(result.status).toBe("needs")
+  expect(result.text).toMatch(/end of the page/)
+  expect(did.filter((what) => what === "swipe up").length).toBeLessThanOrEqual(6)
+  expect(told.some((text) => /page ends there/.test(text))).toBe(true)
+})
+
+test("swipes that move the page are not taken for the page's end", async () => {
+  const { device, did } = phone(true)
+  const script = [...Array(6).fill(answer({ op: "SWIPE_UP", step_text: "Swipe up" })), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  const result = await run({ actor }, device, { goal: "g", steps: "Swipe up", mode: "auto", maxSteps: 20 })
+  expect(did.filter((what) => what === "swipe up").length).toBe(6)
+  expect(result.status).toBe("done")
+})

@@ -18,6 +18,11 @@
   find 33 s (a find still unanswered after 8 s is sent again alongside the first, which is no longer cut off), a plan
   30 s as before. On our test simulator, with 10 to 16 s added before each request reached the API, "Open Settings
   and go to General" was done 5 times in 5 (0 in 5 before: each run ended at its first step after 15 s).
+- A run that swipes one way on a page that no longer moves stops looking there: after two such swipes the planner is
+  told the page ends there and what it looks for is not on it, and the second time the run ends as needs with "Manina
+  scrolled to the end of the page again and did not find what it looks for", no longer at the step limit. A swipe that
+  only shows the list's scroll bar counts as moving nothing. On our test iPhone Simulator, "turn on 24-Hour Time" (no
+  Date & Time page there) ended after 10 steps, not 100; looking for iPhone Storage, after 12.
 
 ## 0.2.54 · 2026-12-27
 
