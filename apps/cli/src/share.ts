@@ -132,8 +132,8 @@ export async function stepsOf(runs: RunResult[], lang: "en" | "zh", skip: Set<nu
       else if (op === "HOME") label = words.home
       else if (action === "swipe" && !step.at) label = /DOWN/.test(op) ? words.down : /LEFT/.test(op) ? words.left : /RIGHT/.test(op) ? words.right : words.up
       else label = ownWords(step.text, run.goal)
-      // A tap whose plan line says nothing of its own: the words where it went, read on this computer.
-      if (action === "tap" && step.at && read && (!label || !/\s/.test(label))) {
+      // A tap is named by the words where it went, read on this computer; the plan's line only when none are found.
+      if (action === "tap" && step.at && read) {
         const found = await read(readFileSync(image)).then((tokens) => tappedWords(tokens, step.at!.x, step.at!.y)).catch(() => undefined)
         if (found?.kind === "back") label = words.back
         else if (found) label = found.kind === "inside" ? words.on(found.text) : words.beside(found.text)
