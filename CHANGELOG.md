@@ -28,6 +28,11 @@
   failed). A step that taps the keyboard's go, search or return key right after typing presses Return: the simulator
   shows no keyboard while its hardware keyboard types, and the tap landed on the page instead (on our test simulator,
   Safari went round the address bar for 40-50 steps; now the page opens on the first go).
+- A run no longer stops right after "+", Add, Save or Create opened a form: such a button counts as tapped again only
+  at the same place on the page where it took (the list it added to), and a step the model names by the goal ("add a
+  contact ...") takes its button from its plan line, not from the goal's words. On our test iPhone Simulator, adding
+  a contact, a reminder, a photo album, a Files folder or a Safari bookmark ended as needs at the first tap on the new
+  form or menu: 9 of 21 runs before, none after.
 
 ## 0.2.54 · 2026-12-27
 

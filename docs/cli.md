@@ -481,8 +481,10 @@ The safety stop is one of three **modes**: `manina mode ask|auto|always`, or `--
   is tapped at most once a run; a send or submit button (发送, 提交, Send, Submit) is not tapped again while the
   screen has not changed since. The run then ends as `needs` and says to check on the phone whether it went through.
 - **In every mode, nothing is added twice.** A button that adds or saves ("+" on its own, Add, Save, Create, 添加,
-  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again unless the plan names it
-  in more steps than it was tapped for; a plan written again starts the count again (a plan of keys done in order,
+  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again at the same place on that
+  page (the list it added to) unless the plan names it in more steps than it was tapped for. A step named with those
+  words but tapped elsewhere, or on another page (the form "+" opened), is tapped, and a step named by the goal itself
+  takes its button from its plan line; a plan written again starts the count again (a plan of keys done in order,
   such as a sum on the calculator, is not held to this). When every adding step of the plan took, the screen is
   checked against the goal, and the run ends as done when it is (with no planner that sees the screen: when the plan
   ends on an adding step). Else it ends as `needs` and says to check on the phone what was added.

@@ -864,6 +864,8 @@ const WHY: Record<string, string> = {
   pageend: "Manina scrolled to the end of the page again and did not find what it looks for: it may not be on this phone, or have another name here",
 }
 
+/** An adding button tapped (see adds): its word, its place in thousandths of the screen, the screen it was tapped on. */
+type AddTap = { key: string; at: { x: number; y: number }; on: Shot }
 /** Why the planner checks the screen against the goal where the run repeats itself (`checkRepeat`). */
 type Repeat = "again" | "bouncing" | "round" | "reopen" | "blind"
 
@@ -976,11 +978,14 @@ class Loop {
    */
   private finals = new Map<string, Shot>()
   /**
-   * The adding buttons ("+", Save, 添加, see addingTap) tapped in this run with the screen changed after them, and
-   * how often, since the plan was last written; `adding`: the one the last action tapped. Such a button is tapped
-   * again only where the plan names it more often (on our test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one).
+   * The adding buttons ("+", Save, 添加, see addingTap) tapped in this run with the screen changed after them, since the
+   * plan was last written: each tap with its place and the screen it was made on; `adding`: the one the last action
+   * tapped. Such a button is tapped again at its place on that page only where the plan names it more often (on our
+   * test iPhone, Clock: "Tap +" and "Tap Save" went round 7 times, 7 alarms saved for one). The word alone says
+   * little: the actor names a step by the goal ("add a contact ...") or by the line before ("Tap +" for the new form's
+   * First name), and on our test simulator a run ended as soon as such a step was tapped elsewhere on a new page.
    */
-  private adds = new Map<string, number>()
+  private adds = new Map<string, AddTap[]>()
   /**
    * A shopping goal (CART_GOAL): after each tap the screen is read for the shop's word that the item went into the cart
    * (CART_TOAST); `cartAdded`, the screen it was read on. A tap for adding to the cart again on that page is not made:
@@ -991,7 +996,7 @@ class Loop {
   private cartChecked = false
   /** The plan those counts are for. */
   private addsFor = ""
-  private adding?: string
+  private adding?: AddTap
   /** This step's plan is one done in order (see dueIn): each of its lines is tapped once, in turn. */
   private inOrder = false
   /** The app the last Open opened. */
@@ -2026,7 +2031,7 @@ class Loop {
     // A settle that ended on a screen standing still says nothing plays there: no second look.
     const nothing = this.changed && this.action?.action === "swipe" && !this.stood && (await this.swipedNothing(this.last!, shot))
     if (nothing) this.changed = false
-    if (this.adding && this.changed) this.adds.set(this.adding, (this.adds.get(this.adding) ?? 0) + 1)
+    if (this.adding && this.changed) this.adds.set(this.adding.key, [...(this.adds.get(this.adding.key) ?? []), this.adding])
     if (this.action?.action === "tap" && CART_GOAL.test(this.goal)) {
       const words = (await this.screenTokens(shot))?.map((t) => t.text).join(" ") ?? ""
       if (CART_TOAST.test(words)) {
@@ -3546,13 +3551,21 @@ class Loop {
           this.adds.clear()
           this.addsFor = this.plan.plan
         }
-        const adding = this.inOrder ? undefined : addingTap(acted(text || line))
+        // The goal as the step's name says what the run adds, not what this tap is on: the line it is for names the
+        // button ("+" for "Tap +"), and a step past the plan's lines names none. (On our test iPhone Simulator, Files'
+        // More button, named "... create a folder called Receipts", was not tapped a second time to open its menu.)
+        const label = acted(text).toLowerCase() === acted(this.goal).toLowerCase() ? line : text || line
+        const adding = this.inOrder ? undefined : addingTap(acted(label))
         const plan = planLines(this.plan.plan).map((each) => addingTap(acted(each)))
         const named = (key?: string) => plan.filter((each) => each === key).length
-        if (adding && (this.adds.get(adding) ?? 0) >= Math.max(1, named(adding))) {
+        const at = { x: Math.round((d.x / shot.width) * 1000), y: Math.round((d.y / shot.height) * 1000) }
+        const took = (key: string) => this.adds.get(key) ?? []
+        // Tapped again, as often as the plan names it, where it took and on that page (the list it added to).
+        const again = adding !== undefined && took(adding).length >= Math.max(1, named(adding)) && took(adding).some((tap) => near(tap.at, at) && screenMoved(tap.on, shot) < OTHER_PAGE)
+        if (adding && again) {
           // Every adding step of the plan took: the goal may be done (on our test iPhone, the alarm saved and listed,
           // and the actor went back to "+"). The planner checks; with none that sees, the plan ending on such a step is done.
-          const through = plan.every((key) => !key || (this.adds.get(key) ?? 0) >= named(key))
+          const through = plan.every((key) => !key || took(key).length >= named(key))
           const checked = through ? await this.check(shot, "done", "everything the plan adds was added: checking the screen against the goal") : "go"
           if (checked === "done" || (checked === "off" && plan.at(-1))) return this.done()
           return this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
@@ -3577,7 +3590,7 @@ class Loop {
           this.counts.pointer_corrections += moved
         }
         if (final) this.finals.set(final.key, shot)
-        this.adding = adding
+        this.adding = adding ? { key: adding, at, on: shot } : undefined
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
       } else if (d.kind === "swipe") {
         const nudge = this.nudging && d.direction === "up" && this.device.stroke

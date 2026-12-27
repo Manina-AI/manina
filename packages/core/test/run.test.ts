@@ -1576,6 +1576,43 @@ test("an adding button that took is not tapped again where the plan names it onc
   expect(await tries(2)).toEqual(["done", once])
 })
 
+// On our test iPhone Simulator: the actor named the new contact form's "First name" by the line before ("Tap +"), or a
+// step by the goal ("add a contact ..."), and the run ended as needs at the first tap after "+" opened the form. Only
+// the same place on the page it took on is a "+" tapped again.
+test("an adding word on a tap at another place, or on another page, is no adding button tapped again", async () => {
+  const tries = async (second: { x: number; y: number }, newPage: boolean) => {
+    const { device, did } = phone(false, "iphone")
+    let taps = 0
+    const list = png(540, 1170, (x, y) => (y > 100 && y < 140 ? 255 : 0))
+    const form = png(540, 1170, (x, y) => (y > 100 ? 255 : 0))
+    const plus = png(540, 1170, (x, y) => (y > 100 && y < 180 ? 255 : 0)) // the list again, a little changed
+    device.frame = async () => (taps === 0 ? list : newPage ? form : plus)
+    device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
+    const script = [
+      answer({ step: "step 1", step_text: "Tap +", point: { x: 480, y: 1000 }, present_prob: 0.99, confidence: 0.99 }),
+      answer({ step: "step 2", step_text: "Tap +", point: second, present_prob: 0.99, confidence: 0.99 }),
+    ]
+    const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: "Add a contact named Alex Kim", steps: 'Tap +\nTap "First name"', mode: "auto", maxSteps: 5 })
+    return [result.status, did.filter((what) => what.startsWith("tap")).length]
+  }
+  expect(await tries({ x: 60, y: 700 }, true)).toEqual(["done", 2]) // First name, on the form "+" opened
+  expect(await tries({ x: 480, y: 1000 }, true)).toEqual(["done", 2]) // the same place on the form: its own button
+  expect(await tries({ x: 60, y: 700 }, false)).toEqual(["done", 2]) // another place on the list
+  expect(await tries({ x: 480, y: 1000 }, false)).toEqual(["needs", 1]) // "+" again on the list it added to
+})
+
+// On our test iPhone Simulator, Files: the actor named its taps on the More button by the goal ("... create a folder
+// called Receipts"), and the second tap, to open the menu again, ended the run as needs.
+test("a tap named by the goal is no adding button: the line it is for names the button", async () => {
+  const goal = "Create a folder called Receipts"
+  const { device, did } = phone(true, "iphone")
+  const script = [0, 1].map(() => answer({ step: "step 1", step_text: goal, point: { x: 480, y: 80 }, present_prob: 0.99, confidence: 0.99 }))
+  const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ op: "DONE", step: "done" }), locate: nowhere }
+  const result = await run({ actor }, device, { goal, steps: 'Tap "More"\nTap "New Folder"', mode: "auto", maxSteps: 5 })
+  expect([result.status, did.filter((what) => what.startsWith("tap")).length]).toEqual(["done", 2])
+})
+
 // On our test iPhone 13 Pro (with #399): Safari already in front, "Open Safari" changed nothing and was done again
 // and again; an OPEN for "Tap General" ended the run with "open the app (Tap General)".
 test("own steps: an app opened that was in front already is done, and an OPEN on a tap line taps", async () => {
