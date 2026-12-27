@@ -6,6 +6,7 @@ import * as core from "@manina/core"
 import { coded, firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
 import { androidKept, Phones, SeveralError } from "../src/phones.ts"
+import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 
 // Each test has a config dir of its own: what iPhones this computer has is read from iphone.json there.
 const before = process.env.MANINA_CONFIG_DIR
@@ -101,6 +102,30 @@ test("a paired iPhone away and a booted simulator: a run that names no phone goe
     // Its link dropped a moment ago (it locked): the paired phone still takes precedence.
     ;(phones as unknown as { held: Map<string, unknown> }).held.set("A", { watch: { mayComeBack: () => true } })
     await expect(phones.pick("")).rejects.toThrow("went to the iPhone")
+  } finally {
+    mock.module("@manina/core", () => real)
+  }
+})
+
+test("next to servers that only drive simulators, an iPhone pairs; a server that holds the radio is named instead", async () => {
+  const real = { ...core }
+  const listing = [
+    `  400     1 /opt/homebrew/bin/bun /Users/x/tasks/a/apps/cli/src/index.ts serve --background`,
+    `  401   400 /Users/x/native/Manina.app/Contents/MacOS/manina-helper-sim sim 00000000-1111-2222-3333-444444444444`,
+  ]
+  const withRadio = [...listing, `  500     1 /Users/x/manina serve --background`, `  501   500 /Applications/Manina.app/Contents/MacOS/manina-helper radio`]
+  let shown = listing
+  mock.module("@manina/core", () => ({ ...real, runningManinas: async () => otherManinas(shown.join("\n"), 600) }))
+  try {
+    const fresh = "../src/phones.ts?others-test"
+    const { Phones: Fresh } = (await import(fresh)) as typeof import("../src/phones.ts")
+    const phones = new Fresh(() => { throw new Error("no brain") })
+    Object.assign(phones, { pair: (name?: string) => ({ name: name ?? "main", pairingSeconds: 180 }) })
+    expect(await phones.openPairing("main")).toMatchObject({ name: "main", pairingSeconds: 180 })
+    shown = withRadio
+    const refused = await phones.openPairing("main").catch((error: Error) => error.message)
+    expect(refused).toContain("pid 501  its Bluetooth radio (of manina serve pid 500)")
+    expect(refused).not.toContain("pid 400")
   } finally {
     mock.module("@manina/core", () => real)
   }

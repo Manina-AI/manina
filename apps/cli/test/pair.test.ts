@@ -4,7 +4,7 @@ import { PairPage, pageState } from "../src/pair-page.ts"
 import { connectSteps } from "@manina/client"
 import { blockedScreen, bluetoothBlocked, bluetoothOff, doneLine, hintFor, mirrorHint, noteOf, notThese, pairFailed, redrawn, render, Screen, shown, statusLine, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
-import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
+import { describeOthers, holdingIphone, otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
 
 const plain = styleFor(false)
@@ -100,6 +100,34 @@ test("another Manina left running on this computer is found, and this server's o
     // A receiver says whose it is: one of this computer's own left running is ended before its phone's starts.
     [502, "receiver", "0.2.0", "02:aa:aa:aa:aa:aa"],
   ])
+})
+
+test("a Mac shared by several servers: only one holding a radio, video helper or receiver keeps an iPhone from pairing, and it is named by its server", () => {
+  const sims = [
+    "  400     1 /opt/homebrew/bin/bun /Users/x/tasks/a/apps/cli/src/index.ts serve --background",
+    "  401   400 /Users/x/native/Manina.app/Contents/MacOS/manina-helper-sim sim 00000000-1111-2222-3333-444444444444",
+    "  402   400 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper ocr-serve",
+    "  410     1 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/manina serve --background",
+  ]
+  // Servers for simulators and Android phones, none with a radio: nothing holds the Bluetooth name.
+  expect(otherManinas(sims.join("\n"), 600).map((o) => o.what)).toEqual(["server", "server"])
+  expect(holdingIphone(otherManinas(sims.join("\n"), 600))).toEqual([])
+  const radio = [
+    ...sims,
+    "  500     1 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/manina serve --background",
+    "  501   500 /Applications/Manina.app/Contents/MacOS/manina-helper radio",
+    "  502   501 /Applications/Manina.app/Contents/MacOS/manina-helper video",
+    "  503   500 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/native/receiver Manina 02:aa:aa:aa:aa:aa /Users/x/.config/manina/airplay.pem 480 1040 5 192.168.1.2",
+    // A radio left between servers (its server gone): itself is what to end.
+    "  510     1 /Applications/Manina.app/Contents/MacOS/manina-helper radio --pipe",
+  ].join("\n")
+  const held = holdingIphone(otherManinas(radio, 600))
+  expect(held.map((o) => [o.pid, o.what, o.server])).toEqual([[501, "radio", 500], [502, "video", 500], [503, "receiver", 500], [510, "radio", undefined]])
+  const said = describeOthers(held, "Test Mac")
+  expect(said).toContain("pid 501  its Bluetooth radio (of manina serve pid 500)  /Applications/Manina.app/Contents/MacOS/manina-helper")
+  expect(said).not.toContain("pid 400")
+  expect(said).not.toContain("pid 410")
+  if (process.platform !== "win32") expect(said).toEndWith("Stop it, then pair again:  kill 500 510")
 })
 
 test("on Windows, a receiver and radio started through WMI (every argument quoted) are found", () => {

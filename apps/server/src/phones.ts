@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, holdingIphone, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, logTime, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -566,12 +566,14 @@ export class Phones {
   }
 
   /**
-   * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
-   * gone) is not counted: it is ended when that phone's receiver starts.
+   * Another Manina running on this computer that holds what an iPhone pairs and mirrors with (`holdingIphone`): its
+   * Bluetooth radio, video helper or AirPlay receiver, each with the server that started it. A server holding none
+   * (a simulator's or an Android phone's) is not counted. A receiver of one of this computer's own phones left alone
+   * (its server gone) is not counted either: it is ended when that phone's receiver starts.
    */
   async othersRunning(): Promise<OtherManina[]> {
     const ours = new Set(iphoneNames().map((n) => loadIphone(n).identity.toLowerCase()))
-    return (await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
+    return holdingIphone(await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
   }
 
   /**
@@ -705,7 +707,11 @@ export class Phones {
     return process.platform === "win32" ? "no_rule" : "blocked"
   }
 
-  /** Hold the paired iPhones from the start: they reconnect by themselves. */
+  /**
+   * Hold the paired iPhones from the start: they reconnect by themselves. With none paired, nothing is held: the
+   * Bluetooth radio starts only for an iPhone (`hold`), so a server for simulators or Android phones never takes it.
+   * Another Manina's radio up already keeps these from connecting: server.log says whose it is.
+   */
   startPaired(): void {
     if (!hostsIphone()) return
     for (const name of pairedIphones()) {
@@ -715,6 +721,10 @@ export class Phones {
         console.error(`iphone:${name}: ` + (error as Error).message)
       }
     }
+    void this.othersRunning().then((others) => {
+      const radios = others.filter((o) => o.what === "radio")
+      if (radios.length) console.error(`${logTime()} manina: ` + describeOthers(radios, THIS_COMPUTER))
+    })
   }
 
   /**
@@ -791,6 +801,11 @@ export class Phones {
         } catch (error) {
           problems.push(`${id}: ` + (error as Error).message)
         }
+      }
+      // One of them not connected while another Manina's radio holds the Bluetooth name: said, with whose it is.
+      if (statuses.some((s) => !s.keyboard)) {
+        const radios = (await this.othersRunning()).filter((o) => o.what === "radio")
+        if (radios.length) problems.push("iphone: " + describeOthers(radios, THIS_COMPUTER).split("\n").join(" "))
       }
       return { list: { devices, problems, mac: await this.mac(statuses) }, android }
     }
