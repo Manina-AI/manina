@@ -115,7 +115,7 @@ Welcome to Manina   step 2 of 3
 
 Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). Eligible new
 accounts get $0.10 signup credit. Manina uses it first. Sign in with `manina login` and check your balance with
-`manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=5) ($5 minimum), make sure the
+`manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=10) ($10 minimum), make sure the
 browser account matches `manina auth`. After payment, check the balance with `manina auth`, inspect the current
 phone screen and retry only the remaining steps.
 

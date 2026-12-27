@@ -262,7 +262,7 @@ export interface Account {
 
 export const CREDIT_HELP =
   "Before paying, check that the browser account matches `manina auth`. After payment, check the balance with `manina auth`, " +
-  "inspect the current phone screen and retry only the remaining steps. Top up ($5 minimum) at https://manina.ai/account/billing?amount=5"
+  "inspect the current phone screen and retry only the remaining steps. Top up ($10 minimum) at https://manina.ai/account/billing?amount=10"
 export const OUT_OF_CREDIT = "Insufficient Manina credit. " + CREDIT_HELP
 
 /** GET /models */
