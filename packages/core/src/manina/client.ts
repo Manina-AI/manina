@@ -4,12 +4,12 @@ import { coded, type FailureCode } from "../stats.ts"
 import { compareVersions, VERSION } from "../version.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { configDir, writePrivate } from "../paths.ts"
 import { keep } from "../calls.ts"
 import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
-import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
-import { gzipSync } from "node:zlib"
+import { CAPABILITIES, clientCapabilities, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 import { baseOf, directPath, endpointName, hostName, keepOnEdge, keepOnPassthrough, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
@@ -24,7 +24,7 @@ export class ApiError extends Error {
    * one after a redirect), with its Retry-After header as it came. `waited`: which call it was and how long it was
    * waited for, said with a timeout.
    */
-  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }, waited?: string) {
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }, waited?: string, readonly code?: string) {
     super(
       {
         signin: "signed out: run `manina login`",
@@ -98,6 +98,33 @@ function heard(latest: unknown): void {
     const before = typeof noted.latest === "string" ? noted.latest : VERSION
     if ((compareVersions(latestSaid, before) ?? 0) > 0) writePrivate(file, JSON.stringify({ ...noted, latest: latestSaid }))
   } catch {}
+}
+
+/**
+ * Per-API-origin negotiated transport & route support:
+ * - `actPredict`: whether `/api/playground/act-predict` is available on this origin (false after 404/405/501 so the
+ *   session never probes 404 twice).
+ * - `bodyTouchMode`: whether `/api/playground/act-predict` accepts `"touch_mode": "single"` in its JSON body.
+ * - `gzip`: whether responses advertised `X-Manina-Accept-Encoding: gzip`, enabling `Content-Encoding: gzip` uploads.
+ * - `gzipRefused`: set when an intermediary rejected a gzipped request with 400/415 while plaintext succeeded.
+ */
+interface ApiFeatures {
+  actPredict?: boolean
+  bodyTouchMode?: boolean
+  gzip?: boolean
+  gzipRefused?: boolean
+}
+const featuresByOrigin = new Map<string, ApiFeatures>()
+function apiFeatures(origin: string): ApiFeatures {
+  let found = featuresByOrigin.get(origin)
+  if (!found) {
+    if (featuresByOrigin.size >= 64) featuresByOrigin.delete(featuresByOrigin.keys().next().value!)
+    featuresByOrigin.set(origin, (found = {}))
+  }
+  return found
+}
+function noteAcceptEncoding(features: ApiFeatures, header: string | null): void {
+  if (!features.gzipRefused && header && /\bgzip\b/i.test(header)) features.gzip = true
 }
 
 /**
@@ -319,8 +346,12 @@ export class Client {
     }
     if (Date.now() - answeredAt < WARM_MS) return
     answeredAt = Date.now()
+    const features = apiFeatures(this.session.env.api)
     void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
-      .then((res) => res.arrayBuffer())
+      .then((res) => {
+        noteAcceptEncoding(features, res.headers.get("x-manina-accept-encoding"))
+        return res.arrayBuffer()
+      })
       .catch(() => {})
   }
 
@@ -427,7 +458,10 @@ export class Client {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
       }
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined)
+      if (res.status >= 300) {
+        const errCode = errorCode(await res.text().catch(() => ""))
+        throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined, undefined, errCode)
+      }
       const text = await res.text()
       answeredAt = Date.now()
       return text
@@ -443,13 +477,14 @@ export class Client {
    * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
    */
   private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string, to?: Region, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const caps = clientCapabilities()
     const direct = to && method === "POST" ? directPath(path) : undefined
     if (direct) return this.sendDirect(path, direct, to!, body, token, signal, key, via)
     if (via) via.host = hostName(this.session.env.api)
     const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
     if (socket?.ready) {
       try {
-        const answer = await socket.call(path, body, token, CAPABILITIES, signal, key)
+        const answer = await socket.call(path, body, token, caps, signal, key)
         heard(answer.cliLatest)
         return { status: answer.status, text: async () => answer.text, retryAfter: answer.retryAfter, direct: true }
       } catch (error) {
@@ -457,21 +492,33 @@ export class Client {
       }
     }
     socket?.open(token)
+    const features = apiFeatures(this.session.env.api)
     const net = method === "POST" && directPath(path) !== undefined ? lastNetSaid() : undefined
-    const res = await fetch(this.session.env.api + path, {
-      method,
-      headers: {
-        Authorization: "Bearer " + token,
-        "User-Agent": "manina-cli/" + VERSION,
-        "X-Manina-Capabilities": CAPABILITIES,
-        ...(key ? { "Idempotency-Key": key } : {}),
-        ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
-    })
+    const json = body === undefined ? undefined : JSON.stringify(body)
+    const post = (gzip: boolean) =>
+      fetch(this.session.env.api + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + token,
+          "User-Agent": "manina-cli/" + VERSION,
+          "X-Manina-Capabilities": caps,
+          ...(key ? { "Idempotency-Key": key } : {}),
+          ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
+          ...(json === undefined ? {} : { "Content-Type": "application/json", ...(gzip ? { "Content-Encoding": "gzip" } : {}) }),
+        },
+        body: json === undefined ? undefined : gzip ? gzipSync(Buffer.from(json)) : json,
+        signal,
+      })
+    const useGzip = Boolean(json !== undefined && features.gzip && !features.gzipRefused)
+    let res = await post(useGzip)
+    if (useGzip && (res.status === 400 || res.status === 415)) {
+      features.gzip = false
+      const plain = await post(false)
+      if (plain.status !== res.status) features.gzipRefused = true
+      res = plain
+    }
     if (net) netSent(net)
+    noteAcceptEncoding(features, res.headers.get("x-manina-accept-encoding"))
     heard(res.headers.get("x-manina-cli-latest"))
     return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
@@ -492,7 +539,7 @@ export class Client {
       headers: {
         Authorization: "Bearer " + token,
         "User-Agent": "manina-cli/" + VERSION,
-        "X-Manina-Capabilities": CAPABILITIES,
+        "X-Manina-Capabilities": clientCapabilities(),
         ...(key ? { "Idempotency-Key": key } : {}),
         ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
         ...(json === undefined ? {} : { "Content-Type": "application/json" }),
@@ -589,28 +636,90 @@ export class Client {
   }
 
   /**
-   * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
-   * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
+   * Ask Manina for the next action on this screen. Uses `/api/playground/act-predict` (single-finger Tier 2) when
+   * available, falling back seamlessly to `/api/playground/act` on older servers (404/405/501) and remembering for the
+   * session so 404 is never probed twice. What the answer says of itself (its id, the balance after it) is kept for the
+   * very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = []): Promise<ActResult> {
     const model = actModel()
+    const features = apiFeatures(this.session.env.api)
     // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
     const body: Record<string, unknown> = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
-    // The lines done already (done_steps, on /api/playground/act only): it chooses among the others. An API from before
-    // done_steps (400) is sent the lines after them alone, and its "step N" is counted back on the whole plan.
+    // The lines done already (done_steps): it chooses among the others. An API from before done_steps (400) is sent
+    // the lines after them alone, and its "step N" is counted back on the whole plan.
     const doneSteps = !model && body.plan && done.length ? done : []
     let skipped = 0
-    // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
-    let text: string
-    try {
+    const callLegacy = async () => {
       const path = model ? "/api/playground/act/beta" : "/api/playground/act"
       try {
-        text = await this.retried(path, doneSteps.length ? { ...body, done_steps: doneSteps } : body, this.tryMs, signal)
+        return await this.retried(path, doneSteps.length ? { ...body, done_steps: doneSteps } : body, this.tryMs, signal)
       } catch (error) {
         if (!(doneSteps.length && error instanceof ApiError && error.status === 400)) throw error
         const lines = planLines(plan)
         skipped = Math.min(Math.max(...doneSteps), lines.length - 1)
-        text = await this.retried(path, { ...body, plan: formatPlan(lines.slice(skipped)) }, this.tryMs, signal)
+        return await this.retried(path, { ...body, plan: formatPlan(lines.slice(skipped)) }, this.tryMs, signal)
+      }
+    }
+    const usePredict = !model && !wantPlan && process.env.MANINA_ACT_PREDICT !== "0" && features.actPredict !== false
+    // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
+    let text = ""
+    let usedPredict = false
+    try {
+      if (usePredict) {
+        const predictPath = "/api/playground/act-predict"
+        const withTouch = features.bodyTouchMode !== false
+        const firstBody: Record<string, unknown> = {
+          ...body,
+          ...(withTouch ? { touch_mode: "single" } : {}),
+          ...(doneSteps.length ? { done_steps: doneSteps } : {}),
+        }
+        try {
+          text = await this.retried(predictPath, firstBody, this.tryMs, signal)
+          usedPredict = true
+        } catch (error) {
+          const unsupportedRoute =
+            error instanceof ApiError &&
+            ([404, 405, 501].includes(error.status) || (error.status === 400 && error.code === "unknown_type"))
+          if (unsupportedRoute) {
+            features.actPredict = false
+            text = await callLegacy()
+          } else if (error instanceof ApiError && error.status === 400 && (withTouch || doneSteps.length)) {
+            const lines = doneSteps.length ? planLines(plan) : []
+            const nextSkipped = doneSteps.length ? Math.min(Math.max(...doneSteps), Math.max(0, lines.length - 1)) : 0
+            const strippedBody: Record<string, unknown> = nextSkipped
+              ? { ...body, plan: formatPlan(lines.slice(nextSkipped)) }
+              : { ...body }
+            text = await this.retried(predictPath, strippedBody, this.tryMs, signal)
+            if (withTouch && !doneSteps.length) features.bodyTouchMode = false
+            skipped = nextSkipped
+            usedPredict = true
+          } else {
+            throw error
+          }
+        }
+      } else {
+        text = await callLegacy()
+      }
+      if (usedPredict) {
+        let probe: unknown
+        try {
+          probe = JSON.parse(text)
+        } catch {}
+        const unimplementedStub =
+          probe !== null &&
+          typeof probe === "object" &&
+          !Array.isArray(probe) &&
+          !("now" in probe) &&
+          !("op" in probe) &&
+          !("id" in probe)
+        if (unimplementedStub) {
+          features.actPredict = false
+          skipped = 0
+          text = await callLegacy()
+        } else {
+          features.actPredict = true
+        }
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"

@@ -123,8 +123,8 @@ export interface RunCalls {
   type: number
   open: number
   /**
-   * The valid id ("act_" and 16 hex digits) of each act answer of the Manina account the run was given, or that it
-   * was refused as invalid, in order.
+   * The valid id ("act_" or "actp_" and 16 hex digits) of each act answer of the Manina account the run was given, or
+   * that it was refused as invalid, in order.
    */
   act_ids: string[]
   /**

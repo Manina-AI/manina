@@ -1,5 +1,7 @@
-// Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
+// Reads one Manina /act or /act-predict answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
+
+import { readPrediction, type PredictionEnvelope, type PredictType } from "./predict.ts"
 
 /**
  * Ops of Action Space V2 that the model gives only to a client that says "act-v2" (CAPABILITIES), each with its own
@@ -86,6 +88,13 @@ export interface ActResult {
   preaim?: Point
   /** Up to two actions after this one on the same screen, each made only while its guard holds ("action-chunk-v1"). */
   queued?: Queued[]
+  /** Optional target / destination labels named by /act-predict. */
+  target?: string
+  toTarget?: string
+  /** Trajectory prediction & single-finger chunk envelope from /api/playground/act-predict, when present. */
+  prediction?: PredictionEnvelope
+  /** Set when this ActResult was resolved locally from a verified prediction without another model call. */
+  fromPrediction?: PredictType
 }
 
 /** One action queued after an answer's own: made only while a new picture's `roi` is within `max` bits of the one sent. */
@@ -130,11 +139,29 @@ const prob = (p: unknown): p is number | null | undefined =>
 
 /** Parse and check one answer; anything malformed is an InvalidAnswerError. */
 export function readAct(body: string | object): ActResult {
-  let r: any
+  let raw: any
   try {
-    r = typeof body === "string" ? JSON.parse(body) : body
+    raw = typeof body === "string" ? JSON.parse(body) : body
   } catch {
     throw new InvalidAnswerError("not JSON")
+  }
+  const prediction = readPrediction(raw)
+  let r: any =
+    raw && typeof raw === "object" && raw.now && typeof raw.now === "object" && !Array.isArray(raw.now)
+      ? {
+          ...raw,
+          ...raw.now,
+          plan: raw.plan ?? raw.now.plan,
+          latency_ms: raw.latency_ms ?? raw.now.latency_ms,
+          balanceMicroUsd: raw.balanceMicroUsd ?? raw.now.balanceMicroUsd,
+          freeCreditMicroUsd: raw.freeCreditMicroUsd ?? raw.now.freeCreditMicroUsd,
+        }
+      : raw
+  if (typeof r?.op === "string") {
+    const upper = r.op.trim().toUpperCase()
+    const flick = /^FLICK(?:_(UP|DOWN|LEFT|RIGHT))?$/.exec(upper)
+    if (flick?.[1]) r = { ...r, op: "SWIPE_" + flick[1] }
+    else if (upper !== r.op && (OPS.has(upper) || GESTURE_OPS[upper])) r = { ...r, op: upper }
   }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
@@ -168,6 +195,9 @@ export function readAct(body: string | object): ActResult {
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
     ...(typeof r.guard === "string" && r.guard ? { guard: r.guard } : {}),
     ...(r.replaced === true ? { replaced: true as const } : {}),
+    ...(typeof r.target === "string" && r.target.trim() ? { target: r.target.trim() } : {}),
+    ...(typeof r.to_target === "string" && r.to_target.trim() ? { toTarget: r.to_target.trim() } : {}),
+    ...(prediction ? { prediction } : {}),
     ...(r.preaim_point && Number.isFinite(r.preaim_point.x) && Number.isFinite(r.preaim_point.y) ? { preaim: { x: r.preaim_point.x, y: r.preaim_point.y } } : {}),
     ...(queuedOf(r.queued_actions).length ? { queued: queuedOf(r.queued_actions) } : {}),
     ...v2Fields(r),

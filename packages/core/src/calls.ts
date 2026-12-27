@@ -16,8 +16,8 @@ export interface Said {
   freeCreditMicroUsd?: unknown
 }
 
-/** The id of a Manina act answer, as the service makes it ("act_" + secrets.token_hex(8)). */
-const ACT_ID = /^act_[0-9a-f]{16}$/
+/** The id of a Manina act or act-predict answer, as the service makes it ("act_" or "actp_" + secrets.token_hex(8)). */
+const ACT_ID = /^actp?_[0-9a-f]{16}$/
 
 /** A reading of the account in whole millionths of a dollar, 0 to 2^53 - 1; anything else is undefined. */
 const reading = (value: unknown): number | undefined => (Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined)

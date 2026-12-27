@@ -16,7 +16,8 @@ import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
-import { changedBesideBar, dhash, frameThumb, hamming, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { verifyPrediction, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
+import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
@@ -1457,6 +1458,9 @@ class Loop {
       else if (shot === this.current && this.device.texts) got = this.device.texts(this.o.signal).catch(() => undefined)
       else if (reader) got = this.readText(shot)
       else got = Promise.resolve(undefined)
+      void got.then((tokens) => {
+        if (tokens) this.resolvedTokens.set(shot, tokens)
+      })
       this.texts.set(shot, got)
     }
     return got
@@ -1512,6 +1516,9 @@ class Loop {
         if (this.action?.action === "tap" && tap?.stayed && ahead?.plan === tap.shown && ahead.next === tap.at + 1) {
           const lines = planLines(tap.shown.plan)
           keypad = keypadKey(lines[tap.at] ?? "") && keypadKey(lines[ahead.next] ?? "")
+        }
+        if (!keypad && this.action?.action === "tap" && this.predicted?.envelope.predictType === "SAME_SCREEN_CHUNK") {
+          keypad = keypadKey(this.forLine) || keypadKey(this.predicted.now.target ?? "")
         }
         // Taken as settled as soon as the screen changed and stood still: not again in this run once such a picture
         // moved (a page that keeps moving would have each answer thrown away).
@@ -1651,6 +1658,7 @@ class Loop {
   private newPlan(next: Tagged, why: string, afresh = false): void {
     this.plan = next
     this.same = 0
+    this.predicted = undefined
     if (afresh) this.actorFrom = this.history.length
     this.emit({ type: "plan", plan: next.plan, why })
   }
@@ -1821,11 +1829,12 @@ class Loop {
     const ordered = all.some((line, i) => all.indexOf(line) !== i && KEY.test(line)) || swipes.some((line, i) => swipes.indexOf(line) !== i) || keypad
     // An empty calculator stays empty when cleared. Waiting for a change here taps AC until the run gives up.
     const cleared = keypad && this.previous === "tap" && /^(?:tap|press|click|hit|点击?|按)\s*["“「']?(?:AC|C)["”」']?$/i.test(all[this.due.at] ?? "")
+    const chunkedKey = keypad && this.previous === "tap" && this.predicted?.envelope.predictType === "SAME_SCREEN_CHUNK"
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
       this.backward = 0
-    } else if (ordered && this.due.acted && (this.changed || cleared)) {
+    } else if (ordered && this.due.acted && (this.changed || cleared || chunkedKey)) {
       this.due.at++
       this.actorFrom = this.history.length
     }
@@ -1919,10 +1928,125 @@ class Loop {
   private queue?: { shot: Shot; items: Queued[]; step: number; acted: number }
   /** Where the last answer said the next tap is likely, on its screen (MANINA_PREAIM=1). */
   private preaim?: { point: Point; shot: Shot }
+  /**
+   * Single-finger trajectory prediction (`predict_next` or `chunk_actions` from `/api/playground/act-predict`) armed
+   * after the preceding step executed on the device, verified in `< 2 ms` pure CPU against the settled screen.
+   */
+  private predicted?: {
+    prevShot: Shot
+    step: number
+    acted: number
+    now: ActResult
+    envelope: PredictionEnvelope
+    stepIndex: number
+    planLines: readonly string[]
+  }
+  /** Next prediction envelope to re-arm once the current step executes on the device. */
+  private nextPrediction?: { envelope: PredictionEnvelope; now: ActResult }
+  /**Cached resolved screen tokens so `< 2 ms` prediction verification never blocks on subprocess OCR. */
+  private resolvedTokens = new WeakMap<Shot, Token[]>()
 
   private queueFrom(answer: ActResult, shot: Shot, n: number): void {
     this.queue = process.env.MANINA_ACTION_CHUNK === "1" && answer.queued?.length ? { shot, items: answer.queued, step: n, acted: this.acted } : undefined
     this.preaim = process.env.MANINA_PREAIM === "1" && answer.preaim ? { point: answer.preaim, shot } : undefined
+  }
+
+  private armPrediction(candidate: { envelope: PredictionEnvelope; now: ActResult } | undefined, shot: Shot, n: number, shown: Tagged, at: number, actedBefore: number): void {
+    if (!candidate || this.acted <= actedBefore) {
+      this.predicted = undefined
+      return
+    }
+    const { envelope, now } = candidate
+    const hasWork =
+      envelope.predictEligible &&
+      !envelope.commitGuard.blocked &&
+      ((envelope.predictType === "SAME_SCREEN_CHUNK" && envelope.chunkActions.length > 0) ||
+        (envelope.predictType !== null && envelope.predictType !== "SAME_SCREEN_CHUNK" && envelope.predictNext !== null))
+    if (!hasWork) {
+      this.predicted = undefined
+      return
+    }
+    this.predicted = {
+      prevShot: shot,
+      step: n,
+      acted: actedBefore,
+      now,
+      envelope,
+      stepIndex: Math.max(0, at),
+      planLines: planLines(shown.plan),
+    }
+  }
+
+  private fromPrediction(shot: Shot, n: number, shown: Tagged, ordered: boolean): ActResult | undefined {
+    const pending = this.predicted
+    this.predicted = undefined
+    if (!pending || pending.step !== n - 1 || this.acted <= pending.acted) return undefined
+    const lines = planLines(shown.plan)
+    let nextAt = 0
+    if (ordered) nextAt = Math.min(this.due.at, Math.max(0, lines.length - 1))
+    else if (lines.length <= 1 || lines.length < pending.planLines.length) nextAt = 0
+    else if (pending.envelope.predictType === "SAME_SCREEN_CHUNK" && pending.envelope.chunkActions[0]?.op.includes("DRAG") && lines.length === pending.planLines.length) {
+      nextAt = Math.min(pending.stepIndex, Math.max(0, lines.length - 1))
+    } else {
+      nextAt = Math.min(pending.stepIndex + 1, Math.max(0, lines.length - 1))
+    }
+    const stepLabel = lines.length > 0 ? `step ${nextAt + 1}` : "step 1"
+    const nextStepText = lines[nextAt] ?? ""
+    const cachedTokens = this.resolvedTokens.get(shot)
+    const uiTreeT1: UiTreeSnapshot | undefined = cachedTokens
+      ? {
+          systemAlertPresent: Boolean(iosSystemPermissionAlert(cachedTokens)),
+          elements: cachedTokens.map((t) => ({
+            text: t.text,
+            box: [Math.round(t.left * shot.width), Math.round(t.top * shot.height), Math.round(t.right * shot.width), Math.round(t.bottom * shot.height)],
+          })),
+        }
+      : undefined
+    const ver = verifyPrediction(
+      pending.prevShot,
+      shot,
+      { now: pending.now as unknown as Record<string, unknown>, prediction: pending.envelope },
+      {
+        step: stepLabel,
+        activeStepText: pending.now.stepText ?? pending.planLines[pending.stepIndex] ?? "",
+        nextStepText,
+        uiTreeT1,
+      },
+    )
+    if (!ver.verified || !ver.resolvedAction) {
+      if (ver.speculativeAbort) {
+        logLine(`predict abort (${ver.predictType ?? "predict"}): ${ver.reason} (${ver.elapsedMs} ms, dh=${ver.dhashDistance})`)
+      }
+      return undefined
+    }
+    let resolved = ver.resolvedAction
+    if (shot.width !== pending.prevShot.width || shot.height !== pending.prevShot.height) {
+      const sx = shot.width / Math.max(1, pending.prevShot.width)
+      const sy = shot.height / Math.max(1, pending.prevShot.height)
+      resolved = {
+        ...resolved,
+        ...(resolved.point ? { point: { x: Math.round(resolved.point.x * sx), y: Math.round(resolved.point.y * sy) } } : {}),
+        ...(resolved.to ? { to: { x: Math.round(resolved.to.x * sx), y: Math.round(resolved.to.y * sy) } } : {}),
+        ...(resolved.box
+          ? {
+              box: [
+                Math.round(resolved.box[0]! * sx),
+                Math.round(resolved.box[1]! * sy),
+                Math.round(resolved.box[2]! * sx),
+                Math.round(resolved.box[3]! * sy),
+              ],
+            }
+          : {}),
+      }
+    }
+    if (pending.envelope.predictType === "SAME_SCREEN_CHUNK" && pending.envelope.chunkActions.length > 1) {
+      this.nextPrediction = {
+        now: resolved,
+        envelope: { ...pending.envelope, chunkActions: pending.envelope.chunkActions.slice(1) },
+      }
+    }
+    this.note(`verified prediction (${ver.reason}, ${ver.elapsedMs} ms): ${resolved.gesture ? resolved.gesture.toUpperCase() : resolved.op}`)
+    return resolved
   }
 
   private preaimNow(shot: Shot): void {
@@ -2013,7 +2137,7 @@ class Loop {
         else if (this.device.settle) {
           const left = until - Date.now()
           if (left > 0) moved = this.device.change ? await this.device.change(left, this.o.signal) : (await Bun.sleep(left), false)
-          await this.device.settle(SETTLE_MS, this.o.signal)
+          if (moved || !this.device.change) await this.device.settle(SETTLE_MS, this.o.signal)
         } else await Bun.sleep(SETTLE_MS)
         const again = await this.device.frame(this.o.signal).then(makeShot).catch(() => undefined)
         if (again && screenChanged(this.last, again)) {
@@ -2099,7 +2223,13 @@ class Loop {
       // bottom that does nothing visible (Safari's reload on an error page) was scrolled for at every other step, and the
       // run went round reload and scroll until it was handed back (on our test phone, 43 steps).
       // Search can be a tab or the keyboard button. Neither moves when the page scrolls.
-      const fixed = keypadKey(this.forLine) || keyLine(this.forLine) || /^(?:tap |click |点击?\s*)["“「']?(?:search|搜索)["”」']?[.。]?$/i.test(this.forLine)
+      const fixed =
+        keypadKey(this.forLine) ||
+        keyLine(this.forLine) ||
+        /^(?:tap |click |点击?\s*)["“「']?(?:search|搜索)["”」']?[.。]?$/i.test(this.forLine) ||
+        this.previous === "drag" ||
+        this.previous === "press" ||
+        isMacroJiggle(this.last.thumb, shot.thumb)
       this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !fixed && !this.coveredFor.has(this.forLine))
       this.coveredOn = this.covered ? shot : undefined
       this.previous = this.action.action
@@ -2123,13 +2253,16 @@ class Loop {
         this.timing = Object.assign(step, this.timing)
         this.result.steps.push(step)
         if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
+        this.predicted = undefined
         if (more) this.last = shot
         return more
       }
     }
     // Before anything is decided from this screen: the step that was in flight when a message came is done,
     // and what it did is in the history.
-    const planning = (await this.takeSent(shot)) || !this.plan.plan
+    const tookMessages = await this.takeSent(shot)
+    if (tookMessages) this.predicted = undefined
+    const planning = tookMessages || !this.plan.plan
     let openFirst = ""
     if (!this.plan.plan && this.opensFirst && this.auto && this.brain.planner?.plansSeeing) {
       openFirst = this.opensFirst
@@ -2260,14 +2393,18 @@ class Loop {
     // The model's answer given with the plan it wrote, for the very plan shown: no second ask of it.
     const given = this.modelAnswer?.plan === shown.plan && left === shown.plan ? this.modelAnswer.answer : undefined
     this.modelAnswer = undefined
+    this.nextPrediction = undefined
+    const actedBefore = this.acted
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
-    const queued = this.dueDone || this.openDone || given ? undefined : this.fromQueue(shot, n)
-    const found = this.dueDone || this.openDone || given || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const predicted = this.dueDone || this.openDone || given ? undefined : this.fromPrediction(shot, n, shown, ordered)
+    const queued = this.dueDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
+    const found = this.dueDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
     if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
+    else if (predicted) answer = predicted
     else if (queued) answer = queued
     else if (found) answer = found
     else try {
@@ -2279,6 +2416,9 @@ class Loop {
       answer = await (early ?? ask())
       this.tally.answered(answer)
       this.queueFrom(answer, shot, n)
+      if (answer.prediction?.predictEligible && !answer.prediction.commitGuard.blocked) {
+        this.nextPrediction = { envelope: answer.prediction, now: answer }
+      }
     } catch (error) {
       // An answer that cannot be read (on the real phone, three runs in Notes ended on one): asked once more, about
       // the same screenshot, before the run ends as an error.
@@ -2314,7 +2454,7 @@ class Loop {
     if (this.earlyShot) {
       this.earlyShot = false
       const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
-      if (now && screenChanged(shot, { ...shot, thumb: now })) {
+      if (now && screenChanged(shot, { ...shot, thumb: now }) && !isMacroJiggle(shot.thumb, now)) {
         this.note(`the screen moved after it was read, before ${answer.op} was done: reading it again`)
         this.lateMove = true
         this.stirred = true
@@ -2528,7 +2668,12 @@ class Loop {
     // chose for it (a tap opens the app a long press is for). Not found, the run goes on as the actor chose.
     // Made once per line: the press opens a menu or the drag drops, and the line is chosen again for what follows it (on
     // our test 13 Pro, "Long-press the Messages icon in the dock" was pressed 23 times over its own menu).
-    const gestureDone = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
+    const fromChunk = answer.fromPrediction === "SAME_SCREEN_CHUNK"
+    const hasMoreChunks = Boolean(
+      this.nextPrediction?.envelope.predictType === "SAME_SCREEN_CHUNK" &&
+        this.nextPrediction.envelope.chunkActions.length > 0,
+    )
+    const gestureDone = !fromChunk && this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
@@ -2543,11 +2688,12 @@ class Loop {
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
     if (gestured) {
-      this.gesturedLine = { plan: shown.plan, no, times: gestureDone ? this.gesturedLine!.times + 1 : 1 }
+      const sameGestureLine = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
+      this.gesturedLine = { plan: shown.plan, no, times: sameGestureLine ? this.gesturedLine!.times + 1 : 1 }
       this.slidTo = direct && !this.dragUnread && kind === "slide" ? { plan: shown.plan, no } : undefined
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
-      if (!this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
+      if (!hasMoreChunks && !this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
     }
     this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
@@ -2623,7 +2769,13 @@ class Loop {
         if (this.shown !== step || step.by === "you") this.emit({ type: "step", step })
       }
     }
-    if (more) this.last = shot
+    if (more) {
+      this.last = shot
+      this.armPrediction(step.op === "CHECK" ? undefined : this.nextPrediction, shot, n, shown, at, actedBefore)
+    } else {
+      this.predicted = undefined
+    }
+    this.nextPrediction = undefined
     // Done for the step that is due: a tap (not on a step that goes on to type), a text typed, an app opened, or
     // the person's own hand.
     this.forLine = line
@@ -3582,7 +3734,7 @@ class Loop {
           return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
         }
         const before = this.device.aim?.corrections ?? 0
-        this.lookAhead(shot)
+        if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
