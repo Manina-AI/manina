@@ -33,6 +33,7 @@ const CJK = /[぀-ヿ㐀-䶿一-鿿豈-﫿]/
 export function stepAction(op: string, at: boolean): Action {
   if (at) return op.toUpperCase().startsWith("SWIPE") ? "swipe" : "tap"
   const name = op.toUpperCase()
+  if (name.startsWith("TAP")) return "tap"
   if (name.startsWith("TYPE") || name.startsWith("PASTE")) return "type"
   if (name.startsWith("OPEN")) return "open"
   if (name.startsWith("SWIPE") || name.startsWith("SCROLL")) return "swipe"

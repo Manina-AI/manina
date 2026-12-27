@@ -32,6 +32,7 @@ const screen = async (width: number, height: number) => {
 test("a step's action: a tap where it went, and a TYPE never more than that it typed", () => {
   expect(stepAction("TAP", true)).toBe("tap")
   expect(stepAction("TYPE", false)).toBe("type")
+  expect(stepAction("TAP", false)).toBe("tap")
   expect(stepAction("OPEN", false)).toBe("open")
   expect(stepAction("SWIPE up", false)).toBe("swipe")
   expect(stepAction("HOME", false)).toBe("press")
