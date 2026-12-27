@@ -129,11 +129,32 @@ const decode = async (bytes: Uint8Array, width?: number, height?: number) => {
 }
 const jpeg = async (pixels: Pixels, quality: number) => new Bun.Image(writePng(pixels)).jpeg({ quality }).bytes()
 
-/** One step's screen for a shared page: at most 720 px wide, the manina.ai mark in its bottom-right corner. */
-export async function framePicture(source: Uint8Array): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+/** A part of a picture, 0-1 of its width and height. */
+export interface Box { left: number; top: number; right: number; bottom: number }
+
+/** The box made unreadable: blocks as tall as the box, each one colour (the mean of its pixels). */
+function blur(p: Pixels, box: Box): void {
+  const x0 = Math.max(0, Math.floor(box.left * p.width)), x1 = Math.min(p.width, Math.ceil(box.right * p.width))
+  const y0 = Math.max(0, Math.floor(box.top * p.height)), y1 = Math.min(p.height, Math.ceil(box.bottom * p.height))
+  const size = Math.max(12, y1 - y0)
+  for (let bx = x0; bx < x1; bx += size) {
+    const ex = Math.min(x1, bx + size)
+    const sum = [0, 0, 0]
+    for (let y = y0; y < y1; y++) for (let x = bx; x < ex; x++) for (let k = 0; k < 3; k++) sum[k]! += p.rgba[(y * p.width + x) * 4 + k]!
+    const n = Math.max(1, (ex - bx) * (y1 - y0))
+    for (let y = y0; y < y1; y++) for (let x = bx; x < ex; x++) for (let k = 0; k < 3; k++) p.rgba[(y * p.width + x) * 4 + k] = Math.round(sum[k]! / n)
+  }
+}
+
+/**
+ * One step's screen for a shared page: at most 720 px wide, the manina.ai mark in its bottom-right corner, and each
+ * of `hide` (a serial number, a phone number...) made unreadable.
+ */
+export async function framePicture(source: Uint8Array, hide: Box[] = []): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   const meta = await new Bun.Image(source).metadata()
   const width = Math.min(FRAME_WIDTH, meta.width)
   const frame = await decode(source, width)
+  for (const box of hide) blur(frame, box)
   const markWidth = Math.round(width * 0.3)
   const mark = await decode(await Bun.file(watermarkFile).bytes(), markWidth)
   const margin = Math.round(width * 0.04)

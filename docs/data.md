@@ -45,7 +45,8 @@ themselves are in [cli.md](cli.md).
 - **`manina share`** sends nothing until you say yes: it lists the steps, writes the pictures it would send into a
   folder on this computer for you to look at, and asks. What it publishes at manina.ai/runs/NAME is the run's title,
   its goal, the app, the phone's kind (and that it was a simulator or an emulator), how it ended, how long it took, each
-  step's picture (at most 720 px wide, with the manina.ai mark) and what the step did; for a step that typed, only that
+  step's picture (at most 720 px wide, with the manina.ai mark; a serial number, IMEI, phone number or the phone's name
+  on it blurred, found by reading the screen on this computer) and what the step did; for a step that typed, only that
   it typed, never the text. Not your account, your email, the phone's name or the run's id. A page is link-only (not
   listed, not for search engines) unless you add `--index`. `manina share delete NAME` takes it down at once, and
   deleting your account deletes all your pages.

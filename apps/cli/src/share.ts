@@ -5,7 +5,7 @@ import { account, iphoneHost, KEEP_DAYS, listRuns, nativePath, ocr, Session, ste
 import { parse, UsageError } from "./args.ts"
 import { interactive } from "./auth.ts"
 import { readLine, type Output } from "./output.ts"
-import { framePicture, previewPicture } from "./share-image.ts"
+import { framePicture, previewPicture, type Box } from "./share-image.ts"
 
 /**
  * `manina share`: a run made into a public replay page at manina.ai/runs/<name>. Runs and their pictures stay on this
@@ -70,13 +70,46 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   const px = x / 1000, py = y / 1000
   const clean = (t: Token) => t.text.trim().replace(/\s*[>›]$/, "")
   const usable = tokens.filter((t) => clean(t).length >= 2 && clean(t).length <= 40 && /\p{L}/u.test(t.text))
+  // The words read apart on one line, joined again: "Location" and "Services" are one row's label.
+  const phrase = (word: Token) => {
+    const line = usable.filter((t) => Math.min(t.bottom, word.bottom) - Math.max(t.top, word.top) > 0.5 * Math.min(t.bottom - t.top, word.bottom - word.top)).sort((a, b) => a.left - b.left)
+    let from = line.indexOf(word), to = from
+    while (from > 0 && line[from]!.left - line[from - 1]!.right < 0.03) from--
+    while (to < line.length - 1 && line[to + 1]!.left - line[to]!.right < 0.03) to++
+    return line.slice(from, to + 1).map(clean).join(" ").slice(0, 60)
+  }
   const inside = usable.find((t) => px >= t.left - 0.01 && px <= t.right + 0.01 && py >= t.top - 0.008 && py <= t.bottom + 0.008)
-  if (inside) return { text: clean(inside), kind: "inside" }
+  if (inside) return { text: phrase(inside), kind: "inside" }
   if (px < 0.15 && py < 0.13) return { kind: "back" }
   if (px < 0.75) return undefined
   const row = usable.filter((t) => py >= t.top - 0.012 && py <= t.bottom + 0.012 && t.right < px)
   const near = row.sort((a, b) => b.right - a.right)[0]
-  return near ? { text: clean(near), kind: "switch" } : undefined
+  return near ? { text: phrase(near), kind: "switch" } : undefined
+}
+
+/** Rows whose value names this phone or its owner: About on an iPhone, About phone on Android, and the like. */
+const IDENTIFIER = /^(?:serial(?: number)?|imei ?\d?|meid|eid|iccid|seid|udid|wi-?fi address|wlan address|bluetooth address|mac address|bluetooth|phone number|my number|name|device name|序列号|序號|无线局域网地址|蓝牙地址|蓝牙|本机号码|电话号码|名称|设备名称)$/i
+
+/**
+ * The parts of a screen to make unreadable before it is published: the value beside (or, on Android, under) each
+ * row that names the phone or its owner (a serial number, an IMEI, a phone number, the phone's name).
+ */
+export function identifierBoxes(tokens: Token[]): Box[] {
+  const boxes: Box[] = []
+  for (const label of tokens) {
+    if (!IDENTIFIER.test(label.text.trim().replace(/[:：]$/, ""))) continue
+    const height = label.bottom - label.top
+    // The row's whole label: "Name" read apart from the "Model" before it is not one.
+    if (tokens.some((t) => t !== label && t.right <= label.left + 0.005 && t.top < label.bottom && t.bottom > label.top)) continue
+    const beside = tokens.filter((t) => t !== label && t.left > label.right && t.top < label.bottom + height * 0.4 && t.bottom > label.top - height * 0.4)
+    if (beside.length) {
+      boxes.push({ left: Math.min(...beside.map((t) => t.left)) - 0.01, top: label.top - height * 0.5, right: Math.max(...beside.map((t) => t.right)) + 0.01, bottom: label.bottom + height * 0.5 })
+      continue
+    }
+    const under = tokens.filter((t) => t !== label && t.top >= label.bottom - height * 0.2 && t.top < label.bottom + height * 1.5 && t.left < label.right && t.right > label.left)
+    for (const t of under) boxes.push({ left: t.left - 0.01, top: t.top - height * 0.3, right: t.right + 0.01, bottom: t.bottom + height * 0.3 })
+  }
+  return boxes
 }
 
 /** The steps of these runs that have a picture kept, oldest first, as a page shows them. */
@@ -87,6 +120,8 @@ export async function stepsOf(runs: RunResult[], lang: "en" | "zh", skip: Set<nu
     for (const step of run.steps) {
       const image = stepShot(run.id, step.n)
       if (!image) continue
+      // A check the run made of its own work is not a step a person takes.
+      if (/^CHECK/i.test(step.op)) continue
       const action = stepAction(step.op, Boolean(step.at))
       const op = step.op.toUpperCase()
       let label: string | undefined
@@ -97,8 +132,8 @@ export async function stepsOf(runs: RunResult[], lang: "en" | "zh", skip: Set<nu
       else if (op === "HOME") label = words.home
       else if (action === "swipe" && !step.at) label = /DOWN/.test(op) ? words.down : /LEFT/.test(op) ? words.left : /RIGHT/.test(op) ? words.right : words.up
       else label = ownWords(step.text, run.goal)
-      // A tap whose plan line says nothing of its own: the words where it went, read on this computer.
-      if (action === "tap" && step.at && read && (!label || !/\s/.test(label))) {
+      // A tap is named by the words where it went, read on this computer; the plan's line only when none are found.
+      if (action === "tap" && step.at && read) {
         const found = await read(readFileSync(image)).then((tokens) => tappedWords(tokens, step.at!.x, step.at!.y)).catch(() => undefined)
         if (found?.kind === "back") label = words.back
         else if (found) label = found.kind === "inside" ? words.on(found.text) : words.beside(found.text)
@@ -218,7 +253,8 @@ export async function share(out: Output, args: string[]): Promise<number> {
   const langArg = a.value("lang")
   if (langArg && langArg !== "en" && langArg !== "zh") throw new UsageError(USAGE)
   const lang = (langArg ?? (CJK.test(title) ? "zh" : "en")) as "en" | "zh"
-  const steps = await stepsOf(runs, lang, parseSkip(a.value("skip")), textReader())
+  const read = textReader()
+  const steps = await stepsOf(runs, lang, parseSkip(a.value("skip")), read)
   if (!steps.length) throw new UsageError(`no pictures are kept for that run: they are kept ${KEEP_DAYS} days, from Manina 0.2.40 on (MANINA_NO_REPLAY=1 keeps none)`)
   const app = (a.value("app") ?? appOf(runs))?.trim()
   const last = runs.at(-1)!
@@ -230,7 +266,16 @@ export async function share(out: Output, args: string[]): Promise<number> {
 
   out.say(`Making ${steps.length} pictures (720 px, with the manina.ai mark)...`)
   const frames: { bytes: Uint8Array; width: number; height: number }[] = []
-  for (const step of steps) frames.push(await framePicture(readFileSync(step.image)))
+  let hidden = 0
+  for (const step of steps) {
+    const picture = readFileSync(step.image)
+    // A serial number, IMEI, phone number or the phone's name on a screen is made unreadable, read on this computer.
+    const hide: Box[] = read ? identifierBoxes(await read(picture).catch(() => [])) : []
+    hidden += hide.length
+    frames.push(await framePicture(picture, hide))
+  }
+  if (hidden) out.say(`Blurred ${hidden} place${hidden === 1 ? "" : "s"} showing a serial number, a phone number or the phone's name.`)
+  else if (!read) out.say("This computer cannot read the text on the pictures: look for serial numbers, phone numbers or names in them (--skip leaves a step out).")
   const preview = writePreview(join(tmpdir(), `manina-share-${runs[0]!.id}`), title, steps, frames.map((f) => f.bytes))
   const listing = steps.map((s, i) => `  ${String(i + 1).padStart(2)}. ${s.label}`).join("\n")
   out.say(`Title: ${title}${app ? `\nApp: ${app}` : ""}\nSteps (each with its screen):\n${listing}\nSee every picture first: ${preview}`)
