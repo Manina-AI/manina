@@ -19,7 +19,7 @@ import { autoUpdate, serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
-import { neverRan, startHere } from "./start.ts"
+import { startHere } from "./start.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -243,14 +243,12 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "help":
       case "-h":
       case "--help":
-        // In a terminal the end of the usage is what stays in sight: it ends with the first steps.
+        // In a terminal the end of the usage is what stays in sight: it ends with where to start.
         process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
         return 0
       case "version":
       case "--version":
         out.print({ version: VERSION }, "manina " + VERSION)
-        // A person in a terminal who has never run a task here: where to start, on stderr (stdout stays the version).
-        if (process.stdout.isTTY && !out.json && neverRan()) process.stderr.write("New here? `manina doctor` finds your phone and names the next command; `manina help` ends with the first steps.\n")
         return 0
       case "serve": {
         if (args.includes("--stop")) {
