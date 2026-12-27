@@ -129,6 +129,7 @@ export async function closeSimulators(): Promise<void> {
 class Simulator implements Device {
   readonly source = "simulator"
   readonly ways = IOS_WAYS
+  readonly noKeyboard = true
   private helper?: { child: Subprocess<"pipe", "pipe", "inherit">; lines: AsyncIterator<string> }
   private queue: Promise<unknown> = Promise.resolve()
   private size?: [number, number]
@@ -275,10 +276,14 @@ class Simulator implements Device {
     return this.key(key === "enter" ? 40 : 42)
   }
 
-  /** ASCII is typed on the keyboard; other text is put on the simulator's pasteboard and pasted (Command-V). */
+  /**
+   * Text with no lowercase letter (digits, a code) is typed on the keyboard; other text is put on the simulator's
+   * pasteboard and pasted (Command-V), as it is: typed, the simulator's hardware keyboard capitalizes and corrects it
+   * (on our test simulator, "tomsmith" typed into a login form came out "Tomsmith", and the sign-in failed).
+   */
   async type(text: string, signal?: AbortSignal) {
     const keys = [...text].map(keyFor)
-    if (keys.every(Boolean)) {
+    if (keys.every(Boolean) && !/[a-z]/.test(text)) {
       for (const [usage, shift] of keys as [number, boolean][]) {
         signal?.throwIfAborted()
         await this.key(usage, shift)

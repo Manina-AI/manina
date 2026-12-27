@@ -695,6 +695,8 @@ function afterLine(shown: Tagged, start: number): Tagged {
 
 /** A step that taps the keyboard's key that searches, goes or makes a new line (not one that sends, which is asked about first, nor one that hides the keyboard). */
 const KEYBOARD_KEY = /键盘[^，,。]{0,8}(?:search|搜索|go\b|前往|return|换行|回车|enter)|(?:search|go|return|enter)["”」']?\s+(?:key\s+|button\s+)?(?:on|of) the keyboard|keyboard(?:'s)?\s+["“「']?(?:search|go|return|enter)/i
+/** A plan line that taps only a key a field's keyboard has ("Tap \"go\"", "Press Search"). */
+const FIELD_KEY = /^(?:\d+\.\s*)?(?:tap|press|click|hit)\s+(?:the\s+)?["“']?(?:go|search|return|enter)["”']?(?:\s+(?:key|button))?\.?$/i
 /** A plan line that opens or launches an app ("Open Settings", "打开设置"). */
 const OPENS = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i
 /** The line that opens `app`, in the goal's language. */
@@ -1004,6 +1006,8 @@ class Loop {
   private consecutiveHomes = 0
   /** The last action's kind, after this step's history took it. */
   private previous = ""
+  /** The last action made other than a wait was typing. */
+  private typedLast = false
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
   private phase: Phase = "screen"
@@ -2094,6 +2098,7 @@ class Loop {
       this.covered = Boolean(pressed && pressed.y >= BOTTOM_BAND && !this.tried.swipe && this.coveredStill !== "still" && !fixed && !this.coveredFor.has(this.forLine))
       this.coveredOn = this.covered ? shot : undefined
       this.previous = this.action.action
+      if (this.action.action !== "wait") this.typedLast = this.action.action === "type"
       this.action = undefined
     }
     // Try tapping an iOS system permission alert once automatically; pause as needs_person only if that tap left
@@ -3452,6 +3457,13 @@ class Loop {
     // pointer on it missed, or was not taken (on the real iPhone, the App Store's search: "tap Search on the keyboard"
     // twelve times, to the step limit). A phone tapped at the coordinates themselves taps that key where it is.
     if (d.kind === "tap" && this.device.tapConfirmed && this.device.pressKey && KEYBOARD_KEY.test(text || line)) {
+      d = { kind: "key" }
+      step.op = "KEY"
+    }
+    // Right after typing, on a phone that shows no keyboard: a tap on "go", "search" or "return" is that key (on our
+    // test simulator, "Tap \"go\"" after an address was typed in Safari tapped the page under it, 40-50 steps round
+    // the address bar).
+    if (d.kind === "tap" && this.device.noKeyboard && this.device.pressKey && this.typedLast && (KEYBOARD_KEY.test(text || line) || FIELD_KEY.test(line))) {
       d = { kind: "key" }
       step.op = "KEY"
     }

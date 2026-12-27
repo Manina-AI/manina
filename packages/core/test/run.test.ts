@@ -1895,3 +1895,17 @@ test("swipes that move the page are not taken for the page's end", async () => {
   expect(did.filter((what) => what === "swipe up").length).toBe(6)
   expect(result.status).toBe("done")
 })
+
+// On our test simulator, whose keyboard is the Mac's (none on the screen): "Tap \"go\"" after an address was typed in
+// Safari tapped the page under the field, and the run went round the address bar 40-50 steps.
+test("simulator: a tap on go right after typing presses Return; a phone that shows its keyboard taps it", async () => {
+  for (const noKeyboard of [true, false]) {
+    const { device, did } = phone(true, noKeyboard ? "simulator" : "adb")
+    Object.assign(device, { noKeyboard })
+    device.pressKey = async (key) => void did.push("key " + key)
+    const script = [answer({ op: "TYPE", step: "step 1", step_text: "Type the address" }), answer({ op: "WAIT", step: "step 2" }), answer({ step: "step 2", step_text: 'Tap "go"', point: { x: 450, y: 930 }, present_prob: 0.6 }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+    await run({ actor }, device, { goal: "g", steps: 'Type "example.com"\nTap "go"', mode: "auto", maxSteps: 10 })
+    expect(did.at(-1)).toBe(noKeyboard ? "key enter" : "tap 450 930")
+  }
+})

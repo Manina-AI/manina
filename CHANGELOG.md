@@ -23,6 +23,11 @@
   scrolled to the end of the page again and did not find what it looks for", no longer at the step limit. A swipe that
   only shows the list's scroll bar counts as moving nothing. On our test iPhone Simulator, "turn on 24-Hour Time" (no
   Date & Time page there) ended after 10 steps, not 100; looking for iPhone Storage, after 12.
+- iPhone Simulator: text with lowercase letters is pasted, no longer typed key by key, so the simulator's hardware
+  keyboard no longer capitalizes or corrects it ("tomsmith" came out "Tomsmith" in a login form, and the sign-in
+  failed). A step that taps the keyboard's go, search or return key right after typing presses Return: the simulator
+  shows no keyboard while its hardware keyboard types, and the tap landed on the page instead (on our test simulator,
+  Safari went round the address bar for 40-50 steps; now the page opens on the first go).
 
 ## 0.2.54 · 2026-12-27
 

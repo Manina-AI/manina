@@ -136,6 +136,11 @@ export interface Device {
   opensHeld?: boolean
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
+  /**
+   * Text is typed on a keyboard of its own (the simulator's hardware keyboard), so the phone shows no keyboard while
+   * a field is edited: a step that taps the keyboard's go, search or return key has no key on the screen to tap.
+   */
+  readonly noKeyboard?: boolean
   /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
   hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
