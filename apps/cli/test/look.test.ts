@@ -61,6 +61,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone/input") return Response.json({ ok: true })
     if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
@@ -290,6 +291,14 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
     expect(said.err).toContain("without Manina's model")
     expect(JSON.parse((await manina(...command, "--json")).out).data.next).toContain('manina run "GOAL"')
   }
+  // A picture without its text, and the iPhone's raw keys and pointer, say it too: else the next tap is at a place.
+  looks = [[]]
+  expect((await manina("screen", join(dir, "p.jpg"))).out).toContain('manina find "LABEL" --tap')
+  expect(JSON.parse((await manina("screen", join(dir, "p.jpg"), "--json")).out).data.next).toContain('manina run "GOAL"')
+  expect((await manina("iphone", "shot", join(dir, "q.jpg"))).out).toContain('manina find "LABEL" --tap')
+  const raw = await manina("iphone", "input", "move", "10", "10")
+  expect(raw.out.trim()).toBe("ok")
+  expect(raw.err).toContain("without Manina's model")
   // Back, home and type need no model: nothing more is said.
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()

@@ -74,8 +74,10 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     // x y printed beside each piece read as places to tap, and a place read off a picture is often a little off:
     // the text comes first with how to act on it through the model, and the places only with --places (--json keeps
     // them either way). After the model could not be used, the account comes first: taps through it would fail too.
-    const next = pieces.length && out.aside ? (unusableLine() ?? TAP_HINT) : undefined
-    if (next) lines.push(next, a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
+    // A picture alone says it too: read off it, the next tap would be at a place.
+    const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
+    if (next) lines.push(next)
+    if (next && pieces.length) lines.push(a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
     if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     else for (const seen of pieces) lines.push(`  ${seen.text}`)
     phoneUsed(false)

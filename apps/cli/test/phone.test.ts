@@ -25,7 +25,7 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
     writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
     const file = join(dir, "shot.jpg")
     writeFileSync(file, "old", { mode: 0o644 })
-    expect(await run("screen", file, "--phone=iphone")).toEqual({ code: 0, result: { status: "ok", data: { file, phone: "iphone", width: 100, height: 200 } } })
+    expect(await run("screen", file, "--phone=iphone")).toEqual({ code: 0, result: { status: "ok", data: { file, phone: "iphone", width: 100, height: 200, next: expect.stringContaining('manina find "LABEL" --tap') } } })
     expect(readFileSync(file, "utf8")).toBe("abc")
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600)
     expect((await run("type", "--phone", "iphone", "--", "--json")).code).toBe(0)

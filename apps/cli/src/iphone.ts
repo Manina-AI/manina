@@ -4,8 +4,9 @@ import { BLUETOOTH_NAME, listedName, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
-import type { Output } from "./output.ts"
+import { unusableLine, type Output } from "./output.ts"
 import { pair } from "./pair.ts"
+import { TAP_HINT } from "./phone.ts"
 import { phoneUsed } from "./tasks.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
@@ -86,6 +87,9 @@ async function allIphones(api: Connection): Promise<IPhoneStatus[]> {
     throw error
   }
 }
+
+/** Said after `iphone input`: raw keys and pointer moves went to the phone, and the way through the model. */
+export const RAW_HINT = 'That went to the iPhone as raw keys or pointer moves, without Manina\'s model. To act on the screen: manina find "WHAT" --tap for one control, or manina run "GOAL" with the rest of the goal (it opens apps, taps, types and scrolls itself).'
 
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
@@ -178,14 +182,18 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     writeFileSync(file!, picture, { mode: 0o600 })
     privateFile(file!)
     phoneUsed(false)
-    out.print({ file, bytes: picture.length }, `Wrote ${file}`)
+    // Read off a picture, the next tap would be at a place: how to act on it through the model is said here too.
+    const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
+    out.print({ file, bytes: picture.length, ...(next && { next }) }, `Wrote ${file}${next ? `\n${next}` : ""}`)
   } else if (sub === "input") {
     // --phone only before the command: what follows is sent as it is, flags and all.
     const at = rest[0] === "--phone" ? 2 : rest[0]?.startsWith("--phone=") ? 1 : 0
     const phone = at === 2 ? rest[1] : at === 1 ? rest[0]!.slice("--phone=".length) : undefined
     if (rest.length <= at || phone === "") throw new UsageError(USAGE)
     await api.post("/iphone/input", { line: rest.slice(at).join(" "), phone })
+    // Raw keys and pointer moves, for setup: the answer stays "ok" for scripts, and an agent hears the model's way.
     out.print({ ok: true }, "ok")
+    if (out.aside) out.say(RAW_HINT)
   } else throw new UsageError(`unknown iphone command "${sub}"${hint(sub, SUBCOMMANDS, "iphone ")}\n${USAGE}`)
   return 0
 }
