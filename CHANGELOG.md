@@ -22,6 +22,9 @@
 - iPhone: `manina tap X Y --json` says `sent: true` and `pointerConfirmed` (whether the pointer was seen on the place
   before the click). When it was not, the note now says the tap may have landed and to look before tapping again: on
   our test 13 Pro, taps on the Settings icon said "not confirmed" every time and opened Settings every time.
+- `manina screen --text`, `manina doctor` and every look with text: when the computer's text reader fails on one
+  picture, it reads a new picture again (three tries, 0.5 s and 1 s apart). Its error now says the picture was taken
+  and only its text could not be read, so it is not taken for a mirroring problem.
 
 ## 0.2.53 · 2026-12-27
 

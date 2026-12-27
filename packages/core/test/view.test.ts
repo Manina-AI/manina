@@ -49,7 +49,7 @@ test("ocr reads a picture through the helper without holding up anything else", 
 
 test("ocr says why it failed, stops at its time limit, and stops when asked", async () => {
   const picture = new Uint8Array([1])
-  expect(ocr(helper("echo 'no picture' >&2; exit 1"), picture)).rejects.toThrow("reading the screen failed: no picture")
+  expect(ocr(helper("echo 'no picture' >&2; exit 1"), picture)).rejects.toThrow("reading the text on it failed: no picture")
   const slow = helper("exec sleep 5")
   let started = Date.now()
   expect(ocr(slow, picture, { timeout: 200 })).rejects.toThrow("reading the screen took more than 0.2 s")

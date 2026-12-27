@@ -737,3 +737,13 @@ test("a question only someone at the phone can do says so with onPhone", async (
   await api.post(`/runs/${id}/answer`, { id: progress.question.id, yes: false })
   expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "needs" } })
 })
+
+test("a screen's text that fails to read once is read again on a new picture", async () => {
+  const phone = readable([[piece("General", 100, 200)]], async (n) => {
+    if (n === 1) throw coded(new Error("the screen's picture was taken, but reading the text on it failed: cannot read picture"), "ocr_failed", "iphone.ocr")
+  })
+  const answer = await phone.request("GET", "/phones/screen?text=1")
+  expect(answer.status).toBe(200)
+  expect(((await answer.json()) as { text: Seen[] }).text.map((t) => t.text)).toEqual(["General"])
+  expect(phone.reads()).toBe(2)
+})

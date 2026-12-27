@@ -80,6 +80,9 @@ export interface Token {
   bottom: number
 }
 
+/** A text reader's failure: the picture was taken, only its text could not be read (not a mirroring problem). */
+const READ_FAILED = "the screen's picture was taken, but reading the text on it failed: "
+
 /**
  * The text on a picture, read by `program`'s `ocr` (the helper: the computer's own text recognition). It runs
  * beside everything else instead of holding it up, and is stopped after `timeout` ms or when `signal` aborts.
@@ -99,7 +102,7 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
     signal?.throwIfAborted()
     if (code !== 0 && limit.aborted) throw coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")
-    if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
+    if (code !== 0) throw coded(new Error(READ_FAILED + stderr.trim()), "ocr_failed", "iphone.ocr")
     return JSON.parse(stdout) as Token[]
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -182,7 +185,7 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
       finish(() => {
         if (!answer) resolve(undefined)
         else if (Array.isArray(answer.words)) resolve(answer.words)
-        else reject(coded(new Error("reading the screen failed: " + answer.error), "ocr_failed", "iphone.ocr"))
+        else reject(coded(new Error(READ_FAILED + answer.error), "ocr_failed", "iphone.ocr"))
       })
     one.waiting.push(answered)
     try {

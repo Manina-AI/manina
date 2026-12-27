@@ -5,7 +5,7 @@ import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, codeOf, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -597,8 +597,21 @@ export function createApp(options: AppOptions) {
     using _ = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
     signal.throwIfAborted()
     device.used?.()
-    const view = await makeView(await device.frame(signal))
-    const text = c.req.query("text") ? await readView(view, signal, device) : undefined
+    let view = await makeView(await device.frame(signal))
+    let text: Seen[] | undefined
+    // Right after the pointer was measured or an app opened, the text reader can fail on one picture and read the
+    // next: three tries, 0.5 s and 1 s apart, each on a new picture. A reader that timed out is not asked again.
+    for (let attempt = 1; c.req.query("text"); attempt++) {
+      try {
+        text = await readText(view, signal, device)
+        break
+      } catch (error) {
+        if (attempt >= 3 || codeOf(error)?.code !== "ocr_failed" || /took more than/.test(String(error))) throw error
+        await Bun.sleep(500 * attempt)
+        signal.throwIfAborted()
+        view = await makeView(await device.frame(signal))
+      }
+    }
     frames.set(device.id, [view.frameWidth, view.frameHeight])
     return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
   })
