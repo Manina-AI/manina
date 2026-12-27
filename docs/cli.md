@@ -49,6 +49,11 @@ it), on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on
 your `PATH`, so `manina` stays beside its iPhone helpers in `native/`.
 
+The npm package downloads that version's archive for this computer the first time it runs, saying how far it has
+come. A download that receives nothing for 30 s, or fails, is tried again (three tries in all); the last failure
+names the address and `MANINA_RELEASE_URL`, which fetches the same files from a mirror instead (`{version}` in it is
+replaced by the version). The archive is checked against the release's SHA256SUMS (the copy the package carries) either way.
+
 A Manina server from before 0.2.1 cannot say it is busy, so update to 0.2.1 when no task is running: a newer command
 would replace that server and end its task.
 

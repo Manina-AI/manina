@@ -11,6 +11,10 @@
   `manina login ID --api URL --model MODEL --vision` connects it without `--key` from a script too, and one written into
   `manina.json` by hand counts as connected. Before, `manina doctor` said "local is not connected" until a made-up key
   was saved, and a login without a terminal stopped at "Pass --key". The docs name Manina-4B-HD-1.1-GGUF for llama.cpp.
+- The npm package's first run says how far the download of its archive has come, tries again when nothing comes for
+  30 s or the download fails (three tries in all), and its last error names the address and `MANINA_RELEASE_URL` for a
+  mirror (`{version}` in it is now replaced, as by the installer). Before, it said one "fetching" line and could wait
+  with nothing said on a stalled network.
 
 ## 0.2.53 · 2026-12-27
 
