@@ -229,6 +229,32 @@ test("open types the name only once Spotlight's focus is seen on a screen that h
   expect(blind.log.input.filter((line) => line.startsWith("type "))).toEqual([])
 }, 30_000)
 
+// Spotlight_failed on phones whose Spotlight was up: its keyboard not read as one, its results still coming in, or
+// no Spotlight at all where the app's icon is on the Home Screen.
+test("open takes Spotlight by its headings with no keyboard read, and by every look while its results move", async () => {
+  const nokeys = phone("app", { key: true })
+  nokeys.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Siri建议", 0.04, 0.08, 0.3, 0.1)] : TEXT.home!)
+  await nokeys.fake.open("Notes")
+  expect(nokeys.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Notes"])
+  const moving = phone("app", { key: true })
+  const look = IPhone.prototype["look"] as (this: IPhone) => Promise<{ frame: Uint8Array; thumb: Gray }>
+  let flip = 0
+  moving.fake["look"] = async function (this: IPhone) {
+    const seen = await look.call(this)
+    return moving.screen() === "spotlight" && flip++ % 2 === 1 ? { ...seen, thumb: await moving.fake["gray"](Uint8Array.of(SHADE.sheet), true) } : seen
+  }
+  await moving.fake.open("Notes")
+  expect(moving.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Notes"])
+}, 30_000)
+
+test("open with no Spotlight taps the app's icon above its label on the Home Screen, and nothing it does not read there", async () => {
+  const p = phone("app", { key: true })
+  const home = [...TEXT.home!, token("Notes", 0.3, 0.3, 0.4, 0.32)]
+  p.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Search", 0.7, 0.85, 0.82, 0.9)] : home)
+  await p.fake.open("Notes")
+  expect([p.log.taps.at(-1), p.log.input.filter((line) => line.startsWith("type "))]).toEqual([[350, 265], []])
+}, 40_000)
+
 test("open from the Home Screen types into Spotlight that came back with the last search kept, its results and no suggestions", async () => {
   const p = phone("app", { key: true })
   const keys = [..."qwertyuiop"].map((k, i) => token(k, 0.05 + i * 0.09, 0.7, 0.1 + i * 0.09, 0.73))

@@ -3312,9 +3312,11 @@ export class IPhone implements Device {
   /**
    * The focus seen right before typing: `seen` holds on a picture of the screen, and one taken just after it shows the
    * same screen; one that changed (more than CHANGED) is read again. A keyboard still coming up is waited for, up to
-   * FOCUS_LOOKS reads. Not seen: undefined, and nothing is to be typed.
+   * FOCUS_LOOKS reads. Not seen: undefined, and nothing is to be typed. `moving`: Spotlight, whose suggestions go on
+   * coming in under its field while its keyboard stands: seen up on every look, it is taken on the last one.
    */
-  private async focusSeen(seen: (tokens: Token[]) => boolean, signal?: AbortSignal): Promise<Token[] | undefined> {
+  private async focusSeen(seen: (tokens: Token[]) => boolean, signal?: AbortSignal, moving = false): Promise<Token[] | undefined> {
+    let held = 0
     for (let look = 0; look < FOCUS_LOOKS; look++) {
       if (look > 0) await Bun.sleep(FOCUS_WAIT_MS)
       signal?.throwIfAborted()
@@ -3322,6 +3324,11 @@ export class IPhone implements Device {
       const tokens = await this.read(signal)
       if (!seen(tokens)) continue
       if (changedShare(before, (await this.look()).thumb) <= CHANGED) return tokens
+      held++
+      if (moving && held === FOCUS_LOOKS) {
+        logLine("Spotlight up on every look while its results still came in: taken as it is")
+        return tokens
+      }
       logLine("the screen changed while the focus was read: read again")
     }
     logLine("no focus seen: nothing typed")
@@ -3341,7 +3348,11 @@ export class IPhone implements Device {
     let focus: Token[] | undefined
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted()
-      if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+      if (attempt === 3) {
+        // Spotlight never taken as up: the app's icon on the Home Screen, by its label read there, before giving up.
+        if (await this.openFromHome([app, label], signal, goOn)) return
+        throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+      }
       // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen): not Home
       // again, which cost 1.5-2 s on our test 13 Pro before every app a run opened. Where it is read, the Home Screen
       // is used as it is. Or it is Spotlight, which iOS 26 brings back on the way Home after an app opened from it:
@@ -3364,7 +3375,7 @@ export class IPhone implements Device {
           found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
         }
         logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
-        if (found === "Spotlight" && (focus = await this.focusSeen(spotlightUp, signal))) {
+        if (found === "Spotlight" && (focus = await this.focusSeen(spotlightUp, signal, true))) {
           app = await this.named(app, shown, signal)
           break
         }
@@ -3405,7 +3416,9 @@ export class IPhone implements Device {
       // search's results under it, no heading of suggestions to read (on our test 13 Pro every open then failed with
       // "Spotlight did not come up"). What is in the field is cleared before the name is typed, as always.
       const fromHome = homeScreen(read)
-      const up = (tokens: Token[]) => spotlightUp(tokens) || (fromHome && keyboardUp(tokens) && !homeScreen(tokens))
+      // Its headings alone are enough from there: a keyboard of another app's (or one iOS hides while a hardware
+      // keyboard is linked) is not read as one, and Spotlight was then never taken as up.
+      const up = (tokens: Token[]) => spotlightUp(tokens) || (fromHome && !homeScreen(tokens) && (keyboardUp(tokens) || spotlightHeads(tokens)))
       const before = await this.gray(shown, true)
       await this.sendInput("key cmd+space", signal)
       // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
@@ -3418,14 +3431,14 @@ export class IPhone implements Device {
         seen = await this.changes(before, signal, SPOTLIGHT_MS + this.pictureLag)
       }
       // Up, and the focus seen in its field; changed to something else (no Spotlight there), Home and again.
-      if (seen.changed && (focus = await this.focusSeen(up, signal))) break
+      if (seen.changed && (focus = await this.focusSeen(up, signal, true))) break
       if (seen.changed) continue
       const after = seen.frame
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
       await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)), signal)
-      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(up, signal))) break
+      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(up, signal, true))) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).
@@ -3513,6 +3526,24 @@ export class IPhone implements Device {
     await this.home(signal).catch(() => {})
     signal?.throwIfAborted()
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
+  }
+
+  /**
+   * The last way to open an app when Spotlight would not come up: its icon on the Home Screen page shown, tapped just
+   * above its label as read there (the label itself does not open it). Only by the label read: no icon is guessed.
+   */
+  private async openFromHome(names: string[], signal?: AbortSignal, goOn: () => Promise<boolean> = async () => true): Promise<boolean> {
+    await this.home(signal).catch((error) => {
+      if (!(error instanceof NoEffectError)) throw error
+    })
+    await this.stillPicture()
+    const read = await this.textOn(await this.frame(), signal)
+    if (!homeScreen(read)) return false
+    const label = read.find((t) => names.some((name) => t.text.trim().toLowerCase() === name.trim().toLowerCase()) && t.top < 0.9)
+    logLine(`open ${names[0]}: Spotlight did not come up; ${label ? "its icon on the Home Screen tapped" : "no icon of it read on the Home Screen"}`)
+    if (!label || !(await goOn())) return false
+    await this.tapAt(Math.round(500 * (label.left + label.right)), Math.max(0, Math.round(1000 * label.top - 35)), signal)
+    return true
   }
 
   /**
@@ -4663,8 +4694,12 @@ export function topHit(tokens: Token[], app: string): [x: number, y: number] | u
  * Suggestions) at the left, over the keys.
  */
 export function spotlightUp(tokens: Token[]): boolean {
-  const head = tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri 建议)$/.test(t.text.trim()))
-  return head && keyboardUp(tokens)
+  return spotlightHeads(tokens) && keyboardUp(tokens)
+}
+
+/** Spotlight's headings at the left of its results (Top Hit, Suggestions; 建议, Siri建议 with or without the space). */
+export function spotlightHeads(tokens: Token[]): boolean {
+  return tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri\s*建议)$/.test(t.text.trim()))
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */
