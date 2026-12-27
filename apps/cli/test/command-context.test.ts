@@ -2,8 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { skillState } from "../src/command-context.ts"
-import { MARK, SKILL, SKILL_FILES } from "../src/skill.ts"
+import { MARK, SKILL, SKILL_FILES, skillState } from "../src/skill.ts"
 
 const before = process.env.CLAUDE_CONFIG_DIR
 afterEach(() => {

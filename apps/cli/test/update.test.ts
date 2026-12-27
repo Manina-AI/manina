@@ -367,3 +367,18 @@ test("doctor has a version check: a note with the step when a newer release is o
   await doctor(out, async () => api, undefined, async () => undefined)
   expect(printed[0]).not.toHaveProperty("update")
 })
+
+test("an agent with no phone skill hears of `manina skill install` and of run once an hour, after phone commands only, never at a terminal", async () => {
+  const { exe, dir } = managed()
+  const o = { env: {}, compiled: false, program: exe, file: join(dir, "update-check.json"), signedOut: () => false }
+  const { skillHint } = await import("../src/skill.ts")
+  const none = () => skillHint(["screen"], () => "none")
+  const said: string[] = []
+  const say = (line: string) => void said.push(line)
+  notices(["screen"], false, { ...o, tty: true, say, skill: none } as Parameters<typeof notices>[2])
+  expect(said).toEqual([])
+  expect([1000, 2000, 1000 + 3_600_000].map((now) => Boolean(agentHints(["screen"], { ...o, now, skill: none }).skill))).toEqual([true, false, true])
+  expect(none()?.message).toContain('manina run "GOAL"')
+  expect(skillHint(["doctor"], () => "none")).toBeUndefined()
+  expect(skillHint(["tap"], () => "current")).toBeUndefined()
+})

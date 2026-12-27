@@ -24,7 +24,9 @@ stderr with the command that gets it (``manina X is out (you have Y, which lacks
 tells the agent to tell you), never instead of the command's own output. An install made by the installer is also
 updated by its server once nothing was asked of it for an hour, no task runs and no agent's `manina mcp` is open
 (`manina update --auto off` or `MANINA_AUTO_UPDATE=0` stops that). While nobody is signed in to Manina (and you set
-no model of your own), commands say that too, as often, with `manina login`. The website is
+no model of your own), commands say that too, as often, with `manina login`. In an agent's shell only, a phone
+command with no phone skill where that agent reads skills says once an hour that `manina skill install` adds it and
+that `manina run` / `manina find --tap` do the phone's steps (`"skill"` in `--json`). The website is
 [manina.ai](https://manina.ai).
 
 On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
@@ -840,7 +842,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). At most once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` and, while nobody is signed in, `"login":{"command","message"}` (the same lines end an MCP tool's result, once each in a session, and the server's `GET /devices` has the `update` field while one is out) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). At most once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` and, while nobody is signed in, `"login":{"command","message"}` (with neither, an agent with no phone skill gets `"skill":{"command","message"}`) (the same lines end an MCP tool's result, once each in a session, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
 | `MANINA_NO_REPLAY=1` | no picture of each step is kept for `storyboard --runs` (set where the server runs) |

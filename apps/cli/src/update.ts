@@ -28,7 +28,7 @@ import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
 import type { Output } from "./output.ts"
 
 export { compareVersions }
-import { AGENTS, MARK, SKILL } from "./skill.ts"
+import { AGENTS, MARK, SKILL, skillHint, type SkillHint } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
@@ -513,7 +513,7 @@ function parsed(text: string): any {
  * gave an agent each hint (agentHints); and the release the server last started an update to by itself, and when
  * (autoUpdate).
  */
-type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number }; autoTried?: { version: string; at: number } }
+type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number; skill?: number }; autoTried?: { version: string; at: number } }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -582,9 +582,10 @@ export function notices(args: string[], json: boolean, o: Parameters<typeof newe
   if (json) return
   const tty = o.tty ?? Boolean(process.stderr.isTTY)
   const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
-  const { login, update } = tty ? hints(args, o) : agentHints(args, o)
+  const { login, update, skill }: ReturnType<typeof agentHints> = tty ? hints(args, o) : agentHints(args, o)
   if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
   if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
+  if (skill) say(`${skill.message}.`)
 }
 
 /** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
@@ -615,13 +616,15 @@ export function hints(args: string[] = [], o: Parameters<typeof newerRelease>[0]
  * `hints` for an agent that runs commands, or a program: each at most once an hour, from --json and plain output
  * together, so not every answer is longer. Given only when noted: else it would come with every answer.
  */
-export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] = {}): ReturnType<typeof hints> {
+export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] & { skill?: () => SkillHint | undefined } = {}): ReturnType<typeof hints> & { skill?: SkillHint } {
   const now = o.now ?? Date.now()
   const file = o.file ?? checkFile()
   const last = readCheck(file).hinted ?? {}
   const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < HINT_MS)
   const { update, login } = hints(args, o)
-  const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}) }
+  // No phone skill where this agent reads skills: said to an agent only, and only once nothing else is said.
+  const skill = !update && !login && due(last.skill) ? (o.skill ?? (() => skillHint(args)))() : undefined
+  const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}), ...(skill ? { skill } : {}) }
   const kinds = Object.keys(give)
   if (!kinds.length) return {}
   return noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } }) ? give : {}
