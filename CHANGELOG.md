@@ -15,6 +15,10 @@
   30 s or the download fails (three tries in all), and its last error names the address and `MANINA_RELEASE_URL` for a
   mirror (`{version}` in it is now replaced, as by the installer). Before, it said one "fetching" line and could wait
   with nothing said on a stalled network.
+- `manina iphone pair` with an iPhone already paired but not mirroring says, under the Bluetooth step, that there is
+  nothing to tap in Bluetooth: it links again by itself, and tapping the computer under Other Devices only says
+  "Pairing took too long". The README says the same for later days, and that Manina's receiver is listed only once
+  `manina iphone pair` has started or while Manina's server runs.
 
 ## 0.2.53 · 2026-12-27
 

@@ -145,7 +145,11 @@ its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly wh
 pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the
 same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
-`iPhone ready`, or what it lacks and what to do next.
+`iPhone ready`, or what it lacks and what to do next. Once paired, the iPhone links again over Bluetooth by itself:
+on later days only start Screen Mirroring, and leave Settings → Bluetooth alone (the computer may still be listed
+there under Other Devices; tapping it only says "Pairing took too long", and the pairing still works). Manina's
+receiver ("Manina NAME") is listed under Screen Mirroring only once `manina iphone pair` has started (before the first
+pairing) or while Manina's server runs; the Mac's own name there is macOS's receiver, not Manina's.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
 `manina iphone pair NAME`, then use `--phone iphone:NAME` ([more](docs/cli.md#pairing-an-iphone)).
 

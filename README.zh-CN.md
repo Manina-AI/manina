@@ -129,7 +129,7 @@ Connect your iPhone
 ```
 
 配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像（关闭 **设置 → 辅助功能 → 触控 → 辅助触控 → 始终显示菜单** 可在连接蓝牙指针期间自动隐藏悬浮按钮）。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑上：在 iPhone 上点配对即可，电脑上不用点任何东西。手机和电脑要在同一个 Wi-Fi。
-配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
+配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。配对之后 iPhone 会自己重新连上蓝牙：之后只需开启屏幕镜像，不要再去 设置 → 蓝牙 里点这台电脑（它可能仍列在“其他设备”下，点它只会提示“配对时间过长”，配对本身不受影响）。Manina 的接收端（“Manina NAME”）在首次配对前要等 `manina iphone pair` 开始后、之后在 Manina 的服务运行时才会出现在屏幕镜像列表里；列表里 Mac 自己的名字是 macOS 的接收端，不是 Manina 的。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
 ### Android
