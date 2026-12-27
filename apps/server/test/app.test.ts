@@ -414,7 +414,10 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   const off = pointingIphone(undefined, { landing: [236, 524] })
   const edge: Seen = { text: "Open", x: 290, y: 525, left: 240, top: 504, right: 340, bottom: 546 }
   const missed = readable([[open], [open], [edge]], undefined, undefined, off.device)
-  expect(await refusal(await missed.tap("Open"))).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
+  const refused = await refusal(await missed.tap("Open"))
+  expect(refused).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
+  // The way on is through the model: tap X Y is only for going on without it.
+  expect(refused[2]).toContain('tap it with `manina find "Open" --tap`')
   expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([3, true, false])
   // The same with the pointer measured at (240.5, 524.5), on the label: clicked.
   const on = pointingIphone(undefined, { landing: [240, 524] })
