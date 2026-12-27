@@ -598,6 +598,8 @@ export function createApp(options: AppOptions) {
     signal.throwIfAborted()
     device.used?.()
     let view = await makeView(await device.frame(signal))
+    // How old the picture is, taken with it: a script compares it with the time since its last action.
+    let age = device.pictureAge?.()
     let text: Seen[] | undefined
     // Right after the pointer was measured or an app opened, the text reader can fail on one picture and read the
     // next: three tries, 0.5 s and 1 s apart, each on a new picture. A reader that timed out is not asked again.
@@ -610,10 +612,12 @@ export function createApp(options: AppOptions) {
         await Bun.sleep(500 * attempt)
         signal.throwIfAborted()
         view = await makeView(await device.frame(signal))
+        age = device.pictureAge?.()
       }
     }
     frames.set(device.id, [view.frameWidth, view.frameHeight])
-    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
+    const stale = age?.quiet ? { stale: true as const, warning: `no new picture and no heartbeat from the phone for ${Math.round(age.ms / 1000)} s: this picture may be from before the last action. Look again in a few seconds; if it stays so, \`manina doctor\`` } : {}
+    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text, frameAgeMs: age?.ms, ...stale })
   })
   // How an Android phone is driven: whether it takes input from here, and the stream or screenshots (`manina android`, doctor).
   app.get("/android", async (c) => {
@@ -652,7 +656,7 @@ export function createApp(options: AppOptions) {
     }
     const several = (hits: Seen[], when = "") => {
       const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
-      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: say which one to Manina's model (\`manina find "the first ${label} from the top" --tap\`); only without the model, \`manina tap X Y\` on the one you mean`), "text_ambiguous", "server")
+      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
     const covers = (piece: Seen, x: number, y: number) => piece.left <= x && x <= piece.right && piece.top <= y && y <= piece.bottom
@@ -703,7 +707,7 @@ export function createApp(options: AppOptions) {
         if (covers({ ...label, top: label.top - slack, bottom: label.bottom + slack }, x, y)) return
         throw coded(
           new InputError(
-            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap it with \`manina find ${quoted} --tap\` (Manina's model aims at it); only without the model, \`manina tap X Y\` inside it`,
+            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
           ),
           "pointer_unseen",
           "server",
@@ -752,7 +756,7 @@ export function createApp(options: AppOptions) {
       ;({ view, hits } = latest)
     }
     if (hits.length === 0) {
-      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: it may be an icon without a label (describe it to Manina's model: \`manina find "the gear icon at the top right" --tap\`), or further down (\`manina swipe up\`); only without the model, look with \`manina screen FILE\` and \`manina tap X Y\``), "text_not_found", "server")
+      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
     }
     if (hits.length > 1) throw several(hits)
     if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")

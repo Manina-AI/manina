@@ -44,6 +44,11 @@ export interface Device {
    * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
    */
   calibrate?(signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: how long ago the phone last sent a new picture, in ms, and whether it has gone quiet (no picture and no
+   * heartbeat for a while as it mirrors), so the picture may be old. Nothing when it is not mirroring.
+   */
+  pictureAge?(): { ms: number; quiet: boolean } | undefined
   /** iPhone: where the pointer's travel comes from, for the usage stats (`IPhone.calibration`). */
   calibration?(): "auto" | "approx" | "manual" | "failed" | "default"
   /**

@@ -440,6 +440,16 @@ export interface Screen {
   picture: string
   /** With ?text=1: the text on the picture, top to bottom, each with its middle and its box in the picture's pixels. */
   text?: { text: string; x: number; y: number; left: number; top: number; right: number; bottom: number }[]
+  /**
+   * iPhone: ms since the phone last sent a new picture when this one was taken. A still screen sends none, so it
+   * grows while nothing moves; compare it with the time since your last action to tell whether the picture is from
+   * after it.
+   */
+  frameAgeMs?: number
+  /** iPhone: no new picture and no heartbeat from the phone for 8 s while it mirrors: this picture may be old. */
+  stale?: true
+  /** Said with `stale`: what may be wrong and what to do. */
+  warning?: string
 }
 
 /** POST /phones/act: one thing done on the phone, with nothing deciding it here. */

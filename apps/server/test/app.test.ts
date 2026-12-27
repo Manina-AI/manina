@@ -217,6 +217,16 @@ test("the screen is a picture with its size and its phone, and a place on it is 
   await expect(api.post("/phones/act", { op: "swipe", direction: "sideways" })).rejects.toThrow("bad request")
 })
 
+test("an iPhone's screen says how old its picture is, and warns when the phone has gone quiet", async () => {
+  let age = { ms: 1200, quiet: false }
+  iphone.pictureAge = () => age
+  const fresh = await api.get("/phones/screen?phone=iphone")
+  expect([fresh.frameAgeMs, fresh.stale]).toEqual([1200, undefined])
+  age = { ms: 12_000, quiet: true }
+  expect(await api.get("/phones/screen?phone=iphone")).toMatchObject({ frameAgeMs: 12_000, stale: true, warning: expect.stringContaining("may be from before the last action") })
+  delete iphone.pictureAge
+})
+
 test("a phone a run is driving is not acted on by hand", async () => {
   script = [{ op: "TAP", x: 1, y: 1 }]
   let open!: () => void
@@ -404,10 +414,7 @@ test("on an iPhone the click is made only with the measured pointer inside the l
   const off = pointingIphone(undefined, { landing: [236, 524] })
   const edge: Seen = { text: "Open", x: 290, y: 525, left: 240, top: 504, right: 340, bottom: 546 }
   const missed = readable([[open], [open], [edge]], undefined, undefined, off.device)
-  const refused = await refusal(await missed.tap("Open"))
-  expect(refused).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
-  // The way on is through the model: tap X Y is only for going on without it.
-  expect(refused[2]).toContain('tap it with `manina find "Open" --tap`')
+  expect(await refusal(await missed.tap("Open"))).toEqual([422, "pointer_unseen", expect.stringContaining("the pointer stopped at 236.5 524.5, off \"Open\" (240 to 340 across, 504 to 546 down), and nothing was tapped")])
   expect([missed.reads(), off.sent.some((line) => line.startsWith("move ")), off.sent.includes("click")]).toEqual([3, true, false])
   // The same with the pointer measured at (240.5, 524.5), on the label: clicked.
   const on = pointingIphone(undefined, { landing: [240, 524] })

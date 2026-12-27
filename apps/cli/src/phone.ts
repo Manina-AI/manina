@@ -81,6 +81,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     else for (const seen of pieces) lines.push(`  ${seen.text}`)
     phoneUsed(false)
+    if (screen.warning) lines.unshift(`warning: ${screen.warning}`)
     out.print({ file, ...screen, ...(next && { next }) }, lines.join("\n"))
     return
   }

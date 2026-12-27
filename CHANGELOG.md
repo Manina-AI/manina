@@ -25,6 +25,9 @@
 - `manina screen --text`, `manina doctor` and every look with text: when the computer's text reader fails on one
   picture, it reads a new picture again (three tries, 0.5 s and 1 s apart). Its error now says the picture was taken
   and only its text could not be read, so it is not taken for a mirroring problem.
+- iPhone: `manina screen --json` has `frameAgeMs`, the ms since the phone last sent a new picture, so a script can
+  tell a picture from before its last action. When the phone has sent neither a picture nor its heartbeat for 8 s
+  while mirroring, `screen` warns that the picture may be old (`stale` and `warning` in `--json`).
 
 ## 0.2.53 · 2026-12-27
 
