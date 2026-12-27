@@ -32,6 +32,7 @@ const screen = async (width: number, height: number) => {
 test("a step's action: a tap where it went, and a TYPE never more than that it typed", () => {
   expect(stepAction("TAP", true)).toBe("tap")
   expect(stepAction("TYPE", false)).toBe("type")
+  expect(stepAction("TAP", false)).toBe("tap")
   expect(stepAction("OPEN", false)).toBe("open")
   expect(stepAction("SWIPE up", false)).toBe("swipe")
   expect(stepAction("HOME", false)).toBe("press")
@@ -81,9 +82,14 @@ test("the words where a tap went: in their box, a switch at the end of a row, th
   expect(tappedWords(tokens, 880, 515)).toEqual({ text: "Auto-Correction", kind: "switch" })
   expect(tappedWords(tokens, 90, 95)).toEqual({ kind: "back" })
   expect(tappedWords(tokens, 500, 800)).toBeUndefined()
+  // A "+" at the end of a search field or beside a title is not a switch.
+  expect(tappedWords([{ text: "Search", left: 0.2, top: 0.95, right: 0.3, bottom: 0.97 }], 930, 960)).toBeUndefined()
+  expect(tappedWords([{ text: "Edit", left: 0.82, top: 0.05, right: 0.88, bottom: 0.07 }], 950, 60)).toBeUndefined()
   // Words read apart on one line are one label.
   const row = [{ text: "Location", left: 0.06, top: 0.2, right: 0.22, bottom: 0.22 }, { text: "Services", left: 0.235, top: 0.2, right: 0.4, bottom: 0.22 }, { text: "On", left: 0.85, top: 0.2, right: 0.9, bottom: 0.22 }]
   expect(tappedWords(row, 150, 210)).toEqual({ text: "Location Services", kind: "inside" })
+  const amp = [{ text: "Display", left: 0.1, top: 0.4, right: 0.22, bottom: 0.42 }, { text: "&", left: 0.235, top: 0.4, right: 0.25, bottom: 0.42 }, { text: "Text Size", left: 0.265, top: 0.4, right: 0.42, bottom: 0.42 }]
+  expect(tappedWords(amp, 243, 410)).toEqual({ text: "Display & Text Size", kind: "inside" })
   expect(tappedWords(row.slice(0, 2), 900, 210)).toEqual({ text: "Location Services", kind: "switch" })
 })
 
@@ -103,11 +109,11 @@ test("pictures: at most 720 px wide with the mark drawn in, and a 1200x630 previ
 
 test("what names the phone is hidden: the value beside a row (iPhone), or under it (Android)", () => {
   const row = (text: string, left: number, top: number, right: number) => ({ text, left, top, right, bottom: top + 0.02 })
-  const about = [row("Name", 0.06, 0.15, 0.15), row("Test Phone", 0.7, 0.15, 0.94), row("Serial Number", 0.06, 0.40, 0.3), row("SYNTH3T1C0", 0.66, 0.40, 0.94), row("Model", 0.06, 0.25, 0.16), row("Name", 0.17, 0.25, 0.26), row("iPhone 17 Pro", 0.7, 0.25, 0.94), row("Songs", 0.06, 0.5, 0.18), row("0", 0.9, 0.5, 0.94)]
+  const about = [row("Name", 0.06, 0.15, 0.15), row("Test Phone", 0.7, 0.15, 0.94), row("Model", 0.06, 0.33, 0.16), row("Number", 0.17, 0.33, 0.3), row("A0000LL/A", 0.7, 0.33, 0.94), row("Serial Number", 0.06, 0.40, 0.3), row("SYNTH3T1C0", 0.66, 0.40, 0.94), row("Model", 0.06, 0.25, 0.16), row("Name", 0.17, 0.25, 0.26), row("iPhone 17 Pro", 0.7, 0.25, 0.94), row("Songs", 0.06, 0.5, 0.18), row("0", 0.9, 0.5, 0.94)]
   const boxes = identifierBoxes(about)
-  expect(boxes.length).toBe(2)
-  expect(boxes[1]!.left).toBeLessThan(0.66)
-  expect(boxes[1]!.right).toBeGreaterThan(0.94)
+  expect(boxes.length).toBe(3)
+  expect(boxes[2]!.left).toBeLessThan(0.66)
+  expect(boxes[2]!.right).toBeGreaterThan(0.94)
   expect(boxes.some((b) => b.top < 0.51 && b.bottom > 0.5)).toBe(false)
   const android = [row("IMEI", 0.08, 0.3, 0.2), row("358240051111110", 0.08, 0.325, 0.5)]
   expect(identifierBoxes(android)).toHaveLength(1)
