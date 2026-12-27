@@ -28,7 +28,7 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 ## Sign in first
 
 If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` and end your turn.
-Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
+The same when a command ends with "nobody is signed in to Manina" (`login` in `--json`). Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
 
 ## How to work
 

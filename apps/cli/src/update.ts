@@ -5,9 +5,9 @@
 // leaves the version in use as it was. One update at a time (update.lock). No package manager is involved.
 //
 // And the line that says, after each command at a terminal while one is out, that there is a newer release; the
-// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once an hour, an
-// `update` field in --json output, a line on stderr off a terminal, and a line in an MCP tool's result (the first
-// in each MCP session too) (updateHint); and while one is out, an `update` field in the server's GET /devices.
+// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well while one is out: at most
+// once an hour from commands (an `update` field in --json output, a line on stderr off a terminal: agentHints), once in
+// each MCP session (mcpHint), and each time in the server's GET /devices.
 // Old versions miss fixes for driving the phone, so the agent is told to tell the person. An install made by the
 // installer is also updated by its server once nothing was asked of it for an hour, no task runs and no agent's
 // `manina mcp` is open (autoUpdate); `manina update --auto off` or MANINA_AUTO_UPDATE=0 stops that. GitHub is
@@ -24,6 +24,7 @@ import type { UpdateHint } from "@manina/contracts"
 import { agentSessions, compareVersions, configDir, readConfig, VERSION, versionsRunning, writeConfig, writePrivate } from "@manina/core"
 import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
+import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
 import type { Output } from "./output.ts"
 
 export { compareVersions }
@@ -32,8 +33,9 @@ import { AGENTS, MARK, SKILL } from "./skill.ts"
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
 const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
-/** How long what GitHub last said is trusted before it is asked again (in the background), and how often an agent hears of a newer release on each way. */
+/** How long what GitHub last said is trusted before it is asked again (in the background). */
 const CHECK_MS = 4 * 3_600_000
+/** How often commands say each hint to an agent (agentHints): each is a process of its own, so no "first" is known. */
 const HINT_MS = 3_600_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
@@ -507,11 +509,11 @@ function parsed(text: string): any {
 }
 
 /**
- * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; when the
- * hint (updateHint) was last given on each way that is not a terminal; and the release the server last started an
- * update to by itself, and when (autoUpdate).
+ * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; when a command last
+ * gave an agent each hint (agentHints); and the release the server last started an update to by itself, and when
+ * (autoUpdate).
  */
-type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>>; autoTried?: { version: string; at: number } }
+type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number }; autoTried?: { version: string; at: number } }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -537,16 +539,6 @@ function noteCheck(file: string, change: Check): boolean {
 export function updateCheckOn(env: Env, isCompiled: boolean): boolean {
   const off = env.MANINA_NO_UPDATE_CHECK
   return !env.CI && !(off && off !== "0") && isCompiled
-}
-
-/**
- * Whether a command is followed by the line about a newer release: only for a person at a terminal, not with
- * --json or when releases are not looked for (updateCheckOn), and not after the commands that say the version
- * themselves, or the server.
- */
-export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
-  if (!o.tty || o.json || !updateCheckOn(o.env, o.compiled)) return false
-  return !SAYS_ITSELF.includes(args[0] ?? "")
 }
 
 /** The commands that say the version themselves, or the server: no line or hint after them. */
@@ -581,57 +573,58 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
 }
 
 /**
- * After a command, the line saying a newer release is out, on stderr: at a terminal each time while one is
- * (newerRelease); off a terminal without --json (a script, or an agent that runs commands and reads what they
- * write), once an hour (updateHint's "plain" way), since nothing else would tell it, with what an agent is to do.
+ * After a command, on stderr and while there is something to say: that a newer release is out (newerRelease), and
+ * that nobody is signed in to Manina (login-notice.ts). After every command at a terminal; off one (a script, or an
+ * agent that runs commands and reads what they write) at most once an hour, where each line also says what an agent is
+ * to do. Not with --json, whose answer has both (`agentHints`).
  */
-export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
-  try {
-    const env = o.env ?? process.env
-    const tty = o.tty ?? Boolean(process.stderr.isTTY)
-    const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
-    if (!tty && !json) {
-      const hint = updateHint("plain", args, o)
-      if (hint) say(`${hint.message}. ${ASK}`)
-      return
-    }
-    if (!noticeWanted(args, { json, env, tty, compiled: o.compiled ?? compiled })) return
-    const newer = newerRelease(o)
-    if (newer) say(newer.line)
-  } catch {}
+export function notices(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void; signedOut?: () => boolean } = {}): void {
+  if (json) return
+  const tty = o.tty ?? Boolean(process.stderr.isTTY)
+  const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
+  const { login, update } = tty ? hints(args, o) : agentHints(args, o)
+  if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
+  if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
 }
 
 /** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
-export const ASK = "Tell the person now and, with their OK, run that command"
-
-/** The ways a command's answer reaches an agent or a program instead of a person at a terminal: plain is off a terminal without --json. */
-export type HintWay = "json" | "mcp" | "plain"
+export const ASK = "Tell the person now, if you have not yet, and, with their OK, run that command"
 
 /** The hint `newer` is, as it is given in --json output, MCP results and the server's GET /devices. */
 export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, current: newer.current, command: newer.command, message: newer.line })
 
 /**
- * The hint about a newer release for whoever reads a command's answer instead of a person at a terminal (--json,
- * MCP): at most once an hour on each `way`, so an agent hears of it without it in every answer; `first` (an MCP
- * session's first result) gives it regardless. It comes from what newerRelease knows (the check made every four
- * hours): nothing is asked here, and nothing waits. Not after the commands that say
- * the version themselves (noticeWanted's), and not when releases are not looked for.
+ * The hint about a newer release for whoever reads a command's answer, each time while one is out. It comes from
+ * what newerRelease knows (the check made every four hours): nothing is asked here, and nothing waits. Not after the
+ * commands that say the version themselves, and not when releases are not looked for.
  */
-export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] & { first?: boolean } = {}): UpdateHint | undefined {
-  try {
-    if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
-    const newer = newerRelease(o)
-    if (!newer) return undefined
-    const file = o.file ?? checkFile()
-    const now = o.now ?? Date.now()
-    const hinted = readCheck(file).hinted
-    const last = hinted && typeof hinted === "object" ? hinted[way] : undefined
-    if (!o.first && typeof last === "number" && last <= now && now - last < HINT_MS) return undefined
-    // Given only when noted: else it would come with every answer.
-    return noteCheck(file, { hinted: { ...(hinted && typeof hinted === "object" ? hinted : {}), [way]: now } }) ? hintOf(newer) : undefined
-  } catch {
-    return undefined
-  }
+export function updateHint(args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+  if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
+  const newer = newerRelease(o)
+  return newer && hintOf(newer)
+}
+
+/** What goes with a command's answer beside its result: a newer release, and the sign-in that is missing. */
+export function hints(args: string[] = [], o: Parameters<typeof newerRelease>[0] & { signedOut?: () => boolean } = {}): { update?: UpdateHint; login?: LoginHint } {
+  const update = updateHint(args, o)
+  const login = loginHint(args, o.signedOut)
+  return { ...(update ? { update } : {}), ...(login ? { login } : {}) }
+}
+
+/**
+ * `hints` for an agent that runs commands, or a program: each at most once an hour, from --json and plain output
+ * together, so not every answer is longer. Given only when noted: else it would come with every answer.
+ */
+export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] = {}): ReturnType<typeof hints> {
+  const now = o.now ?? Date.now()
+  const file = o.file ?? checkFile()
+  const last = readCheck(file).hinted ?? {}
+  const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < HINT_MS)
+  const { update, login } = hints(args, o)
+  const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}) }
+  const kinds = Object.keys(give)
+  if (!kinds.length) return {}
+  return noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } }) ? give : {}
 }
 
 /** How long nothing was asked of the server before it updates the install by itself (autoUpdate): an hour. */

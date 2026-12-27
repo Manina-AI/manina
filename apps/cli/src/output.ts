@@ -12,21 +12,17 @@ export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.i
 /** `text` in a signal's color (theme.ts) when `on`, else as it is. Plain output keeps to the 16 basic colors. */
 export const paint = (color: "good" | "turn" | "bad", text: string, on: boolean): string => (on ? `\x1b[${tone[color].ansi}m${text}\x1b[39m` : text)
 
-let hint: (() => unknown) | undefined
+let hint: (() => Record<string, unknown>) | undefined
 
-/**
- * What goes beside `status` and `data` as `update` in --json output when there is something to say: a newer
- * release (update.ts). Asked for by each answer, so what it gives is spent only when written.
- */
-export function hintWith(give: (() => unknown) | undefined): void {
+/** What goes beside `status` and `data` in --json output when there is something to say: `update`, `login` (update.ts). */
+export function hintWith(give: (() => Record<string, unknown>) | undefined): void {
   hint = give
 }
 
-/** `update` for a JSON answer, when there is one. */
-function hinted(): { update?: unknown } {
+/** Those fields for a JSON answer. */
+function hinted(): Record<string, unknown> {
   try {
-    const update = hint?.()
-    return update === undefined ? {} : { update }
+    return hint?.() ?? {}
   } catch {
     return {}
   }

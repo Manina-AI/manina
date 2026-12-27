@@ -16,7 +16,7 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
   } })
   const run = async (...args: string[]) => {
     const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), "--json", ...args], {
-      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdout: "pipe", stderr: "pipe",
     })
     const [code, result] = await Promise.all([proc.exited, new Response(proc.stdout).json()])
     return { code, result }

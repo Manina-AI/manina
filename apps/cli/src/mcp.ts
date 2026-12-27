@@ -9,7 +9,8 @@ import { commandFailure, commandStat } from "./command-stats.ts"
 import { nextAfter, Output } from "./output.ts"
 import { ran } from "./ran.ts"
 import { announcePhone, onlyPerson, runFailure } from "./tasks.ts"
-import { ASK, updateHint } from "./update.ts"
+import { ASK_LOGIN } from "./login-notice.ts"
+import { ASK, hints } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
 // call is the same command line `main` runs (the same checks; with several phones and none named,
@@ -300,7 +301,7 @@ let shots = 0
 
 /**
  * One tool call: the tool's command line, run, and what it answered as the tool's result; with `hint`'s line (a
- * newer release, once an hour and at a session's first result) as a text of its own after the answer, when it has one.
+ * newer release, no sign-in; once each in a session) as a text of its own after the answer, when it has one.
  */
 export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined, session: Session = {}): Promise<ToolResult> {
   const result = await answerTool(name, input, command, onLine, session)
@@ -675,16 +676,20 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
 }
 
 /**
- * The line a tool result ends with while a newer release is out: at this MCP session's first result, then once an
- * hour. The MCP server goes on as the old version until the agent restarts it, which the line says.
+ * What a tool result ends with, once each in this MCP session (`said`): that nobody is signed in to Manina, and that a
+ * newer release is out. The MCP server goes on as the old version until the agent restarts it, which the line says.
  */
-export function mcpHint(o?: Parameters<typeof updateHint>[2]): string | undefined {
-  const hint = updateHint("mcp", [], { ...o, first: o?.first ?? !mcpHinted })
-  if (!hint) return undefined
-  mcpHinted = true
-  return `${hint.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`
+export function mcpHint(o?: Parameters<typeof hints>[1], said = mcpSaid): string | undefined {
+  const { login, update } = hints([], o)
+  const lines = [
+    ...(login && !said.has("login") ? [`${login.message}. ${ASK_LOGIN}.`] : []),
+    ...(update && !said.has("update") ? [`${update.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`] : []),
+  ]
+  if (login) said.add("login")
+  if (update) said.add("update")
+  return lines.length ? lines.join("\n") : undefined
 }
-let mcpHinted = false
+const mcpSaid = new Set<"login" | "update">()
 
 /** `manina mcp [--phone P]`: serve on stdin and stdout until stdin ends; with a phone, every call goes to it. */
 export async function mcp(command: Command, pinned?: string): Promise<void> {

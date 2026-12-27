@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- While nobody is signed in to Manina and no model of your own is set, commands say so, with `manina login`: after every
+  command at a terminal, at most once an hour to an agent or a script (on stderr, or `login` in `--json`), and once in
+  each MCP session. A newer release is said to an agent as often: once an hour by commands in all, no longer once for
+  `--json` and once for plain output, and once in an MCP session, no longer every hour.
+
 ## 0.2.53 · 2026-12-27
 
 - iPhone: a still screen is no longer taken for a dead picture. Before a command, a picture with no video for 8 s
