@@ -88,6 +88,8 @@ test("the words where a tap went: in their box, a switch at the end of a row, th
   // Words read apart on one line are one label.
   const row = [{ text: "Location", left: 0.06, top: 0.2, right: 0.22, bottom: 0.22 }, { text: "Services", left: 0.235, top: 0.2, right: 0.4, bottom: 0.22 }, { text: "On", left: 0.85, top: 0.2, right: 0.9, bottom: 0.22 }]
   expect(tappedWords(row, 150, 210)).toEqual({ text: "Location Services", kind: "inside" })
+  const amp = [{ text: "Display", left: 0.1, top: 0.4, right: 0.22, bottom: 0.42 }, { text: "&", left: 0.235, top: 0.4, right: 0.25, bottom: 0.42 }, { text: "Text Size", left: 0.265, top: 0.4, right: 0.42, bottom: 0.42 }]
+  expect(tappedWords(amp, 243, 410)).toEqual({ text: "Display & Text Size", kind: "inside" })
   expect(tappedWords(row.slice(0, 2), 900, 210)).toEqual({ text: "Location Services", kind: "switch" })
 })
 

@@ -81,6 +81,17 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   }
   const inside = usable.find((t) => px >= t.left - 0.01 && px <= t.right + 0.01 && py >= t.top - 0.008 && py <= t.bottom + 0.008)
   if (inside) return { text: phrase(inside), kind: "inside" }
+  // Between two words of one label ("Display & Text Size" with the tap on the "&"): the phrase around it.
+  const left = usable.filter((t) => t.right < px && px - t.right < 0.06 && py >= t.top - 0.008 && py <= t.bottom + 0.008).sort((a, b) => b.right - a.right)[0]
+  const right = usable.find((t) => t.left > px && t.left - px < 0.06 && py >= t.top - 0.008 && py <= t.bottom + 0.008)
+  if (left && right && right.left - left.right < 0.08) {
+    const line = usable.filter((t) => Math.min(t.bottom, left.bottom) - Math.max(t.top, left.top) > 0.5 * Math.min(t.bottom - t.top, left.bottom - left.top)).sort((a, b) => a.left - b.left)
+    let from = line.indexOf(left), to = line.indexOf(right)
+    while (from > 0 && line[from]!.left - line[from - 1]!.right < 0.03) from--
+    while (to < line.length - 1 && line[to + 1]!.left - line[to]!.right < 0.03) to++
+    const between = tokens.filter((t) => t.left >= left.right - 0.005 && t.right <= right.left + 0.005 && py >= t.top - 0.008 && py <= t.bottom + 0.008).map(clean)
+    return { text: [...line.slice(from, line.indexOf(left) + 1).map(clean), ...between, ...line.slice(line.indexOf(right), to + 1).map(clean)].join(" ").slice(0, 60), kind: "inside" }
+  }
   if (px < 0.15 && py < 0.13) return { kind: "back" }
   // A switch sits at the right end of a settings row whose label starts at the row's left edge; a "+" beside a
   // search field or a title is not one.
