@@ -5,7 +5,7 @@ import { account, iphoneHost, KEEP_DAYS, listRuns, nativePath, ocr, Session, ste
 import { parse, UsageError } from "./args.ts"
 import { interactive } from "./auth.ts"
 import { readLine, type Output } from "./output.ts"
-import { framePicture, previewPicture } from "./share-image.ts"
+import { framePicture, previewPicture, type Box } from "./share-image.ts"
 
 /**
  * `manina share`: a run made into a public replay page at manina.ai/runs/<name>. Runs and their pictures stay on this
@@ -77,6 +77,31 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   const row = usable.filter((t) => py >= t.top - 0.012 && py <= t.bottom + 0.012 && t.right < px)
   const near = row.sort((a, b) => b.right - a.right)[0]
   return near ? { text: clean(near), kind: "switch" } : undefined
+}
+
+/** Rows whose value names this phone or its owner: About on an iPhone, About phone on Android, and the like. */
+const IDENTIFIER = /^(?:serial(?: number)?|imei ?\d?|meid|eid|iccid|seid|udid|wi-?fi address|wlan address|bluetooth address|mac address|bluetooth|phone number|my number|name|device name|序列号|序號|无线局域网地址|蓝牙地址|蓝牙|本机号码|电话号码|名称|设备名称)$/i
+
+/**
+ * The parts of a screen to make unreadable before it is published: the value beside (or, on Android, under) each
+ * row that names the phone or its owner (a serial number, an IMEI, a phone number, the phone's name).
+ */
+export function identifierBoxes(tokens: Token[]): Box[] {
+  const boxes: Box[] = []
+  for (const label of tokens) {
+    if (!IDENTIFIER.test(label.text.trim().replace(/[:：]$/, ""))) continue
+    const height = label.bottom - label.top
+    // The row's whole label: "Name" read apart from the "Model" before it is not one.
+    if (tokens.some((t) => t !== label && t.right <= label.left + 0.005 && t.top < label.bottom && t.bottom > label.top)) continue
+    const beside = tokens.filter((t) => t !== label && t.left > label.right && t.top < label.bottom + height * 0.4 && t.bottom > label.top - height * 0.4)
+    if (beside.length) {
+      boxes.push({ left: Math.min(...beside.map((t) => t.left)) - 0.01, top: label.top - height * 0.5, right: Math.max(...beside.map((t) => t.right)) + 0.01, bottom: label.bottom + height * 0.5 })
+      continue
+    }
+    const under = tokens.filter((t) => t !== label && t.top >= label.bottom - height * 0.2 && t.top < label.bottom + height * 1.5 && t.left < label.right && t.right > label.left)
+    for (const t of under) boxes.push({ left: t.left - 0.01, top: t.top - height * 0.3, right: t.right + 0.01, bottom: t.bottom + height * 0.3 })
+  }
+  return boxes
 }
 
 /** The steps of these runs that have a picture kept, oldest first, as a page shows them. */
@@ -218,7 +243,8 @@ export async function share(out: Output, args: string[]): Promise<number> {
   const langArg = a.value("lang")
   if (langArg && langArg !== "en" && langArg !== "zh") throw new UsageError(USAGE)
   const lang = (langArg ?? (CJK.test(title) ? "zh" : "en")) as "en" | "zh"
-  const steps = await stepsOf(runs, lang, parseSkip(a.value("skip")), textReader())
+  const read = textReader()
+  const steps = await stepsOf(runs, lang, parseSkip(a.value("skip")), read)
   if (!steps.length) throw new UsageError(`no pictures are kept for that run: they are kept ${KEEP_DAYS} days, from Manina 0.2.40 on (MANINA_NO_REPLAY=1 keeps none)`)
   const app = (a.value("app") ?? appOf(runs))?.trim()
   const last = runs.at(-1)!
@@ -230,7 +256,16 @@ export async function share(out: Output, args: string[]): Promise<number> {
 
   out.say(`Making ${steps.length} pictures (720 px, with the manina.ai mark)...`)
   const frames: { bytes: Uint8Array; width: number; height: number }[] = []
-  for (const step of steps) frames.push(await framePicture(readFileSync(step.image)))
+  let hidden = 0
+  for (const step of steps) {
+    const picture = readFileSync(step.image)
+    // A serial number, IMEI, phone number or the phone's name on a screen is made unreadable, read on this computer.
+    const hide: Box[] = read ? identifierBoxes(await read(picture).catch(() => [])) : []
+    hidden += hide.length
+    frames.push(await framePicture(picture, hide))
+  }
+  if (hidden) out.say(`Blurred ${hidden} place${hidden === 1 ? "" : "s"} showing a serial number, a phone number or the phone's name.`)
+  else if (!read) out.say("This computer cannot read the text on the pictures: look for serial numbers, phone numbers or names in them (--skip leaves a step out).")
   const preview = writePreview(join(tmpdir(), `manina-share-${runs[0]!.id}`), title, steps, frames.map((f) => f.bytes))
   const listing = steps.map((s, i) => `  ${String(i + 1).padStart(2)}. ${s.label}`).join("\n")
   out.say(`Title: ${title}${app ? `\nApp: ${app}` : ""}\nSteps (each with its screen):\n${listing}\nSee every picture first: ${preview}`)
