@@ -82,6 +82,9 @@ test("the words where a tap went: in their box, a switch at the end of a row, th
   expect(tappedWords(tokens, 880, 515)).toEqual({ text: "Auto-Correction", kind: "switch" })
   expect(tappedWords(tokens, 90, 95)).toEqual({ kind: "back" })
   expect(tappedWords(tokens, 500, 800)).toBeUndefined()
+  // A "+" at the end of a search field or beside a title is not a switch.
+  expect(tappedWords([{ text: "Search", left: 0.2, top: 0.95, right: 0.3, bottom: 0.97 }], 930, 960)).toBeUndefined()
+  expect(tappedWords([{ text: "Edit", left: 0.82, top: 0.05, right: 0.88, bottom: 0.07 }], 950, 60)).toBeUndefined()
   // Words read apart on one line are one label.
   const row = [{ text: "Location", left: 0.06, top: 0.2, right: 0.22, bottom: 0.22 }, { text: "Services", left: 0.235, top: 0.2, right: 0.4, bottom: 0.22 }, { text: "On", left: 0.85, top: 0.2, right: 0.9, bottom: 0.22 }]
   expect(tappedWords(row, 150, 210)).toEqual({ text: "Location Services", kind: "inside" })

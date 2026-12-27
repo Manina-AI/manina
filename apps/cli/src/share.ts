@@ -82,8 +82,10 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   const inside = usable.find((t) => px >= t.left - 0.01 && px <= t.right + 0.01 && py >= t.top - 0.008 && py <= t.bottom + 0.008)
   if (inside) return { text: phrase(inside), kind: "inside" }
   if (px < 0.15 && py < 0.13) return { kind: "back" }
-  if (px < 0.75) return undefined
-  const row = usable.filter((t) => py >= t.top - 0.012 && py <= t.bottom + 0.012 && t.right < px)
+  // A switch sits at the right end of a settings row whose label starts at the row's left edge; a "+" beside a
+  // search field or a title is not one.
+  if (px < 0.8) return undefined
+  const row = usable.filter((t) => py >= t.top - 0.012 && py <= t.bottom + 0.012 && t.right < px && t.left < 0.12)
   const near = row.sort((a, b) => b.right - a.right)[0]
   return near ? { text: phrase(near), kind: "switch" } : undefined
 }
