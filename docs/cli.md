@@ -556,8 +556,8 @@ after the first busy answer; a `Retry-After` that would end past that is not wai
 done again, and it is still one step toward `--max-steps`. If the model is still busy, or the screen no longer looks
 the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
 call that cannot connect, gets no answer in time or is refused is not asked again. On insufficient credit (402),
-check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=5)
-($5 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
+check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
+($10 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
 remaining steps. Each
 ask again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was
 lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
