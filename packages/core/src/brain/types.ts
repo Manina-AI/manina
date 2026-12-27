@@ -26,6 +26,8 @@ export interface Actor {
   readonly plans?: boolean
   /** It is told which lines of the plan are done (`done`) and chooses among the others: else it is sent only those. */
   readonly takesDone?: boolean
+  /** Its act answers with act-predict's chunks and follow-ups (Manina's /api/playground/act-predict) for now. */
+  readonly predicts?: boolean
   /**
    * `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. `done`: the
    * plan's lines done already, from 1, for an actor that `takesDone`.

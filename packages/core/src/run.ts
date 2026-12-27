@@ -16,7 +16,7 @@ import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
-import { verifyPrediction, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
+import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -830,6 +830,8 @@ const SAME_PAGE = 0.02
 const STILL_SWIPES = 2
 /** How far (thousandths of the screen) the tap made may be from the answer's `now` point for its prediction to be armed. */
 const NOW_SLACK = 40
+/** Key lines of a plan done in order sent at once to act-predict, the due one first (it may chunk the rest). */
+const PREDICT_KEYS = 8
 /**
  * After an app is opened, and before the planner checks the screen against the goal: how often the picture is looked
  * at again, and how many looks in a row must show the same page. At most OPENED_MS = 3 s; a page that already holds
@@ -1803,6 +1805,20 @@ class Loop {
   }
 
   /**
+   * The lines of a plan done in order the actor is shown: the one due. With act-predict on, a key due is sent with the
+   * keys right after it (up to PREDICT_KEYS lines), so the model can answer the due key and chunk the ones after it on
+   * the same screen; its "step N" is still read as the line due (below), and each chunked key is the model's own.
+   */
+  private dueLines(shown: Tagged): string {
+    const all = planLines(shown.plan)
+    let end = Math.min(this.due.at + 1, all.length)
+    if (this.brain.actor.predicts && KEY.test(all[this.due.at] ?? "")) {
+      while (end < all.length && end - this.due.at < PREDICT_KEYS && KEY.test(all[end]!)) end++
+    }
+    return formatPlan(all.slice(this.due.at, end))
+  }
+
+  /**
    * Whether `shown` is a plan done in order (see `due`), and the step of it that is due now: the first of a plan not
    * seen before; the one after, when the action changed the screen or cleared an empty display.
    */
@@ -1999,7 +2015,7 @@ class Loop {
     return Math.abs(made.x - asked.x) <= NOW_SLACK && Math.abs(made.y - asked.y) <= NOW_SLACK
   }
 
-  private fromPrediction(shot: Shot, n: number, shown: Tagged, ordered: boolean): ActResult | undefined {
+  private async fromPrediction(shot: Shot, n: number, shown: Tagged, ordered: boolean): Promise<ActResult | undefined> {
     const pending = this.predicted
     this.predicted = undefined
     if (!pending || pending.step !== n - 1 || this.acted <= pending.acted) return undefined
@@ -2030,17 +2046,32 @@ class Loop {
           })),
         }
       : undefined
-    const ver = verifyPrediction(
-      pending.prevShot,
-      shot,
-      { now: pending.now as unknown as Record<string, unknown>, prediction: pending.envelope },
-      {
-        step: stepLabel,
-        activeStepText: pending.now.stepText ?? pending.planLines[pending.stepIndex] ?? "",
-        nextStepText,
-        uiTreeT1,
-      },
-    )
+    const verify = (fastLocateFn?: FastLocateFn) =>
+      verifyPrediction(
+        pending.prevShot,
+        shot,
+        { now: pending.now as unknown as Record<string, unknown>, prediction: pending.envelope },
+        {
+          step: stepLabel,
+          activeStepText: pending.now.stepText ?? pending.planLines[pending.stepIndex] ?? "",
+          nextStepText,
+          uiTreeT1,
+          ...(fastLocateFn ? { fastLocateFn } : {}),
+        },
+      )
+    let ver = verify()
+    // A prefetched target not in the screen's text: Manina's locate model finds it on the new screen (one call, far
+    // shorter than an act), and the verifier takes it only on the guard's bars.
+    const next = pending.envelope.predictNext
+    const query = (next?.targetQuery ?? next?.targetLabel ?? next?.target ?? "").trim()
+    if (ver.reason === "speculative_abort_semantic_target_offscreen" && query) {
+      this.tally.lookup()
+      const got = await this.brain.actor.locate({ shot, text: query, runId: this.result.id, signal: this.o.signal }).catch(() => undefined)
+      if (got) {
+        this.tally.answered(got)
+        ver = verify(() => ({ on_screen: got.on_screen, present_prob: got.present_prob, point: got.point }))
+      }
+    }
     if (!ver.verified || !ver.resolvedAction) {
       if (ver.speculativeAbort) {
         logLine(`predict abort (${ver.predictType ?? "predict"}): ${ver.reason} (${ver.elapsedMs} ms, dh=${ver.dhashDistance})`)
@@ -2378,7 +2409,7 @@ class Loop {
       // front: it was opened a second time, 7 to 9 s): the planner writes it then.
       let next = this.modelPlanned ? await this.planByModel(shot) : undefined
       if (next && this.lastOpen && planLines(next.plan).every((each) => sameApp(appFromStep(each) || namedApp(each), this.lastOpen))) next = this.modelAnswer = undefined
-      const asIs = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : shown.plan
+      const asIs = ordered ? this.dueLines(shown) : shown.plan
       const dropped = new AbortController()
       // Not with Manina's model's own plan: it gives the first action with the plan it writes.
       if (!this.modelPlanned && !this.openDone && asIs) {
@@ -2412,7 +2443,7 @@ class Loop {
     const done = !ordered && this.ownPlan(shown) ? Math.min(this.ownAt, planLines(shown.plan).length - 1) : 0
     const toldDone = this.brain.actor.takesDone ? done : 0
     const skip = done - toldDone
-    const left = ordered ? formatPlan(planLines(shown.plan).slice(this.due.at, this.due.at + 1)) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
+    const left = ordered ? this.dueLines(shown) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
     this.inOrder = ordered
     // The model's time counts whether it answers or fails.
     const modelStarted = Date.now()
@@ -2425,7 +2456,7 @@ class Loop {
     const actedBefore = this.acted
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
-    const predicted = this.dueDone || this.openDone || given ? undefined : this.fromPrediction(shot, n, shown, ordered)
+    const predicted = this.dueDone || this.openDone || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
     const queued = this.dueDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
     const found = this.dueDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
