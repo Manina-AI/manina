@@ -639,7 +639,7 @@ export function createApp(options: AppOptions) {
     }
     const several = (hits: Seen[], when = "") => {
       const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
-      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
+      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: say which one to Manina's model (\`manina find "the first ${label} from the top" --tap\`); only without the model, \`manina tap X Y\` on the one you mean`), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
     const covers = (piece: Seen, x: number, y: number) => piece.left <= x && x <= piece.right && piece.top <= y && y <= piece.bottom
@@ -690,7 +690,7 @@ export function createApp(options: AppOptions) {
         if (covers({ ...label, top: label.top - slack, bottom: label.bottom + slack }, x, y)) return
         throw coded(
           new InputError(
-            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
+            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap it with \`manina find ${quoted} --tap\` (Manina's model aims at it); only without the model, \`manina tap X Y\` inside it`,
           ),
           "pointer_unseen",
           "server",
@@ -739,7 +739,7 @@ export function createApp(options: AppOptions) {
       ;({ view, hits } = latest)
     }
     if (hits.length === 0) {
-      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
+      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: it may be an icon without a label (describe it to Manina's model: \`manina find "the gear icon at the top right" --tap\`), or further down (\`manina swipe up\`); only without the model, look with \`manina screen FILE\` and \`manina tap X Y\``), "text_not_found", "server")
     }
     if (hits.length > 1) throw several(hits)
     if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")

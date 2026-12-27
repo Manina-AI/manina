@@ -344,11 +344,11 @@ const DRAG_AGAIN_MS = 500
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
-  "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
+  'nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Tap it with `manina find "WHAT" --tap` (Manina\'s model aims at it as the screen is then); only without the model, look with `manina screen FILE` and `manina tap X Y`'
 const NO_HOME =
   "the screen did not change and the Home Screen was not seen (its Search button above the Dock): look with `manina screen FILE`; close what is in the way (tap an empty place), then `manina home` again"
 const NO_BACK =
-  "nothing went back: the screen did not change (swipe from the left edge, back button read at the top left, Cmd+[). Look with `manina screen FILE` and tap the way back you see (an arrow, Cancel, Close)"
+  'nothing went back: the screen did not change (swipe from the left edge, back button read at the top left, Cmd+[). Tap the way back with `manina find "the back arrow at the top left" --tap` (or Cancel, Close, Done: the words on the screen)'
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
