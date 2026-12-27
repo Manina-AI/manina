@@ -880,10 +880,8 @@ With nothing chosen:
 An API of your own on this computer (`localhost`, `127.x`, `::1`: llama.cpp's `llama-server`, Ollama, LM Studio)
 needs no key: `manina login local --api http://127.0.0.1:8080/v1 --model MODEL --vision` connects it without one, and
 a provider written into `manina.json` by hand at such an address counts as connected (`manina doctor`, `manina auth`).
-A key given with `--key` is still sent, for a server started with one. For Manina-4B-HD on llama.cpp, use
-[Manina-4B-HD-1.1-GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-1.1-GGUF) (the model and `mmproj-F16.gguf`): 1.1
-writes its box as JSON (`{"bbox_2d": [x1, y1, x2, y2]}`, 0-1000) through llama.cpp's own chat API, while GGUF
-conversions of 1.0 leave out its locator head and give no coordinates.
+A key given with `--key` is still sent, for a server started with one. If you run Manina-4B-HD on llama.cpp, the 1.1 GGUF writes its box as JSON
+(`{"bbox_2d": [x1, y1, x2, y2]}`, 0-1000); GGUF conversions of 1.0 give no coordinates.
 
 `manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 

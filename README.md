@@ -119,11 +119,6 @@ accounts get $0.10 signup credit. Manina uses it first. Sign in with `manina log
 browser account matches `manina auth`. After payment, check the balance with `manina auth`, inspect the current
 phone screen and retry only the remaining steps.
 
-A model of your own works too, with no account: `manina login ID --api URL --model MODEL --vision`. One on this
-computer (llama.cpp's `llama-server` on `127.0.0.1`) needs no key. For Manina-4B-HD on llama.cpp, use
-[Manina-4B-HD-1.1-GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-1.1-GGUF): GGUF conversions of 1.0 give no
-coordinates. See [docs/cli.md](docs/cli.md#advanced-models-of-your-own).
-
 ## Connect a phone
 
 ### iPhone

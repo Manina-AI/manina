@@ -113,8 +113,6 @@ Welcome to Manina   step 2 of 3
 
 任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。符合条件的新账号可获 $0.10 注册额度，优先使用。用 `manina login` 登录，`manina auth` 查看余额。[充值](https://manina.ai/account/billing?amount=5)（最低 $5）前，先核对浏览器账号与 `manina auth` 显示的账号是否一致。付款后用 `manina auth` 确认余额，再查看手机当前画面，只重试尚未完成的步骤。
 
-也可以不用账号，接入自己的模型：`manina login ID --api URL --model MODEL --vision`。本机上的模型（如 `127.0.0.1` 上 llama.cpp 的 `llama-server`）不需要 key。在 llama.cpp 上跑 Manina-4B-HD 请用 [Manina-4B-HD-1.1-GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-1.1-GGUF)：1.0 转成的 GGUF 输出不了坐标。详见 [docs/cli.md](docs/cli.md#advanced-models-of-your-own)。
-
 ## 连接手机
 
 ### iPhone
