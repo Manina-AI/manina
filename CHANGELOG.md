@@ -7,6 +7,11 @@
   each MCP session. A newer release is said to an agent as often: once an hour by commands in all, no longer once for
   `--json` and once for plain output, and once in an MCP session, no longer every hour.
 
+- A model of your own on this computer (`localhost`, `127.x`, `::1`, such as llama.cpp's `llama-server`) needs no key:
+  `manina login ID --api URL --model MODEL --vision` connects it without `--key` from a script too, and one written into
+  `manina.json` by hand counts as connected. Before, `manina doctor` said "local is not connected" until a made-up key
+  was saved, and a login without a terminal stopped at "Pass --key". The docs name Manina-4B-HD-1.1-GGUF for llama.cpp.
+
 ## 0.2.53 · 2026-12-27
 
 - iPhone: a still screen is no longer taken for a dead picture. Before a command, a picture with no video for 8 s

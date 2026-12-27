@@ -856,7 +856,7 @@ Existing providers are kept for development. No new providers will be added.
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
 | `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
 | any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
-| an API of your own | the same | `manina login ID --api URL --model MODEL [--vision]` |
+| an API of your own | the same | `manina login ID --api URL --model MODEL [--vision] [--key KEY]` (no key needed on this computer) |
 
 A model is named `provider/model`. `manina model list [PROVIDER]` lists them and marks the ones that take pictures.
 
@@ -871,6 +871,14 @@ With nothing chosen:
 
 - **the actor** is Manina when signed in, else TypeSafe when connected;
 - **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
+
+An API of your own on this computer (`localhost`, `127.x`, `::1`: llama.cpp's `llama-server`, Ollama, LM Studio)
+needs no key: `manina login local --api http://127.0.0.1:8080/v1 --model MODEL --vision` connects it without one, and
+a provider written into `manina.json` by hand at such an address counts as connected (`manina doctor`, `manina auth`).
+A key given with `--key` is still sent, for a server started with one. For Manina-4B-HD on llama.cpp, use
+[Manina-4B-HD-1.1-GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-1.1-GGUF) (the model and `mmproj-F16.gguf`): 1.1
+writes its box as JSON (`{"bbox_2d": [x1, y1, x2, y2]}`, 0-1000) through llama.cpp's own chat API, while GGUF
+conversions of 1.0 leave out its locator head and give no coordinates.
 
 `manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 

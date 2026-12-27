@@ -125,10 +125,13 @@ test("the brain is what manina.json names, else Manina, TypeSafe and DeepSeek wh
   expect(await resolveBrain()).toMatchObject({ actor: { id: "typesafe" }, planner: undefined })
   await saveKey("deepseek", "d")
   expect((await resolveBrain()).planner?.id).toStartWith("deepseek/")
-  writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
+  // An API elsewhere needs its key; one on this computer (llama-server) is connected without one.
+  writeConfig({ provider: { mine: { api: "https://models.example/v1", models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
   expect(resolveBrain()).rejects.toThrow('"mine" is not connected')
-  await saveKey("mine", "m")
+  writeConfig({ provider: { mine: { api: base, models: { "org/seer": { vision: true } } } }, actor: "mine/org/seer" })
+  expect((await listProviders()).find((p) => p.id === "mine")).toMatchObject({ connected: true })
   expect(await resolveBrain()).toMatchObject({ actor: { id: "mine/org/seer" }, planner: { id: expect.stringMatching(/^deepseek\//), sees: false } })
+  await saveKey("mine", "m")
   // The planner is shown the screen for a check only when it is the very model the actor shows it to.
   writeConfig({ ...readConfig(), planner: "mine/org/seer" })
   expect((await resolveBrain()).planner).toMatchObject({ id: "mine/org/seer", sees: true })
