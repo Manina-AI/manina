@@ -33,7 +33,9 @@ private final class Simulator {
   init(udid: String) throws {
     let developer = Simulator.developerDir()
     guard dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW) != nil else { throw SimError(message: "CoreSimulator is missing: install Xcode") }
-    guard let kit = dlopen("\(developer)/Library/PrivateFrameworks/SimulatorKit.framework/SimulatorKit", RTLD_NOW) else { throw SimError(message: "SimulatorKit is missing under \(developer): install Xcode") }
+    // Xcode 27 keeps SimulatorKit in Contents/SharedFrameworks, beside Contents/Developer; earlier ones inside it.
+    let kits = ["\(developer)/Library/PrivateFrameworks", "\((developer as NSString).deletingLastPathComponent)/SharedFrameworks"].map { "\($0)/SimulatorKit.framework/SimulatorKit" }
+    guard let kit = kits.lazy.compactMap({ dlopen($0, RTLD_NOW) }).first else { throw SimError(message: "SimulatorKit is missing under \(developer): install Xcode") }
     func symbol(_ name: String) throws -> UnsafeMutableRawPointer {
       guard let found = dlsym(kit, name) else { throw SimError(message: "this Xcode's SimulatorKit has no \(name)") }
       return found
