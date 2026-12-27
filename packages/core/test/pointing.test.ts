@@ -76,6 +76,16 @@ test("a button the pointer lit up around the place is the pointer on it; a row o
   expect(litAround(screen(), row, 500, 307)).toBeUndefined()
 })
 
+test("an app icon grown under the pointer on the Home Screen is the pointer on it; a page changing is not", () => {
+  // On our test 13 Pro: Settings with its badge, grown under the pointer, changed a box 23% of the width across and
+  // 25% down, and the disc was gone into it.
+  const icon = screen()
+  for (let y = 400; y < 510; y++) for (let x = 180; x < 290; x++) icon.data[y * 480 + x] = 90
+  expect(litAround(screen(), icon, (235 / 480) * 1000, (455 / 1040) * 1000)).toBeDefined()
+  const page = screen([], 90)
+  expect(litAround(screen(), page, (235 / 480) * 1000, (455 / 1040) * 1000)).toBeUndefined()
+})
+
 test("the pointer is found anywhere below the top: one disc of its size, and nothing else moving much", () => {
   // Far from any place aimed at (a travel that is another phone's): found all the same.
   const seen = pointerAnywhere(screen([HOME]), screen([[400, 900, 21]])).at!

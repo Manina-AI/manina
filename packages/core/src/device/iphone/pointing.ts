@@ -1,8 +1,7 @@
 import type { Gray } from "../../pixels.ts"
 
 /** The square searched near (x, y), in thousandths of the screen: a quarter of the width across, cut at the edges. */
-function near({ width: w, height: h }: Gray, x: number, y: number) {
-  const reach = Math.floor(w / 8)
+function near({ width: w, height: h }: Gray, x: number, y: number, reach = Math.floor(w / 8)) {
   const left = Math.max(0, Math.floor((x * w) / 1000) - reach)
   const top = Math.max(0, Math.floor((y * h) / 1000) - reach)
   return { left, top, right: Math.min(w, left + 2 * reach), bottom: Math.min(h, top + 2 * reach) }
@@ -76,16 +75,19 @@ export function withinReach({ width: w, height: h }: Gray, at: [number, number],
 
 /**
  * The control the pointer lit up at (x, y), in thousandths: what differs near the place is one box, larger than the
- * disc and a control's size at most (16% of the width across and down), with the place in it. iOS draws the pointer
+ * disc and a control's size at most (30% of the width across and down), with the place in it. iOS draws the pointer
  * melted into a button it hovers (the round back button), off its middle and often not as a disc at all: it is on
  * the button, and a correction from what shows only moves it about on it. Rows and columns with a single changed
  * pixel (a digit of the clock redrawn) do not count, nor the top of the screen (TOP), nor the pointer's disc where it
- * was seen (`disc`, thousandths).
+ * was seen (`disc`, thousandths). An app icon on the Home Screen grows under the pointer, which melts into it: on our
+ * test 13 Pro, Settings with its badge made a box 23% across and 25% down, and every tap on an icon was "not
+ * confirmed" with a limit of 16%. The square searched is 40% of the width, so that a whole page changing fills it and
+ * is not taken for a control.
  */
 export function litAround(before: Gray, after: Gray, x: number, y: number, disc?: [number, number]): { left: number; top: number; right: number; bottom: number } | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   const { width: w, height: h } = before
-  const { left, top: square, right, bottom } = near(before, x, y)
+  const { left, top: square, right, bottom } = near(before, x, y, Math.floor(w / 5))
   // Not the top (TOP), where the pointer at home lights up the clock.
   const top = Math.max(square, Math.ceil(h * TOP))
   if (top >= bottom) return undefined
@@ -108,7 +110,7 @@ export function litAround(before: Gray, after: Gray, x: number, y: number, disc?
   const [y0, y1] = span(rows)
   if (x0 < 0 || y0 < 0) return undefined
   const [across, down] = [x1 + 1 - x0, y1 + 1 - y0]
-  if (Math.max(across, down) <= w * 0.058 || across > w * 0.16 || down > w * 0.16) return undefined
+  if (Math.max(across, down) <= w * 0.058 || across > w * 0.3 || down > w * 0.3) return undefined
   const box = { left: ((left + x0) * 1000) / w, right: ((left + x1 + 1) * 1000) / w, top: ((top + y0) * 1000) / h, bottom: ((top + y1 + 1) * 1000) / h }
   return box.left <= x && x <= box.right && box.top <= y && y <= box.bottom ? box : undefined
 }
