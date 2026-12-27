@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.54 · 2026-12-27
 
 - While nobody is signed in to Manina and no model of your own is set, commands say so, with `manina login`: after every
   command at a terminal, at most once an hour to an agent or a script (on stderr, or `login` in `--json`), and once in
@@ -20,14 +20,33 @@
   "Pairing took too long". The README says the same for later days, and that Manina's receiver is listed only once
   `manina iphone pair` has started or while Manina's server runs.
 - iPhone: `manina tap X Y --json` says `sent: true` and `pointerConfirmed` (whether the pointer was seen on the place
-  before the click). When it was not, the note now says the tap may have landed and to look before tapping again: on
-  our test 13 Pro, taps on the Settings icon said "not confirmed" every time and opened Settings every time.
+  before the click). When it was not, the note now says the tap may have landed and to look before tapping again.
+- iPhone: a tap on a Home Screen icon is confirmed. The pointer melts into the icon it hovers and the icon grows, a
+  box larger than a lit control could be: on our test 13 Pro, every tap on the Settings icon opened Settings and said
+  "not confirmed" (4 of 4); now 6 of 6 are confirmed.
 - `manina screen --text`, `manina doctor` and every look with text: when the computer's text reader fails on one
   picture, it reads a new picture again (three tries, 0.5 s and 1 s apart). Its error now says the picture was taken
   and only its text could not be read, so it is not taken for a mirroring problem.
 - iPhone: `manina screen --json` has `frameAgeMs`, the ms since the phone last sent a new picture, so a script can
   tell a picture from before its last action. When the phone has sent neither a picture nor its heartbeat for 8 s
   while mirroring, `screen` warns that the picture may be old (`stale` and `warning` in `--json`).
+- Opening an app no longer fails at once when Spotlight is not read as up. Spotlight counts as up from its headings
+  when its keyboard is not read as one, and when it is up on every look while its suggestions still come in. When it
+  never comes up, the app's icon on the Home Screen page shown is tapped above its label, read there, before the run
+  fails with `spotlight_failed` (no icon is guessed).
+- `manina tap --text` on text that is nowhere on the screen taps nothing and says it was not found. Before, the model
+  could still find a place for it: on our test 13 Pro, a made-up label on the Home Screen was tapped between two
+  folders.
+- iPhone: `manina screen` without `--text`, `manina iphone shot` and `manina iphone input` end with the way through
+  Manina's model (`find --tap` and `run`, `next` in `--json`), and so do the refusals of a tap or a back (a back that
+  changed nothing, text not found or found twice, a tap the pointer missed): `find --tap` first, `tap X Y` only
+  without it.
+- An agent that uses the phone with no phone skill installed where it reads skills hears, at most once an hour, that
+  `manina skill install` adds the guide and that `manina run` and `manina find --tap` do the phone's steps. Only off a
+  terminal (or with `--json`), only when no newer-release or sign-in hint is said, and not in CI.
+- Server: every way it ends is written in `server.log` with its cause (a signal, unused for a while, or the command
+  that stopped it, with its pid and version), and the next server says when the one before was killed or crashed.
+- Android: with several phones ready and none named, commands and `manina doctor` give each one's exact `--phone`.
 
 ## 0.2.53 · 2026-12-27
 
