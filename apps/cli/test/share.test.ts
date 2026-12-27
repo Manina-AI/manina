@@ -44,7 +44,7 @@ test("steps of a run: only those with a picture, typed text never in a label, --
   process.env.MANINA_CONFIG_DIR = dir
   const id = "run-share-test"
   mkdirSync(join(dir, "replay", id), { recursive: true })
-  for (const n of [1, 2, 3, 4]) writeFileSync(join(dir, "replay", id, `${n}.jpg`), "x")
+  for (const n of [1, 2, 3, 4, 5]) writeFileSync(join(dir, "replay", id, `${n}.jpg`), "x")
   const run = {
     id, at: "2026-12-28T00:00:00Z", goal: "Add a contact", phone: "iOS Simulator iPhone 17 Pro", planner: "auto", plan: "", status: "done", seconds: 30,
     steps: [
@@ -52,7 +52,8 @@ test("steps of a run: only those with a picture, typed text never in a label, --
       { n: 2, op: "TAP", text: "Tap the + button", at: { x: 905, y: 80 }, capture_ms: 0, act_ms: 0 },
       { n: 3, op: "TYPE", text: "Type 'my secret' into First name", value: "my secret", capture_ms: 0, act_ms: 0 },
       { n: 4, op: "TAP", text: "Type the name 'my secret' in the field", at: { x: 500, y: 300 }, did: "tap at 500,300", capture_ms: 0, act_ms: 0 },
-      { n: 5, op: "DONE", text: "done", capture_ms: 0, act_ms: 0 },
+      { n: 5, op: "CHECK", text: "Auto-Correction is off", capture_ms: 0, act_ms: 0 },
+      { n: 6, op: "DONE", text: "done", capture_ms: 0, act_ms: 0 },
     ],
   } as unknown as RunResult
   const steps = await stepsOf([run], "en")
@@ -80,6 +81,10 @@ test("the words where a tap went: in their box, a switch at the end of a row, th
   expect(tappedWords(tokens, 880, 515)).toEqual({ text: "Auto-Correction", kind: "switch" })
   expect(tappedWords(tokens, 90, 95)).toEqual({ kind: "back" })
   expect(tappedWords(tokens, 500, 800)).toBeUndefined()
+  // Words read apart on one line are one label.
+  const row = [{ text: "Location", left: 0.06, top: 0.2, right: 0.22, bottom: 0.22 }, { text: "Services", left: 0.235, top: 0.2, right: 0.4, bottom: 0.22 }, { text: "On", left: 0.85, top: 0.2, right: 0.9, bottom: 0.22 }]
+  expect(tappedWords(row, 150, 210)).toEqual({ text: "Location Services", kind: "inside" })
+  expect(tappedWords(row.slice(0, 2), 900, 210)).toEqual({ text: "Location Services", kind: "switch" })
 })
 
 test("pictures: at most 720 px wide with the mark drawn in, and a 1200x630 preview", async () => {

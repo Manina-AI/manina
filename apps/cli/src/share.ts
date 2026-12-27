@@ -70,13 +70,21 @@ export function tappedWords(tokens: Token[], x: number, y: number): { text: stri
   const px = x / 1000, py = y / 1000
   const clean = (t: Token) => t.text.trim().replace(/\s*[>›]$/, "")
   const usable = tokens.filter((t) => clean(t).length >= 2 && clean(t).length <= 40 && /\p{L}/u.test(t.text))
+  // The words read apart on one line, joined again: "Location" and "Services" are one row's label.
+  const phrase = (word: Token) => {
+    const line = usable.filter((t) => Math.min(t.bottom, word.bottom) - Math.max(t.top, word.top) > 0.5 * Math.min(t.bottom - t.top, word.bottom - word.top)).sort((a, b) => a.left - b.left)
+    let from = line.indexOf(word), to = from
+    while (from > 0 && line[from]!.left - line[from - 1]!.right < 0.03) from--
+    while (to < line.length - 1 && line[to + 1]!.left - line[to]!.right < 0.03) to++
+    return line.slice(from, to + 1).map(clean).join(" ").slice(0, 60)
+  }
   const inside = usable.find((t) => px >= t.left - 0.01 && px <= t.right + 0.01 && py >= t.top - 0.008 && py <= t.bottom + 0.008)
-  if (inside) return { text: clean(inside), kind: "inside" }
+  if (inside) return { text: phrase(inside), kind: "inside" }
   if (px < 0.15 && py < 0.13) return { kind: "back" }
   if (px < 0.75) return undefined
   const row = usable.filter((t) => py >= t.top - 0.012 && py <= t.bottom + 0.012 && t.right < px)
   const near = row.sort((a, b) => b.right - a.right)[0]
-  return near ? { text: clean(near), kind: "switch" } : undefined
+  return near ? { text: phrase(near), kind: "switch" } : undefined
 }
 
 /** Rows whose value names this phone or its owner: About on an iPhone, About phone on Android, and the like. */
@@ -112,6 +120,8 @@ export async function stepsOf(runs: RunResult[], lang: "en" | "zh", skip: Set<nu
     for (const step of run.steps) {
       const image = stepShot(run.id, step.n)
       if (!image) continue
+      // A check the run made of its own work is not a step a person takes.
+      if (/^CHECK/i.test(step.op)) continue
       const action = stepAction(step.op, Boolean(step.at))
       const op = step.op.toUpperCase()
       let label: string | undefined
