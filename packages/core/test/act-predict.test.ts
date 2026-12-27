@@ -781,3 +781,48 @@ test("strict /act-predict schema rejecting touch_mode retries without it, and un
   expect(settleCalls).toBe(2)
 })
 
+test("un-topped-up 402 paid_account_required on /api/playground/act-predict falls back cleanly to /api/playground/act and caches actPredict=false", async () => {
+  const paths: string[] = []
+  const srv = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const u = new URL(req.url)
+      paths.push(u.pathname)
+      if (u.pathname === "/api/playground/act-predict") {
+        return Response.json(
+          { error: { code: "paid_account_required", message: "Top up required for act-predict." } },
+          { status: 402 },
+        )
+      }
+      if (u.pathname === "/api/playground/act") {
+        return Response.json({
+          id: "act_free_fallback_1",
+          op: "TAP",
+          op_prob: 0.94,
+          step: "step 1",
+          step_prob: 0.9,
+          step_text: "Tap Wi-Fi",
+          box: [100, 200, 300, 280],
+          point: { x: 200, y: 240 },
+          present_prob: 0.97,
+          confidence: 0.9,
+          latency_ms: 210,
+          image: { width: 540, height: 1170 },
+        })
+      }
+      return new Response("not found", { status: 404 })
+    },
+  })
+  try {
+    const client = new Client(Session.fake(`http://127.0.0.1:${srv.port}`))
+    const r1 = await client.act("Open Wi-Fi", "aGVsbG8=", "1. Tap Wi-Fi", "", "run-fg-1")
+    expect(r1.op).toBe("TAP")
+    const r2 = await client.act("Open Wi-Fi", "aGVsbG8=", "1. Tap Wi-Fi", "", "run-fg-1")
+    expect(r2.op).toBe("TAP")
+    expect(paths).toEqual(["/api/playground/act-predict", "/api/playground/act", "/api/playground/act"])
+  } finally {
+    srv.stop(true)
+  }
+})
+
+

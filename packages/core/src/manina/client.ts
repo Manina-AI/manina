@@ -680,7 +680,9 @@ export class Client {
         } catch (error) {
           const unsupportedRoute =
             error instanceof ApiError &&
-            ([404, 405, 501].includes(error.status) || (error.status === 400 && error.code === "unknown_type"))
+            ([404, 405, 501].includes(error.status) ||
+              (error.status === 400 && error.code === "unknown_type") ||
+              ((error.status === 402 || error.status === 403) && error.code === "paid_account_required"))
           if (unsupportedRoute) {
             features.actPredict = false
             text = await callLegacy()
