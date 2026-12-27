@@ -33,7 +33,10 @@ themselves are in [cli.md](cli.md).
 - **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
   run's short id, and a run that ends in an error writes the error there. It says each step (op, what it was for,
   where it went; a typed text only by its length, except its Chinese on an iPhone: each part, the candidates read
-  for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. Past 5 MB the
+  for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. It says why the
+  server ended (a signal, unused for a while, an error nothing caught, or a command that stopped it: that command's
+  pid and name and the program that started it), and the next server says when the one before ended without a
+  line, killed (SIGKILL) or crashed. Past 5 MB the
   file is turned over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
   one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces. For
   `manina storyboard --runs N` it keeps the picture each step of a run was chosen on, in `replay/RUN_ID/` in the
