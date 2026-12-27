@@ -62,16 +62,25 @@ test("ocr says why it failed, stops at its time limit, and stops when asked", as
   expect(Date.now() - started).toBeLessThan(2000)
 })
 
-test.skipIf(process.platform !== "darwin")("a Mac helper replies in order and keeps serving after an unreadable picture", async () => {
-  const program = helper(`[ "$1" = ocr-serve ] || exit 3
+test.skipIf(process.platform !== "darwin")("a Mac helper that fails a picture: that picture is read again on its own, the next by a new helper", async () => {
+  const program = helper(`[ "$1" = ocr ] && { echo "$(cat "$2")" >> "$0.alone"; echo 'unreadable' >&2; exit 1; }
+[ "$1" = ocr-serve ] || exit 3
+echo started >> "$0.serving"
+[ -e "$0.warm" ] && { read -r any; echo '{"words":[{"text":"Again","left":0.1,"top":0.1,"right":0.3,"bottom":0.2}]}'; exit 0; }
+: > "$0.warm"
 read -r first
-echo '{"error":"unreadable"}'
+echo '{"error":"cannot read picture"}'
 read -r second
-echo '{"words":[{"text":"Clock","left":0.1,"top":0.1,"right":0.3,"bottom":0.2}]}'`)
-  const first = ocr(program, Uint8Array.of(1))
-  const second = ocr(program, Uint8Array.of(2))
-  await expect(first).rejects.toThrow("unreadable")
+echo '{"words":[{"text":"Clock","left":0.1,"top":0.1,"right":0.3,"bottom":0.2}]}'
+read -r none && exit 4`)
+  const first = ocr(program, Uint8Array.of(49))
+  const second = ocr(program, Uint8Array.of(50))
+  await expect(first).rejects.toThrow("reading the text on it failed: unreadable")
+  expect(readFileSync(program + ".alone", "utf8")).toBe("1\n")
+  // The picture already sent is still answered by the helper it went to.
   expect((await second).map((word) => word.text)).toEqual(["Clock"])
+  expect((await ocr(program, Uint8Array.of(51))).map((word) => word.text)).toEqual(["Again"])
+  expect(readFileSync(program + ".serving", "utf8")).toBe("started\nstarted\n")
 })
 
 /**

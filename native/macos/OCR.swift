@@ -57,7 +57,8 @@ func serveOCR() {
         let reply = try JSONSerialization.data(withJSONObject: ["words": words(picture.path)])
         FileHandle.standardOutput.write(reply + Data([10]))
       } catch {
-        FileHandle.standardOutput.write(Data("{\"error\":\"cannot read picture\"}\n".utf8))
+        let reply = try? JSONSerialization.data(withJSONObject: ["error": "cannot read picture: \(error.localizedDescription)"])
+        FileHandle.standardOutput.write((reply ?? Data("{\"error\":\"cannot read picture\"}".utf8)) + Data([10]))
       }
     }
   }
