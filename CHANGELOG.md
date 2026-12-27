@@ -19,6 +19,9 @@
   nothing to tap in Bluetooth: it links again by itself, and tapping the computer under Other Devices only says
   "Pairing took too long". The README says the same for later days, and that Manina's receiver is listed only once
   `manina iphone pair` has started or while Manina's server runs.
+- iPhone: `manina tap X Y --json` says `sent: true` and `pointerConfirmed` (whether the pointer was seen on the place
+  before the click). When it was not, the note now says the tap may have landed and to look before tapping again: on
+  our test 13 Pro, taps on the Settings icon said "not confirmed" every time and opened Settings every time.
 
 ## 0.2.53 · 2026-12-27
 

@@ -361,11 +361,11 @@ test("a direct iPhone coordinate tap reports an unverified aim without repeating
     expect(sent.filter((line) => line === "click")).toHaveLength(1)
     return response.json()
   }
-  expect(await tap([240, 520], "auto")).toEqual({ ok: true, phone: "iphone" })
+  expect(await tap([240, 520], "auto")).toEqual({ ok: true, phone: "iphone", sent: true, pointerConfirmed: true })
   expect(warnings).toHaveLength(0)
   // Same frame after each move, then a pointer that never arrives despite corrections.
   for (const [where, calibration] of [[[62, 20], "manual"], [[268, 550], "approx"]] as const) {
-    expect(await tap([...where], calibration)).toMatchObject({ ok: true, phone: "iphone", note: expect.any(String) })
+    expect(await tap([...where], calibration)).toMatchObject({ ok: true, phone: "iphone", sent: true, pointerConfirmed: false, note: expect.stringContaining("may have landed") })
   }
   expect(warnings).toMatchObject([
     { calibrated: true, calibration: "manual" },

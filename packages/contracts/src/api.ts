@@ -470,6 +470,12 @@ export interface Acted {
   phone: string
   /** Text not fully confirmed on screen, or a coordinate click sent without a confirmed pointer position. */
   note?: string
+  /**
+   * iPhone, `tap X Y`: the click was sent (a tap that was not sent fails instead), and whether the pointer was seen
+   * on the place first. `pointerConfirmed: false` means the tap may well have landed: look before tapping again.
+   */
+  sent?: true
+  pointerConfirmed?: boolean
   /** A tap on a label: the text that was tapped, and its middle on the picture. */
   text?: string
   x?: number
