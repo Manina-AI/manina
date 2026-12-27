@@ -106,6 +106,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    the same from pictures alone, in that order (docs/cli.md has the manifest's fields)
   storyboard --runs N [--out OUT.png|.svg]   the same from the last N runs on this computer, oldest first: each step
                                    on the screen it was chosen on (kept 3 days), its tap where it went
+  share [RUN_ID] [--runs N] [--title TEXT] [--skip 2,5] [--index] [--yes]
+                                   publish a run as a replay page at manina.ai/runs/...: shows every picture and step
+                                   first and asks; nothing leaves this computer before. Link-only unless --index;
+                                   share list | share delete NAME | share index NAME on|off
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
@@ -193,7 +197,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -312,6 +316,10 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
         const { storyboard } = await import("./storyboard.ts")
         await storyboard(out, args)
         return 0
+      }
+      case "share": {
+        const { share } = await import("./share.ts")
+        return await share(out, args)
       }
       case "mcp": {
         const usage = "manina mcp [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)\n  --phone P (or MANINA_PHONE=P): every call goes to P, and a call naming another phone is refused"
