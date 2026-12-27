@@ -17,18 +17,25 @@ import { VERSION } from "../version.ts"
  * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
  * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
  * write one (an iPhone Home Screen folder is made by them); "act-v2", the model's Action Space V2 ops (act.ts V2_OPS) as
- * they are, which a client that does not say it gets turned into the ops before them; "goal-only-no-step-text", an act
- * with no plan may answer with no step text, where an API before it named the goal itself as the step (client.ts act).
+ * they are, which a client that does not say it gets turned into the ops before them; "predict-v1" and "chunk-1f",
+ * single-finger trajectory prediction and same-screen deterministic chunking (/api/playground/act-predict);
+ * "goal-only-no-step-text", an act with no plan may answer with no step text, where an API before it named the goal
+ * itself as the step (client.ts act).
  */
-export const CAPABILITIES = [
-  "gestures",
-  ...(process.env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
-  "goal-only-no-step-text",
-  // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
-  // to two actions after the first on the same screen (run.ts fromQueue).
-  ...(process.env.MANINA_PREAIM === "1" ? ["preaim"] : []),
-  ...(process.env.MANINA_ACTION_CHUNK === "1" ? ["action-chunk-v1"] : []),
-].join(", ")
+export function clientCapabilities(env: Record<string, string | undefined> = process.env): string {
+  return [
+    "gestures",
+    ...(env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
+    ...(env.MANINA_ACT_PREDICT === "0" ? [] : ["predict-v1", "chunk-1f"]),
+    "goal-only-no-step-text",
+    // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
+    // to two actions after the first on the same screen (run.ts fromQueue).
+    ...(env.MANINA_PREAIM === "1" ? ["preaim"] : []),
+    ...(env.MANINA_ACTION_CHUNK === "1" ? ["action-chunk-v1"] : []),
+  ].join(", ")
+}
+
+export const CAPABILITIES = clientCapabilities()
 
 export interface SocketAnswer {
   status: number
@@ -51,6 +58,7 @@ const TYPES: Record<string, string> = {
   "/api/playground/locate": "locate",
   "/api/playground/act": "act",
   "/api/playground/act/beta": "act_beta",
+  "/api/playground/act-predict": "act_predict",
   "/api/playground/plan": "plan",
   "/api/playground/diagnose": "diagnose",
 }
@@ -121,7 +129,7 @@ export class ModelSocket {
     const url = this.api.replace(/^http/, "ws") + "/api/playground/ws"
     let ws: WebSocket
     try {
-      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": CAPABILITIES } } as never)
+      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": clientCapabilities() } } as never)
     } catch {
       this.opening = false
       this.failedAt = Date.now()

@@ -9,6 +9,7 @@ import { chineseName, IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
 import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
+import { isMacroJiggle } from "../../shot.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
@@ -1661,7 +1662,10 @@ export class IPhone implements Device {
       let moved = false
       // The picture when the screen last moved: what it is still is measured from.
       let calm = seen
-      const ended = (now: number): Settled => (now - changed >= Math.max(quiet, STILL_MS) && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
+      const ended = (now: number): Settled =>
+        now - changed >= Math.max(quiet, STILL_MS) && (movedShare(calm, seen) <= SETTLING || isMacroJiggle(calm, seen))
+          ? "still"
+          : "limit"
       for (;;) {
         const now = Date.now()
         if (now - start >= most || (now - start >= least && now - changed >= quiet)) return ended(now)
@@ -1685,7 +1689,7 @@ export class IPhone implements Device {
           lit = visible
           responded = visible && response <= 0.02
         }
-        if (movedShare(seen, look) > SETTLING) [changed, moved, calm] = [Date.now(), true, look]
+        if (movedShare(seen, look) > SETTLING && !isMacroJiggle(seen, look)) [changed, moved, calm] = [Date.now(), true, look]
         ;[last, seen] = [next, look]
       }
     } catch {
