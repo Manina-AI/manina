@@ -179,7 +179,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   const spec = (d: DeviceInfo) => (d.platform === "iphone" ? (named ?? d.id) : `${d.platform}:${d.id}`)
   if ((chosen === "android" || chosen === "iphone") && devices.length > 1) {
     const kind = chosen === "android" ? "Android phones" : "iPhones"
-    checks.push({ name: "phone", ok: false, saw: `several ${kind}`, next: `choose one with --phone ${chosen === "android" ? "android:SERIAL" : "iphone:NAME"} from \`manina devices\`` })
+    checks.push({ name: "phone", ok: false, saw: `several ${kind}`, next: `name one: ${devices.map((d) => `--phone ${spec(d)}`).join(", ")}` })
     return checks
   }
   const ready = devices.filter((d) => d.state === "device")
