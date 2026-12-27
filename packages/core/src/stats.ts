@@ -235,8 +235,24 @@ export type RadioState = (typeof RADIO_STATES)[number]
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
 export type Span = (typeof SPANS)[number]
 
-/** The first time each of these happened on this computer. */
-export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+/**
+ * The first time each of these happened on this computer: the steps of getting started, and the first time each
+ * thing that stops a first task was met (`stuck_*`).
+ */
+export const FUNNEL = [
+  "first_run", "help_read", "doctor_run", "signed_in", "pairing_started", "paired", "mirroring", "phone_found", "first_action", "first_done",
+  "stuck_no_phone", "stuck_adb_missing", "stuck_adb_unauthorized", "stuck_signed_out", "stuck_iphone_unpaired",
+] as const
+
+/** The failure codes that stop a first task, by the funnel step that counts the first time each was met. */
+const STUCK: Partial<Record<FailureCode, FunnelStep>> = {
+  no_phone: "stuck_no_phone",
+  adb_not_found: "stuck_adb_missing",
+  unauthorized: "stuck_adb_unauthorized",
+  signed_out: "stuck_signed_out",
+  no_model: "stuck_signed_out",
+  not_paired: "stuck_iphone_unpaired",
+}
 export type FunnelStep = (typeof FUNNEL)[number]
 
 /** How this program came to the computer: install.sh or install.ps1, the npm package, Homebrew, an archive unpacked by hand, the source. */
@@ -652,13 +668,19 @@ export function span(ms: number): Span {
 /** The steps of the way in that an event marks, each sent once per computer. */
 export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
   const steps: FunnelStep[] = ["first_run"]
+  if (event === "cli_command" && props.command === "help") steps.push("help_read")
+  if (event === "cli_command" && props.command === "doctor") steps.push("doctor_run")
   if (event === "signed_in") steps.push("signed_in")
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
+  // A phone answered: a task reached one, or a direct command used it.
+  if (event === "phone_used" || event === "run_ended") steps.push("phone_found")
   // Something done on the phone: an action in a task, or a direct command that tapped or typed (not one that only looked).
   if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
+  const stuck = (event === "cli_command" || event === "run_not_started") && typeof props.failure_code === "string" ? STUCK[props.failure_code as FailureCode] : undefined
+  if (stuck) steps.push(stuck)
   return steps
 }
 

@@ -96,7 +96,7 @@ test("nothing is sent before the notice was shown in a terminal, and the notice 
   expect(said[0]).toContain("manina telemetry off")
   s.track("phone_used", { via: "web", agent: "none" })
   s.flush()
-  expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "phone_used"])
+  expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "funnel", "phone_used"])
 })
 
 test("each step of the way in is sent once, the first event of a day says how long since the first run, and all of it is declared", () => {
@@ -104,6 +104,7 @@ test("each step of the way in is sent once, the first event of a day says how lo
   const s = stats({ now: () => now })
   s.notice(() => {})
   s.track("cli_command", { command: "iphone", subcommand: "pair", ok: true, agent: "none" })
+  s.track("cli_command", { command: "doctor", subcommand: "", ok: false, agent: "none", failure_code: "no_phone" })
   now += 3 * 60_000
   s.track("pairing_started", {})
   s.track("pairing_started", {})
@@ -115,10 +116,14 @@ test("each step of the way in is sent once, the first event of a day says how lo
     ["active_day", 0],
     ["funnel", "first_run"],
     ["cli_command", ""],
+    ["funnel", "doctor_run"],
+    ["funnel", "stuck_no_phone"],
+    ["cli_command", ""],
     ["funnel", "pairing_started"],
     ["pairing_started", ""],
     ["pairing_started", ""],
     ["active_day", 2],
+    ["funnel", "phone_found"],
     ["funnel", "first_action"],
     ["funnel", "first_done"],
     ["run_ended", ""],
@@ -131,7 +136,7 @@ test("each step of the way in is sent once, the first event of a day says how lo
   expect(Object.keys(body.batch[0]).sort()).toEqual(["distinct_id", "event", "properties", "timestamp"])
   expect(body.batch[0].distinct_id).toBe(state().id)
   // The time to the hour, never the minute or the millisecond; and PostHog makes no profile and looks up no place.
-  expect(sent.map((e) => e.timestamp)).toEqual([...Array(6).fill("2026-12-01T10:00:00.000Z"), ...Array(4).fill("2026-12-03T10:00:00.000Z")])
+  expect(sent.map((e) => e.timestamp)).toEqual([...Array(9).fill("2026-12-01T10:00:00.000Z"), ...Array(5).fill("2026-12-03T10:00:00.000Z")])
   for (const e of sent) expect(e.properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true })
 })
 
@@ -149,7 +154,7 @@ test("turned off by another process (a command, while the server holds events), 
   const command = stats()
   server.notice(() => {})
   server.track("phone_used", { via: "web", agent: "none" })
-  expect(server.pending()).toBe(3)
+  expect(server.pending()).toBe(4)
   command.setOff(true)
   server.flush()
   expect(server.bodies).toEqual([])

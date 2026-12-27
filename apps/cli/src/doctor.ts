@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
+import { FIX } from "./start.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
@@ -212,7 +213,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   } else if (devices.length === 0) {
     // Where no iPhone can be driven, an Android phone is the only way: its steps, from adb on.
     if (!list.mac) checks.push(adbMissing ? NO_ADB : { name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: ANDROID_STEPS })
-    else checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: `pair an iPhone: run \`manina\` and type /connect (or \`manina iphone pair\`). An Android phone: ${adbMissing ? "first `manina android setup` (adb is not installed), then " : ""}${ANDROID_STEPS}` })
+    else checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: `an iPhone: ${FIX.iphone}. An Android phone: ${adbMissing ? `${FIX.adb} (adb is not installed), then ` : ""}${ANDROID_STEPS}` })
   }
 
   // An Android phone that is ready: whether it takes input from here (Xiaomi phones refuse it until a setting is on),
@@ -328,7 +329,7 @@ function simulatorStep(problems: string[]): string {
 
 function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
-  if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }
+  if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: `unlock the phone and ${FIX.unauthorized}; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)` }
   if (d.state === "no permissions") return { name: "phone", ok: false, saw, next: "this computer may not open the phone's USB port: add the udev rules for Android phones (the android-udev-rules package), then plug it in again" }
   return { name: "phone", ok: false, saw, next: overWifi(d.id) ? WIFI_AGAIN : "unplug the phone and plug it in again, with USB debugging on" }
 }

@@ -8,6 +8,7 @@ import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList,
 import { parse, UsageError } from "./args.ts"
 import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
+import { FIX } from "./start.ts"
 import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
 export function readSteps(spec?: string): string {
@@ -408,8 +409,18 @@ export async function devices(api: Connection, out: Output): Promise<void> {
   const idWidth = Math.max(20, ...found.devices.map((d) => d.id.length))
   const lines = found.devices.map((d) => `${d.platform.padEnd(9)} ${d.id.padEnd(idWidth)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on (or start an emulator); for an iPhone, `manina iphone pair` on a Mac, or boot an iOS Simulator.")
+  if (!found.devices.length) lines.push(noPhone(found, process.platform))
   out.print(found, lines.join("\n"))
+}
+
+/** No phone listed: one command for each way to get one, adb first when it is missing. */
+export function noPhone(found: DeviceList, platform: string): string {
+  const noAdb = found.problems.some((p) => p.startsWith("android: adb not found"))
+  return [
+    "No phone yet. One command for each:",
+    `  Android: ${noAdb ? `${FIX.adb}, ` : ""}${FIX.android}`,
+    `  iPhone: ${platform === "linux" ? FIX.linuxIphone : FIX.iphone}`,
+  ].join("\n")
 }
 
 /** Where one thing is on the phone's screen now; --tap taps it. */
