@@ -226,6 +226,8 @@ const MEASURE_AGAIN = 10 * 60_000
 const LAG_WAIT_MS = 3000
 /** How often the picture is looked at meanwhile (ms). */
 const LAG_LOOK_MS = 40
+/** How long nothing may come from the phone (no video and, where the receiver passes it on, no heartbeat) before its picture is checked, in ms. */
+const PICTURE_QUIET_MS = 8000
 /** Looks a measurement made by itself may take at most, each waiting the more a late picture makes it (`measureOnce`). */
 const LATE_LOOKS = 40
 /** How long after a measurement at a tap failed on a moving screen it is tried once more, in ms. */
@@ -629,6 +631,9 @@ export class IPhone implements Device {
   lastInput?: number
   private mirroring = false
   private lastVideoAt = 0
+  /** When the sender's heartbeat last came, and the mirroring session it came in: a receiver that passes it on. */
+  private lastHeartbeatAt = 0
+  private heartbeatSession = -1
   /** When the mirroring session began, and whether a picture a decoder can start at (parameter sets) came in it. */
   private mirrorSince = 0
   private decodable = false
@@ -1339,9 +1344,15 @@ export class IPhone implements Device {
     }
   }
 
-  /** Wi-Fi can be gone for a minute before the receiver notices its socket has died. */
+  /**
+   * Wi-Fi can be gone for a minute before the receiver notices its socket has died. A still screen brings no video
+   * either: where the receiver passes the sender's heartbeat on (every two seconds), the picture is taken for
+   * possibly dead only once that has stopped too, so a phone showing a still page is neither probed nor dropped.
+   */
   pictureIdle(): boolean {
-    return this.mirroring && this.lastVideoAt > 0 && Date.now() - this.lastVideoAt > 8000 && this.measurable()
+    const quiet = (at: number) => Date.now() - at > PICTURE_QUIET_MS
+    if (!this.mirroring || !this.lastVideoAt || !quiet(this.lastVideoAt) || !this.measurable()) return false
+    return this.heartbeatSession !== this.session || quiet(this.lastHeartbeatAt)
   }
 
   /** A still page can be quiet, too. Moving the pointer should bring a fresh frame without changing pages. */
@@ -1525,6 +1536,11 @@ export class IPhone implements Device {
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
+    } else if (event.type === "heartbeat") {
+      this.lastHeartbeatAt = Date.now()
+      // Once a session, for whoever reads the log after a picture was taken for dead: what it was judged by.
+      if (this.heartbeatSession !== this.session && this.mirroring) logLine(`iphone:${this.saved.name}: the phone's heartbeat is heard: a still screen is not checked while it goes on`)
+      this.heartbeatSession = this.session
     } else if (event.type === "video") {
       this.lastVideoAt = Date.now()
       if (!this.decodable) this.decodable = hasParameterSets(event.data)

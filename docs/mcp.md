@@ -124,7 +124,7 @@ The first choice for any goal on the phone, in one call: Manina's model opens th
 
 - `goal` (string, required): The task in plain words with its end state, e.g. "Turn on Wi-Fi and see it connected" (at most 1000 characters).
 - `steps` (string): Your own steps, one action per line (e.g. "Open Settings", "tap Wi-Fi", type "hello"), done instead of Manina's plan. Omit to let Manina plan.
-- `mode` (`ask`, `auto`, `always`): How much it does without asking. ask (default): nothing unsure, nothing that publishes, sends, pays or deletes; auto: also sends, posts and deletes what the goal names; always: all of it.
+- `mode` (`ask`, `auto`, `always`): How much it does without asking. auto (default, safety on): everything but paying, placing an order or deleting what the goal does not ask to delete; ask: also asks when unsure and before it sends, publishes or confirms; always (safety off): all of it.
 - `max_steps` (integer): Stop a run that goes nowhere after this many steps (default 100; 0: no limit).
 
 Hints: `destructiveHint`, `openWorldHint`.

@@ -181,6 +181,10 @@ Stop and ask the person, saying what is on the screen, before you:
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
 
+A run that ends `needs you` with failure code `final_step` met Manina's safety stop (a step that pays, places an
+order or deletes): say which step to the person. When they want runs to do such steps, `--no-safety` on the run lets
+it through, and `manina safety off` for every run; use either only on their word.
+
 Also stop when the same action has not changed the screen twice (say what you see instead of a third try), when
 another run or command is using the phone, when a command says the iPhone is not connected over Bluetooth or not
 mirroring (only the person can fix that: ask them, then run `manina wait --ready`, which waits until the phone can

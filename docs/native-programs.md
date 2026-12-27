@@ -247,6 +247,7 @@ little-endian), the payload.
 | `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
+| `F` | — | — | The sender's heartbeat (its `POST /feedback`, every two seconds while it mirrors, whether or not the screen changes). The server takes a picture with no video for 8 s for possibly dead only once this has stopped for 8 s too; from a receiver that does not send it, no video for 8 s is enough. Not sent again to a server that takes the receiver over: the next one comes within two seconds. |
 
 **Taken over** (after `keep`): a server connects to `PATH`, and the connection is the receiver's input and output
 from then on (the same lines and events); the socket or pipe is removed, and the next end of the input ends the receiver

@@ -15,6 +15,8 @@ export type AirPlayEvent =
   | { type: "mirror"; on: boolean }
   /** One H.264 access unit, Annex B. */
   | { type: "video"; data: Uint8Array }
+  /** The sender said it is still there (every two seconds while it mirrors, whether or not the screen changes). */
+  | { type: "heartbeat" }
   | { type: "exit"; code: number | null }
 
 export interface AirPlayOptions {
@@ -174,6 +176,7 @@ export class AirPlay {
       } else if (type === "M") onEvent({ type: "model", model: data.toString("ascii") })
       else if (type === "B" || type === "E") onEvent({ type: "mirror", on: type === "B" })
       else if (type === "V") onEvent({ type: "video", data: new Uint8Array(data) })
+      else if (type === "F") onEvent({ type: "heartbeat" })
     }
     this.buffer = buffer
   }

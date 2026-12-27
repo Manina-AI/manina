@@ -158,7 +158,7 @@ test("a run is started, followed to its end, and kept", async () => {
 
 test("an attended run asks, and the answer decides", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
-  const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true })
+  const { id } = await api.post("/runs", { goal: "g", steps: "Go back", attended: true, mode: "ask" })
   // An answer to another question than the one that waits is refused.
   const events = await follow(id, async (ask) => {
     await expect(api.post(`/runs/${id}/answer`, { id: ask.id - 1, yes: true })).rejects.toMatchObject({ status: 409, message: "this run is not asking that" })
@@ -174,7 +174,7 @@ test("an attended run asks, and the answer decides", async () => {
 
 test("a follower that leaves while a question waits, and comes back (a page reloaded), can still answer it", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
-  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true })
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true, mode: "ask" })
   const leave = new AbortController()
   for await (const event of api.events(id, leave.signal)) if (event.type === "ask") break
   leave.abort()
@@ -524,7 +524,7 @@ test("a run says how far it is, and a question about it is answered beside it, f
   answerer = first.model
   let open!: () => void
   gate = new Promise((resolve) => (open = resolve))
-  const { id } = await api.post("/runs", { goal: "go back twice", steps: "Go back\nGo back again", attended: true })
+  const { id } = await api.post("/runs", { goal: "go back twice", steps: "Go back\nGo back again", attended: true, mode: "ask" })
   // the actor is changed while the run goes on: this run's screen must not go to the new one
   const later = talker("other/seer", true)
   answerer = later.model
@@ -706,7 +706,7 @@ test("a request refused for what the person can see to (no phone, a phone not re
 
 test("a question waits for an answer from a client that only polls, and says what a yes does", async () => {
   script = [{ op: "BACK", op_prob: 0.3, step: "step 1", step_text: "Go back" }]
-  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true })
+  const { id } = await api.post("/runs", { goal: "go back", steps: "Go back", attended: true, mode: "ask" })
   let progress = await api.get(`/runs/${id}`)
   for (let i = 0; i < 100 && progress.phase !== "asking"; i++) {
     await Bun.sleep(20)
@@ -724,7 +724,7 @@ test("a question waits for an answer from a client that only polls, and says wha
 
 test("a question only someone at the phone can do says so with onPhone", async () => {
   script = [{ op: "TAP", op_prob: 0.95, step: "step 1", step_text: "Tap About", point: null, present_prob: 0.1 }]
-  const { id } = await api.post("/runs", { goal: "open About", steps: "Tap About", attended: true })
+  const { id } = await api.post("/runs", { goal: "open About", steps: "Tap About", attended: true, mode: "ask" })
   let progress = await api.get(`/runs/${id}`)
   for (let i = 0; i < 100 && progress.phase !== "asking"; i++) {
     await Bun.sleep(20)

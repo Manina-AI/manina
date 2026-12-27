@@ -237,9 +237,11 @@ export class IPhoneWatch {
 
   /**
    * `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. `windowSaw`: what
-   * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends.
+   * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends; with `firewall`, what
+   * the server itself found of the firewall in front of the receiver, said when `manina iphone pair` told nothing (a
+   * pairing opened from the page or by an agent).
    */
-  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen = () => ({ contacted: false, bluetoothSeen: false })) {
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen & { firewall?: ToldFacts["firewall"] } = () => ({ contacted: false, bluetoothSeen: false })) {
     this.startedAt = now()
   }
 
@@ -301,7 +303,7 @@ export class IPhoneWatch {
     if (this.pairing === undefined) return
     const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
     const why =
-      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
+      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? this.windowSaw().firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
       : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
       : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
@@ -460,7 +462,7 @@ export class Phones {
       if (status.keyboard && status.mirroring && !this.holding?.(phone.id)) phone.checkAhead()
       return status
     }
-    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => phone.pairingSeen())
+    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => ({ ...phone.pairingSeen(), firewall: this.firewallSeen() }))
     watch.start()
     this.held.set(name, { phone, watch })
     return phone
@@ -691,6 +693,16 @@ export class Phones {
       this.firewall = "asking"
       this.firewall = (await allowReceiverRule(receiver, VERSION)) ? "allowed" : "not_allowed"
     })().finally(() => (this.firewallLook = undefined))
+  }
+
+  /**
+   * The firewall in front of the receiver as this server found it, for the usage stats: let in, blocking all, or not
+   * let in (a PC with no rule made, a Mac whose list blocks the receiver); undefined when it was not looked at.
+   */
+  private firewallSeen(): ToldFacts["firewall"] {
+    if (this.firewall === "allowed" || this.firewall === "block_all") return this.firewall
+    if (this.firewall === undefined) return undefined
+    return process.platform === "win32" ? "no_rule" : "blocked"
   }
 
   /** Hold the paired iPhones from the start: they reconnect by themselves. */

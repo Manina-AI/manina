@@ -189,6 +189,8 @@ test("a pairing that times out says why: what the pair command found, whether a 
   }
   expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule", qr: "opened" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes", qr: "opened" })
   expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no", qr: "not_shown" })
+  // Opened from the page or by an agent: nothing told, so what the server found of the firewall is said.
+  expect(ended({ mirroring: false }, { contacted: false, bluetoothSeen: true, firewall: "no_rule" } as never)).toMatchObject({ firewall: "no_rule", contacted: "no" })
   expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes", qr: "not_shown" })
   expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter", qr: "not_shown" })
   expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual({ missing: "bluetooth_not_connected", link: "unused", qr: "not_shown" })

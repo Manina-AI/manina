@@ -7,6 +7,30 @@
   each MCP session. A newer release is said to an agent as often: once an hour by commands in all, no longer once for
   `--json` and once for plain output, and once in an MCP session, no longer every hour.
 
+## 0.2.53 · 2026-12-27
+
+- iPhone: a still screen is no longer taken for a dead picture. Before a command, a picture with no video for 8 s
+  was probed with a pointer move and the receiver restarted when nothing followed in 2 s, which ended the mirroring
+  until the receiver was chosen again. The receiver now passes on the phone's heartbeat (every 2 s while it mirrors),
+  and the picture is checked only once that has stopped too. On our test Mac and 13 Pro the old check ended a healthy
+  mirroring three times in four days; on this build a 2-hour run on that pair and one on our test PC and iPhone 15
+  had no mirroring drop (501 looks, 59 of 59 commands done), and a receiver made silent was still found and
+  restarted. The receiver program changed: this update starts a new one, so the iPhone has to be mirrored again
+  once.
+- Pairing: a pairing opened from the page or by an agent says, in the usage stats, what the server found of the
+  firewall when it ends not mirroring (`manina iphone pair` already did).
+
+## 0.2.52 · 2026-12-26
+
+- The safety stop is lighter and on by default: a run stops only before it pays, places an order (立即购买, 结算,
+  提交订单, Buy now, Checkout, Pay) or deletes what the goal does not ask to delete. Sending, posting, a form's
+  Submit or 确认, adding to a cart, choosing a spec or a quantity and searching never stop. This is the `auto` mode,
+  now the default (before, `ask`, which also asks when unsure and before sending). `manina safety off` turns the stop
+  off for every run (`manina safety on` back on), `--no-safety` for one run. When a run stops for it, it says it was
+  a safety stop and how to turn it off. `manina mode ask` keeps the careful mode.
+- `--steps`: the lines already done are no longer shown to the model, so it does not choose one of them again
+  (it tapped a field again after its text was in). The last line is always shown.
+
 ## 0.2.51 · 2026-12-26
 
 - Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in

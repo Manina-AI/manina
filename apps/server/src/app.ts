@@ -36,8 +36,11 @@ export interface AppOptions extends Partial<RunDeps> {
   token: string
   /** Whether this server runs scheduled intents. */
   schedules?: boolean
-  /** Called when a client asks the server to end; `keep`: the receivers of iPhones that mirror stay for the next one. */
-  shutdown?: (keep?: boolean) => void
+  /**
+   * Called when a client asks the server to end; `keep`: the receivers of iPhones that mirror stay for the next one.
+   * `by`: which program asked, as the client said it (its pid, version, command and parent), for server.log.
+   */
+  shutdown?: (keep?: boolean, by?: string) => void
   /** When the server started (ms), and after how many unused minutes it ends itself now (0: it does not). */
   started?: number
   idle?: () => number
@@ -329,8 +332,9 @@ export function createApp(options: AppOptions) {
   // With {"keep": true} (`manina serve --restart`), the receiver of an iPhone that mirrors is left running for the next
   // server to take over, so the mirroring goes on.
   app.post("/shutdown", async (c) => {
-    const keep = Boolean(((await c.req.json().catch(() => ({}))) as { keep?: unknown }).keep)
-    setTimeout(() => options.shutdown?.(keep), 50)
+    const body = (await c.req.json().catch(() => ({}))) as { keep?: unknown; by?: unknown }
+    const by = typeof body.by === "string" ? body.by.slice(0, 200) : undefined
+    setTimeout(() => options.shutdown?.(Boolean(body.keep), by), 50)
     return c.json({ ok: true })
   })
 

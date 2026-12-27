@@ -135,15 +135,19 @@ test("a stop before paying is the person's: nothing is tapped, even when the goa
   expect(did).toEqual([])
 })
 
-test("a stop before sending is tapped through only when the goal asks to send", async () => {
+test("a stop before sending is tapped through in auto, and in ask only when the goal asks to send", async () => {
   const send = () => answer({ op: "ASK_CONFIRM", op_prob: 0.96, step_text: 'Tap "Send"', confirm_kind: "send", confirm_reason: "Send the message to Bob" })
   const actor = (script: ReturnType<typeof answer>[]): Actor => ({ id: "a", act: async () => script.shift() ?? done(), locate: async () => ({ point: { x: 480, y: 1100 }, on_screen: true, present_prob: 0.9 }) })
   const asked = phone()
   await run({ actor: actor([send()]) }, asked.device, { goal: 'Send "hi" to Bob', steps: 'Tap "Send"', mode: "auto", maxSteps: 2 })
   expect(asked.did[0]).toBe("tap 480 1100")
 
+  const safe = phone()
+  await run({ actor: actor([send()]) }, safe.device, { goal: "Reply to Bob", steps: 'Tap "Send"', mode: "auto", maxSteps: 2 })
+  expect(safe.did[0]).toBe("tap 480 1100")
+
   const other = phone()
-  const result = await run({ actor: actor([send()]) }, other.device, { goal: "Read Bob's last message", steps: 'Tap "Send"', mode: "auto" })
+  const result = await run({ actor: actor([send()]) }, other.device, { goal: "Read Bob's last message", steps: 'Tap "Send"', mode: "ask" })
   expect(result.status).toBe("needs")
   expect(other.did).toEqual([])
 })

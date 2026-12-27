@@ -1,4 +1,4 @@
-import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { coded, DEFAULT_MODE, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
@@ -69,7 +69,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: Android, then iPhone,
                                      then simulator. Name one if the preferred kind has several)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
-      --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
+      --no-safety                    no safety stop for this run: it also pays, orders and deletes (--yes too)
+      --safety                       the safety stop on for this run, when manina safety is off
+      --mode ask|auto|always         how much it does without asking, for this run (always: --no-safety)
       --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
       --save NAME                    also save it as an intent (the same name replaces it; --phone is its phone)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
@@ -139,9 +141,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    here, its lines of server.log and its last screen; shown first, sent on Enter (--yes
                                    sends, --show prints all of it, --no-screenshot, --contact EMAIL, --github opens a
                                    GitHub issue instead); feedback --delete ID deletes what was sent
-  mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
-                                   pays or deletes (ask, the default); sends, posts and deletes the goal names, never
-                                   payments (auto); all (always)
+  safety [on | off]                the safety stop: on (the default), a run stops only before it pays, places an order
+                                   or deletes what the goal does not ask to delete; off, it stops for nothing
+  mode [ask | auto | always]       how much a run does without asking: auto (the default, safety on); ask also asks
+                                   when unsure and before it sends, publishes or confirms; always (safety off) asks nothing
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
@@ -190,7 +193,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -206,9 +209,9 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers that need no phone. */
-const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "runs"])
+const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "safety", "runs"])
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode", "safety"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -429,7 +432,20 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "mode": {
         if (args.length > 1 || (args[0] !== undefined && !MODES.includes(args[0] as Mode))) throw new UsageError("manina mode [ask | auto | always]")
         const config = args[0] ? await api.put("/config", { mode: args[0] }) : (await api.get("/auth")).config
-        out.print({ mode: config.mode ?? "ask" }, `mode: ${config.mode ?? "ask"}`)
+        out.print({ mode: config.mode ?? DEFAULT_MODE }, `mode: ${config.mode ?? DEFAULT_MODE}`)
+        return 0
+      }
+      case "safety": {
+        // The safety stop by name: on is "auto", off is "always" (see manina mode).
+        if (args.length > 1 || (args[0] !== undefined && args[0] !== "on" && args[0] !== "off")) throw new UsageError("manina safety [on | off]")
+        const config = args[0] ? await api.put("/config", { mode: args[0] === "on" ? "auto" : "always" }) : (await api.get("/auth")).config
+        const mode: Mode = config.mode ?? DEFAULT_MODE
+        const said = {
+          auto: "safety: on. A run stops only before it pays, places an order or deletes what the goal does not ask to delete. manina safety off turns it off.",
+          ask: "safety: on, and more (mode ask): a run also asks when unsure and before it sends, publishes or confirms. manina safety on keeps only the stop before paying, ordering and deleting.",
+          always: "safety: off. A run stops for nothing: it also pays, places orders and deletes. manina safety on turns it on again.",
+        }[mode]
+        out.print({ safety: mode !== "always", mode }, said)
         return 0
       }
     }
