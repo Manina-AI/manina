@@ -9,7 +9,7 @@ import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
 import { UpdateLine } from "../src/tui/index.ts"
-import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, agentHints, ASK, update, hints, notices, updateHint, type UpdateDeps } from "../src/update.ts"
+import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, agentHints, ASK, update, hints, notices, updateHint, hintSaid, type UpdateDeps } from "../src/update.ts"
 import { callTool, counted, mcpHint } from "../src/mcp.ts"
 import { hintWith } from "../src/output.ts"
 import { withUpdate } from "@manina/server"
@@ -377,8 +377,11 @@ test("an agent with no phone skill hears of `manina skill install` and of run on
   const say = (line: string) => void said.push(line)
   notices(["screen"], false, { ...o, tty: true, say, skill: none } as Parameters<typeof notices>[2])
   expect(said).toEqual([])
+  expect(hintSaid()).not.toBe("skill")
   expect([1000, 2000, 1000 + 3_600_000].map((now) => Boolean(agentHints(["screen"], { ...o, now, skill: none }).skill))).toEqual([true, false, true])
   expect(none()?.message).toContain('manina run "GOAL"')
+  // The command's stats say which hint it carried: the skill's, given above.
+  expect(hintSaid()).toBe("skill")
   // Signed out too: the sign-in hint does not push it out; both come, each on its own hour.
   const out = { ...o, file: join(dir, "signed-out.json"), signedOut: () => true, skill: none }
   expect(Object.keys(agentHints(["screen"], { ...out, now: 1000 })).sort()).toEqual(["login", "skill"])

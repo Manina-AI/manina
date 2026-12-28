@@ -583,9 +583,20 @@ export function notices(args: string[], json: boolean, o: Parameters<typeof newe
   const tty = o.tty ?? Boolean(process.stderr.isTTY)
   const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
   const { login, update, skill }: ReturnType<typeof agentHints> = tty ? hints(args, o) : agentHints(args, o)
+  said.push(...Object.keys({ ...(login && { login }), ...(update && { update }), ...(skill && { skill }) }))
   if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
   if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
   if (skill) say(`${skill.message}.`)
+}
+
+let said: string[] = []
+
+/**
+ * The hint this process's command was given, for its usage stats: the skill's first, then the update's, then the
+ * sign-in's, when several were; else none.
+ */
+export function hintSaid(): "skill" | "update" | "login" | "none" {
+  return (["skill", "update", "login"] as const).find((kind) => said.includes(kind)) ?? "none"
 }
 
 /** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
@@ -627,7 +638,9 @@ export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] &
   const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}), ...(skill ? { skill } : {}) }
   const kinds = Object.keys(give)
   if (!kinds.length) return {}
-  return noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } }) ? give : {}
+  if (!noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } })) return {}
+  said.push(...kinds)
+  return give
 }
 
 /** How long nothing was asked of the server before it updates the install by itself (autoUpdate): an hour. */

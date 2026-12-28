@@ -284,7 +284,7 @@ export const EVENTS = {
    * ("unknown": not read since the sign-in); `skill`: the installed skill against this version's.
    * For `tap X Y` alone, what came before it with no pause of half an hour: the help, `doctor`, a `find` or `run`.
    */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), hint: word(["skill", "update", "login", "none"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.

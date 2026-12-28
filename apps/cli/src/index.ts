@@ -5,7 +5,7 @@ import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, installEnded, notice, send, SEND, sendStats } from "./telemetry.ts"
-import { agentHints, CHECK, checkInBackground, notices } from "./update.ts"
+import { agentHints, CHECK, checkInBackground, hintSaid, notices } from "./update.ts"
 import { hintWith } from "./output.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
@@ -46,10 +46,11 @@ const started = performance.now()
 const code = await main(argv)
 const ms = performance.now() - started
 if (command === "telemetry" && sub === "on") notice()
-const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
-if (event) noteCommand(args, event)
-flush()
+// The hint is said before the command is counted, so that its stats say which one it was.
 notices(args, json(argv))
+const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
+if (event) noteCommand(args, { ...event, hint: hintSaid() })
+flush()
 await written
 const delay = event && !process.stdout.isTTY ? pollDelay(event, sub) : 0
 if (delay) await Bun.sleep(delay)

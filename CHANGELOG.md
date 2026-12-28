@@ -7,6 +7,9 @@
   purchase link, and point to `manina auth`.
 - An agent with no phone skill hears of `manina skill install` once an hour even while it is also told to sign in
   or that a newer release is out: before, either of those left the skill hint out every time.
+- A command's usage stats (when they are on) say which of Manina's own hints its answer carried: that the phone
+  skill is missing, that a newer release is out, that nobody is signed in, or none. Nothing else is added
+  (docs/data.md).
 
 - On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
   model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
