@@ -633,6 +633,11 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   under a new calculation). While the planner looks, the actor is already asked about the plan as it stands: its
   answer is used when the plan stays as it was, and set aside when the plan changes (one more ask of the actor, counted
   in the run's calls). Not when Manina's model wrote the plan, which gives its first action with it.
+- On an iPhone, when the plan spells out a calculation one key at a time, the run tries consecutive digits and
+  arithmetic signs on the keyboard together. It checks the screen before advancing the plan. If two settled pictures
+  show no change, the run taps the first key in that same step and uses taps for the rest of the run. For a
+  right-hand operator, it can tap the exposed left side to avoid the floating AssistiveTouch button. A plan of
+  digits alone stays on taps. The same display check applies to keyboard and tap input.
 - Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
   that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
   it was, the run finds each such line after it on that same screen while the tap is made: in one call where the API
