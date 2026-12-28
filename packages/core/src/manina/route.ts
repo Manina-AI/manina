@@ -129,13 +129,13 @@ export function ping(r: Region): void {
     .catch(() => {})
 }
 
-/** Telemetry's name of a host: sg.llm, us.llm, llm or api. */
+/** A host as X-Manina-Prev-Step-Net names it: sg.llm, us.llm, llm or api. */
 export function hostName(base: string): string {
   const host = new URL(base).hostname
   return host.endsWith(".manina.ai") ? host.slice(0, -".manina.ai".length) : host
 }
 
-/** Telemetry's name of a route. */
+/** A route as X-Manina-Prev-Step-Net names it: locate, act, act_beta, act_predict, plan. */
 export function endpointName(path: string): string {
   return path.replace(/^\/api\/playground\//, "").replace(/[/-]/g, "_")
 }
