@@ -21,6 +21,7 @@ import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, 
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
+import { switchAt } from "./switch.ts"
 import { logLine } from "./log.ts"
 
 /** Lets the screen settle after an action before the next frame. */
@@ -391,10 +392,9 @@ const SWITCH_CONTROL = /\bswitch\b(?! (?:to|between|apps?\b|tabs?\b))|开关/i
 const DATE_SWITCH = /^(?:(?:tap|press|click)(?: on)?(?: the)? |点击?|按)?\s*["'“‘「]?\s*(?:set automatically|自动设置)\s*["'”’」]?[.。]?$/i
 const NO_CHANGE = /\b(?:read only|no changes|(?:without|do not|don['’]t|never) (?:chang|modif|toggl|touch|turn|disabl|enabl))|(?:不要|别|勿|不)(?:更改|修改|改|动|切换|开关|关闭|开启)/i
 
-function unrequestedSwitch(goal: string, request: string, descriptions: string[]): boolean {
+function guardSwitches(goal: string, request: string): boolean {
   const asked = plain(goal)
   if (!READS.test(asked) && !ASKS_SOMETHING.test(asked) && !NO_CHANGE.test(asked) && !/\b(?:is|are|does|how|display|inspect|report|verify|identify)\b|查询|显示|有没|吗|只看/i.test(asked)) return false
-  if (!descriptions.map(plain).some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text) || DATE_SWITCH.test(text))) return false
   const instruction = plain(request)
   if (NO_CHANGE.test(instruction)) return true
   // Only an imperative or a direct request authorizes the change, including a later clause of a read goal.
@@ -2790,7 +2790,10 @@ class Loop {
     // A swipe to find a switch can carry the very same step text as the eventual tap.
     const action = decision.kind === "handback" && decision.reason === "unsure" ? decide(answer, 0) : decision
     const stopSwitch = (action.kind === "tap" || action.kind === "double" || action.kind === "confirm" || gesture) &&
-      unrequestedSwitch(this.goal, this.said.at(-1) ?? this.o.goal, [line, tag.written, answer.stepText ?? "", answer.target ?? "", answer.confirmReason ?? ""])
+      guardSwitches(this.goal, this.said.at(-1) ?? this.o.goal) &&
+      ((this.device.source === "iphone" && (action.kind === "tap" || action.kind === "double") && await switchAt(shot, action.x, action.y).catch(() => false)) ||
+        [line, tag.written, answer.stepText ?? "", answer.target ?? "", answer.confirmReason ?? ""].map(plain)
+          .some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text) || DATE_SWITCH.test(text)))
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
     // of either end (each locate is another call and another second before the drag). A slide the model asks for
     // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
