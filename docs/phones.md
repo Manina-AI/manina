@@ -429,7 +429,7 @@ runs on two phones go at once and two on one phone do not.
   first move goes fast, see below, and counts only when it lands more than a quarter off what its reports did before). A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
 - **Aiming the next tap.** A recent position can guide a move to a different target. Typing invalidates it.
-  A repeat tap aims from home. A coordinate tap that loses the pointer tries again from home once, and clicks
+  A repeat tap aims from home. A coordinate tap that loses the pointer tries again from home once at the measured speed, and clicks
   only after the picture confirms the aim, including after the last correction.
 - **Fast long moves (Mac).** A first move of 250 units or more goes in reports of 40 instead of 10, 8 ms apart as
   always: about 40 ms instead of 400 across a keypad. How far a report of 40 goes (about 3 units of 10; the pointer

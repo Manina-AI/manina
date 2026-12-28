@@ -1847,7 +1847,7 @@ export class IPhone implements Device {
    * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
    * between two steps.
    */
-  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; slow?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Check before aiming, including a confirmed tap or a hover followed by a click.
     // Match locate's portrait bounds. Only a candidate inside the strip needs the frame size.
     if (onIsland(x, y, this.model)) {
@@ -1882,11 +1882,12 @@ export class IPhone implements Device {
     {
       correct = true,
       confirm = false,
+      slow = false,
       signal,
       guard,
       size,
       inside,
-    }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {},
+    }: { correct?: boolean; confirm?: boolean; slow?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
@@ -1935,7 +1936,7 @@ export class IPhone implements Device {
     // what the look shows is corrected in reports of 10 as before, from which the travel is known. Never for the
     // check that the pointer reaches the phone, nor while it is measured.
     const ratios = (this.fastRatio ??= [FAST_RATIO, FAST_RATIO])
-    const fast = before && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
+    const fast = before && !slow && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
     // Not across the top of the screen: there the pointer over the Dynamic Island opens Screen Mirroring's capsule,
     // whose Stop Mirroring button a click would end the mirroring with. A move that would pass over it goes down
     // first, across below it, and up to the place (`islandLegs`).
@@ -2133,7 +2134,8 @@ export class IPhone implements Device {
         missed(home!, frame, round)
         return undefined
       }
-      if (arrived(seen) && (await unlift())) return { frame, at: seen! }
+      // This picture predates the move back down. A tap needs a new sighting from home.
+      if (arrived(seen) && (await unlift())) return undefined
       if (round === 0 && this.pc) learn(seen ?? anywhere!)
       const now = seen ?? anywhere!
       if (!this.pc && sent && was) {
@@ -2922,7 +2924,7 @@ export class IPhone implements Device {
       signal?.throwIfAborted()
       this.lastAt = undefined
       this.atHome = undefined
-      there = await this.point(x, y, { confirm: true, signal })
+      there = await this.point(x, y, { confirm: true, slow: true, signal })
     }
     if (!there) throw coded(new InputError("nothing was tapped: the pointer could not be seen on the target after aiming again"), "pointer_unseen", "iphone.input")
     await this.islandShut(y, there.frame)

@@ -221,6 +221,7 @@ test("a lost aim starts over from home and clicks only after finding the pointer
   await fake.tap(150, 785)
   expect(sent[0]).toStartWith("move ")
   expect(sent).toContain("home")
+  expect(sent[sent.indexOf("home") + 1]).toEndWith(" 10")
   expect(Math.abs(at()[1] - 785)).toBeLessThan(5)
   expect(sent.filter((line) => line === "click")).toHaveLength(1)
   fake.input = input
