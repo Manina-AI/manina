@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Step actions use `/api/playground/act-predict` (`/v1/act-predict` on the regional gateways, single-finger) with a
+  `< 2 ms` local screen check (`36×64` grayscale dHash, center-alert and commit-safety guards): same-screen keypad or
+  tap bursts (`SAME_SCREEN_CHUNK`) and tap-to-focus followed by typing (`FOCUS_THEN_TYPE`) run without another round
+  trip to the model, and drop the remaining predicted steps with zero side effects whenever the screen diverges.
+  Older servers, free-credit-only accounts (`402 paid_account_required`) and keys at their spend limit (`409`) fall
+  back automatically to `/api/playground/act` (`MANINA_ACT_PREDICT=0` turns predictions off). Home Screen icon jiggle
+  settles without waiting out the full settle timer.
 - The model's calls (find, act, plan) go straight to the nearer of Manina's regional gateways, `sg.llm.manina.ai` or
   `us.llm.manina.ai`, picked at start by asking both for `/v1/status` and kept for the run; `api.manina.ai` when
   neither answers, or with `MANINA_API_ROUTE=edge`. From our test PC on a home line in China, `/v1/status` of the
