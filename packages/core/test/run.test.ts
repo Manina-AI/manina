@@ -1264,6 +1264,42 @@ test("iPhone: back to an earlier step of the plan a second time, the planner che
   expect(asked).toEqual(["plan", "check round"])
 })
 
+test("a request for one swipe checks the result before another action, even if the page springs back", async () => {
+  for (const moved of [true, false]) {
+    const { device, did } = phone(moved, "iphone")
+    const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "向上滑动屏幕" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. 向上滑动屏幕" }
+    const result = await run({ actor, planner }, device, { goal: "往上滑一次，看下一个视频", maxSteps: 4 })
+    expect(did).toEqual(["swipe up"])
+    expect(result.status).toBe(moved ? "done" : "needs")
+  }
+})
+
+test("a moving picture with the same video caption cannot confirm a swipe to the next video", async () => {
+  const reader = spyOn(view, "textReader").mockReturnValue("test")
+  const read = spyOn(view, "ocr").mockResolvedValue(["A day at the beach", "Ocean views"].map((text) => ({ text, left: 0, top: 0, right: 1, bottom: 1 })))
+  try {
+    const { device, did } = phone(true, "iphone")
+    const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "Swipe up" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Swipe up" }
+    const result = await run({ actor, planner }, device, { goal: "Swipe up once for the next video", maxSteps: 4 })
+    expect(did).toEqual(["swipe up"])
+    expect(result.status).toBe("needs")
+  } finally {
+    read.mockRestore()
+    reader.mockRestore()
+  }
+})
+
+test("a favourite button is checked before a second tap aimed at a different control", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap the bookmark", point: { x: 480, y: did.length ? 600 : 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap the bookmark" }
+  const result = await run({ actor, planner }, device, { goal: "Add this video to favourites", maxSteps: 4 })
+  expect(did).toEqual(["tap 480 800"])
+  expect(result.status).toBe("done")
+})
+
 // On the real phone (2026-12-08): the calculator still held the unfinished sum of a run stopped before, the plan
 // written on the Home Screen had no "C", and the run ended done on 24,265 for 639.
 test("iPhone: a plan done in order is written again once its app is open, so what the app holds from before is cleared first", async () => {
