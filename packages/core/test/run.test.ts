@@ -2046,3 +2046,24 @@ test.each([
   expect(did).toEqual(allowed ? ["tap 455 319"] : [])
   if (!allowed) expect(result.status).toBe("needs")
 })
+
+test("a read-only tap on an iPhone switch is stopped even when the model only says Tap here", async () => {
+  for (const on of [true, false]) {
+    const { device, did } = phone(true, "iphone")
+    device.frame = async () => png(540, 960, (x, y) => {
+      if (Math.hypot(x - (on ? 469 : 443), y - 260) < 17) return 255
+      return Math.hypot(Math.max(0, Math.abs(x - 456) - 13), y - 260) < 20 ? (on ? 150 : 237) : 254
+    })
+    for (const [goal, y, blocked] of [
+      ["Show the current time zone", 260, true],
+      ["Show the current time zone", 322, false],
+      ["Check the time zone and turn the switch off", 260, false],
+    ] as const) {
+      did.length = 0
+      const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap here", point: { x: 460, y }, present_prob: 1 }), locate: nowhere }
+      const result = await run({ actor }, device, { goal, mode: "auto", maxSteps: 1 })
+      expect(did).toEqual(blocked ? [] : [`tap 460 ${y}`])
+      if (blocked) expect(result.status).toBe("needs")
+    }
+  }
+})
