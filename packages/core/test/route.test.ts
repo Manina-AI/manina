@@ -72,7 +72,7 @@ test("model calls go to the region that answered first, a screenshot gzipped, la
   expect(seen[0]).toMatchObject({ at: "sg", path: "/v1/locate", gzip: true, body: { text: "Settings" } })
   expect(seen[0]!.key).toBeTruthy()
   await client().act("goal", "img", "1. Back", "", "run1")
-  expect(seen[1]).toMatchObject({ at: "sg", path: "/v1/act-predict", gzip: false })
+  expect(seen[1]).toMatchObject({ at: "sg", path: "/v1/act", gzip: false })
   expect(seen[1]!.net).toMatch(/^client_ms=\d+,srv_ms=7,timeouts=0,retries=0,host=127\.0\.0\.1,ep=locate$/)
   // MANINA_API_ROUTE=edge: through the API as before.
   process.env.MANINA_API_ROUTE = "edge"
@@ -102,6 +102,7 @@ test("a 402 on /v1/act switches to the regional /api/playground/act passthrough 
 })
 
 test("free-credit account with act-predict on downgrades /v1/act-predict (402 paid_account_required) -> /v1/act (402) -> regional /api/playground/act passthrough", async () => {
+  process.env.MANINA_ACT_PREDICT = "1"
   // Fresh origin key so apiFeatures starts clean for this test.
   const freshApi = `http://localhost:${edge.port}`
   useRegions({ sg: sgBase, us: usBase }, freshApi)
