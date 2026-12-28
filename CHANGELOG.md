@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.57 · 2026-12-28
 
-- Runs use `/act` by default again. Set `MANINA_ACT_PREDICT=1` when starting the server to try single-finger predictions.
-- iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) no longer lands about 7% of the screen
-  above it. When the pointer was not seen there and was lifted to look again, but the lift showed nothing new, the
-  click went where the lift had left it; the pointer is now taken back down first.
-- iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) aims from the pointer's home in one go. From
-  where the last tap left the pointer it was never confirmed there and took a second aim: on our test phone, taps on a
-  tab bar went from 6.4 s to 5.1 s on average (9.1 s to 5.3 s at the 90th percentile), every one confirmed.
+- Runs use `/act` by default again. To try single-finger action prediction, set `MANINA_ACT_PREDICT=1` when starting
+  the server (#769).
+- Read-only goals stop before a switch change. On portrait iPhones, Manina also checks for a switch at the
+  tap point on the right side of the screen (#771, #774, #776).
+- On iPhones without a Dynamic Island, the pointer can reach controls at the top of the screen (#771).
+- On Windows, iPhone taps on the dock and tab bars aim from the pointer's home position. If lifting the pointer
+  fails to reveal it, Manina moves it back down before clicking (#759, #761).
+- iPhone pointer calibration now accepts measurements from screens with square corners (#760). Pairing an iPhone
+  also works while the server is driving an Android phone (#758).
+- On Mac, text recognition retries in fast mode if the accurate pass fails. If an iOS permission dialog blocks
+  the Home action, Manina identifies the dialog (#762).
+- Model connections over WebSocket now follow `HTTPS_PROXY` and honor `NO_PROXY` (#766). Runs reuse text already
+  read from a screenshot when checking for repeated taps (#767).
+- For a single swipe or bookmark, Manina checks the result after the first action and stops if it cannot confirm
+  the change (#772).
 
 ## 0.2.56 · 2026-12-28
 
