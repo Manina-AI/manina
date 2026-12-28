@@ -391,6 +391,9 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.paired) {
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
+  } else if (!s.keyboard && s.inputLost) {
+    // Connected over Bluetooth, but what was sent did not move the pointer on the picture (the server tries a new helper itself).
+    checks.push({ name: "iphone", ok: false, saw: `paired, but its pointer does not move: ${s.stage}`, next: "on the iPhone, turn Bluetooth off and on (Settings → Bluetooth), or restart the server with `manina serve --restart`" })
   } else if (!s.keyboard) {
     const another = s.mirroring || s.stage.includes("not let in")
       ? `; pairing an additional iPhone instead? Run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\` so iphone:${s.name} stays paired`

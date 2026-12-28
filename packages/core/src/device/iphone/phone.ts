@@ -668,6 +668,10 @@ export class IPhone implements Device {
   /** The device and mirroring session the pointer was checked for ahead of any command (`checkAhead`): once each. */
   private ahead?: string
   private checkNote = ""
+  /** Aims in a row on a PC whose pictures changed nothing at all (`noteSilent`), and the session whose check they undid. */
+  private silentAims = 0
+  private silentKey?: string
+  private inputLost = false
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
   private seen: Seen = { alike: [] }
   private seenAt = 0
@@ -1087,7 +1091,9 @@ export class IPhone implements Device {
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
-      keyboard: radio.ready,
+      // Taps that moved nothing on a PC (`noteSilent`): not said to listen until a check sees the pointer again.
+      keyboard: radio.ready && !this.inputLost,
+      ...(radio.ready && this.inputLost ? { inputLost: true } : {}),
       stage: this.checkNote || radio.stage,
       mirroring: this.showing(),
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
@@ -2106,6 +2112,7 @@ export class IPhone implements Device {
         this.farAims = far && (!fast || strange) ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
+      if (round === 0 && settled && this.pc && leftFrom) this.noteSilent(!seen && !anywhere && !elsewhere && changedNear(before, after, ...leftFrom) < disc)
       // Not settled (a late picture, the pointer still on its way): looked at again in the next round, nothing
       // corrected from these.
       if (!settled && round < last) continue
@@ -2264,6 +2271,7 @@ export class IPhone implements Device {
       if ((changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) || (found && changedNear(there, back, ...found) >= disc)) {
         this.checked = key
         this.checkNote = ""
+        this.inputLost = false
         this.tried = undefined
         // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
         if (device === this.saved.pending) this.save({ owner: device, pending: undefined, wayBack: undefined })
@@ -2282,6 +2290,12 @@ export class IPhone implements Device {
       throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
     if (this.radio.status.phone === device && device !== this.saved.pending) {
+      // Taps that moved nothing undid the check: the Bluetooth helper is started again once, and the check made again.
+      if (await this.restartedRadio(key)) {
+        if (await this.checkNow(timed).catch(() => false)) return true
+        this.checkNote = `nothing sent from this computer reached iphone:${this.saved.name}, though it is connected over Bluetooth, and starting the Bluetooth helper again did not help: on the iPhone, turn Bluetooth off and on (Settings > Bluetooth), or restart the server with \`manina serve --restart\``
+        throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
+      }
       // The device it has (paired before the server started, say): its pairing is kept.
       this.checkNote = pointerHidden(this.saved.name, moving, still && !moving)
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
@@ -2297,6 +2311,40 @@ export class IPhone implements Device {
       this.checkNote = `turned away Bluetooth device ${deviceShown(device)}: its pointer did not move the mirrored picture`
     }
     return false
+  }
+
+  /**
+   * On a PC, whether an aim's pictures changed nothing at all: the pointer did not leave where it was, and showed
+   * nowhere. Two in a row undo the check that the keyboard and pointer reach the phone, and say so: on our test PC,
+   * the server said the iPhone was "listening to the keyboard and pointer" while nothing it sent reached the phone,
+   * every tap clicked nothing, and only a new Bluetooth helper (a server restart) brought the input back. The next
+   * command checks again (`checkNow`), and starts the helper again when that check fails.
+   */
+  private noteSilent(silent: boolean): void {
+    this.silentAims = silent ? this.silentAims + 1 : 0
+    const device = this.radio?.status.phone
+    if (this.silentAims < 2 || !device || this.checked !== `${device}|${this.session}`) return
+    this.silentAims = 0
+    this.checked = undefined
+    this.silentKey = `${device}|${this.session}`
+    this.inputLost = true
+    this.checkNote = "the last taps did not move the pointer on the picture: checking again that the keyboard and pointer reach the iPhone"
+    logLine(`iphone:${this.saved.name}: ${this.checkNote}`)
+  }
+
+  /**
+   * After `noteSilent` undid the check and the check failed again: the Bluetooth helper is started again once, and the
+   * check made again once the phone listens (20 s at most). Whether it was.
+   */
+  private async restartedRadio(key: string): Promise<boolean> {
+    if (this.silentKey !== key) return false
+    this.silentKey = undefined
+    logLine(`iphone:${this.saved.name}: nothing sent reached the iPhone: starting the Bluetooth helper again`)
+    await restartRadio()
+    const start = Date.now()
+    await Bun.sleep(1000)
+    while (Date.now() - start < 20_000 && !(this.radio.status.ready && this.radio.status.phone)) await Bun.sleep(500)
+    return true
   }
 
   /** The keyboard was seen to reach the phone that mirrors, in this session: only then is the travel measured. */
