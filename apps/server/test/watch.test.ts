@@ -122,6 +122,13 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   expect(Date.now() - at).toBeLessThan(1000)
 })
 
+test("input lost on a connected iPhone still lets the next command reach the pointer check", async () => {
+  const s = status({ keyboard: false, inputLost: true })
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => Date.now()))
+  phones.linkBackMs = 0
+  expect((await phones.one("iphone")).phone).toBe("iphone")
+})
+
 test("Bluetooth gone: the first command fails at once, one asked again soon after waits for it", async () => {
   let s = status({ keyboard: false })
   // Long after the phone was held: its first link is not waited for.

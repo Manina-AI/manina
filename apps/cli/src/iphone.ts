@@ -55,7 +55,7 @@ function describe(s: IPhoneStatus): string {
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
     `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
-    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
+    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
     ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),

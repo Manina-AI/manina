@@ -139,6 +139,11 @@ export function androidKept(devices: DeviceInfo[], failed?: unknown, otherAdb = 
   return otherAdb ? "adb_version_mismatch" : undefined
 }
 
+/** Lost input on a PC still has a Bluetooth link. Let the command reach the pointer check under Runs.hold. */
+function linked(s: IPhoneStatus): boolean {
+  return s.keyboard || Boolean(s.inputLost)
+}
+
 /** What an iPhone still lacked, as a kind. */
 export function missing(s: IPhoneStatus): Missing {
   if (s.bluetooth !== "powered on") {
@@ -347,7 +352,7 @@ export class IPhoneWatch {
     if (this.stopped) return
     const s = this.status()
     const now = this.now()
-    for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", s.keyboard]] as const) {
+    for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", linked(s)]] as const) {
       const since = this.up[link]
       if (on && since === undefined) {
         this.up[link] = now
@@ -826,7 +831,7 @@ export class Phones {
         const device = this.hold(name)
         const status = device.status()
         if (status.bluetooth === HELPER_OUTDATED) return { phone, why: HELPER_OUTDATED }
-        if (!status.keyboard) return { phone, why: "not connected over Bluetooth" }
+        if (!linked(status)) return { phone, why: "not connected over Bluetooth" }
         if (status.otherPicture) return { phone, why: `showing the picture of iphone:${status.otherPicture}` }
         if (!status.mirroring) return { phone, why: "not mirroring" }
         return { phone, device }
@@ -918,7 +923,7 @@ export class Phones {
     // Right after the helper starts, the radio is still "starting" for a moment: the phone links once it is on.
     const radio = (s: IPhoneStatus) => s.bluetooth === "powered on" || (s.bluetooth === "starting" && Boolean(watch?.mayComeBack("bluetooth")))
     const waiting = (s: IPhoneStatus) => s.paired && radio(s) &&
-      ((!s.keyboard && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
+      ((!linked(s) && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
     for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
@@ -947,8 +952,8 @@ export class Phones {
    */
   private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
     const last = this.lastNotConnected(name)
-    if (status.keyboard || !status.paired || !last) return status
-    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    if (linked(status) || !status.paired || !last) return status
+    for (const until = Date.now() + this.backoff(last.times); !linked(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
 
@@ -958,12 +963,12 @@ export class Phones {
     phone.used()
     const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
     const times = (this.lastNotConnected(named)?.times ?? 0) + 1
-    if (status.keyboard) this.notConnected.delete(named)
+    if (linked(status)) this.notConnected.delete(named)
     else this.notConnected.set(named, { at: Date.now(), times })
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair, status.mirroring))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) {
+    if (!linked(status)) {
       const wait = Math.round(this.backoff(times) / 1000)
       // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
       const off = radioBlocked(status.bluetooth)
