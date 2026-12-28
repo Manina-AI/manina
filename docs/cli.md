@@ -555,7 +555,9 @@ seconds of the answer's `Retry-After`, or else about 1, 2 and 4 seconds, and sta
 after the first busy answer; a `Retry-After` that would end past that is not waited. Nothing else of the step is
 done again, and it is still one step toward `--max-steps`. If the model is still busy, or the screen no longer looks
 the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
-call that cannot connect, gets no answer in time or is refused is not asked again. On insufficient credit (402),
+call refused is not asked again. A call that gets no answer in its 25 s, or loses its connection, is sent once more
+by the client before anything is done on the phone, with the same Idempotency-Key: the API gives the answer it made
+for the first try again, billed once. On insufficient credit (402),
 check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
 ($10 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
 remaining steps. Each

@@ -117,7 +117,7 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
 })
 
 // A model call whose answer is lost on the way is sent again after the first try's time, not after the whole 30 s.
-test("a find with no answer in its first try is sent once more, and both tries are logged; an act is not", async () => {
+test("a find with no answer in its first try is sent once more alongside it, and both tries are logged; an act is not sent early", async () => {
   const tries: string[] = []
   const slow = Bun.serve({
     port: 0,
@@ -145,7 +145,7 @@ test("a find with no answer in its first try is sent once more, and both tries a
     // An answer within the first try is asked for once.
     await quick.locate("img", "found")
     expect(tries.filter((t) => t.endsWith(":found"))).toHaveLength(1)
-    // An act keeps its one try of 15 s: a slow answer (2 s here) is waited for, not asked for again.
+    // An act is not sent early: a slow answer (2 s here) is waited for within its try, not asked for again.
     expect((await quick.act("goal", "img", "", "", "run1")).op).toBe("BACK")
     expect(tries.filter((t) => t === "/api/playground/act")).toHaveLength(1)
     expect(lines.filter((l) => l.includes("no answer in 0.2 s, sent again"))).toHaveLength(1)
@@ -222,4 +222,58 @@ test("the lines done go to /act as done_steps; an API from before them is sent t
   old = false
   expect(seen.at(-1)!.body.plan).toBe("1. c")
   expect(before.step).toBe("step 3")
+})
+
+/**
+ * Manina's model as the API keeps it per Idempotency-Key: the first request of a key is billed and answered after
+ * `firstMs`; a request of a key still being answered gets 409 idempotency_in_progress, one of a key answered gets
+ * the same answer again with X-Idempotency-Replayed, not billed.
+ */
+function idempotentModel(firstMs: number, answer: object) {
+  const done = new Map<string, boolean>()
+  const seen = { tries: 0, charges: 0, replays: 0, keys: [] as (string | null)[] }
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const key = req.headers.get("idempotency-key") ?? ""
+      seen.keys.push(key)
+      if (done.get(key) === false) return Response.json({ error: { code: "idempotency_in_progress" } }, { status: 409, headers: { "Retry-After": "0.2" } })
+      if (done.get(key)) return (seen.replays++, Response.json(answer, { headers: { "X-Idempotency-Replayed": "true" } }))
+      done.set(key, false)
+      seen.charges++
+      if (++seen.tries === 1) await Bun.sleep(firstMs)
+      done.set(key, true)
+      return Response.json(answer)
+    },
+  })
+  return { api, seen }
+}
+
+test("an act with no answer in its try is sent once more with the same Idempotency-Key, gets the first answer replayed and is billed once", async () => {
+  const { api, seen } = idempotentModel(400, { op: "TAP", op_prob: 0.9, step: "step 1", point: { x: 1, y: 2 } })
+  try {
+    const c = new Client(Session.fake(`http://127.0.0.1:${api.port}`), 8_000, 10_000, 350)
+    expect((await c.act("goal", "img", "", "", "run1")).op).toBe("TAP")
+    expect(seen.keys.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(seen.keys).size).toBe(1)
+    expect(seen.charges).toBe(1)
+    expect(seen.replays).toBe(1)
+  } finally {
+    api.stop(true)
+  }
+})
+
+test("an act whose two tries both get no answer says so, with the time waited, and is not sent a third time", async () => {
+  const { api, seen } = idempotentModel(5_000, { op: "BACK", op_prob: 0.9, step: "step 1" })
+  try {
+    const c = new Client(Session.fake(`http://127.0.0.1:${api.port}`), 8_000, 10_000, 200)
+    const started = Date.now()
+    const error = await c.act("goal", "img", "", "", "run1").catch((e) => e)
+    expect(error).toMatchObject({ kind: "unavailable", timedOut: true })
+    expect(error.message).toContain("sent twice")
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(seen.charges).toBe(1)
+  } finally {
+    api.stop(true)
+  }
 })

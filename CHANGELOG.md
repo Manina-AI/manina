@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
+  model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
+  sent once more with the same Idempotency-Key, so the API gives the answer it made for the first try and bills it
+  once. Only the question is asked again, before anything is done on the phone. An act waits at most 50 s in all, a
+  find 33 s (a find still unanswered after 8 s is sent again alongside the first, which is no longer cut off), a plan
+  30 s as before. On our test simulator, with 10 to 16 s added before each request reached the API, "Open Settings
+  and go to General" was done 5 times in 5 (0 in 5 before: each run ended at its first step after 15 s).
+
 ## 0.2.54 · 2026-12-27
 
 - While nobody is signed in to Manina and no model of your own is set, commands say so, with `manina login`: after every

@@ -1836,3 +1836,35 @@ test("with MANINA_ACTION_CHUNK=1, an action queued with an answer is made while 
     delete process.env.MANINA_ACTION_CHUNK
   }
 })
+
+test("a step whose act got no answer in its try asks again with the same key, and taps once, billed once", async () => {
+  // The API as it keeps a key: the first act answered late (after the client's try), the second gets it replayed.
+  const done = new Map<string, boolean>()
+  const seen = { acts: 0, charges: 0, replays: 0 }
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      if (req.method === "GET") return new Response("")
+      if (new URL(req.url).pathname !== "/api/playground/act") return Response.json({ plan: ["Tap WLAN"] })
+      seen.acts++
+      const key = req.headers.get("idempotency-key") ?? ""
+      const answer = { op: "TAP", op_prob: 0.9, step: "step 1", step_text: "Tap WLAN", point: { x: 270, y: 585 }, present_prob: 0.9 }
+      if (done.get(key) === false) return Response.json({ error: { code: "idempotency_in_progress" } }, { status: 409, headers: { "Retry-After": "0.2" } })
+      if (done.get(key)) return (seen.replays++, Response.json(answer, { headers: { "X-Idempotency-Replayed": "true" } }))
+      done.set(key, false)
+      seen.charges++
+      if (seen.charges === 1) await Bun.sleep(400)
+      done.set(key, true)
+      return Response.json(answer)
+    },
+  })
+  try {
+    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`), 8_000, 10_000, 350))
+    const { device, did } = phone(true)
+    await withoutModelPlans(() => run({ actor: brain }, device, { goal: "Open WLAN", steps: "Tap WLAN", maxSteps: 1, ask: async () => true }).then(() => {}))
+    expect(did.filter((d) => d.startsWith("tap"))).toHaveLength(1)
+    expect(seen).toMatchObject({ charges: 1, replays: 1 })
+  } finally {
+    api.stop(true)
+  }
+})
