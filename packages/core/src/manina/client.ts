@@ -9,6 +9,8 @@ import { keep } from "../calls.ts"
 import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
 import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
+import { gzipSync } from "node:zlib"
+import { baseOf, directPath, endpointName, hostName, keepOnEdge, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -267,6 +269,15 @@ export const TRY_MS = 25_000
 const PLAN_TRY_MS = 20_000
 /** How long a plan's first try may go unanswered before the same call is sent alongside it, same Idempotency-Key. */
 const PLAN_FIRST_TRY_MS = 10_000
+/**
+ * Sent straight to a region, a find or a step's act that is still unanswered after this long is sent to the other
+ * region alongside it, same Idempotency-Key: the gateway answers one in about a second, so it is a connection that
+ * stalls. The gateways bill a key once across both regions.
+ */
+const STALL_MS = 4_500
+const FAST = new Set(["/api/playground/locate", "/api/playground/act", "/api/playground/act/beta", "/api/playground/act-predict"])
+/** A JSON body this long or longer goes to a regional gateway gzipped (a screenshot's base64 is most of it). */
+const GZIP_BYTES = 2048
 /** The most targets one locate call takes. */
 export const LOCATE_TARGETS = 64
 
@@ -292,9 +303,18 @@ export class Client {
    */
   warm(): void {
     this.warming = this.session.token().catch(() => undefined)
+    // Straight to a region: its connection is opened (or the region picked), no socket to the edge.
+    if (routeOf(this.session.env.api) !== "edge") {
+      void region(this.session.env.api, false).then((r) => (r ? Date.now() - answeredAt >= WARM_MS && ((answeredAt = Date.now()), ping(r)) : this.warmEdge()))
+      return
+    }
+    this.warmEdge()
+  }
+
+  private warmEdge(): void {
     const socket = modelSocket(this.session.env.api)
     if (socket) {
-      void this.warming.then((token) => typeof token === "string" && socket.open(token))
+      void this.warming?.then((token) => typeof token === "string" && socket.open(token))
       return
     }
     if (Date.now() - answeredAt < WARM_MS) return
@@ -316,30 +336,50 @@ export class Client {
   private async retried(path: string, body: unknown, tryMs: number, signal?: AbortSignal, earlyMs = tryMs): Promise<string> {
     const started = Date.now()
     const key = crypto.randomUUID()
+    // The region the first try goes to (none: the edge); a second goes to the other one.
+    const first = directPath(path) ? await region(this.session.env.api) : undefined
+    if (first && FAST.has(path)) earlyMs = Math.min(earlyMs, STALL_MS)
+    let timeouts = 0
+    const via = { host: hostName(first ? baseOf(first) : this.session.env.api) }
+    const note = (text?: string) => {
+      let srvMs: number | undefined
+      try {
+        const out = text ? JSON.parse(text) : undefined
+        const ms = out?.latency_ms ?? out?.latencyMs
+        if (typeof ms === "number" && Number.isFinite(ms)) srvMs = ms
+      } catch {}
+      noteNet({ clientMs: Date.now() - started, srvMs, timeouts, retries: Math.max(0, sent - 1), host: via.host, ep: endpointName(path) })
+    }
+    let sent = 0
     const over = new AbortController()
     const tries = signal ? AbortSignal.any([signal, over.signal]) : over.signal
     return await new Promise<string>((resolve, reject) => {
-      let sent = 0
       let open = 0
       const early = earlyMs < tryMs ? setTimeout(() => again(`no answer in ${earlyMs / 1000} s`), earlyMs) : undefined
       const send = () => {
         const n = ++sent
         open++
-        this.call("POST", path, body, tryMs, tries, key).then(
+        const where = n === 1 || !first ? first : otherRegion(first)
+        const answered = { host: "" }
+        this.call("POST", path, body, tryMs, tries, { key, region: where, via: answered }).then(
           (text) => {
             clearTimeout(early)
             over.abort()
-            if (n === 2) logLine(`${path}: answered on the second try, ${Date.now() - started} ms after the first`)
+            if (n === 2) logLine(`${path}: answered on the second try${where ? ` (${answered.host})` : ""}, ${Date.now() - started} ms after the first`)
+            via.host = answered.host || via.host
+            note(text)
             resolve(text)
           },
           (error) => {
             open--
+            if (error instanceof ApiError && error.timedOut) timeouts++
             if (over.signal.aborted) return
             if (sent === 1 && lost(error) && !signal?.aborted) return again(error instanceof ApiError ? `no answer in ${tryMs / 1000} s` : `${(error as Error)?.message ?? error}`)
             if (open > 0) return
             clearTimeout(early)
             if (sent === 2) logLine(`${path}: the second try failed too: ${(error as Error)?.message ?? error}`)
             const waited = Math.round((Date.now() - started) / 1000)
+            note()
             reject(sent === 2 && error instanceof ApiError && error.timedOut ? new ApiError("unavailable", 0, true, undefined, `${path}, waited ${waited} s, sent twice`) : error)
           },
         )
@@ -347,15 +387,19 @@ export class Client {
       const again = (why: string) => {
         if (sent > 1) return
         clearTimeout(early)
-        logLine(`${path}: ${why}, sent again (${Math.round(tryMs / 100) / 10} s)`)
+        logLine(`${path}: ${why}, sent again${first ? ` to ${hostName(baseOf(otherRegion(first)))}` : ""} (${Math.round(tryMs / 100) / 10} s)`)
         send()
       }
       send()
     })
   }
 
-  /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
-  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal, key?: string): Promise<string> {
+  /**
+   * One request; the time it may take includes refreshing the ID token first and reading the whole answer. `region`:
+   * sent straight to that regional gateway (route.ts); `via.host` is set to the host that answered.
+   */
+  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal, to: { key?: string; region?: Region; via?: { host: string } } = {}): Promise<string> {
+    const { key } = to
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
@@ -363,7 +407,7 @@ export class Client {
       this.warming = undefined
       await warming
       const token = await this.session.token(both)
-      let res = await this.send(method, path, body, token, both, key)
+      let res = await this.send(method, path, body, token, both, key, to.region, to.via)
       // The same call, sent again while the first is still answered (a plan's second try): the API says when to ask again.
       while (res.status === 409 && key && !both.aborted) {
         const code = errorCode(await res.text().catch(() => ""))
@@ -377,7 +421,7 @@ export class Client {
           const timer = setTimeout(done, after * 1000)
           both.addEventListener("abort", () => (clearTimeout(timer), done(undefined)), { once: true })
         })
-        res = await this.send(method, path, body, token, both, key)
+        res = await this.send(method, path, body, token, both, key, to.region, to.via)
       }
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
@@ -398,7 +442,10 @@ export class Client {
    * the calls after it. A call the socket could not send goes over HTTP; one the socket lost on the way fails as a
    * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
    */
-  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string, to?: Region, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const direct = to && method === "POST" ? directPath(path) : undefined
+    if (direct) return this.sendDirect(path, direct, to!, body, token, signal, key, via)
+    if (via) via.host = hostName(this.session.env.api)
     const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
     if (socket?.ready) {
       try {
@@ -410,6 +457,7 @@ export class Client {
       }
     }
     socket?.open(token)
+    const net = method === "POST" && directPath(path) !== undefined ? lastNetSaid() : undefined
     const res = await fetch(this.session.env.api + path, {
       method,
       headers: {
@@ -417,12 +465,49 @@ export class Client {
         "User-Agent": "manina-cli/" + VERSION,
         "X-Manina-Capabilities": CAPABILITIES,
         ...(key ? { "Idempotency-Key": key } : {}),
+        ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
+    if (net) netSent(net)
     heard(res.headers.get("x-manina-cli-latest"))
+    return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
+  }
+
+  /**
+   * One request straight to a regional gateway, its body gzipped from GZIP_BYTES on. A route the gateway does not
+   * know (404) or a body it does not take (400 invalid_request) goes through the edge, then and from then on; so
+   * does a 402, where the edge may pay the call from a new account's free credit. None of those was billed.
+   */
+  private async sendDirect(path: string, direct: string, to: Region, body: unknown, token: string, signal: AbortSignal, key?: string, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const json = body === undefined ? undefined : JSON.stringify(body)
+    const zipped = json !== undefined && json.length >= GZIP_BYTES
+    const net = lastNetSaid()
+    const res = await fetch(baseOf(to) + direct, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + token,
+        "User-Agent": "manina-cli/" + VERSION,
+        "X-Manina-Capabilities": CAPABILITIES,
+        ...(key ? { "Idempotency-Key": key } : {}),
+        ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(zipped ? { "Content-Encoding": "gzip" } : {}),
+      },
+      body: zipped ? gzipSync(json) : json,
+      signal,
+    })
+    if (net) netSent(net)
+    if (via) via.host = hostName(baseOf(to))
+    heard(res.headers.get("x-manina-cli-latest"))
+    const refused = res.status === 404 || res.status === 402 || (res.status === 400 && errorCode(await res.clone().text().catch(() => "")) === "invalid_request")
+    if (refused) {
+      await res.arrayBuffer().catch(() => {})
+      keepOnEdge(path)
+      return this.send("POST", path, body, token, signal, key, undefined, via)
+    }
     return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
 
