@@ -570,7 +570,35 @@ export function homeForbidden(goal: string): boolean {
  * the 0 on the bottom row, 7 times in 3 runs). A key is a name of one or two signs or digits, or a key's own word.
  */
 export function keypadKey(step: string): boolean {
-  const name = step
+  const name = keyName(step)
+  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
+  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
+}
+
+/** The character the keyboard presses for a keypad's key, by the key's name (`keypadKey`). */
+const KEYBOARD_KEYS: Record<string, string> = {
+  "+": "+", plus: "+", 加: "+",
+  "-": "-", "−": "-", "–": "-", minus: "-", 减: "-",
+  "×": "*", x: "*", "*": "*", times: "*", multiply: "*", multiplication: "*", 乘: "*",
+  "÷": "/", "/": "/", divide: "/", division: "/", 除: "/",
+  "=": "=", equal: "=", equals: "=", 等: "=", 等于: "=",
+  ".": ".", decimal: ".", "decimal point": ".", 小数点: ".",
+}
+
+/**
+ * The key a plan line presses on a keypad ("Tap 4", "Tap \"×\"", "Press equals") as the keyboard types it: a digit,
+ * + - * / = or a point. None for any other line, and for keys no keyboard key stands for (AC, %, ±, delete).
+ */
+export function keyboardKey(step: string): string | undefined {
+  if (!keypadKey(step)) return undefined
+  const name = keyName(step).toLowerCase()
+  if (/^\d$/.test(name)) return name
+  return KEYBOARD_KEYS[name]
+}
+
+/** A key line's name alone: "Tap the \"×\" key." is "×". */
+function keyName(step: string): string {
+  return step
     .normalize("NFKC")
     .replace(/^\d+\.\s*/, "")
     .trim()
@@ -578,9 +606,8 @@ export function keypadKey(step: string): boolean {
     .replace(/\s*(?:key|button|sign|键|按钮|号)?\s*[.。]?$/i, "")
     .replace(/^["'“”‘’「『(]|["'“”‘’」』)]$/g, "")
     .trim()
-  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
-  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
 }
+
 /** A key named by its word: equals, plus, 等于. */
 const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
 
@@ -1045,6 +1072,12 @@ class Loop {
   private previous = ""
   /** The last action made other than a wait was typing. */
   private typedLast = false
+  /** The plan done in order is a keypad's keys (`dueIn`): every line after the one that opens the app presses a key. */
+  private keypadPlan = false
+  /** Lines of the plan the last action pressed on the keyboard (`keyedOnKeyboard`), 0 for none. */
+  private keyedLines = 0
+  /** Keys pressed on the keyboard changed nothing in this run: the app takes no keyboard, so its keys are tapped. */
+  private keysRefused = false
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
   private phase: Phase = "screen"
@@ -1380,7 +1413,7 @@ class Loop {
           this.counts.last_step_ms = Date.now() - stepStarted
           this.stepMs.push(this.counts.last_step_ms)
         }
-        if (more && !this.stopped && (this.stirred || this.acted !== before)) await this.settle()
+        if (more && !this.stopped && !this.keyedLines && (this.stirred || this.acted !== before)) await this.settle()
         if (this.stopped) {
           this.end("stopped", "stopped")
           break
@@ -1867,12 +1900,16 @@ class Loop {
     // An empty calculator stays empty when cleared. Waiting for a change here taps AC until the run gives up.
     const cleared = keypad && this.previous === "tap" && /^(?:tap|press|click|hit|点击?|按)\s*["“「']?(?:AC|C)["”」']?$/i.test(all[this.due.at] ?? "")
     const chunkedKey = keypad && this.previous === "tap" && this.predicted?.envelope.predictType === "SAME_SCREEN_CHUNK"
+    const keyed = this.keyedLines
+    this.keyedLines = 0
+    // A string of digits alone might be a passcode. Only batch arithmetic keypads.
+    this.keypadPlan = keypad && keys.some((line) => /[+*/=\-]/.test(keyboardKey(line) ?? ""))
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
       this.backward = 0
-    } else if (ordered && this.due.acted && (this.changed || cleared || chunkedKey)) {
-      this.due.at++
+    } else if (ordered && this.due.acted && (keyed > 0 || this.changed || cleared || chunkedKey)) {
+      this.due.at += Math.max(1, keyed)
       this.actorFrom = this.history.length
     }
     this.due.acted = false
@@ -1895,6 +1932,8 @@ class Loop {
     const lines = planLines(from.shown.plan)
     const line = lines[from.at] ?? ""
     if (!plainTap(line) || (!keypadKey(line) && !from.stayed)) return
+    // The keys after it go in on the keyboard (`keyedOnKeyboard`): none of them is looked for.
+    if (this.keysTyped() && keyboardKey(lines[from.at + 1] ?? "") && keyboardKey(lines[from.at + 2] ?? "")) return
     const name = (text: string) => text.replace(/^\d+[.)、]\s*/, "").trim().toLowerCase()
     const names = new Set([name(line)])
     const texts: string[] = []
@@ -1953,6 +1992,47 @@ class Loop {
     const x = (point.x * shot.width) / ahead.shot.width
     const y = (point.y * shot.height) / ahead.shot.height
     return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
+  }
+
+  /** Only the planner's ordered keypad lines can be sent together. */
+  private keysTyped(): boolean {
+    return Boolean(this.device.keypad) && !this.keysRefused && this.keypadPlan && this.inOrder && !this.own
+  }
+
+  /** Try the model's consecutive keys. Only advance the plan after a visible response. */
+  private async keyedOnKeyboard(shot: Shot, line: string, signal?: AbortSignal): Promise<boolean> {
+    const plan = this.due.plan
+    if (!this.keysTyped() || !plan || !this.device.keypad) return false
+    const lines = planLines(plan.plan)
+    if (lines[this.due.at] !== line || plan.risks[this.due.at]) return false
+    let keys = ""
+    for (let i = this.due.at; i < lines.length && !plan.risks[i]; i++) {
+      const key = keyboardKey(lines[i]!)
+      if (!key) break
+      keys += key
+    }
+    if (keys.length < 2) return false
+    this.ahead = undefined
+    this.nextPrediction = undefined
+    await this.device.keypad(keys, signal)
+    // A mirrored picture can be one frame behind. Check again before repeating any input.
+    // A missing picture or cancellation must never turn into a tap.
+    const changed = async () => {
+      await this.settle()
+      signal?.throwIfAborted()
+      const thumb = await frameThumb(await this.device.frame(signal))
+      signal?.throwIfAborted()
+      return screenChanged(shot, { ...shot, thumb })
+    }
+    if (!(await changed()) && !(await changed())) {
+      this.keysRefused = true
+      this.note("no change after the keyboard input: tapping the same key and the remaining keys in order")
+      return false
+    }
+    this.keyedLines = keys.length
+    this.note(`pressed on the keyboard, the plan's next ${keys.length} keys`)
+    this.record({ action: "type", text: keys })
+    return true
   }
 
   /** The model's op made another before it is done: said in the log, and counted. */
@@ -3861,6 +3941,7 @@ class Loop {
           if (checked === "go") return true
           return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
         }
+        if (await this.keyedOnKeyboard(shot, line, signal)) return true
         const before = this.device.aim?.corrections ?? 0
         if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)
