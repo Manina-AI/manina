@@ -154,3 +154,10 @@ test("a tap that shows the next card reads new text; one that closes a menu agai
   expect(newText(t("Profiles", "Ava · 1 of 21", "Next"), t("Profiles", "Ben · 2 of 21", "Next"))).toBe(true)
   expect(newText(t("Profiles", "Menu", "Share", "Next"), t("Profiles", "Next"))).toBe(false)
 })
+
+test.skipIf(process.platform !== "darwin" || !Bun.which("swiftc"))("Mac OCR keeps Chinese on a failed read on macOS 27", async () => {
+  const mac = join(import.meta.dir, "../../../native/macos")
+  const program = join(mkdtempSync(join(tmpdir(), "manina-ocr-test-")), "reader")
+  await Bun.$`swiftc ${mac}/OCR.swift ${mac}/test/ocr/main.swift -o ${program}`
+  await Bun.$`${program}`
+}, 30_000)

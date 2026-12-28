@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
+  that understands Chinese and English before falling back to Latin text only.
+
 ## 0.2.57 · 2026-12-28
 
 - Runs use `/act` by default again. To try single-finger action prediction, set `MANINA_ACT_PREDICT=1` when starting
