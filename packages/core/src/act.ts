@@ -269,7 +269,7 @@ export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }
  */
 const CHANGES = /\b(?:add|create|make|new|write|type|enter|edit|rename|send|post|reply|comment|delete|remove|clear|turn|switch|enable|disable|set|change|toggle|calculate|compute|buy|order|pay|book|reserve|save|share|call|install|uninstall|upload|download|record|start|stop|play|pause|like|follow|subscribe|invite|join|accept|decline|submit|sign|log|move|copy|paste|archive|mark|pin|mute|block|update|reset|schedule|remind)\b|新建|新增|添加|创建|写|输入|编辑|改|发送|发布|回复|评论|删除|清空|清除|打开.{0,6}开关|开启|关闭|设置为|设为|切换|计算|算一下|购买|下单|支付|付款|预订|预约|保存|分享|拨打|打电话|安装|卸载|上传|下载|录|开始|停止|播放|暂停|点赞|关注|订阅|邀请|加入|接受|拒绝|提交|登录|退出|移动|复制|粘贴|归档|标记|置顶|静音|屏蔽|更新|重置|提醒/i
 /** A goal that asks to find something out: the planner reads what was found off the screen. */
-const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
+export const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
 
 /**
  * A DONE the model is sure of, for a goal that only goes somewhere: "done", the run's text when it ends on it with no

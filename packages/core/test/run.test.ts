@@ -2004,3 +2004,46 @@ test("simulator: a tap on go right after typing presses Return; a phone that sho
     expect(did.at(-1)).toBe(noKeyboard ? "key enter" : "tap 450 930")
   }
 })
+
+test("a read-only goal stops before a switch tap, even when a swipe used the same plan line", async () => {
+  const { device, did } = phone(true, "iphone")
+  const line = 'Tap the switch next to "Set Automatically"'
+  const planner: Planner = { id: "p", sees: true, plan: async () => "1. " + line }
+  const script = [
+    answer({ op: "SWIPE_UP", step_text: line }),
+    answer({ step_text: line, point: { x: 455, y: 319 }, present_prob: 1 }),
+  ]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, device, {
+    goal: "Show the current time zone on the Date & Time page in Settings without changing anything.",
+    mode: "auto", maxSteps: 2, onStats: (s) => (stats = s),
+  })
+  expect(result.status).toBe("needs")
+  expect(stats).toMatchObject({ failure_code: "final_step", failure_stage: "run.decide" })
+  expect(result.steps.at(-1)?.at).toBeUndefined()
+  expect(did).toEqual(["swipe up"])
+})
+
+test.each([
+  ["Is Set Automatically enabled?", "Tap the switch", "Tap here", false],
+  ["Set Automatically is on?", "Tap the switch", "Tap here", false],
+  ["How do I turn Wi-Fi off?", "Tap here", "Turn off Wi-Fi", false],
+  ["Do not change anything", "Tap here", "Tap the Wi-Fi switch", false],
+  ["Check Wi-Fi, do not disable it", "Tap here", "Disable Wi-Fi", false],
+  ["自动设置是否开启？", "点击自动设置开关", "点击这里", false],
+  ["查看时区，不要关闭自动设置", "点击这里", "关闭自动设置", false],
+  ["Check Wi-Fi and turn it off", "Turn off Wi-Fi", "Tap the switch", true],
+  ["Can you enable Wi-Fi?", "Tap here", "Enable Wi-Fi", true],
+  ["查看设置，然后关闭自动设置", "点击这里", "关闭自动设置开关", true],
+  ["Show the time zone", "Tap Date & Time", "Tap Date & Time", true],
+  ["查看时区", "关闭弹窗", "点击关闭弹窗", true],
+  ["Read the news", "Switch to the News tab", "Tap News", true],
+] as const)("switch permission comes from the goal: %s", async (goal, plan, text, allowed) => {
+  const { device, did } = phone(true)
+  const planner: Planner = { id: "p", plan: async () => "1. " + plan }
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: text, point: { x: 455, y: 319 }, present_prob: 1 }), locate: nowhere }
+  const result = await run({ actor, planner }, device, { goal, mode: "always", maxSteps: 1 })
+  expect(did).toEqual(allowed ? ["tap 455 319"] : [])
+  if (!allowed) expect(result.status).toBe("needs")
+})

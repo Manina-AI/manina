@@ -833,3 +833,41 @@ test("Chinese with Latin letters or digits goes through the clipboard on a Mac; 
   expect(["CP-2015 吸锡带 2.0mm", "559 免洗助焊膏 10cc 针筒"].every(mixedHan)).toBe(true)
   expect(["助焊膏", "hello"].some(mixedHan)).toBe(false)
 })
+
+test("only phones that may have a Dynamic Island avoid it", () => {
+  for (const model of ["iPhone10,2", "iPhone10,5", "iPhone14,7", "iPhone17,5", "iPhone18,5"]) {
+    expect(onIsland(500, 30, model)).toBe(false)
+    expect(islandLegs([0, 0], [900, 95], model)).toBeUndefined()
+  }
+  for (const model of ["iPhone15,2", "iPhone15,3", "iPhone16,1", "", "unknown"]) {
+    expect(onIsland(280, 44, model)).toBe(true)
+    expect(onIsland(720, 44, model)).toBe(true)
+    expect(onIsland(721, 44, model)).toBe(false)
+    expect(onIsland(500, 45, model)).toBe(false)
+    expect(islandLegs([0, 0], [900, 95], model)).toHaveLength(2)
+  }
+})
+
+test("ordinary and confirmed taps use the current AirPlay model and portrait frame", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const commands: string[] = []
+  Object.assign(phone, {
+    saved: {}, video: { reset() {} }, aim: {}, inCheck: true,
+    frame: async () => png(500, 1000),
+    calibration: () => "auto",
+    textOn: async () => [],
+    sendInput: async (command: string) => commands.push(command),
+    steer: async (x: number, y: number) => ({ frame: new Uint8Array(), at: [x, y] }),
+    travelNow: () => ({ travel: [0, 500, 1000], from: "measured" }),
+    input: async (command: string) => commands.push(command),
+  })
+  phone["heard"]({ type: "model", model: "iPhone10,2" })
+  for (const y of [56, 58, 30]) await phone.tap(250, y)
+  phone["heard"]({ type: "mirror", on: false })
+  await expect(phone.tapConfirmed(250, 30, [500, 1000])).rejects.toThrow("Dynamic Island")
+  phone["heard"]({ type: "model", model: "iPhone15,2" })
+  await expect(phone.tap(250, 30)).rejects.toThrow("Dynamic Island")
+  await expect(phone.tapConfirmed(250, 30, [500, 1000])).rejects.toThrow("Dynamic Island")
+  await phone.tapConfirmed(500, 15, [1000, 500])
+  expect(commands).toEqual(["click", "click", "click", "click"])
+})
