@@ -27,8 +27,8 @@ afterAll(() => {
 const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
 const ways = () => JSON.parse(readFileSync(file(), "utf8")).ways
 
-type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet" | "root" | "form" | "icon"
-const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240, root: 30, form: 40, icon: 50 }
+type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet" | "root" | "form" | "icon" | "alert"
+const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240, root: 30, form: 40, icon: 50, alert: 70 }
 const token = (text: string, left: number, top: number, right: number, bottom: number): Token => ({ text, left, top, right, bottom })
 const TEXT: Partial<Record<Screen, Token[]>> = {
   home: [token("FaceTime", 0.08, 0.17, 0.22, 0.19), token("Search", 0.45, 0.82, 0.56, 0.85)],
@@ -40,6 +40,8 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
   root: [token("New", 0.06, 0.077, 0.13, 0.09), token("Notes", 0.4, 0.077, 0.6, 0.09)],
   // A page whose back button is an icon alone: nothing to read.
   icon: [token("Details", 0.4, 0.077, 0.6, 0.09)],
+  // An app's first-run question over it: neither the key nor the flick gets out of it.
+  alert: [token("\u201cMaps\u201d would like to", 0.2, 0.4, 0.8, 0.42), token("use your location.", 0.3, 0.42, 0.7, 0.44), token("Allow Once", 0.3, 0.55, 0.7, 0.57), token("Don\u2019t Allow", 0.3, 0.65, 0.7, 0.67)],
 }
 
 /**
@@ -115,6 +117,15 @@ test("home on the Home Screen already: nothing changes, the Search button is rea
   const p = phone("home", { key: true })
   await p.fake.home()
   expect([p.screen(), p.log.input, p.log.reads, ways()]).toEqual(["home", ["consumer 64"], 1, undefined])
+})
+
+test("home held by an iOS permission alert says the question and that a finger answers it, with no flick after", async () => {
+  const p = phone("alert", { key: true, flick: true })
+  const error = await p.fake.home().catch((e: Error) => e)
+  expect(error).toBeInstanceOf(NoEffectError)
+  expect((error as Error).message).toContain("\u201cMaps\u201d would like to use your location.")
+  expect((error as Error).message).toContain("with a finger")
+  expect([p.screen(), p.log.input]).toEqual(["alert", ["consumer 64"]])
 })
 
 test("home on a phone where the flick was kept goes with the key where the key works, and keeps the key", async () => {
