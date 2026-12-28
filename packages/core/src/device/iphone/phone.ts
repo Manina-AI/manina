@@ -3814,17 +3814,6 @@ export class IPhone implements Device {
     }
   }
 
-  async keypad(keys: string): Promise<void> {
-    if (!/^[0-9+\-*/=.]+$/.test(keys)) throw coded(new InputError(`only a keypad's digits and + - * / = . are pressed this way, not "${keys}"`), "input_invalid", "iphone.type")
-    this.typing = true
-    logLine(`keypad keys on the keyboard: ${keys.length}`)
-    try {
-      await this.keys(keys)
-    } finally {
-      this.typing = false
-    }
-  }
-
   /**
    * Type text in English and Chinese. Latin words go through the English keyboard and Chinese through the
    * pinyin one: a run of characters is keyed as pinyin at once, then the bar is read and the candidate that

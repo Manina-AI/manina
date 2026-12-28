@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { acted, ApiError, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import * as view from "../src/device/view.ts"
 import { png } from "./png.ts"
 
@@ -1234,46 +1234,6 @@ test("keys written several to a line, or bare, are done one key at a time in ord
   expect(result.status).toBe("done")
   expect(shown).toEqual(["1. Tap 3", "1. Tap 7", "1. Tap ×", "1. Tap 2", "1. Tap 4", "1. Tap ="])
   expect(did).toHaveLength(6)
-})
-
-// The App types a calculator's sum on the keyboard in one step ("48+37=", 3.7 s on our test 13 Pro) where seven
-// taps took 10-13 s. The keys stay the planner's own: the actor answers the first, the plan's next keys go with it.
-test("iPhone: a keypad's keys due in order are pressed on the keyboard at once, AC tapped, and the plan checked at its end", async () => {
-  const { device, did } = phone(true, "iphone")
-  device.keypad = async (keys) => void did.push("keypad " + keys)
-  device.frame = async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * did.length ? 255 : 0))
-  const shown: string[] = []
-  let located = 0
-  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: async () => (located++, nowhere()) }
-  const asked: string[] = []
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 4, 8\n3. Tap "+"\n4. Tap 3\n5. Tap the × key\n6. Tap 7\n7. Tap "="') }
-  const result = await run({ actor, planner }, device, { goal: "48 + 3 × 7", maxSteps: 20 })
-  expect(result.status).toBe("done")
-  expect(did).toEqual(["tap 100 800", "keypad 48+3*7="])
-  expect(shown).toEqual(['1. Tap "AC"', "1. Tap 4"])
-  expect(asked).toEqual(["plan", "check"])
-  // The keys typed are not looked for ahead on the screen of the AC tap.
-  expect(located).toBe(0)
-})
-
-test("iPhone: keys the app does not take from the keyboard are tapped from then on", async () => {
-  const { device, did } = phone(true, "iphone")
-  // The keyboard's keys change nothing on the screen: only taps do.
-  device.keypad = async (keys) => void did.push("keypad " + keys)
-  device.frame = async () => {
-    const taps = did.filter((what) => what.startsWith("tap")).length
-    return png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * taps ? 255 : 0))
-  }
-  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 1\n2. Tap +\n3. Tap 2") }
-  const result = await run({ actor, planner }, device, { goal: "1+2", maxSteps: 20 })
-  expect(result.status).toBe("done")
-  expect(did).toEqual(["keypad 1+2", "tap 100 800", "tap 100 800", "tap 100 800"])
-})
-
-test("keyboardKey: the keys a keyboard types, none for others", () => {
-  expect(["Tap 7", 'Tap "×"', "Press equals", "Tap the ÷ key", '点"+"', "Tap −", 'Tap "."'].map(keyboardKey)).toEqual(["7", "*", "=", "/", "+", "-", "."])
-  expect(["Tap AC", "Tap %", 'Tap "±"', "Tap Settings", "Tap 12", "Tap delete"].map(keyboardKey)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
 })
 
 // On our test 13 Pro: three "Swipe up" lines before Tap "System Services", done one each, swiped past the row and,
