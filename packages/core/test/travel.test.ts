@@ -30,7 +30,7 @@ const X: Travel = [-50, 481, 1034] // the iPhone X's, measured by hand
  * at each look (`still`, `moving` for a video, `settling` for a final animation frame, `sheet` to hide the pointer).
  * Its keyboard was checked.
  */
-function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden, lag = 0 }: { hidden?: (at: [number, number]) => boolean; lag?: number } = {}) {
+function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden, lag = 0, tick }: { hidden?: (at: [number, number]) => boolean; lag?: number; tick?: [number, number] } = {}) {
   const [w, h] = [240, 520]
   const sent: string[] = []
   const notifications: string[][] = []
@@ -44,6 +44,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
   // `lag`: the picture shows where the pointer was that long ago (ms), as a late mirrored picture does.
   const past: { time: number; at: [number, number] }[] = []
   const shown = (): [number, number] => (lag ? (past.findLast((p) => p.time <= Date.now() - lag)?.at ?? [0, 0]) : at())
+  const ticked = () => Math.floor(Date.now() / 1000) % 2 === 1
   const picture = (): Gray => {
     const pointer = shown()
     const data = new Uint8Array(w * h)
@@ -51,6 +52,8 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
     const moving = state.screen === "moving" || (state.screen === "settling" && looks === 0)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data[y * w + x] = moving ? (x * 7 + y * 3 + looks * 37) % 256 : (Math.floor(y / 40) % 2) * 60 + 40
     looks++
+    // `tick`: a small mark there (thousandths) that changes every second by itself, as a clock's second hand does.
+    if (tick && ticked()) for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) data[(Math.floor((tick[1] * h) / 1000) + y) * w + Math.floor((tick[0] * w) / 1000) + x] = 150
     if (state.screen !== "sheet" && !hidden?.(pointer)) {
       const [cx, cy] = [(pointer[0] * w) / 1000, (pointer[1] * h) / 1000]
       const r = (w * 0.045) / 2
@@ -95,7 +98,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
       },
     },
     // A new picture whenever what it shows changed.
-    frame: async () => new Uint8Array(new Float64Array([...shown(), state.screen === "moving" ? looks : 0]).buffer),
+    frame: async () => new Uint8Array(new Float64Array([...shown(), state.screen === "moving" ? looks : 0, tick && ticked() ? 1 : 0]).buffer),
     gray: async () => picture(),
     // The Home Screen: still, unless the test says what it shows.
     home: async () => {
@@ -457,6 +460,22 @@ test("on a PC, a tap at the bottom edge aims from home, not from where the last 
     expect(sent.slice(before).includes("home")).toBe(pc)
     expect(sent.at(-1)).toBe("click")
   }
+}, 30_000)
+
+test("on a PC, a mark that changes by itself every second is not taken for the pointer, and does not make every wait longer", async () => {
+  // As the Home Screen's Clock icon on our test iPhone 15 over a PC: its second hand moved after the pointer was sent,
+  // that change was taken for the pointer up to 1.3 s after the move, and every later wait was made that long.
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const { fake, sent } = phone(X, "still", { lag: 450, tick: [850, 400] })
+  Object.assign(fake, { pc: true, pictureLag: 250, hostLag: 250, thousandths: async (x: number, y: number) => [x, y] })
+  expect(await fake.verify()).toBe(true)
+  const inside = fake as Record<string, any>
+  for (const [x, y] of [[300, 600], [700, 300], [400, 800], [600, 500]] as const) {
+    inside.lastAt = undefined
+    await fake.tap(x, y)
+  }
+  expect(inside.pictureLag).toBe(250)
+  expect(sent.filter((line) => line === "click")).toHaveLength(4)
 }, 30_000)
 
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
