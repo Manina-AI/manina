@@ -1984,6 +1984,18 @@ export class IPhone implements Device {
     const last = this.pc ? 2 : 3
     let sent: [number, number] | undefined
     let lifted = false
+    // On a PC, a lift that showed nothing new is taken back before the click: on our test iPhone 15 over a PC, the
+    // pointer melted into a tab at the bottom was not seen there, nor after the lift (over a grid of files), or a late
+    // picture still showed it on the tab from before the lift; the click went where the lift had left it, 7% of the
+    // screen above the tab (about 140 pixels), on a file's name. Not once a correction was sent after the lift.
+    const unlift = async () => {
+      if (!this.pc || !lifted || sent) return false
+      const down = Math.round((LIFT * height) / 1000)
+      logLine(`aim ${x},${y}: the lift showed nothing new, the pointer is taken back down`)
+      await this.input(`move 0 ${down} 10`)
+      sent = [0, down]
+      return true
+    }
     let was: [number, number] | undefined
     // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
     const frameMs = this.frameMs()
@@ -2088,6 +2100,7 @@ export class IPhone implements Device {
           ;[sent, was] = [undefined, undefined]
           continue
         }
+        await unlift()
         if (round < last) {
           this.aim.notFound++
           if (!elsewhere) this.aim.nowhere++
@@ -2095,6 +2108,7 @@ export class IPhone implements Device {
         missed(home!, frame, round)
         return undefined
       }
+      if (arrived(seen) && (await unlift())) return { frame, at: seen! }
       if (round === 0 && this.pc) learn(seen ?? anywhere!)
       const now = seen ?? anywhere!
       if (!this.pc && sent && was) {

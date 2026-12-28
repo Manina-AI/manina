@@ -404,6 +404,41 @@ test("on a PC, a tap waits for a picture that comes late, with no measurement in
   expect(sent.filter((line) => line === "click")).toHaveLength(1)
 }, 30_000)
 
+test("on a PC, a pointer lifted at the bottom edge is clicked on the place, not where the lift left it", async () => {
+  // As on our test iPhone 15 over a PC: a tab at the bottom, the pointer not seen on its first pictures there, lifted;
+  // then a late picture from before the lift shows it on the tab (`late`), or it shows nowhere after the lift either.
+  // Clicked where the lift left it, the click went 7% of the screen above the tab.
+  for (const after of ["late", "unseen"] as const) {
+    writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+    let hides = 0
+    const hidden = (p: [number, number]) => (after === "unseen" ? p[1] > 820 : Math.abs(p[1] - 940) < 20 && hides-- > 0)
+    const { fake, sent, at } = phone(X, "still", { lag: 450, hidden })
+    Object.assign(fake, { pc: true, pictureLag: 250, hostLag: 250, thousandths: async (x: number, y: number) => [x, y] })
+    expect(await fake.verify()).toBe(true)
+    let clicked: [number, number] | undefined
+    const pointer = (fake as Record<string, any>).pointer
+    const run = pointer.run
+    pointer.run = async (command: string, args: string) => {
+      if (command === "click") clicked = at()
+      return run(command, args)
+    }
+    hides = 3
+    await fake.tap(500, 940)
+    expect(sent.some((line) => /^move 0 -\d+ 10$/.test(line))).toBe(true)
+    expect(sent.filter((line) => line === "click")).toHaveLength(1)
+    expect(Math.abs(clicked![1] - 940)).toBeLessThan(15)
+  }
+  // On a Mac nothing changed: the pointer not seen after the lift is not taken back down.
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const mac = phone(X, "still", { hidden: (p) => p[1] > 820 })
+  Object.assign(mac.fake, { thousandths: async (x: number, y: number) => [x, y] })
+  expect(await mac.fake.verify()).toBe(true)
+  await mac.fake.tap(500, 940)
+  const lift = mac.sent.findIndex((line) => /^move 0 -\d+ 10$/.test(line))
+  expect(lift).toBeGreaterThan(-1)
+  expect(mac.sent.slice(lift + 1)).toEqual(["click"])
+}, 30_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)

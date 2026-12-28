@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) no longer lands about 7% of the screen
+  above it. When the pointer was not seen there and was lifted to look again, but the lift showed nothing new, the
+  click went where the lift had left it; the pointer is now taken back down first.
+
 ## 0.2.56 · 2026-12-28
 
 - Step actions use `/api/playground/act-predict` (`/v1/act-predict` on the regional gateways, single-finger) with a
