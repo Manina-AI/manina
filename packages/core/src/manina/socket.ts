@@ -63,6 +63,31 @@ const TYPES: Record<string, string> = {
   "/api/playground/diagnose": "diagnose",
 }
 
+/**
+ * The proxy the socket to `url` goes through, as the HTTP calls do: HTTPS_PROXY (https_proxy) for wss:, HTTP_PROXY
+ * (http_proxy) for ws:, unless NO_PROXY (no_proxy) names its host. Bun's fetch reads them itself, its WebSocket does not:
+ * without this, behind a proxy the socket connected directly while every HTTP call went through the proxy.
+ */
+export function socketProxy(url: string, env: Record<string, string | undefined> = process.env): string | undefined {
+  const { protocol, hostname, port } = new URL(url)
+  const proxy = protocol === "wss:" ? env.HTTPS_PROXY || env.https_proxy : env.HTTP_PROXY || env.http_proxy
+  if (!proxy) return
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  const at = port || (protocol === "wss:" ? "443" : "80")
+  for (let entry of (env.NO_PROXY ?? env.no_proxy ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean)) {
+    if (entry === "*") return
+    // "host:port" (an IPv6 address only in brackets) is that port alone.
+    const withPort = entry.match(/^\[?([^\]]*?)\]?:(\d+)$/)
+    if (withPort && (entry.startsWith("[") || !withPort[1]!.includes(":"))) {
+      if (withPort[2] !== at) continue
+      entry = withPort[1]!
+    }
+    entry = entry.replace(/^\[|\]$/g, "").replace(/^\*?\./, "")
+    if (host === entry || host.endsWith("." + entry)) return
+  }
+  return proxy
+}
+
 /** How often an open socket is pinged: Cloudflare closes one that carried nothing for 100 s. */
 const PING_MS = 30_000
 /** A socket that failed to open is not tried again for this long, in ms: the calls go over HTTP meanwhile. */
@@ -129,7 +154,8 @@ export class ModelSocket {
     const url = this.api.replace(/^http/, "ws") + "/api/playground/ws"
     let ws: WebSocket
     try {
-      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": clientCapabilities() } } as never)
+      const proxy = socketProxy(url)
+      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": clientCapabilities() }, ...(proxy ? { proxy } : {}) } as never)
     } catch {
       this.opening = false
       this.failedAt = Date.now()
