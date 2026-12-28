@@ -181,6 +181,8 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 - One entry per run of characters between spaces, so each candidate of the keyboard's bar has its own box
   (`pinyin.ts`, `candidates`).
 - Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
+- On macOS, when the accurate level fails (a long-running helper on macOS 27 can fail that way with
+  `TextRecognition.CRImageReaderError 1`), the fast level reads the picture instead: Latin text only.
 - On failure: a line on stderr, exit 1.
 
 On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when it is installed (Settings > Time &

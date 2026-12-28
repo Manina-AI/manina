@@ -7,17 +7,30 @@ private enum OCRFailure: Error {
   case unreadable
 }
 
+private func recognize(_ image: CGImage, _ level: VNRequestTextRecognitionLevel) throws -> [VNRecognizedTextObservation] {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = level
+  request.recognitionLanguages = level == .accurate ? ["zh-Hans", "en-US"] : ["en-US"]
+  request.usesLanguageCorrection = false
+  try VNImageRequestHandler(cgImage: image).perform([request])
+  return request.results ?? []
+}
+
 private func words(_ path: String) throws -> [[String: Any]] {
   guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
   else { throw OCRFailure.unreadable }
-  let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
-  request.recognitionLanguages = ["zh-Hans", "en-US"]
-  request.usesLanguageCorrection = false
-  try VNImageRequestHandler(cgImage: image).perform([request])
+  var results: [VNRecognizedTextObservation]
+  do {
+    results = try recognize(image, .accurate)
+  } catch {
+    // On our test Mac on macOS 27, a helper that has run a while can fail every picture at the accurate level
+    // (TextRecognition.CRImageReaderError 1) while the fast level still reads it: Latin text only, but not nothing.
+    guard let fast = try? recognize(image, .fast) else { throw error }
+    results = fast
+  }
   var out: [[String: Any]] = []
-  for line in request.results ?? [] {
+  for line in results {
     guard let best = line.topCandidates(1).first else { continue }
     let text = best.string
     var start = text.startIndex
