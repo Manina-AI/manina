@@ -2,16 +2,20 @@
 
 ## Unreleased
 
-- When the iPhone pointer blends into a dark key, Manina can confirm its position from the part of the digit it dims.
+## 0.2.58 · 2026-12-29
 
-- iPhone Calculator runs try the keyboard first. If the screen stays unchanged, the same step taps the first key.
-- On iPhone, simple integer calculations require the answer to be visible on the Calculator display.
-- iPhone taps retry from home if the pointer is lost. If the target still cannot be confirmed, nothing is clicked.
-
+- If Manina loses sight of the iPhone pointer, it moves the pointer back to its starting position and
+  aims again at normal speed. It clicks only after confirming where the pointer landed (#779).
+- On a dark key, the iPhone pointer can match the background. Manina now checks which part of the digit
+  the pointer dims to confirm where it landed (#783).
+- For simple integer calculations on iPhone, Manina checks the Calculator display against the expected
+  answer before reporting success. If the number is missing, unreadable or wrong, the run stops for help (#780).
+- In iPhone Calculator, Manina tries the keyboard for consecutive digits and operators. If the screen
+  stays unchanged, it taps the first key in the same step and continues with taps (#781).
 - On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
-  that understands Chinese and English before falling back to Latin text only.
+  that understands Chinese and English before falling back to Latin text only (#768).
 - On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock
-  icon’s moving second hand. These changes could make later Home Screen taps wait longer (#763).
+  icon’s moving second hand. On our test PC, median Home Screen tap time fell from 12.7 to 1.85 seconds (#763).
 - On Windows, if two attempts to aim leave the iPhone pointer still, status stops reporting that the phone
   is listening. The next command checks the connection, restarts the Bluetooth helper once if necessary,
   and suggests how to reconnect if input still fails (#764).
