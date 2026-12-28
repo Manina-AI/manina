@@ -90,14 +90,12 @@ export interface PredictionEnvelope {
 }
 
 export interface UiTreeElement {
-  label?: string
-  text?: string
-  box?: number[]
+  text: string
+  box: number[]
 }
 
 export interface UiTreeSnapshot {
   systemAlertPresent?: boolean
-  focusedInput?: boolean
   elements?: UiTreeElement[]
 }
 
@@ -201,22 +199,18 @@ function asGraySource(frame: FrameInput): { gray: Gray; width: number; height: n
   return { gray: frame, width: frame.width, height: frame.height }
 }
 
-function resampleTo36x64(gray: Gray, x0 = 0, y0 = 0, x1 = gray.width, y1 = gray.height): Uint8Array {
-  if (gray.width === 36 && gray.height === 64 && x0 === 0 && y0 === 0 && x1 === 36 && y1 === 64) {
-    return gray.data
-  }
+function resampleTo36x64(gray: Gray): Uint8Array {
+  if (gray.width === 36 && gray.height === 64) return gray.data
   const out = new Uint8Array(36 * 64)
-  const sw = Math.max(1, x1 - x0)
-  const sh = Math.max(1, y1 - y0)
   const gw = Math.max(1, gray.width)
   const gh = Math.max(1, gray.height)
   const data = gray.data
   for (let r = 0; r < 64; r++) {
-    const sy = Math.min(gh - 1, Math.max(0, y0 + Math.trunc(((r * 2 + 1) * sh) / 128)))
+    const sy = Math.min(gh - 1, Math.trunc(((r * 2 + 1) * gh) / 128))
     const srcRow = sy * gw
     const dstRow = r * 36
     for (let c = 0; c < 36; c++) {
-      const sx = Math.min(gw - 1, Math.max(0, x0 + Math.trunc(((c * 2 + 1) * sw) / 72)))
+      const sx = Math.min(gw - 1, Math.trunc(((c * 2 + 1) * gw) / 72))
       out[dstRow + c] = data[srcRow + sx] ?? 0
     }
   }
@@ -248,31 +242,6 @@ export function dhash64FromGrid(grid36x64: Uint8Array): bigint {
     }
   }
   return bits
-}
-
-/** 64-bit 2D structural dHash over the full frame or a specific ROI (`top45`, `bottom40`, or `[x0, y0, x1, y1]`). */
-export function dhash64Roi(frame: FrameInput, roi: "full" | "top45" | "bottom40" | readonly number[] = "full"): bigint {
-  if (roi === "full") return dhash64FromGrid(toGrayGrid36x64(frame).grid)
-  const { gray, width, height } = asGraySource(frame)
-  const gw = Math.max(2, gray.width)
-  const gh = Math.max(2, gray.height)
-  if (Array.isArray(roi) && roi.length === 4) {
-    const sx = gw / Math.max(1, width)
-    const sy = gh / Math.max(1, height)
-    const x0 = Math.max(0, Math.min(gw - 2, Math.round(Number(roi[0]) * sx)))
-    const y0 = Math.max(0, Math.min(gh - 2, Math.round(Number(roi[1]) * sy)))
-    const x1 = Math.max(x0 + 2, Math.min(gw, Math.round(Number(roi[2]) * sx)))
-    const y1 = Math.max(y0 + 2, Math.min(gh, Math.round(Number(roi[3]) * sy)))
-    return dhash64FromGrid(resampleTo36x64(gray, x0, y0, x1, y1))
-  }
-  if (roi === "top45") {
-    const top = Math.trunc(gh * 0.04)
-    return dhash64FromGrid(resampleTo36x64(gray, 0, top, gw, Math.max(top + 2, Math.trunc(gh * 0.45))))
-  }
-  if (roi === "bottom40") {
-    return dhash64FromGrid(resampleTo36x64(gray, 0, Math.trunc(gh * 0.6), gw, gh))
-  }
-  return dhash64FromGrid(resampleTo36x64(gray))
 }
 
 /** Hamming distance between two 64-bit hashes. */
@@ -346,16 +315,6 @@ export function gridRegionDiff(
     }
   }
   return diffSum / Math.max(1, cnt)
-}
-
-export function hasUnexpectedCenterAlert(frameT: FrameInput, frameT1: FrameInput): boolean {
-  return gridCenterAlert(toGrayGrid36x64(frameT).grid, toGrayGrid36x64(frameT1).grid)
-}
-
-export function regionMeanAbsDiff(frameT: FrameInput, frameT1: FrameInput, box?: readonly number[] | null): number {
-  const g0 = toGrayGrid36x64(frameT)
-  const g1 = toGrayGrid36x64(frameT1)
-  return gridRegionDiff(g0.grid, g1.grid, g0.width, g0.height, box)
 }
 
 function readBox(raw: unknown): number[] | null {
@@ -646,14 +605,10 @@ export function verifyPrediction(
     if ((guard?.forbidCenterAlert ?? true) && alertOn) {
       return abort(ptype, "speculative_abort_unexpected_center_alert", dhFull)
     }
-    if (options.uiTreeT1 && options.uiTreeT1.focusedInput === false) {
-      return abort(ptype, "speculative_abort_ui_tree_unfocused", dhFull)
-    }
     const prevBox = guard?.prevBox ?? nowBox
     const kbDiff = gridRegionDiff(g0.grid, g1.grid, g0.width, g0.height, null)
     const inpDiff = prevBox ? gridRegionDiff(g0.grid, g1.grid, g0.width, g0.height, prevBox) : 0
-    const treeFocused = options.uiTreeT1?.focusedInput === true
-    if (!(kbDiff >= 3.0 || inpDiff >= 1.8 || treeFocused)) {
+    if (!(kbDiff >= 3.0 || inpDiff >= 1.8)) {
       return abort(ptype, "speculative_abort_focus_or_keyboard_unchanged", dhFull)
     }
     if (!predNext.text) {
@@ -727,7 +682,7 @@ export function verifyPrediction(
     if (options.uiTreeT1 && Array.isArray(options.uiTreeT1.elements)) {
       const tqLow = tq.toLowerCase()
       for (const el of options.uiTreeT1.elements) {
-        const lbl = String(el.label ?? el.text ?? "").trim()
+        const lbl = el.text.trim()
         const bx = readBox(el.box)
         if (lbl && lbl.toLowerCase().includes(tqLow) && bx) {
           const pt = readPoint(null, bx)!

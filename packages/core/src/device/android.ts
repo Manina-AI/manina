@@ -129,7 +129,7 @@ export const adb: Adb = async (args, signal) => {
 }
 
 /** The live link to the phone (scrcpy.ts), as the phone uses it. */
-export type Link = Pick<Scrcpy, "send" | "frame" | "fresh" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "ended" | "log">
+export type Link = Pick<Scrcpy, "send" | "frame" | "fresh" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "log">
 
 /** Starts the live link to a phone; undefined when this computer has nothing to decode its stream with. */
 export type Connect = (serial: string) => Promise<Link | undefined>

@@ -23,14 +23,6 @@ export interface Health {
   idle?: number
 }
 
-/** A refusal, with any status that is not 2xx. */
-export interface Refusal {
-  error: string
-  /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
-  code?: string
-  stage?: string
-}
-
 /**
  * The longest goal a run takes, once trimmed, counted as api.manina.ai counts it for /act and /plan: in UTF-16 code
  * units (JavaScript's `length`, so an emoji such as 😀 is 2). Its run records and intents count code points, which

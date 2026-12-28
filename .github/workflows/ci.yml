@@ -22,6 +22,7 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      # one worker per core: the files wait far more than they compute, so this is about a third of the time
+      - run: bun test --parallel
       - name: Hermes plugin's phone skill matches skills/phone
         run: sh integrations/hermes/check-skill-sync.sh

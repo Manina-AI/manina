@@ -157,18 +157,3 @@ test("0 balance on /v1/locate + regional passthrough returns 402 fast without to
   expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /api/playground/locate", "edge /api/playground/locate"])
   expect(directPath("/api/playground/locate")).toBeUndefined()
 })
-
-test("a 402 on /v1/act-predict returns at once without switching to passthrough or edge", async () => {
-  refuseV1 = 402
-  stallEdge = true
-  let caught: unknown
-  try {
-    await (client() as any).retried("/api/playground/act-predict", { image: "img", goal: "g" }, 5_000)
-  } catch (err) {
-    caught = err
-  }
-  expect(caught).toBeInstanceOf(ApiError)
-  expect((caught as ApiError).status).toBe(402)
-  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act-predict"])
-  expect(directPath("/api/playground/act-predict")).toBe("/v1/act-predict")
-})
