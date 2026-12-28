@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import * as view from "../src/device/view.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -40,6 +41,23 @@ function phone(live = false, source = "adb") {
 }
 
 const answer = (fields: object) => readAct({ op: "TAP", op_prob: 0.95, step: "step 1", latency_ms: 1, ...fields })
+
+test("two taps at the same spot read each picture once for both the flip and the repeated tap checks", async () => {
+  const reader = spyOn(view, "textReader").mockReturnValue("test")
+  const read = spyOn(view, "ocr").mockResolvedValue(["One", "Two"].map((text) => ({ text, left: 0, top: 0, right: 1, bottom: 1 })))
+  try {
+    const { device, did } = phone(true, "iphone")
+    const tap = answer({ step_text: "Tap More", point: { x: 230, y: 600 }, present_prob: 1 })
+    const script = [tap, tap, answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+    await run({ actor }, device, { goal: "Show more", mode: "auto", maxSteps: 3 })
+    expect(did).toEqual(["tap 230 600", "tap 230 600"])
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    read.mockRestore()
+    reader.mockRestore()
+  }
+})
 
 test("just opened, an app's first picture is taken only once its page holds still", async () => {
   // The app's first picture is the one kept from before (a dark page), then it redraws (a light one).

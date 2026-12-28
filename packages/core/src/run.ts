@@ -1460,12 +1460,12 @@ class Loop {
       this.saidAtFlip = this.said.length
       return false
     }
-    const read = (s: Shot) => {
-      let got = this.texts.get(s)
-      if (!got) this.texts.set(s, (got = this.readText(s)))
-      return got
-    }
-    const [now, was, before] = await Promise.all([read(shot), read(this.last!), this.flippedFrom ? read(this.flippedFrom) : undefined])
+    if (!textReader()) return false
+    const [now, was, before] = await Promise.all([
+      this.screenTokens(shot),
+      this.screenTokens(this.last!),
+      this.flippedFrom ? this.screenTokens(this.flippedFrom) : undefined,
+    ])
     if (!now || !was) return false
     return newText(was, now) && (!before || newText(before, now))
   }
@@ -1496,6 +1496,7 @@ class Loop {
       else got = Promise.resolve(undefined)
       void got.then((tokens) => {
         if (tokens) this.resolvedTokens.set(shot, tokens)
+        else this.texts.delete(shot) // A later check can retry a failed read.
       })
       this.texts.set(shot, got)
     }
@@ -1504,18 +1505,9 @@ class Loop {
 
   /** Whether two shots read as the same text (`sameText`); false where this computer cannot read text. */
   private async sameWords(before: Shot, now: Shot): Promise<boolean> {
-    const reader = textReader()
-    if (!reader) return false
-    const started = Date.now()
-    try {
-      const read = (shot: Shot) => ocr(reader, Buffer.from(shot.base64, "base64"), { signal: this.o.signal, timeout: 5000 })
-      const [a, b] = await Promise.all([read(before), read(now)])
-      return sameText(a, b)
-    } catch {
-      return false
-    } finally {
-      this.counts.screen_ms += Date.now() - started
-    }
+    if (!textReader()) return false
+    const [a, b] = await Promise.all([this.screenTokens(before), this.screenTokens(now)])
+    return !!a && !!b && sameText(a, b)
   }
 
   /**
