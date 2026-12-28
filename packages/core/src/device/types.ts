@@ -134,6 +134,12 @@ export interface Device {
   open(app: string, signal?: AbortSignal, nextStep?: string, held?: Promise<{ next?: string } | false>): Promise<void>
   /** Whether `open` takes `held`. */
   opensHeld?: boolean
+  /**
+   * iPhone: the keys of a keypad on the screen (a calculator's "48+37=") pressed on the keyboard, one after the other,
+   * with no field to take them and nothing read back: the app takes them as presses of its own keys, or not at all
+   * (the run then sees the screen as it was). Only digits and + - * / = . are given.
+   */
+  keypad?(keys: string, signal?: AbortSignal): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
   /**
