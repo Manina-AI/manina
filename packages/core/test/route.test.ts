@@ -1,12 +1,14 @@
 import { afterAll, afterEach, expect, test } from "bun:test"
 import { gunzipSync } from "node:zlib"
-import { Client, Session } from "../src/index.ts"
-import { useRegions } from "../src/manina/route.ts"
+import { ApiError, Client, Session } from "../src/index.ts"
+import { directPath, useRegions } from "../src/manina/route.ts"
 
 type Seen = { at: string; path: string; key: string | null; net: string | null; gzip: boolean; body: any }
 const seen: Seen[] = []
 let stall = ""
-let refuse = 0
+let refuseV1 = 0
+let refusePassthrough = 0
+let stallEdge = false
 
 function server(at: string, slowStatus: number) {
   return Bun.serve({
@@ -22,8 +24,15 @@ function server(at: string, slowStatus: number) {
       const gzip = req.headers.get("content-encoding") === "gzip"
       const body = JSON.parse(new TextDecoder().decode(gzip ? gunzipSync(raw) : raw))
       seen.push({ at, path, key: req.headers.get("idempotency-key"), net: req.headers.get("x-manina-prev-step-net"), gzip, body })
+      if (at === "edge" && stallEdge) await Bun.sleep(8_000)
       if (at === stall) await Bun.sleep(8_000)
-      if (refuse && at !== "edge") return new Response(JSON.stringify({ error: { code: "insufficient_balance" } }), { status: refuse })
+      if (at !== "edge" && path.startsWith("/v1/") && refuseV1) {
+        return new Response(JSON.stringify({ error: { code: "insufficient_balance" } }), { status: refuseV1 })
+      }
+      if (at !== "edge" && path.startsWith("/api/playground/") && refusePassthrough) {
+        return new Response(JSON.stringify({ error: { code: "out_of_credit" } }), { status: refusePassthrough })
+      }
+      if (path.endsWith("/plan")) return Response.json({ plan: ["1. Back"], latencyMs: 11 })
       if (path.endsWith("/locate")) return Response.json({ point: { x: 1, y: 2 }, on_screen: true, present_prob: 1, latency_ms: 7 })
       return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 9 })
     },
@@ -33,13 +42,18 @@ const sg = server("sg", 0)
 const us = server("us", 200)
 const edge = server("edge", 0)
 const edgeApi = `http://127.0.0.1:${edge.port}`
-useRegions({ sg: `http://127.0.0.1:${sg.port}`, us: `http://127.0.0.1:${us.port}` }, edgeApi)
+const sgBase = `http://127.0.0.1:${sg.port}`
+const usBase = `http://127.0.0.1:${us.port}`
+useRegions({ sg: sgBase, us: usBase }, edgeApi)
 afterAll(() => [sg, us, edge].forEach((s) => s.stop(true)))
 afterEach(() => {
   seen.length = 0
   stall = ""
-  refuse = 0
+  refuseV1 = 0
+  refusePassthrough = 0
+  stallEdge = false
   delete process.env.MANINA_API_ROUTE
+  useRegions({ sg: sgBase, us: usBase }, edgeApi)
 })
 const client = () => new Client(Session.fake(edgeApi))
 
@@ -64,9 +78,70 @@ test("a region that stalls: the same call, same key, to the other region", async
   expect(seen[0]!.key).toBe(seen[1]!.key)
 }, 10_000)
 
-test("a 402 from a region is asked once more through the API, same key", async () => {
-  refuse = 402
+test("a 402 on /v1/act switches to the regional /api/playground/act passthrough (same key), never falling back to the slow edge", async () => {
+  refuseV1 = 402
+  stallEdge = true
   await client().act("goal", "img", "1. Back", "", "run1")
-  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act", "edge /api/playground/act"])
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act", "sg /api/playground/act"])
   expect(seen[0]!.key).toBe(seen[1]!.key)
+  expect(directPath("/api/playground/act")).toBe("/api/playground/act")
+  // Subsequent calls go straight to the regional passthrough without probing /v1/act again.
+  await client().act("goal", "img", "1. Back", "", "run1")
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act", "sg /api/playground/act", "sg /api/playground/act"])
+})
+
+test("a 402 on regional /api/playground/plan (0 balance) returns <1s without resending to the edge", async () => {
+  refusePassthrough = 402
+  stallEdge = true
+  const started = Date.now()
+  let caught: unknown
+  try {
+    await client().plan("Open Settings", "x".repeat(4000), "run1", { kind: "plan" })
+  } catch (err) {
+    caught = err
+  }
+  expect(Date.now() - started).toBeLessThan(1_000)
+  expect(caught).toBeInstanceOf(ApiError)
+  expect((caught as ApiError).status).toBe(402)
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /api/playground/plan"])
+  expect(directPath("/api/playground/plan")).toBe("/api/playground/plan")
+})
+
+test("0 balance on /v1/locate + regional passthrough returns 402 fast without touching the edge; 404 on passthrough falls back to edge", async () => {
+  refuseV1 = 402
+  refusePassthrough = 402
+  stallEdge = true
+  let caught: unknown
+  try {
+    await client().locate("img", "Settings")
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(ApiError)
+  expect((caught as ApiError).status).toBe(402)
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/locate", "sg /api/playground/locate"])
+
+  // Only when an older regional gateway answers 404 on /api/playground/locate does it fall back to the edge.
+  seen.length = 0
+  stallEdge = false
+  refusePassthrough = 404
+  const found = await client().locate("img", "Settings")
+  expect(found.on_screen).toBe(true)
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /api/playground/locate", "edge /api/playground/locate"])
+  expect(directPath("/api/playground/locate")).toBeUndefined()
+})
+
+test("a 402 on /v1/act-predict returns at once without switching to passthrough or edge", async () => {
+  refuseV1 = 402
+  stallEdge = true
+  let caught: unknown
+  try {
+    await (client() as any).retried("/api/playground/act-predict", { image: "img", goal: "g" }, 5_000)
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(ApiError)
+  expect((caught as ApiError).status).toBe(402)
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act-predict"])
+  expect(directPath("/api/playground/act-predict")).toBe("/v1/act-predict")
 })

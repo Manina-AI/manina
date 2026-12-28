@@ -10,7 +10,7 @@ import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
 import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 import { gzipSync } from "node:zlib"
-import { baseOf, directPath, endpointName, hostName, keepOnEdge, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
+import { baseOf, directPath, endpointName, hostName, keepOnEdge, keepOnPassthrough, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
 type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
 
@@ -477,10 +477,11 @@ export class Client {
   }
 
   /**
-   * One request straight to a regional gateway, its body gzipped from GZIP_BYTES on. A route the gateway does not
-   * know (404) or a body it does not take (400 invalid_request) goes through the edge, then and from then on; so
-   * does a 402, for ten minutes, where the edge may pay the call from a new account's free credit. None of those was
-   * billed.
+   * One request straight to a regional gateway, its body gzipped from GZIP_BYTES on. A 402 on `/v1/locate`, `/v1/act`
+   * or `/v1/act/beta` switches that route to the regional gateway's `/api/playground/*` passthrough for ten minutes
+   * (where a new account's free credit is paid over the gateway's backbone link); a 402 on `/api/playground/*` (which
+   * already asked the ledger) or `/v1/act-predict` (paid-only) is returned at once. Only a route the gateway does not
+   * know (404, or 400 invalid_request on `/v1/*`) falls back to the edge.
    */
   private async sendDirect(path: string, direct: string, to: Region, body: unknown, token: string, signal: AbortSignal, key?: string, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
     const json = body === undefined ? undefined : JSON.stringify(body)
@@ -503,7 +504,12 @@ export class Client {
     if (net) netSent(net)
     if (via) via.host = hostName(baseOf(to))
     heard(res.headers.get("x-manina-cli-latest"))
-    const refused = res.status === 404 || res.status === 402 || (res.status === 400 && errorCode(await res.clone().text().catch(() => "")) === "invalid_request")
+    if (res.status === 402 && direct !== path && path !== "/api/playground/act-predict") {
+      await res.arrayBuffer().catch(() => {})
+      keepOnPassthrough(path)
+      return this.sendDirect(path, path, to, body, token, signal, key, via)
+    }
+    const refused = res.status === 404 || (direct !== path && res.status === 400 && errorCode(await res.clone().text().catch(() => "")) === "invalid_request")
     if (refused) {
       await res.arrayBuffer().catch(() => {})
       keepOnEdge(path, res.status)
