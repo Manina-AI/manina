@@ -2022,6 +2022,9 @@ test("a read-only goal stops before a switch tap, even when a swipe used the sam
 })
 
 test.each([
+  ["Show the current time zone without changing anything.", 'Tap "Set Automatically"', "Tap here", false],
+  ["查看时区", "点击这里", "点击「自动设置」", false],
+  ["Check the time zone and disable Set Automatically", 'Tap "Set Automatically"', "Tap here", true],
   ["Is Set Automatically enabled?", "Tap the switch", "Tap here", false],
   ["Set Automatically is on?", "Tap the switch", "Tap here", false],
   ["How do I turn Wi-Fi off?", "Tap here", "Turn off Wi-Fi", false],

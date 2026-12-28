@@ -387,12 +387,14 @@ const READS =
 // ("How do I turn this off?") and a label ("Set Automatically") grant no permission either.
 const SWITCH_ACTION = /\b(?:toggle|enable|disable|(?:(?:turn|switch(?! to| is)) (?:[^.,;!?]{1,60} )?|set [^.,;!?]{1,60} to )(?:on|off))\b|开启|关闭(?!弹窗|窗口|对话框|提示|广告|页面|菜单|键盘)|启用|停用|禁用|切换.{0,16}开关/i
 const SWITCH_CONTROL = /\bswitch\b(?! (?:to|between|apps?\b|tabs?\b))|开关/i
+// On Date & Time the actor can name the switch by its label alone, even when it aims at the toggle.
+const DATE_SWITCH = /^(?:(?:tap|press|click)(?: on)?(?: the)? |点击?|按)?\s*["'“‘「]?\s*(?:set automatically|自动设置)\s*["'”’」]?[.。]?$/i
 const NO_CHANGE = /\b(?:read only|no changes|(?:without|do not|don['’]t|never) (?:chang|modif|toggl|touch|turn|disabl|enabl))|(?:不要|别|勿|不)(?:更改|修改|改|动|切换|开关|关闭|开启)/i
 
 function unrequestedSwitch(goal: string, request: string, descriptions: string[]): boolean {
   const asked = plain(goal)
   if (!READS.test(asked) && !ASKS_SOMETHING.test(asked) && !NO_CHANGE.test(asked) && !/\b(?:is|are|does|how|display|inspect|report|verify|identify)\b|查询|显示|有没|吗|只看/i.test(asked)) return false
-  if (!descriptions.map(plain).some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text))) return false
+  if (!descriptions.map(plain).some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text) || DATE_SWITCH.test(text))) return false
   const instruction = plain(request)
   if (NO_CHANGE.test(instruction)) return true
   // Only an imperative or a direct request authorizes the change, including a later clause of a read goal.
