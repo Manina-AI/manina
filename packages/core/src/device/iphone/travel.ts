@@ -104,12 +104,13 @@ export function landed(off: number[], within = AIM_UNITS): boolean {
 }
 
 /**
- * Whether a measured travel can be a phone's: home a little in from the left (the screen's rounded corner), and the
- * travel as tall as an iPhone is for how wide it is. Faster or slower tracking scales it all, so the size alone is
- * left wide.
+ * Whether a measured travel can be a phone's: home a little in from the left (the screen's rounded corner), or on the
+ * left edge on a screen with square corners (an iPhone 8 Plus: there the fit puts it a few units either side of 0, up to
+ * FIT_UNITS), and the travel as tall as an iPhone is for how wide it is. Faster or slower tracking scales it all, so the
+ * size alone is left wide.
  */
 export function plausible([x0, width, height]: Travel): boolean {
-  return width >= MIN_TRAVEL_WIDTH && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 < 0 && -x0 < width * 0.3
+  return width >= MIN_TRAVEL_WIDTH && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 <= FIT_UNITS && -x0 < width * 0.3
 }
 
 /** The units from home that bring the pointer to (x, y) thousandths with `travel`, as `point` sends them. */

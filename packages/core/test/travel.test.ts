@@ -124,6 +124,10 @@ test("a straight line through where the pointer showed is the travel; one off th
   expect(fitTravel(samples.slice(0, 2))).toBeUndefined()
   // An iPhone's travel, at any tracking speed: home in from the left, as tall as an iPhone for its width.
   expect([plausible(X), plausible([-71, 543, 1177]), plausible([50, 481, 1034]), plausible([-50, 481, 481]), plausible([-200, 481, 1034])]).toEqual([true, true, false, false, false])
+  // A screen with square corners (our test iPhone 8 Plus) has home on its left edge: measured -1 531 939, then
+  // 1 528 951, 0 534 950 and 0 534 951. A few units past 0 is the fit's own noise; past FIT_UNITS, home would be left
+  // of the screen.
+  expect([plausible([-1, 531, 939]), plausible([1, 528, 951]), plausible([0, 534, 950]), plausible([5, 534, 951]), plausible([6, 534, 951]), plausible([20, 534, 951])]).toEqual([true, true, true, true, false, false])
   expect(aimOff(X, [500, 500], [((unitsTo(X, [500, 500])[0] + 50) * 1000) / 481, 500])).toBeLessThan(1)
 })
 
