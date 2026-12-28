@@ -479,7 +479,8 @@ export class Client {
   /**
    * One request straight to a regional gateway, its body gzipped from GZIP_BYTES on. A route the gateway does not
    * know (404) or a body it does not take (400 invalid_request) goes through the edge, then and from then on; so
-   * does a 402, where the edge may pay the call from a new account's free credit. None of those was billed.
+   * does a 402, for ten minutes, where the edge may pay the call from a new account's free credit. None of those was
+   * billed.
    */
   private async sendDirect(path: string, direct: string, to: Region, body: unknown, token: string, signal: AbortSignal, key?: string, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
     const json = body === undefined ? undefined : JSON.stringify(body)
@@ -505,7 +506,7 @@ export class Client {
     const refused = res.status === 404 || res.status === 402 || (res.status === 400 && errorCode(await res.clone().text().catch(() => "")) === "invalid_request")
     if (refused) {
       await res.arrayBuffer().catch(() => {})
-      keepOnEdge(path)
+      keepOnEdge(path, res.status)
       return this.send("POST", path, body, token, signal, key, undefined, via)
     }
     return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }

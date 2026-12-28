@@ -38,8 +38,11 @@ let usedAt = 0
 /** The regions that answered the last pick. */
 let alive = new Set<Region>()
 let picking: Promise<Region | undefined> | undefined
-/** Routes the gateways refused as unknown (404) or as a body they do not take (400): on the edge from then on. */
-const edgeOnly = new Set<string>()
+/**
+ * Routes a gateway refused, and until when they go to the edge: for good when it does not know the route (404) or the
+ * body (400); for IDLE_MS after a 402, so an account topped up meanwhile comes back to the region.
+ */
+const edgeOnly = new Map<string, number>()
 
 function forget(): void {
   picked = undefined
@@ -66,12 +69,13 @@ const PATHS: Record<string, string> = {
   "/api/playground/diagnose": "/api/playground/diagnose",
 }
 export function directPath(path: string): string | undefined {
-  return edgeOnly.has(path) ? undefined : PATHS[path]
+  return (edgeOnly.get(path) ?? 0) > Date.now() ? undefined : PATHS[path]
 }
-/** A gateway refused this route: it goes to the edge for as long as this process runs. */
-export function keepOnEdge(path: string): void {
-  if (!edgeOnly.has(path)) logLine(`${path}: not taken by the regional gateway, sent through ${live} from now on`)
-  edgeOnly.add(path)
+/** A gateway refused this route with `status`: it goes to the edge, for good or for IDLE_MS (a 402). */
+export function keepOnEdge(path: string, status: number): void {
+  const forGood = status !== 402
+  if ((edgeOnly.get(path) ?? 0) <= Date.now()) logLine(`${path}: the regional gateway answered ${status}, sent through ${live} ${forGood ? "from now on" : `for ${IDLE_MS / 60_000} min`}`)
+  edgeOnly.set(path, forGood ? Infinity : Date.now() + IDLE_MS)
 }
 
 export function baseOf(region: Region): string {
