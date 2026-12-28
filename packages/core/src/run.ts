@@ -1916,6 +1916,8 @@ class Loop {
     const lines = planLines(from.shown.plan)
     const line = lines[from.at] ?? ""
     if (!plainTap(line) || (!keypadKey(line) && !from.stayed)) return
+    // The keys after it go in on the keyboard (`keyedOnKeyboard`): none of them is looked for.
+    if (this.keysTyped() && keyboardKey(lines[from.at + 1] ?? "") && keyboardKey(lines[from.at + 2] ?? "")) return
     const name = (text: string) => text.replace(/^\d+[.)、]\s*/, "").trim().toLowerCase()
     const names = new Set([name(line)])
     const texts: string[] = []
@@ -1984,9 +1986,14 @@ class Loop {
    * keys with no field (`Device.keypad`), only keys a keyboard key stands for, and two at least; AC, %, a tagged line
    * or any other line ends them. Keys that changed nothing are tapped from then on (`keysRefused`, `dueIn`).
    */
+  /** Whether a keypad's keys due in this plan go in on the keyboard (`keyedOnKeyboard`). */
+  private keysTyped(): boolean {
+    return Boolean(this.device.keypad) && !this.keysRefused && this.keypadPlan && this.inOrder && !this.own
+  }
+
   private async keyedOnKeyboard(line: string, signal?: AbortSignal): Promise<boolean> {
     const plan = this.due.plan
-    if (!this.device.keypad || this.keysRefused || !this.keypadPlan || !this.inOrder || this.own || !plan) return false
+    if (!this.keysTyped() || !plan || !this.device.keypad) return false
     const lines = planLines(plan.plan)
     if (lines[this.due.at] !== line || plan.risks[this.due.at]) return false
     let keys = ""

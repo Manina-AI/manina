@@ -1225,7 +1225,8 @@ test("iPhone: a keypad's keys due in order are pressed on the keyboard at once, 
   device.keypad = async (keys) => void did.push("keypad " + keys)
   device.frame = async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * did.length ? 255 : 0))
   const shown: string[] = []
-  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: nowhere }
+  let located = 0
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: async () => (located++, nowhere()) }
   const asked: string[] = []
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 4, 8\n3. Tap "+"\n4. Tap 3\n5. Tap the × key\n6. Tap 7\n7. Tap "="') }
   const result = await run({ actor, planner }, device, { goal: "48 + 3 × 7", maxSteps: 20 })
@@ -1233,6 +1234,8 @@ test("iPhone: a keypad's keys due in order are pressed on the keyboard at once, 
   expect(did).toEqual(["tap 100 800", "keypad 48+3*7="])
   expect(shown).toEqual(['1. Tap "AC"', "1. Tap 4"])
   expect(asked).toEqual(["plan", "check"])
+  // The keys typed are not looked for ahead on the screen of the AC tap.
+  expect(located).toBe(0)
 })
 
 test("iPhone: keys the app does not take from the keyboard are tapped from then on", async () => {
