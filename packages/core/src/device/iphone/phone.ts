@@ -2804,15 +2804,24 @@ export class IPhone implements Device {
       last = now
       was ??= await this.gray(before, true)
       if (changedShare(was, await this.gray(now, true)) > 0 && (await this.pointerChanged(before, now, from))) {
-        // Late, then until the pointer got there on the picture: no new picture for a picture's time and a little
-        // more. Not late, the pictures that follow are taken as long after the move as before.
+        // A late picture must settle for a little over one frame. On a PC the encoded frames can keep
+        // changing after the pointer stops. Only enough changed pixels to show motion restart that wait.
         if (!this.noteLag(Date.now() - sent)) return Date.now()
         let since = Date.now()
+        let previous: Gray | undefined
         while (Date.now() - since <= this.frameMs() + LAG_LOOK_MS && Date.now() - sent < 2 * most) {
           await Bun.sleep(LAG_LOOK_MS)
           guard()
           const next = await this.frame()
-          if (!bytes(next).equals(bytes(last))) [last, since] = [next, Date.now()]
+          if (bytes(next).equals(bytes(last))) continue
+          if (this.pc) previous ??= await this.gray(last)
+          last = next
+          if (previous) {
+            const current = await this.gray(next)
+            if (changedShare(previous, current) * previous.data.length < (previous.width * 0.02) ** 2) continue
+            previous = current
+          }
+          since = Date.now()
         }
         return Date.now()
       }
