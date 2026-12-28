@@ -748,6 +748,11 @@ const FIELD_KEY = /^(?:\d+\.\s*)?(?:tap|press|click|hit)\s+(?:the\s+)?["“']?(?
 const OPENS = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i
 /** The line that opens `app`, in the goal's language. */
 const openLine = (goal: string, app: string) => (/[\u4e00-\u9fff]/.test(goal) ? `打开${app}` : `Open ${app}`)
+// A single swipe can be the goal even when the planner leaves "once" out of its line.
+const ONE_SWIPE = /\b(?:swipe|scroll)(?:\s+(?:up|down|left|right))?\s+(?:once|one time|1 time)\b|\b(?:one|single) swipe\b|滑(?:动)?(?:一|1)(?:次|下)/i
+const VIDEO = /视频|\b(?:video|reel|short)s?\b/i
+const SAVE_ITEM = /^(?:请|帮我)?收藏|^(?:bookmark|favou?rite)\b|\b(?:add|save)\b.*\bto (?:my |the )?(?:favou?rites|bookmarks)\b/i
+const BOOKMARK = /收藏|\b(?:bookmark|favou?rite)s?\b/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
@@ -2329,6 +2334,11 @@ class Loop {
     const back = before && this.last && screenMoved(this.last, shot) >= OTHER_PAGE && screenMoved(before, shot) <= SAME_PAGE
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
+    // A one-line plan has no earlier line to go back to. Waiting for a loop lets the actor swipe
+    // past the next card or tap another control after a bookmark lights up.
+    const singleSwipe = swiped != null && SWIPE.test(this.forLine) && ONE_SWIPE.test(this.goal)
+    const bookmark = this.action?.action === "tap" && BOOKMARK.test(this.forLine) && SAVE_ITEM.test(this.goal)
+    const singleAction = (singleSwipe || bookmark) && !this.own && planLines(this.plan.plan).length === 1
     if (this.last && this.action) {
       const flip = await this.flipped(shot)
       this.flippedFrom = flip ? this.last : undefined
@@ -2551,12 +2561,14 @@ class Loop {
     const actedBefore = this.acted
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
-    const predicted = this.dueDone || ownDone || this.openDone || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
-    const queued = this.dueDone || ownDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
-    const found = this.dueDone || ownDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const once = singleAction && !tookMessages
+    const checkNow = once || this.dueDone || ownDone || this.openDone
+    const predicted = checkNow || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
+    const queued = checkNow || given || predicted ? undefined : this.fromQueue(shot, n)
+    const found = checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
-    if (this.dueDone || ownDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    if (checkNow) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (predicted) answer = predicted
     else if (queued) answer = queued
@@ -2875,6 +2887,15 @@ class Loop {
       if (stopSwitch) {
         step.op = "CHECK"
         more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
+      } else if (once) {
+        step.op = "CHECK"
+        const messages = this.said.length
+        const checked = await this.check(shot, "done", "Checking the result of the single action")
+        // On a stalled video even the pointer moving can make the picture look new.
+        const sameVideo = singleSwipe && VIDEO.test(this.goal) && this.last && await this.sameWords(this.last, this.current ?? shot)
+        if (this.said.length !== messages) more = true
+        else if (checked === "done" && this.changed && !sameVideo) more = this.done()
+        else more = this.end("needs", "The action was made once. Check the result on the phone.", { code: "not_done", stage: "run.decide" })
       } else if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
       // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
