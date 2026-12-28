@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On iPhone, simple integer calculations require the answer to be visible on the Calculator display.
+
 - On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
   that understands Chinese and English before falling back to Latin text only.
 - On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock

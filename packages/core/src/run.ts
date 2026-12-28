@@ -18,6 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
@@ -1291,9 +1292,21 @@ class Loop {
     c.adb_command = failure.adb
     return false
   }
-  /** The run ends done, with what the planner found out when it did. */
-  private done(): false {
-    return this.end("done", this.answer ?? "done")
+  /** The planner can give the right arithmetic answer even when the phone shows a different number. */
+  private async done(step: Step, answer = this.answer): Promise<false> {
+    const expected = this.device.source === "iphone" ? calculatorAnswer(this.said.at(-1) ?? this.o.goal) : undefined
+    if (expected === undefined) return this.end("done", answer ?? "done")
+    const words = this.current && await this.screenTokens(this.current)
+    const shown = words && calculatorDisplay(words)
+    if (shown !== expected) {
+      step.op = "CHECK"
+      delete step.checked
+      this.counts.not_done++
+      const reason = shown === undefined ? "Could not read the calculator display" : `Calculator shows ${shown}`
+      return this.end("needs", `${reason}. Expected ${expected}.`, { code: "not_done", stage: "run.decide" })
+    }
+    step.checked = true
+    return this.end("done", String(shown))
   }
   /** The run ends with what the planner said when it found that the run cannot go on (`plannerNeeds`). */
   private plannerEnds(): false {
@@ -2824,7 +2837,7 @@ class Loop {
         // On a stalled video even the pointer moving can make the picture look new.
         const sameVideo = singleSwipe && VIDEO.test(this.goal) && this.last && await this.sameWords(this.last, this.current ?? shot)
         if (this.said.length !== messages) more = true
-        else if (checked === "done" && this.changed && !sameVideo) more = this.done()
+        else if (checked === "done" && this.changed && !sameVideo) more = await this.done(step)
         else more = this.end("needs", "The action was made once. Check the result on the phone.", { code: "not_done", stage: "run.decide" })
       } else if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
@@ -3326,7 +3339,7 @@ class Loop {
       await this.settle()
       checked = await this.check(await makeShot(await this.device.frame(this.o.signal)), "done", "the screen does not show the goal done: looking at it once more")
     }
-    if (checked === "done") return this.done()
+    if (checked === "done") return this.done(step)
     return this.handBack(checked === "failed" ? "unchecked" : "again", step, { code: "not_done", stage: "run.decide" })
   }
 
@@ -3341,7 +3354,7 @@ class Loop {
     if (!now) return false
     shot = now
     const checked = await this.check(shot, why, `${note}: checking the screen against the goal`)
-    if (checked === "done") return this.done()
+    if (checked === "done") return this.done(step)
     if (checked === "go") return true
     if (why !== "bouncing") this.counts.stalls++
     this.retried = true
@@ -3552,7 +3565,7 @@ class Loop {
     if (d.kind === "done" && this.openDone) {
       // The planner checked this very screen and found the goal done.
       step.checked = true
-      return this.done()
+      return this.done(step)
     }
     if (d.kind === "done") {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
@@ -3561,7 +3574,7 @@ class Loop {
       const sure = !this.dueDone && !this.own && !this.dragUnread ? trustedDone(answer, this.goal) : undefined
       if (sure) {
         this.note("Manina's model is sure the screen shows the goal reached")
-        return this.end("done", sure)
+        return this.done(step, sure)
       }
       const verdict = await this.verdict(shot)
       // Said done, and the screen did not show it: the step is the check that was made, not a DONE the run went on
@@ -3574,7 +3587,7 @@ class Loop {
         // Done as the planner found it on the screen, when it looks at the screen at all: a check that agrees adds
         // no step of its own, so the DONE says it.
         if (this.brain.planner?.sees) step.checked = true
-        return this.done()
+        return this.done(step)
       }
       // Not confirmed: a failed check is no check, and checks used up that each found it not done are not done.
       // Neither leads to another plan: the planner had its say, or could not.
@@ -3847,7 +3860,7 @@ class Loop {
           // and the actor went back to "+"). The planner checks; with none that sees, the plan ending on such a step is done.
           const through = plan.every((key) => !key || took(key).length >= named(key))
           const checked = through ? await this.check(shot, "done", "everything the plan adds was added: checking the screen against the goal") : "go"
-          if (checked === "done" || (checked === "off" && plan.at(-1))) return this.done()
+          if (checked === "done" || (checked === "off" && plan.at(-1))) return this.done(step)
           return this.end("needs", `"${adding}" was tapped already in this run and the screen changed after it: it is not tapped again, so nothing is added twice. Check on the phone what was added.`, { code: "final_step", stage: "run.decide" })
         }
         // Added to the cart already on this page (cartAdded): not added again. Another item's page is another page.
@@ -3857,7 +3870,7 @@ class Loop {
           this.cartChecked = true
           step.op = "CHECK"
           const checked = await this.check(shot, "done", `${why}: checking the screen against the goal`)
-          if (checked === "done" || checked === "off") return this.done()
+          if (checked === "done" || checked === "off") return this.done(step)
           if (checked === "go") return true
           return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
         }

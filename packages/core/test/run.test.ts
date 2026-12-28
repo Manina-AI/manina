@@ -649,6 +649,30 @@ test("a message that comes while the first plan is written is planned with befor
   expect(plans[0]).toBe("1. Tap the second result")
 })
 
+const display = (text: string) => ({ text, left: 0.6, top: 0.19, right: 0.92, bottom: 0.28 })
+
+test("iPhone Calculator checks the display even when the planner gives the correct answer", async () => {
+  for (const [goal, shown, expected] of [
+    ["In Calculator, compute 123 + 456 and show the result.", "879", "579"],
+    ["123+456", "", "579"],
+    ["789-12", "777", "777"],
+    ["用计算器计算 45×6", "270", "270"],
+  ] as const) {
+    const { device } = phone(true, "iphone")
+    device.texts = async () => [
+      { ...display(expected), top: 0.6, bottom: 0.67 },
+      { ...display(expected), top: 0.12, bottom: 0.15 },
+      ...(shown ? [display(shown)] : []),
+    ]
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE: " + expected : "1. Tap =" }
+    const result = await run({ actor, planner }, device, { goal, maxSteps: 2 })
+    expect(result.calls?.check).toBe(1)
+    expect(result.status).toBe(shown === expected ? "done" : "needs")
+    if (shown !== expected) expect(result.steps.at(-1)?.op).toBe("CHECK")
+  }
+})
+
 const WHY_NOT_DONE = "the planner says the screen does not show the goal done, and Manina finds nothing more to do"
 
 // On the real phone the Calculator showed 1×34=34 for 12×34 and the run said done; the planner, which sees the
@@ -1230,6 +1254,7 @@ test("keys written several to a line, or bare, are done one key at a time in ord
   const shown: string[] = []
   const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: nowhere }
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7\n2. Tap ×\n3. Tap 2, 4, then =") }
+  device.texts = async () => [display("888")]
   const result = await run({ actor, planner }, device, { goal: "37 x 24", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(shown).toEqual(["1. Tap 3", "1. Tap 7", "1. Tap ×", "1. Tap 2", "1. Tap 4", "1. Tap ="])
@@ -1316,6 +1341,7 @@ test("iPhone: a plan done in order is written again once its app is open, so wha
       return ask.kind === "check" ? "DONE" : '1. 打开计算器\n2. 点"2"\n3. 点"+"\n4. 点"2"'
     },
   }
+  device.texts = async () => [display("4")]
   const result = await run({ actor, planner }, device, { goal: "2+2 on the calculator", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(asked).toEqual(["plan", "check opened", "check next"])
@@ -1776,6 +1802,7 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
     locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
   }
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
+  device.texts = async () => [display("1,776")]
   const result = await runTask({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(did).toHaveLength(6)
