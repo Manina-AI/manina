@@ -462,6 +462,27 @@ test("on a PC, a tap at the bottom edge aims from home, not from where the last 
   }
 }, 30_000)
 
+test("a late pointer on a PC settles even when each new picture differs by a few pixels", async () => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const { fake } = phone(X)
+  let frames = 0
+  Object.assign(fake, {
+    pc: true, pictureLag: 250, hostLag: 250,
+    frame: async () => Uint8Array.of(++frames),
+    gray: async (frame: Uint8Array) => {
+      const data = new Uint8Array(100 * 200)
+      if (frame[0]) data.fill(255, 0, 16) // The pointer left the corner.
+      data[500] = frame[0]! % 2 ? 100 : 0
+      return { data, width: 100, height: 200 }
+    },
+  })
+  const inside = fake as Record<string, any>
+  await inside.pictureChanged(Uint8Array.of(0), Date.now() - 750, () => {
+    if (frames > 25) throw new Error("still waiting for a stationary pointer")
+  }, [0, 0])
+  expect(inside.pictureLag).toBeGreaterThan(750)
+})
+
 test("on a PC, a mark that changes by itself every second is not taken for the pointer, and does not make every wait longer", async () => {
   // As the Home Screen's Clock icon on our test iPhone 15 over a PC: its second hand moved after the pointer was sent,
   // that change was taken for the pointer up to 1.3 s after the move, and every later wait was made that long.
