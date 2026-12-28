@@ -10,6 +10,13 @@
 - A command's usage stats (when they are on) say which of Manina's own hints its answer carried: that the phone
   skill is missing, that a newer release is out, that nobody is signed in, or none. Nothing else is added
   (docs/data.md).
+- The model's calls (find, act, plan) go straight to the nearer of Manina's regional gateways, `sg.llm.manina.ai` or
+  `us.llm.manina.ai`, picked at start by asking both for `/v1/status` and kept for the run; `api.manina.ai` when
+  neither answers, or with `MANINA_API_ROUTE=edge`. From our test PC on a home line in China, `/v1/status` of the
+  Singapore gateway answered in 0.27-0.35 s, while `api.manina.ai` took 3.5-3.7 s or did not connect in 20 s (3 of 5).
+  A screenshot is sent gzipped; a find or act unanswered after 4.5 s is sent to the other region with the same
+  Idempotency-Key, billed once.
+
 - On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
   model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
   sent once more with the same Idempotency-Key, so the API gives the answer it made for the first try and bills it

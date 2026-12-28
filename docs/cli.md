@@ -565,8 +565,9 @@ server starts, and again after ten minutes without a call, both are asked for `/
 and the first to answer is used for the whole run; when neither answers, the calls go through `api.manina.ai` as
 before. A screenshot goes gzipped. A find or a step's act still unanswered after 4.5 s is sent to the other region
 alongside it, with the same Idempotency-Key, and billed once. A call a gateway refuses for credit (402) is asked once
-more through `api.manina.ai`, where a new account's free credit pays it. `MANINA_API_ROUTE=edge` keeps every call on
-`api.manina.ai`. On insufficient credit (402),
+more through `api.manina.ai`, where a new account's free credit pays it. Each model call carries the timings of the
+one before it (`X-Manina-Prev-Step-Net`: its milliseconds here and at the gateway, timeouts, retries, host and route;
+nothing of the screen or the task). `MANINA_API_ROUTE=edge` keeps every call on `api.manina.ai`. On insufficient credit (402),
 check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
 ($10 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
 remaining steps. Each
