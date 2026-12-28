@@ -194,6 +194,18 @@ test("the first aim far off three taps in a row measures the travel again at the
 /** A tap's aim: corrected on the picture, the way `tap` and `tap --text` aim. */
 const aim = (fake: IPhone) => (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point(500, 500)
 
+test("typing invalidates the position used to aim at the next key", async () => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const { fake, sent } = phone(X)
+  Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
+  await fake.tap(150, 385)
+  await fake.input("type 123+456=")
+  sent.length = 0
+  await fake.tap(150, 785)
+  expect(sent[0]).toBe("home")
+  expect(sent.filter((line) => line === "click")).toHaveLength(1)
+})
+
 test("a lost aim starts over from home and clicks only after finding the pointer", async () => {
   writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
   const { fake, sent, state, at } = phone(X)
