@@ -4,8 +4,8 @@
 
 - Runs use `/act` by default again. To try single-finger action prediction, set `MANINA_ACT_PREDICT=1` when starting
   the server (#769).
-- On iPhone, Manina can press a sequence of calculator keys from the model's plan in one go. If the screen stays
-  unchanged, Manina falls back to tapping the keys (#765).
+- When a goal asks only to read a setting, Manina stops if the model proposes changing a switch. On iPhones
+  without a Dynamic Island, the pointer can now reach controls at the top of the screen (#771).
 - On Windows, iPhone taps on the dock and tab bars aim from the pointer's home position. If lifting the pointer
   fails to reveal it, Manina moves it back down before clicking (#759, #761).
 - iPhone pointer calibration now accepts measurements from screens with square corners (#760). Pairing an iPhone
@@ -14,6 +14,8 @@
   the Home action, Manina identifies the dialog (#762).
 - Model connections over WebSocket now follow `HTTPS_PROXY` and honor `NO_PROXY` (#766). Runs reuse text already
   read from a screenshot when checking for repeated taps (#767).
+- For a single swipe or bookmark, Manina checks the result after the first action and stops if it cannot confirm
+  the change (#772).
 
 ## 0.2.56 · 2026-12-28
 

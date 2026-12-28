@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
+import { ASKS_SOMETHING, FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
 import { appFromGoal, appFromStep, goalApp as goalOpens, namedApp, pastedStep, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -383,6 +383,26 @@ const ASKS = { send: BEFORE.send, post: BEFORE.post, delete: BEFORE.delete }
 const READS =
   /\b(?:view(?:s|ed|ing)?|read(?:s|ing)?|check(?:s|ed|ing)?|review(?:s|ed|ing)?|look(?:s|ed|ing)? at|see(?:s|n|ing)?|saw|show(?:s|n|ed|ing)?|open(?:s|ed|ing)?|find(?:s|ing)?|found|search(?:es|ed|ing)?)\b|查看|看看|看一下|浏览|阅读|读|检查|打开|找|搜索/i
 
+// A model's new plan cannot grant permission to change a setting. A question about a switch
+// ("How do I turn this off?") and a label ("Set Automatically") grant no permission either.
+const SWITCH_ACTION = /\b(?:toggle|enable|disable|(?:(?:turn|switch(?! to| is)) (?:[^.,;!?]{1,60} )?|set [^.,;!?]{1,60} to )(?:on|off))\b|开启|关闭(?!弹窗|窗口|对话框|提示|广告|页面|菜单|键盘)|启用|停用|禁用|切换.{0,16}开关/i
+const SWITCH_CONTROL = /\bswitch\b(?! (?:to|between|apps?\b|tabs?\b))|开关/i
+const NO_CHANGE = /\b(?:read only|no changes|(?:without|do not|don['’]t|never) (?:chang|modif|toggl|touch|turn|disabl|enabl))|(?:不要|别|勿|不)(?:更改|修改|改|动|切换|开关|关闭|开启)/i
+
+function unrequestedSwitch(goal: string, request: string, descriptions: string[]): boolean {
+  const asked = plain(goal)
+  if (!READS.test(asked) && !ASKS_SOMETHING.test(asked) && !NO_CHANGE.test(asked) && !/\b(?:is|are|does|how|display|inspect|report|verify|identify)\b|查询|显示|有没|吗|只看/i.test(asked)) return false
+  if (!descriptions.map(plain).some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text))) return false
+  const instruction = plain(request)
+  if (NO_CHANGE.test(instruction)) return true
+  // Only an imperative or a direct request authorizes the change, including a later clause of a read goal.
+  return !instruction.replace(NOT_THIS, " ").split(/[,.;!?，。；！？]|\b(?:and|then)\b|然后|并且?|再/i).some((part) => {
+    const command = part.trim().replace(/^(?:(?:can|could|would) you |please |请|帮我)+/i, "")
+    return (/^(?:toggle\b|enable\b|disable\b|turn |switch |set |开启|关闭|启用|停用|禁用|切换)/i.test(command) && SWITCH_ACTION.test(command)) ||
+      (/^(?:tap|press|click|flip|打开|点击?)/i.test(command) && SWITCH_CONTROL.test(command))
+  })
+}
+
 /**
  * Whether the goal asks for a send, post or delete (in "ask", see confirm): never a step that spends money or only
  * confirms; one that sends, posts or deletes only when the goal says that verb for each, nothing that says not to,
@@ -548,34 +568,7 @@ export function homeForbidden(goal: string): boolean {
  * the 0 on the bottom row, 7 times in 3 runs). A key is a name of one or two signs or digits, or a key's own word.
  */
 export function keypadKey(step: string): boolean {
-  const name = keyName(step)
-  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
-  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
-}
-/** The character the keyboard presses for a keypad's key, by the key's name (`keypadKey`). */
-const KEYBOARD_KEYS: Record<string, string> = {
-  "+": "+", plus: "+", 加: "+",
-  "-": "-", "−": "-", "–": "-", minus: "-", 减: "-",
-  "×": "*", x: "*", "*": "*", times: "*", multiply: "*", multiplication: "*", 乘: "*",
-  "÷": "/", "/": "/", divide: "/", division: "/", 除: "/",
-  "=": "=", equal: "=", equals: "=", 等: "=", 等于: "=",
-  ".": ".", decimal: ".", "decimal point": ".", 小数点: ".",
-}
-
-/**
- * The key a plan line presses on a keypad ("Tap 4", "Tap \"×\"", "Press equals") as the keyboard types it: a digit,
- * + - * / = or a point. None for any other line, and for keys no keyboard key stands for (AC, %, ±, delete).
- */
-export function keyboardKey(step: string): string | undefined {
-  if (!keypadKey(step)) return undefined
-  const name = keyName(step).toLowerCase()
-  if (/^\d$/.test(name)) return name
-  return KEYBOARD_KEYS[name]
-}
-
-/** A key line's name alone: "Tap the \"×\" key." is "×". */
-function keyName(step: string): string {
-  return step
+  const name = step
     .normalize("NFKC")
     .replace(/^\d+\.\s*/, "")
     .trim()
@@ -583,8 +576,9 @@ function keyName(step: string): string {
     .replace(/\s*(?:key|button|sign|键|按钮|号)?\s*[.。]?$/i, "")
     .replace(/^["'“”‘’「『(]|["'“”‘’」』)]$/g, "")
     .trim()
+  if (KEY_WORD.test(name) || /^(?:AC|CE|DEL)$/i.test(name)) return true
+  return name.length > 0 && [...name].length <= 2 && !/\p{L}{2}/u.test(name)
 }
-
 /** A key named by its word: equals, plus, 等于. */
 const KEY_WORD = /^(?:equals?|plus|minus|times|multiply|multiplication|divide|division|percent|backspace|delete|decimal(?: point)?|clear|等于?|加|减|乘|除|删除|退格|清除|小数点)$/i
 
@@ -728,6 +722,11 @@ const FIELD_KEY = /^(?:\d+\.\s*)?(?:tap|press|click|hit)\s+(?:the\s+)?["“']?(?
 const OPENS = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)/i
 /** The line that opens `app`, in the goal's language. */
 const openLine = (goal: string, app: string) => (/[\u4e00-\u9fff]/.test(goal) ? `打开${app}` : `Open ${app}`)
+// A single swipe can be the goal even when the planner leaves "once" out of its line.
+const ONE_SWIPE = /\b(?:swipe|scroll)(?:\s+(?:up|down|left|right))?\s+(?:once|one time|1 time)\b|\b(?:one|single) swipe\b|滑(?:动)?(?:一|1)(?:次|下)/i
+const VIDEO = /视频|\b(?:video|reel|short)s?\b/i
+const SAVE_ITEM = /^(?:请|帮我)?收藏|^(?:bookmark|favou?rite)\b|\b(?:add|save)\b.*\bto (?:my |the )?(?:favou?rites|bookmarks)\b/i
+const BOOKMARK = /收藏|\b(?:bookmark|favou?rite)s?\b/i
 /** A step that is a swipe. */
 const SWIPE = /滑|刷到?下|swipe|scroll/i
 /** A step of the person's own that presses a key of the keyboard: "Press Enter", "按回车". */
@@ -1044,12 +1043,6 @@ class Loop {
   private previous = ""
   /** The last action made other than a wait was typing. */
   private typedLast = false
-  /** The plan done in order is a keypad's keys (`dueIn`): every line after the one that opens the app presses a key. */
-  private keypadPlan = false
-  /** Lines of the plan the last action pressed on the keyboard (`keyedOnKeyboard`), 0 for none. */
-  private keyedLines = 0
-  /** Keys pressed on the keyboard changed nothing in this run: the app takes no keyboard, so its keys are tapped. */
-  private keysRefused = false
   /** What the person sent while it ran, in the order it was taken up. */
   private said: string[] = []
   private phase: Phase = "screen"
@@ -1872,20 +1865,12 @@ class Loop {
     // An empty calculator stays empty when cleared. Waiting for a change here taps AC until the run gives up.
     const cleared = keypad && this.previous === "tap" && /^(?:tap|press|click|hit|点击?|按)\s*["“「']?(?:AC|C)["”」']?$/i.test(all[this.due.at] ?? "")
     const chunkedKey = keypad && this.previous === "tap" && this.predicted?.envelope.predictType === "SAME_SCREEN_CHUNK"
-    const keyed = this.keyedLines
-    this.keyedLines = 0
-    this.keypadPlan = keypad
-    if (keyed > 0 && !this.changed) {
-      // The app took none of the keys: they are tapped from here on, starting with this line again.
-      this.keysRefused = true
-      this.note("the keys pressed on the keyboard changed nothing: the keypad's keys are tapped instead")
-    }
     if (this.due.plan !== shown) {
       this.due = { plan: shown, at: 0, acted: false }
       this.chosen = 0
       this.backward = 0
     } else if (ordered && this.due.acted && (this.changed || cleared || chunkedKey)) {
-      this.due.at += Math.max(1, keyed)
+      this.due.at++
       this.actorFrom = this.history.length
     }
     this.due.acted = false
@@ -1908,8 +1893,6 @@ class Loop {
     const lines = planLines(from.shown.plan)
     const line = lines[from.at] ?? ""
     if (!plainTap(line) || (!keypadKey(line) && !from.stayed)) return
-    // The keys after it go in on the keyboard (`keyedOnKeyboard`): none of them is looked for.
-    if (this.keysTyped() && keyboardKey(lines[from.at + 1] ?? "") && keyboardKey(lines[from.at + 2] ?? "")) return
     const name = (text: string) => text.replace(/^\d+[.)、]\s*/, "").trim().toLowerCase()
     const names = new Set([name(line)])
     const texts: string[] = []
@@ -1968,39 +1951,6 @@ class Loop {
     const x = (point.x * shot.width) / ahead.shot.width
     const y = (point.y * shot.height) / ahead.shot.height
     return readAct({ op: "TAP", op_prob: 1, step: `step ${ahead.next + 1}`, step_text: line, point: { x, y }, present_prob: 1 })
-  }
-
-  /**
-   * A tap the model chose for the key due in a keypad's plan done in order ("Tap 4", then "Tap 8", "Tap +" ...): that
-   * key and the plan's keys right after it pressed on the keyboard at once, as typed ("48+37="), instead of one tap
-   * and one settle each (on our test iPhone, a key tapped takes 1.2-1.8 s; the App types such sums the same way). The
-   * keys are the planner's, in its order: nothing is pressed that the plan does not say. Only on a phone that types
-   * keys with no field (`Device.keypad`), only keys a keyboard key stands for, and two at least; AC, %, a tagged line
-   * or any other line ends them. Keys that changed nothing are tapped from then on (`keysRefused`, `dueIn`).
-   */
-  /** Whether a keypad's keys due in this plan go in on the keyboard (`keyedOnKeyboard`). */
-  private keysTyped(): boolean {
-    return Boolean(this.device.keypad) && !this.keysRefused && this.keypadPlan && this.inOrder && !this.own
-  }
-
-  private async keyedOnKeyboard(line: string, signal?: AbortSignal): Promise<boolean> {
-    const plan = this.due.plan
-    if (!this.keysTyped() || !plan || !this.device.keypad) return false
-    const lines = planLines(plan.plan)
-    if (lines[this.due.at] !== line || plan.risks[this.due.at]) return false
-    let keys = ""
-    for (let i = this.due.at; i < lines.length && !plan.risks[i]; i++) {
-      const key = keyboardKey(lines[i]!)
-      if (!key) break
-      keys += key
-    }
-    if (keys.length < 2) return false
-    this.ahead = undefined
-    await this.device.keypad(keys, signal)
-    this.keyedLines = keys.length
-    this.note(`pressed on the keyboard, the plan's next ${keys.length} keys: ${keys}`)
-    this.record({ action: "type", text: keys })
-    return true
   }
 
   /** The model's op made another before it is done: said in the log, and counted. */
@@ -2309,6 +2259,11 @@ class Loop {
     const back = before && this.last && screenMoved(this.last, shot) >= OTHER_PAGE && screenMoved(before, shot) <= SAME_PAGE
     this.bounces = back ? this.bounces + 1 : 0
     this.seen = [...this.seen.slice(-1), shot]
+    // A one-line plan has no earlier line to go back to. Waiting for a loop lets the actor swipe
+    // past the next card or tap another control after a bookmark lights up.
+    const singleSwipe = swiped != null && SWIPE.test(this.forLine) && ONE_SWIPE.test(this.goal)
+    const bookmark = this.action?.action === "tap" && BOOKMARK.test(this.forLine) && SAVE_ITEM.test(this.goal)
+    const singleAction = (singleSwipe || bookmark) && !this.own && planLines(this.plan.plan).length === 1
     if (this.last && this.action) {
       const flip = await this.flipped(shot)
       this.flippedFrom = flip ? this.last : undefined
@@ -2531,12 +2486,14 @@ class Loop {
     const actedBefore = this.acted
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
-    const predicted = this.dueDone || ownDone || this.openDone || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
-    const queued = this.dueDone || ownDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
-    const found = this.dueDone || ownDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const once = singleAction && !tookMessages
+    const checkNow = once || this.dueDone || ownDone || this.openDone
+    const predicted = checkNow || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
+    const queued = checkNow || given || predicted ? undefined : this.fromQueue(shot, n)
+    const found = checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
-    if (this.dueDone || ownDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    if (checkNow) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (predicted) answer = predicted
     else if (queued) answer = queued
@@ -2828,12 +2785,16 @@ class Loop {
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
     const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
+    // A swipe to find a switch can carry the very same step text as the eventual tap.
+    const action = decision.kind === "handback" && decision.reason === "unsure" ? decide(answer, 0) : decision
+    const stopSwitch = (action.kind === "tap" || action.kind === "double" || action.kind === "confirm" || gesture) &&
+      unrequestedSwitch(this.goal, this.said.at(-1) ?? this.o.goal, [line, tag.written, answer.stepText ?? "", answer.target ?? "", answer.confirmReason ?? ""])
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
     // of either end (each locate is another call and another second before the drag). A slide the model asks for
     // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
     const reached = this.slidTo?.plan === shown.plan && this.slidTo.no === no && answer.gesture === "drag"
-    const direct = !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
-    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
+    const direct = !stopSwitch && !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    let gestured = stopSwitch ? false : direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
     if (direct) this.counts.v2_native++
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
@@ -2848,7 +2809,19 @@ class Loop {
     this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
-      if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      if (stopSwitch) {
+        step.op = "CHECK"
+        more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
+      } else if (once) {
+        step.op = "CHECK"
+        const messages = this.said.length
+        const checked = await this.check(shot, "done", "Checking the result of the single action")
+        // On a stalled video even the pointer moving can make the picture look new.
+        const sameVideo = singleSwipe && VIDEO.test(this.goal) && this.last && await this.sameWords(this.last, this.current ?? shot)
+        if (this.said.length !== messages) more = true
+        else if (checked === "done" && this.changed && !sameVideo) more = this.done()
+        else more = this.end("needs", "The action was made once. Check the result on the phone.", { code: "not_done", stage: "run.decide" })
+      } else if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
       // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
       else if (reached) more = await this.checkInstead(shot, step, "again", "The slide was read back at the value asked for and Manina asks for another drag")
@@ -3883,7 +3856,6 @@ class Loop {
           if (checked === "go") return true
           return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
         }
-        if (await this.keyedOnKeyboard(line, signal)) return true
         const before = this.device.aim?.corrections ?? 0
         if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
         await this.device.tap(...toDevice(shot, d.x, d.y), signal)

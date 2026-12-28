@@ -474,6 +474,10 @@ The safety stop is one of three **modes**: `manina mode ask|auto|always`, or `--
 - **Paying or ordering asks, except in `always`.** 立即购买, 结算, 提交订单, 确认订单, 付款, 支付 (not 支付宝), 转账,
   充值, 红包, Buy, Buy now, Checkout, Place order, Pay, Purchase, Subscribe, Top up, and money sent ("Send 20 USD").
   A price named in a step ("加入购物车（¥12.80）") is not paying. Only `always` pays without asking.
+- **Read-only goals leave switches alone in every mode.** When a step describes changing a switch and the goal
+  only asks a question or asks to view something, the run stops with `needs` and `final_step` before the tap.
+  Ask for the change explicitly if you want it. This check uses the step and target descriptions, so it can miss
+  a switch the model describes as an ordinary button.
 - **What one tap undoes never asks**: adding to a cart or favourites, a search, choosing a spec or a quantity, clearing
   a field.
 - **In every mode, an irreversible button is not tapped twice.** A button that places an order or pays (下单, 提交订单,
@@ -655,6 +659,10 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - With your own steps, the last line, a tap that changed the screen, chosen again on the page it opened is not tapped
   again: the screen is checked against the goal, and found not done, looked at once more and checked again before
   the run hands back.
+- With an automatic one-line plan for a single swipe ("swipe up once") or a bookmark ("add this video to
+  favourites"), Manina checks the result after the first action. If it cannot confirm the change it ends as
+  `needs` with `not_done`. For a video swipe, where the computer can read the screen, unchanged text also
+  prevents a moving picture from counting as a new video.
 - A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
   nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
   two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more

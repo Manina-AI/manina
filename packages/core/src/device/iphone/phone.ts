@@ -255,21 +255,28 @@ const FAST_FROM = 250
 /** The capsule's button that ends the mirroring, in the phone's English or Chinese. */
 const STOP_MIRRORING = /stop\s*mirroring|停止(?:屏幕)?镜像/i
 /**
- * The top middle of the screen, in thousandths, where the Dynamic Island is (the notch on older iPhones): the pointer
+ * The top middle of the screen, in thousandths, where the Dynamic Island is on a portrait screen: the pointer
  * over it opens Screen Mirroring's capsule, with a big Stop Mirroring button (aiming at a search icon at the top
  * right went over it). Nothing is tapped there (`onIsland`), and no move passes over it from below `below` up.
  */
-const ISLAND = { left: 280, right: 720, top: 0, bottom: 60, below: 130 }
+const ISLAND = { left: 280, right: 720, bottom: 45, below: 130 }
 const ON_ISLAND =
   "nothing was tapped: the place is on the Dynamic Island at the top of the screen, where a click can stop the screen mirroring. Tap something below it"
-export function onIsland(x: number, y: number): boolean {
-  return y < ISLAND.bottom && x > ISLAND.left && x < ISLAND.right
+// AirPlay reports product identifiers. The first Islands were on iPhone15,2 and iPhone15,3.
+// The 16e and 17e have notches. Keep protecting the screen when the identifier is missing or unknown.
+function mayHaveIsland(model: string): boolean {
+  return !/^iPhone(?:[1-9]|1[0-4]),\d+$|^iPhone1[78],5$/.test(model)
+}
+
+export function onIsland(x: number, y: number, model = ""): boolean {
+  return y < ISLAND.bottom && x >= ISLAND.left && x <= ISLAND.right && mayHaveIsland(model)
 }
 /**
  * Where a move from `start` to `end` (thousandths) stops on its way so that it passes below the island: undefined
  * when its straight line does not come over it. Down to `below` first, across, then up.
  */
-export function islandLegs(start: readonly [number, number], end: readonly [number, number]): [number, number][] | undefined {
+export function islandLegs(start: readonly [number, number], end: readonly [number, number], model = ""): [number, number][] | undefined {
+  if (!mayHaveIsland(model)) return undefined
   const over = (t: number) => {
     const [px, py] = [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]
     return py < ISLAND.below && px > ISLAND.left - 40 && px < ISLAND.right + 40
@@ -1539,6 +1546,7 @@ export class IPhone implements Device {
       this.session++
       this.video.reset()
       if (!event.on) {
+        this.model = ""
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
@@ -1555,6 +1563,7 @@ export class IPhone implements Device {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
       this.session++
+      this.model = ""
       this.sender = undefined
       this.video.reset()
       this.airEnded()
@@ -1777,7 +1786,7 @@ export class IPhone implements Device {
       // Home goes left first, then up: from the top right it would go left across the Dynamic Island (ISLAND). Down
       // below it first.
       const seen = this.lastSeen()
-      if (seen && seen[1] < ISLAND.below && seen[0] > ISLAND.left) {
+      if (seen && mayHaveIsland(this.model) && seen[1] < ISLAND.below && seen[0] > ISLAND.left) {
         const [, , height] = this.travel()
         const down = `move 0 ${Math.ceil(((ISLAND.below - seen[1]) * height) / 1000)} 10`
         if (guard) await this.enqueue(down, guard)
@@ -1835,6 +1844,12 @@ export class IPhone implements Device {
    * between two steps.
    */
   private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+    // Check before aiming, including a confirmed tap or a hover followed by a click.
+    // Match locate's portrait bounds. Only a candidate inside the strip needs the frame size.
+    if (onIsland(x, y, this.model)) {
+      const { width, height } = options.size ? { width: options.size[0], height: options.size[1] } : await new Bun.Image(await this.frame()).metadata()
+      if (height >= 1.6 * width) throw coded(new InputError(ON_ISLAND), "input_invalid", "iphone.input")
+    }
     const started = Date.now()
     try {
       if (options.correct === false) return await this.steer(x, y, options)
@@ -1923,7 +1938,7 @@ export class IPhone implements Device {
     // first, across below it, and up to the place (`islandLegs`).
     const start: [number, number] = from ?? [0, 0]
     const unitsAt = (p: readonly [number, number]) => [(from ? 0 : x0) + Math.floor(((p[0] - start[0]) * width) / 1000), Math.floor(((p[1] - start[1]) * height) / 1000)]
-    const stops = [...(islandLegs(start, [x, y]) ?? []).map(unitsAt), move]
+    const stops = [...(islandLegs(start, [x, y], this.model) ?? []).map(unitsAt), move]
     this.moveStarted = undefined
     let movedAt = Date.now()
     let at: readonly number[] = [0, 0]
@@ -2832,7 +2847,6 @@ export class IPhone implements Device {
   /** Tap at a place given in thousandths of the screen. */
   private async tapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
-    if (onIsland(x, y)) throw coded(new InputError(ON_ISLAND), "input_invalid", "iphone.input")
     const last = this.unseenTap
     this.unseenTap = undefined
     // Approximate measurements work too. Only a confirmed aim can use the shortcut.
@@ -3797,17 +3811,6 @@ export class IPhone implements Device {
   private async keys(text: string): Promise<void> {
     for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
       await this.input(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part)
-    }
-  }
-
-  async keypad(keys: string): Promise<void> {
-    if (!/^[0-9+\-*/=.]+$/.test(keys)) throw coded(new InputError(`only a keypad's digits and + - * / = . are pressed this way, not "${keys}"`), "input_invalid", "iphone.type")
-    this.typing = true
-    logLine(`keypad keys on the keyboard: ${keys.length}`)
-    try {
-      await this.keys(keys)
-    } finally {
-      this.typing = false
     }
   }
 
