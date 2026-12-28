@@ -1897,11 +1897,15 @@ export class IPhone implements Device {
     this.atHome = undefined
     // A run's taps come with no picture made ready: where the last aim saw the pointer, with nothing moved since, is
     // where this one starts too, instead of home (on our test 13 Pro, home took 1.1 s of a 2.7 s aim).
-    const lastSeen = this.lastSeen()
+    // On a PC, not at the bottom edge (`homeFirst`): there, on our test iPhone 15, an aim from where the last one left the
+    // pointer was confirmed 0 times in 30 (the pointer melted into a tab, and was looked for leaving out where it came
+    // from), and the tap took a second aim from home after it; from home, 16 in 16, in one aim.
+    const homeFirst = this.pc && y >= LIFT_FROM
+    const lastSeen = homeFirst ? undefined : this.lastSeen()
     if (!ready && correct && lastSeen) ready = { frame: await this.frame(), moves: this.moves, from: lastSeen }
     const readyGray = correct && ready ? (ready.estimate ?? (await look(ready.frame))) : undefined
     if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
-    const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
+    const from = !homeFirst && readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) await this.bringHome(guard)
     const home = correct ? (homed ?? (await this.frame())) : undefined
@@ -2833,7 +2837,7 @@ export class IPhone implements Device {
     this.unseenTap = undefined
     // Approximate measurements work too. Only a confirmed aim can use the shortcut.
     const measured = !this.calibrating && !this.drifted && this.travelNow().from === "measured"
-    if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000) {
+    if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000 && !(this.pc && y >= LIFT_FROM)) {
       // A relative move can save the trip home after opening an app. Only try it when the old
       // position is clear of the new one: even a repeat tap must never click on an estimate.
       const frame = await this.frame()

@@ -5,6 +5,9 @@
 - iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) no longer lands about 7% of the screen
   above it. When the pointer was not seen there and was lifted to look again, but the lift showed nothing new, the
   click went where the lift had left it; the pointer is now taken back down first.
+- iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) aims from the pointer's home in one go. From
+  where the last tap left the pointer it was never confirmed there and took a second aim: on our test phone, taps on a
+  tab bar went from 6.4 s to 5.1 s on average (9.1 s to 5.3 s at the 90th percentile), every one confirmed.
 
 ## 0.2.56 · 2026-12-28
 

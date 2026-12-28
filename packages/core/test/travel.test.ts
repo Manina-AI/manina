@@ -439,6 +439,22 @@ test("on a PC, a pointer lifted at the bottom edge is clicked on the place, not 
   expect(mac.sent.slice(lift + 1)).toEqual(["click"])
 }, 30_000)
 
+test("on a PC, a tap at the bottom edge aims from home, not from where the last tap left the pointer; a Mac's as before", async () => {
+  // On our test iPhone 15 over a PC, aims at a tab bar from the last tab were never confirmed (0 in 30) and the tap
+  // took a second aim from home; from home, 16 in 16.
+  for (const pc of [true, false]) {
+    writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+    const { fake, sent } = phone(X)
+    Object.assign(fake, { pc, ...(pc ? { pictureLag: 250, hostLag: 250 } : {}), thousandths: async (x: number, y: number) => [x, y] })
+    expect(await fake.verify()).toBe(true)
+    await fake.tap(300, 930)
+    const before = sent.length
+    await fake.tap(700, 930)
+    expect(sent.slice(before).includes("home")).toBe(pc)
+    expect(sent.at(-1)).toBe("click")
+  }
+}, 30_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)
