@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- iPhone taps retry from home if the pointer is lost. If the target still cannot be confirmed, nothing is clicked.
+
 - On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
   that understands Chinese and English before falling back to Latin text only.
 - On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock

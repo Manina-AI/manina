@@ -368,7 +368,11 @@ function typist(o: Sim = {}) {
     },
     // A picture: its shade changes with every key that lands.
     gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
-    point: async (x: number, y: number) => void ((state.x = x / 1000), (state.y = y / 1000)),
+    point: async (x: number, y: number) => {
+      state.x = x / 1000
+      state.y = y / 1000
+      return { frame: new Uint8Array(), at: [x, y] }
+    },
   })
   return { phone, sent, state, reports: () => calls.length }
 }

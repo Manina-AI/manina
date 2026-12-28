@@ -440,7 +440,7 @@ export const EVENTS = {
    */
   uncalibrated: { when: word(["run", "tap"]), calibration: word(["failed", "default"]) },
   /**
-   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) clicked without its pointer seen on the place:
+   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) refused because the pointer was not confirmed:
    * not seen, and whether it was nowhere on the picture; or still off after the last correction. Only taps that missed.
    * `calibration`: where the phone's travel came from, as in run_ended: measuring failed (`failed`) is told apart from
    * never measured (`default`).
