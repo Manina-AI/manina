@@ -2440,7 +2440,15 @@ class Loop {
     // not choose one again (on our test 13 Pro it chose "tap the address bar" again after the text was in). Its
     // "step N" is then counted from there, and read back below. The last line is always sent.
     // An actor that takes the lines done (Manina's) is sent the whole plan and told them instead.
-    const done = !ordered && this.ownPlan(shown) ? Math.min(this.ownAt, planLines(shown.plan).length - 1) : 0
+    // act-predict is told all the lines done, the last too: cut back to the line before it, it was
+    // asked for a line a verified FOCUS_THEN_TYPE had typed already, and typed it again ("BatteryBattery").
+    const ownLines = !ordered && this.ownPlan(shown) ? planLines(shown.plan).length : 0
+    const predicts = Boolean(this.brain.actor.predicts && this.brain.actor.takesDone)
+    const done = ownLines ? Math.min(this.ownAt, ownLines - (predicts ? 0 : 1)) : 0
+    // Every one of the person's own lines done (a chunk or a typed field did the last): the screen is checked against
+    // the goal, as at the end of a plan done in order, with no ask of the actor; once checked and found not done with
+    // nothing done since, the actor is asked again.
+    const ownDone = predicts && ownLines > 0 && this.ownAt >= ownLines && this.checkedAt !== this.acted
     const toldDone = this.brain.actor.takesDone ? done : 0
     const skip = done - toldDone
     const left = ordered ? this.dueLines(shown) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
@@ -2456,12 +2464,12 @@ class Loop {
     const actedBefore = this.acted
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
-    const predicted = this.dueDone || this.openDone || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
-    const queued = this.dueDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
-    const found = this.dueDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const predicted = this.dueDone || ownDone || this.openDone || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
+    const queued = this.dueDone || ownDone || this.openDone || given || predicted ? undefined : this.fromQueue(shot, n)
+    const found = this.dueDone || ownDone || this.openDone || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
-    if (this.dueDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    if (this.dueDone || ownDone || this.openDone) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (predicted) answer = predicted
     else if (queued) answer = queued
