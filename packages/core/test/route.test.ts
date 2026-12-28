@@ -7,6 +7,8 @@ type Seen = { at: string; path: string; key: string | null; net: string | null; 
 const seen: Seen[] = []
 let stall = ""
 let refuseV1 = 0
+let refuseV1Code = "insufficient_balance"
+let refusePredictCode = ""
 let refusePassthrough = 0
 let stallEdge = false
 
@@ -26,8 +28,11 @@ function server(at: string, slowStatus: number) {
       seen.push({ at, path, key: req.headers.get("idempotency-key"), net: req.headers.get("x-manina-prev-step-net"), gzip, body })
       if (at === "edge" && stallEdge) await Bun.sleep(8_000)
       if (at === stall) await Bun.sleep(8_000)
+      if (at !== "edge" && path === "/v1/act-predict" && refusePredictCode) {
+        return new Response(JSON.stringify({ error: { code: refusePredictCode } }), { status: 402 })
+      }
       if (at !== "edge" && path.startsWith("/v1/") && refuseV1) {
-        return new Response(JSON.stringify({ error: { code: "insufficient_balance" } }), { status: refuseV1 })
+        return new Response(JSON.stringify({ error: { code: refuseV1Code } }), { status: refuseV1 })
       }
       if (at !== "edge" && path.startsWith("/api/playground/") && refusePassthrough) {
         return new Response(JSON.stringify({ error: { code: "out_of_credit" } }), { status: refusePassthrough })
@@ -41,7 +46,8 @@ function server(at: string, slowStatus: number) {
 const sg = server("sg", 0)
 const us = server("us", 200)
 const edge = server("edge", 0)
-const edgeApi = `http://127.0.0.1:${edge.port}`
+let seq = 0
+let edgeApi = `http://127.0.0.1:${edge.port}`
 const sgBase = `http://127.0.0.1:${sg.port}`
 const usBase = `http://127.0.0.1:${us.port}`
 useRegions({ sg: sgBase, us: usBase }, edgeApi)
@@ -50,19 +56,23 @@ afterEach(() => {
   seen.length = 0
   stall = ""
   refuseV1 = 0
+  refuseV1Code = "insufficient_balance"
+  refusePredictCode = ""
   refusePassthrough = 0
   stallEdge = false
   delete process.env.MANINA_API_ROUTE
+  delete process.env.MANINA_ACT_PREDICT
+  edgeApi = `http://127.0.0.1:${edge.port}${++seq ? "" : ""}`
   useRegions({ sg: sgBase, us: usBase }, edgeApi)
 })
-const client = () => new Client(Session.fake(edgeApi))
+const client = (api = edgeApi) => new Client(Session.fake(api))
 
 test("model calls go to the region that answered first, a screenshot gzipped, last call's numbers in the next", async () => {
   await client().locate("x".repeat(4000), "Settings")
   expect(seen[0]).toMatchObject({ at: "sg", path: "/v1/locate", gzip: true, body: { text: "Settings" } })
   expect(seen[0]!.key).toBeTruthy()
   await client().act("goal", "img", "1. Back", "", "run1")
-  expect(seen[1]).toMatchObject({ at: "sg", path: "/v1/act", gzip: false })
+  expect(seen[1]).toMatchObject({ at: "sg", path: "/v1/act-predict", gzip: false })
   expect(seen[1]!.net).toMatch(/^client_ms=\d+,srv_ms=7,timeouts=0,retries=0,host=127\.0\.0\.1,ep=locate$/)
   // MANINA_API_ROUTE=edge: through the API as before.
   process.env.MANINA_API_ROUTE = "edge"
@@ -79,6 +89,7 @@ test("a region that stalls: the same call, same key, to the other region", async
 }, 10_000)
 
 test("a 402 on /v1/act switches to the regional /api/playground/act passthrough (same key), never falling back to the slow edge", async () => {
+  process.env.MANINA_ACT_PREDICT = "0"
   refuseV1 = 402
   stallEdge = true
   await client().act("goal", "img", "1. Back", "", "run1")
@@ -88,6 +99,21 @@ test("a 402 on /v1/act switches to the regional /api/playground/act passthrough 
   // Subsequent calls go straight to the regional passthrough without probing /v1/act again.
   await client().act("goal", "img", "1. Back", "", "run1")
   expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act", "sg /api/playground/act", "sg /api/playground/act"])
+})
+
+test("free-credit account with act-predict on downgrades /v1/act-predict (402 paid_account_required) -> /v1/act (402) -> regional /api/playground/act passthrough", async () => {
+  // Fresh origin key so apiFeatures starts clean for this test.
+  const freshApi = `http://localhost:${edge.port}`
+  useRegions({ sg: sgBase, us: usBase }, freshApi)
+  refusePredictCode = "paid_account_required"
+  refuseV1 = 402
+  stallEdge = true
+  await client(freshApi).act("goal", "img", "1. Back", "", "run1")
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act-predict", "sg /v1/act", "sg /api/playground/act"])
+  expect(seen[1]!.key).toBe(seen[2]!.key)
+  // Next call goes straight to sg /api/playground/act in 1 hop.
+  await client(freshApi).act("goal", "img", "1. Back", "", "run1")
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /v1/act-predict", "sg /v1/act", "sg /api/playground/act", "sg /api/playground/act"])
 })
 
 test("a 402 on regional /api/playground/plan (0 balance) returns <1s without resending to the edge", async () => {
