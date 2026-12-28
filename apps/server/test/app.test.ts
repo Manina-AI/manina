@@ -355,7 +355,7 @@ function pointingIphone(onInput?: (line: string) => void, { landing = [240, 520]
   return { device: phone.unaided(), sent, phone }
 }
 
-test("a direct iPhone coordinate tap reports an unverified aim without repeating the click", async () => {
+test("a direct iPhone coordinate tap refuses an unverified aim without clicking", async () => {
   using _ = { [Symbol.dispose]: fastClock() }
   const warnings: unknown[] = []
   setStatsSink((event, props) => {
@@ -367,15 +367,16 @@ test("a direct iPhone coordinate tap reports an unverified aim without repeating
     phone.calibration = () => calibration
     const { request } = readable([], undefined, undefined, device)
     const response = await request("POST", "/phones/act", { op: "tap", x: 240, y: 520 })
-    expect(response.status).toBe(200)
-    expect(sent.filter((line) => line === "click")).toHaveLength(1)
+    const landed = landing[0] === 240 && landing[1] === 520
+    expect(response.status).toBe(landed ? 200 : 422)
+    expect(sent.filter((line) => line === "click")).toHaveLength(landed ? 1 : 0)
     return response.json()
   }
   expect(await tap([240, 520], "auto")).toEqual({ ok: true, phone: "iphone", sent: true, pointerConfirmed: true })
   expect(warnings).toHaveLength(0)
   // Same frame after each move, then a pointer that never arrives despite corrections.
   for (const [where, calibration] of [[[62, 20], "manual"], [[268, 550], "approx"]] as const) {
-    expect(await tap([...where], calibration)).toMatchObject({ ok: true, phone: "iphone", sent: true, pointerConfirmed: false, note: expect.stringContaining("may have landed") })
+    await tap([...where], calibration)
   }
   expect(warnings).toMatchObject([
     { calibrated: true, calibration: "manual" },
@@ -446,7 +447,7 @@ test("on an iPhone the pointer goes on from home while that look is read, and cl
   expect(left.sent).not.toContain("click")
 })
 
-test("on an iPhone a tap right after another aims from where the pointer was left, not from home", async () => {
+test("an iPhone rechecks a repeat tap from home but aims straight at a different row", async () => {
   using _ = { [Symbol.dispose]: fastClock() }
   const iphone = pointingIphone()
   const open = piece("Open", 240, 520)
@@ -454,7 +455,7 @@ test("on an iPhone a tap right after another aims from where the pointer was lef
   expect((await phone.tap("Open")).status).toBe(200)
   const first = iphone.sent.length
   expect((await phone.tap("Open")).status).toBe(200)
-  expect(iphone.sent.slice(first)).toEqual(["click"])
+  expect(iphone.sent.slice(first)).toEqual(["home", expect.stringMatching(/^move /), "click"])
   // Moved by anything else meanwhile: home first again.
   await iphone.device.swipe("up", 480, 1040)
   const before = iphone.sent.length

@@ -159,8 +159,8 @@ async function aimed(
 const blank = png(480, 1040)
 
 test("the pointer's aim is corrected three times at most on a Mac, from one look each, and the stats count only what those looks saw", async () => {
-  // Off three times: three corrections, and given up; no fourth look (it would fail here), so what follows is done as before.
-  const off = await aimed([[275, 555], [262, 545], [250, 530]])
+  // The last correction needs a fourth look before the click.
+  const off = await aimed([[275, 555], [262, 545], [250, 530], [240, 520]])
   expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1, nowhere: 0 })
   expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(4)
   expect(off.sent.at(-1)).toBe("click")
@@ -169,8 +169,8 @@ test("the pointer's aim is corrected three times at most on a Mac, from one look
   // Right at once.
   expect((await aimed([[240, 520]])).aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 })
   // Not seen at first, or after a correction: nothing more is corrected.
-  expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0, nowhere: 1 })
-  expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
+  expect((await aimed([undefined], true)).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0, nowhere: 1 })
+  expect((await aimed([[275, 555], undefined], true)).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
 }, 10_000)
 
 test("on a Mac, a long move goes in reports of 40, its correction in reports of 10, and it clicks once on the place", async () => {

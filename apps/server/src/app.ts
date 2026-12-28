@@ -787,8 +787,6 @@ export function createApp(options: AppOptions) {
     return c.json({ phone, ready: true })
   })
 
-  /** A coordinate tap clicked where the pointer was not seen: it often lands, so a second one could act twice. */
-  const UNCONFIRMED_TAP = "Click sent, but the pointer was not seen on that place, so the tap may have landed: look at the screen (`manina screen`) before trying again, or a second tap may act twice."
   app.post("/phones/act", async (c) => {
     const body = actBody.parse(await jsonBody(c))
     const { phone, device } = await pickOne(c, body.phone)
@@ -808,16 +806,16 @@ export function createApp(options: AppOptions) {
     }
     if (body.op === "tap") {
       const at = toFrame(body.x!, body.y!, ...(await size()))
-      // Coordinate taps intentionally send the click even if the pointer blends into an icon.
-      // Warn for this tap only. Silence does not imply the destination app changed state.
       const aim = device.aim
       const was = aim && { ...aim }
-      await device.tap(...at)
-      if (aim && was && aim.notFound + aim.gaveUp !== was.notFound + was.gaveUp) {
-        // For the usage stats: how this tap missed, a word (where it aimed is never sent).
-        const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
-        stat("tap_unconfirmed", { pointer, ...calibrated(device) })
-        return c.json({ ok: true, phone, sent: true, pointerConfirmed: false, note: UNCONFIRMED_TAP })
+      try {
+        await device.tap(...at, c.req.raw.signal)
+      } catch (error) {
+        if (aim && was && codeOf(error)?.code === "pointer_unseen") {
+          const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
+          stat("tap_unconfirmed", { pointer, ...calibrated(device) })
+        }
+        throw error
       }
       if (aim) return c.json({ ok: true, phone, sent: true, pointerConfirmed: true })
     } else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
