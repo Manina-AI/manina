@@ -137,11 +137,12 @@ export async function agentSessions(): Promise<number> {
 }
 
 /**
- * Of `others`, what holds an iPhone's way in: a Bluetooth radio (it holds this computer's Bluetooth name), a video
- * helper or an AirPlay receiver (a second "Manina" under Screen Mirroring). Each says the server that started it. A
- * server with none of them holds nothing an iPhone uses (one that only drives simulators or Android phones, or has no
- * iPhone yet: it starts its radio only for one), so it is left out: on a Mac shared by several servers, a server of
- * another config dir that runs a simulator no longer keeps an iPhone from pairing here.
+ * Of `others`, what holds an iPhone's way in: a Bluetooth radio (it holds this computer's Bluetooth name) or an
+ * AirPlay receiver (a second "Manina" under Screen Mirroring). Each says the server that started it. A server with
+ * neither holds nothing an iPhone uses (one that only drives simulators or Android phones, or has no iPhone yet: it
+ * starts its radio only for one), so it is left out: on a Mac shared by several servers, a server of another config
+ * dir that runs a simulator no longer keeps an iPhone from pairing here. A video helper is left out too: it only
+ * decodes a screen, and a server driving an Android phone runs one as well.
  */
 export function holdingIphone(others: OtherManina[]): OtherManina[] {
   const byPid = new Map(others.map((o) => [o.pid, o]))
@@ -153,7 +154,7 @@ export function holdingIphone(others: OtherManina[]): OtherManina[] {
     }
     return undefined
   }
-  return others.filter((o) => o.what !== "server").map((o) => {
+  return others.filter((o) => o.what === "radio" || o.what === "receiver").map((o) => {
     const server = serverOf(o)
     return server === undefined ? o : { ...o, server }
   })

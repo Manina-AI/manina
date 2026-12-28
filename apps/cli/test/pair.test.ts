@@ -102,15 +102,17 @@ test("another Manina left running on this computer is found, and this server's o
   ])
 })
 
-test("a Mac shared by several servers: only one holding a radio, video helper or receiver keeps an iPhone from pairing, and it is named by its server", () => {
+test("a Mac shared by several servers: only one holding a radio or receiver keeps an iPhone from pairing, and it is named by its server", () => {
   const sims = [
     "  400     1 /opt/homebrew/bin/bun /Users/x/tasks/a/apps/cli/src/index.ts serve --background",
     "  401   400 /Users/x/native/Manina.app/Contents/MacOS/manina-helper-sim sim 00000000-1111-2222-3333-444444444444",
     "  402   400 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper ocr-serve",
     "  410     1 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/manina serve --background",
+    // An Android phone's screen is decoded by the video helper too.
+    "  411   410 /Users/x/.manina/versions/0.2.54/manina-darwin-arm64/native/Manina.app/Contents/MacOS/manina-helper video",
   ]
   // Servers for simulators and Android phones, none with a radio: nothing holds the Bluetooth name.
-  expect(otherManinas(sims.join("\n"), 600).map((o) => o.what)).toEqual(["server", "server"])
+  expect(otherManinas(sims.join("\n"), 600).map((o) => o.what)).toEqual(["server", "server", "video"])
   expect(holdingIphone(otherManinas(sims.join("\n"), 600))).toEqual([])
   const radio = [
     ...sims,
@@ -122,7 +124,7 @@ test("a Mac shared by several servers: only one holding a radio, video helper or
     "  510     1 /Applications/Manina.app/Contents/MacOS/manina-helper radio --pipe",
   ].join("\n")
   const held = holdingIphone(otherManinas(radio, 600))
-  expect(held.map((o) => [o.pid, o.what, o.server])).toEqual([[501, "radio", 500], [502, "video", 500], [503, "receiver", 500], [510, "radio", undefined]])
+  expect(held.map((o) => [o.pid, o.what, o.server])).toEqual([[501, "radio", 500], [503, "receiver", 500], [510, "radio", undefined]])
   const said = describeOthers(held, "Test Mac")
   expect(said).toContain("pid 501  its Bluetooth radio (of manina serve pid 500)  /Applications/Manina.app/Contents/MacOS/manina-helper")
   expect(said).not.toContain("pid 400")
