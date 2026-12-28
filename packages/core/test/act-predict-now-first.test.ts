@@ -259,3 +259,41 @@ test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refuse
     srv.stop(true)
   }
 })
+
+test("own steps: a FOCUS_THEN_TYPE that typed the last line ends in the check, not a second act-predict with that line cut from done_steps", async () => {
+  let focused = false
+  let typed = false
+  const did: string[] = []
+  const asked: number[][] = []
+  const checks: string[] = []
+  const actor: Actor = {
+    id: "manina",
+    takesDone: true,
+    predicts: true,
+    act: async ({ done }) => {
+      asked.push(done ?? [])
+      return asked.length === 1
+        ? readAct({
+            now: { op: "TAP", op_prob: 0.97, step: "step 1", step_text: "Tap the search bar", box: [28, 130, 512, 186], point: { x: 270, y: 158 }, present_prob: 0.99 },
+            predict_eligible: true,
+            predict_type: "FOCUS_THEN_TYPE",
+            predict_next: { op: "TYPE", kind: "FOCUS_THEN_TYPE", text: "WLAN", guard: { prev_box: [28, 130, 512, 186], forbid_center_alert: true } },
+          })
+        : // Before the fix: asked again with done_steps [1], it typed "WLAN" a second time ("BatteryBattery" on our test phone).
+          readAct({ op: "TYPE", op_prob: 0.9, step: "step 2", step_text: 'Type "WLAN"', value: "WLAN" })
+    },
+    locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  const planner: Planner = { id: "manina", sees: true, plan: async ({ ask }) => (checks.push(ask.kind), ask.kind === "check" ? "DONE" : "") }
+  const res = await run({ actor, planner }, device({
+    source: "adb",
+    // The text in the field changes the screen, as it does on a phone.
+    frame: async () => (typed ? keypad(3) : search(focused)),
+    tap: async (x, y) => void (did.push(`tap ${x} ${y}`), (focused = true)),
+    type: async (text) => void (did.push(`type ${text}`), (typed = true)),
+  }), { goal: "Search for WLAN", steps: '1. Tap the search bar\n2. Type "WLAN"', mode: "auto", maxSteps: 6 })
+  expect(res.status).toBe("done")
+  expect(did).toEqual(["tap 270 158", "type WLAN"])
+  expect(asked).toEqual([[]])
+  expect(checks).toContain("check")
+})
