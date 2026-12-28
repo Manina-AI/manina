@@ -499,6 +499,29 @@ test("on a PC, a mark that changes by itself every second is not taken for the p
   expect(sent.filter((line) => line === "click")).toHaveLength(4)
 }, 30_000)
 
+test("on a PC, taps that move nothing undo the check, and the next command says plainly that nothing reaches the iPhone", async () => {
+  // As on our test PC: the server said the iPhone listened to the keyboard and pointer while nothing it sent reached
+  // the phone, and every tap clicked nothing.
+  for (const pc of [true, false]) {
+    writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+    const { fake } = phone(X)
+    Object.assign(fake, { pc, ...(pc ? { pictureLag: 250, hostLag: 250 } : {}), thousandths: async (x: number, y: number) => [x, y] })
+    expect(await fake.verify()).toBe(true)
+    await fake.tap(300, 600)
+    // From now on nothing sent reaches the phone.
+    const pointer = (fake as Record<string, any>).pointer
+    pointer.run = async () => {}
+    await fake.tap(700, 400)
+    await fake.tap(400, 300)
+    const again = await fake.verify().catch((error: Error) => error)
+    if (pc) {
+      expect(again).toBeInstanceOf(Error)
+      expect((again as Error).message).toContain("nothing sent from this computer reached iphone:main")
+      expect([fake.status().keyboard, fake.status().stage]).toEqual([false, expect.stringContaining("nothing sent from this computer reached")])
+    } else expect(again).toBe(true)
+  }
+}, 30_000)
+
 test("`manina iphone pointer NAME measure` goes to the Home Screen first", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   const { fake, state } = phone(X)

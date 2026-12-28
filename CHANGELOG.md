@@ -6,6 +6,9 @@
   that understands Chinese and English before falling back to Latin text only.
 - On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock
   icon’s moving second hand. These changes could make later Home Screen taps wait longer (#763).
+- On Windows, if two attempts to aim leave the iPhone pointer still, status stops reporting that the phone
+  is listening. The next command checks the connection, restarts the Bluetooth helper once if necessary,
+  and suggests how to reconnect if input still fails (#764).
 
 ## 0.2.57 · 2026-12-28
 
