@@ -20,6 +20,40 @@ export function pointerAt(before: Gray, after: Gray, x: number, y: number, away?
   return found.wide ? discNear(before, after, x, y, 34, away).at : found.at
 }
 
+/**
+ * On a dark key the pointer can match the background. Only the part of a bright stroke under the disc dims.
+ * Look for a chord nearly a diameter long, with the same stroke still bright beyond the rim. A disappearing
+ * label, an entire digit changing shade or a change outside the aim cannot establish where the pointer is.
+ */
+export function dimmedStroke(before: Gray, after: Gray, x: number, y: number): [number, number] | undefined {
+  const { width: w, height: h } = before
+  if (w !== after.width || h !== after.height) return
+  const [cx, cy] = [(x * w) / 1000, (y * h) / 1000]
+  const reach = w * 0.05
+  if (cy - reach < h * TOP || cy + reach >= h || cx - reach < 0 || cx + reach >= w) return
+  let [x0, y0, x1, y1] = [w, h, -1, -1]
+  let [dim, continued] = [0, 0]
+  const bright = (i: number) => before.data[i]! > 200 && after.data[i]! > 200
+  // Ignore compression noise, but reject any other strong change below the clock.
+  for (let py = Math.ceil(h * TOP); py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      const i = py * w + px
+      const a = before.data[i]!
+      const b = after.data[i]!
+      if (Math.abs(a - b) < 48) continue
+      if ((b > a && b > 100) || Math.hypot(px - cx, py - cy) > reach) return
+      if (a < 180 || b < a * 0.4) continue
+      dim++
+      x0 = Math.min(x0, px), x1 = Math.max(x1, px), y0 = Math.min(y0, py), y1 = Math.max(y1, py)
+      if (bright(i - 2) || bright(i + 2) || bright(i - 2 * w) || bright(i + 2 * w)) continued++
+    }
+  }
+  const [dx, dy] = [x1 + 1 - x0, y1 + 1 - y0]
+  if (dim < w * w * 0.00015 || continued < w * 0.005 || Math.min(dx, dy) < w * 0.006) return
+  if (Math.max(dx, dy) < w * 0.033 || Math.hypot(dx, dy) > w * 0.065) return
+  return [((x0 + x1 + 1) * 500) / w, ((y0 + y1 + 1) * 500) / h]
+}
+
 /** Half the side of the square left out where `before` has the pointer (`away`), as a share of the width: the disc and a little more. */
 const AWAY_REACH = 0.035
 

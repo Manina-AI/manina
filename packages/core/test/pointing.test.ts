@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
-import { changedNear, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
+import { changedNear, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -25,6 +25,27 @@ test("the pointer is found where it landed, in thousandths", () => {
   const seen = pointerAt(screen([HOME]), screen([[250, 530, 21]]), 500, 500)!
   expect(Math.abs(seen[0] - (250 / 480) * 1000)).toBeLessThan(3)
   expect(Math.abs(seen[1] - (530 / 1040) * 1000)).toBeLessThan(3)
+})
+
+test("a dark pointer over a dark key dims only the middle of a bright stroke", () => {
+  const key = (level: number, half: number) => {
+    const g = screen()
+    for (let y = 505; y < 535; y++) {
+      const shade = y >= 520 - half && y < 520 + half ? level : 240
+      g.data.fill(shade, y * g.width + 238, y * g.width + 242)
+    }
+    return g
+  }
+  const before = key(240, 15)
+  const landed = key(150, 10)
+  expect(pointerAt(before, landed, 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, landed, 500, 500)).toEqual([500, 500])
+  expect(dimmedStroke(before, landed, 570, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(150, 15), 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(40, 10), 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(150, 4), 500, 500)).toBeUndefined()
+  landed.data[200 * 480 + 300] = 220
+  expect(dimmedStroke(before, landed, 500, 500)).toBeUndefined()
 })
 
 test("the pointer beside text the video's compression shifted a little is still found", () => {

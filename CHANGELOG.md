@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the iPhone pointer blends into a dark key, Manina can confirm its position from the part of the digit it dims.
+
 - iPhone Calculator runs try the keyboard first. If the screen stays unchanged, the same step taps the first key.
 - On iPhone, simple integer calculations require the answer to be visible on the Calculator display.
 - iPhone taps retry from home if the pointer is lost. If the target still cannot be confirmed, nothing is clicked.

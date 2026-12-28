@@ -19,7 +19,7 @@ import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
-import { changedNear, changedShare, chevronLeft, clearOf, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
+import { changedNear, changedShare, chevronLeft, clearOf, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
 import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
@@ -2087,6 +2087,10 @@ export class IPhone implements Device {
         }
       }
       if (!settled) [seen, anywhere] = [undefined, undefined]
+      // Only on the tap retry from home, after the picture settled and no disc was seen anywhere.
+      else if (slow && !from && !seen && !anywhere && !elsewhere) {
+        seen = dimmedStroke(before, after, x, y)
+      }
       if (round === 0 && settled) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`). Far is a tenth of
