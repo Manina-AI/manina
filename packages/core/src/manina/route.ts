@@ -39,10 +39,12 @@ let usedAt = 0
 let alive = new Set<Region>()
 let picking: Promise<Region | undefined> | undefined
 /**
- * Routes a gateway refused, and until when they go to the edge: for good when it does not know the route (404) or the
- * body (400); for IDLE_MS after a 402, so an account topped up meanwhile comes back to the region.
+ * Routes a gateway refused for good (404, 400 invalid_request), which go straight to the edge, and `/v1/*` routes
+ * that answered 402, which use the regional gateway's `/api/playground/*` passthrough for IDLE_MS so a new account's
+ * free credit is paid over the gateway's link without falling back to the edge (and comes back to `/v1/*` after top-up).
  */
-const edgeOnly = new Map<string, number>()
+const edgeOnly = new Set<string>()
+const passthroughUntil = new Map<string, number>()
 
 function forget(): void {
   picked = undefined
@@ -50,6 +52,8 @@ function forget(): void {
   alive = new Set()
   picking = undefined
   edgeOnly.clear()
+  passthroughUntil.clear()
+  lastNet = undefined
 }
 
 /** The edge (`api` itself), the regions picked from, or one region fixed. */
@@ -69,13 +73,21 @@ const PATHS: Record<string, string> = {
   "/api/playground/diagnose": "/api/playground/diagnose",
 }
 export function directPath(path: string): string | undefined {
-  return (edgeOnly.get(path) ?? 0) > Date.now() ? undefined : PATHS[path]
+  if (edgeOnly.has(path)) return undefined
+  const mapped = PATHS[path]
+  if (!mapped) return undefined
+  return (passthroughUntil.get(path) ?? 0) > Date.now() ? path : mapped
 }
-/** A gateway refused this route with `status`: it goes to the edge, for good or for IDLE_MS (a 402). */
+/** A gateway refused this route with `status` (404 or 400): it goes to the edge from now on. */
 export function keepOnEdge(path: string, status: number): void {
-  const forGood = status !== 402
-  if ((edgeOnly.get(path) ?? 0) <= Date.now()) logLine(`${path}: the regional gateway answered ${status}, sent through ${live} ${forGood ? "from now on" : `for ${IDLE_MS / 60_000} min`}`)
-  edgeOnly.set(path, forGood ? Infinity : Date.now() + IDLE_MS)
+  if (!edgeOnly.has(path)) logLine(`${path}: the regional gateway answered ${status}, sent through ${live} from now on`)
+  edgeOnly.add(path)
+}
+/** A gateway's `/v1/*` route answered 402: send `path` through the gateway's own `/api/playground/*` passthrough for IDLE_MS. */
+export function keepOnPassthrough(path: string): void {
+  const now = Date.now()
+  if ((passthroughUntil.get(path) ?? 0) <= now) logLine(`${path}: the regional gateway answered 402 on ${PATHS[path]}, sent through its ${path} passthrough for ${IDLE_MS / 60_000} min`)
+  passthroughUntil.set(path, now + IDLE_MS)
 }
 
 export function baseOf(region: Region): string {

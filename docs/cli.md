@@ -564,8 +564,10 @@ regional gateways, `sg.llm.manina.ai` or `us.llm.manina.ai`, not through `api.ma
 server starts, and again after ten minutes without a call, both are asked for `/v1/status` at once (2.5 s at most)
 and the first to answer is used for the whole run; when neither answers, the calls go through `api.manina.ai` as
 before. A screenshot goes gzipped. A find or a step's act still unanswered after 4.5 s is sent to the other region
-alongside it, with the same Idempotency-Key, and billed once. A call a gateway refuses for credit (402) is asked once
-more through `api.manina.ai`, where a new account's free credit pays it. Each model call carries the timings of the
+alongside it, with the same Idempotency-Key, and billed once. A locate or act that a gateway's `/v1` route refuses for
+credit (402) is asked through that gateway's `/api/playground` passthrough instead, where a new account's free credit
+can pay it without leaving the regional route; a 402 from the passthrough itself (including plan) is final and
+returned at once. Each model call carries the timings of the
 one before it (`X-Manina-Prev-Step-Net`: its milliseconds here and at the gateway, timeouts, retries, host and route;
 nothing of the screen or the task). `MANINA_API_ROUTE=edge` keeps every call on `api.manina.ai`. On insufficient credit (402),
 check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
