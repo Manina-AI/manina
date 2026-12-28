@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.56 · 2026-12-28
 
 - Step actions use `/api/playground/act-predict` (`/v1/act-predict` on the regional gateways, single-finger) with a
   `< 2 ms` local screen check (`36×64` grayscale dHash, center-alert and commit-safety guards): same-screen keypad or
@@ -14,7 +14,9 @@
   neither answers, or with `MANINA_API_ROUTE=edge`. From our test PC on a home line in China, `/v1/status` of the
   Singapore gateway answered in 0.27-0.35 s, while `api.manina.ai` took 3.5-3.7 s or did not connect in 20 s (3 of 5).
   A screenshot is sent gzipped; a find or act unanswered after 4.5 s is sent to the other region with the same
-  Idempotency-Key, billed once.
+  Idempotency-Key, billed once. A `402` on `/v1/locate` or `/v1/act` switches to that regional gateway's
+  `/api/playground` passthrough so a new account's free credit pays it without falling back to `api.manina.ai`, while
+  a `402` from the passthrough itself (`plan` included) is returned at once.
 
 ## 0.2.55 · 2026-12-28
 
