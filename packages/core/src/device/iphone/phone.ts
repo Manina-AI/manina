@@ -104,7 +104,7 @@ const HOME_WAYS: readonly HomeWay[] = ["key", "flick"]
 /** The consumer key Menu (usage 0x40) in the report map's consumer keys. */
 const MENU_KEY = 0x40
 /** The commands of `Pointer.run` that leave the pointer where it is. */
-const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "type", "consumer"])
+const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "consumer"])
 /** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
 const CHANGE_MS = 1200
 /** The same for the Home key, whose animation starts as soon as it is pressed (`home`), in ms. */
@@ -1769,10 +1769,8 @@ export class IPhone implements Device {
   private homedAt?: { moves: number; time: number }
   /** Where the last aim saw the pointer, in thousandths. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
-  /** An icon can hide the pointer. Its target is a starting estimate for one more tap, never a confirmed position. */
-  private unseenTap?: { at: [number, number]; moves: number; session: number; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
-  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number]; estimate?: Gray }
+  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
 
   /**
    * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
@@ -1912,7 +1910,7 @@ export class IPhone implements Device {
       return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
     }
     // Made ready just before (`homeFrame`), with nothing sent since: that picture is where aiming starts, at home or
-    // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left so
+    // where the last tap left the pointer. Even a repeat tap needs a new sighting. Left so
     // close that the pointer there would be taken for the one sought (`clearOf`), it goes home first.
     let ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
     this.atHome = undefined
@@ -1924,8 +1922,7 @@ export class IPhone implements Device {
     const homeFirst = this.pc && y >= LIFT_FROM
     const lastSeen = homeFirst ? undefined : this.lastSeen()
     if (!ready && correct && lastSeen) ready = { frame: await this.frame(), moves: this.moves, from: lastSeen }
-    const readyGray = correct && ready ? (ready.estimate ?? (await look(ready.frame))) : undefined
-    if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
+    const readyGray = correct && ready ? await look(ready.frame) : undefined
     const from = !homeFirst && readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) await this.bringHome(guard)
@@ -2919,30 +2916,17 @@ export class IPhone implements Device {
   /** Tap at a place given in thousandths of the screen. */
   private async tapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
-    const last = this.unseenTap
-    this.unseenTap = undefined
-    // Approximate measurements work too. Only a confirmed aim can use the shortcut.
-    const measured = !this.calibrating && !this.drifted && this.travelNow().from === "measured"
-    if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000 && !(this.pc && y >= LIFT_FROM)) {
-      // A relative move can save the trip home after opening an app. Only try it when the old
-      // position is clear of the new one: even a repeat tap must never click on an estimate.
-      const frame = await this.frame()
-      const gray = await this.gray(frame)
-      if (clearOf(gray, last.at, x, y)) {
-        this.atHome = { frame, estimate: gray, moves: last.moves, from: last.at }
-        const seen = await this.point(x, y, { confirm: true, signal })
-        if (seen) {
-          await this.islandShut(y, seen.frame)
-          return this.sendInput("click", signal)
-        }
-      }
+    let there = await this.point(x, y, { confirm: true, signal })
+    if (!there) {
+      // A relative move can miss by a whole key. Start again at home and check the final correction too.
+      signal?.throwIfAborted()
+      this.lastAt = undefined
+      this.atHome = undefined
+      there = await this.point(x, y, { confirm: true, signal })
     }
-    const there = await this.point(x, y, { signal })
-    await this.islandShut(y, there?.frame)
+    if (!there) throw coded(new InputError("nothing was tapped: the pointer could not be seen on the target after aiming again"), "pointer_unseen", "iphone.input")
+    await this.islandShut(y, there.frame)
     await this.sendInput("click", signal)
-    if (!there && measured && !this.drifted) {
-      this.unseenTap = { at: [x, y], moves: this.moves, session: this.session, time: Date.now() }
-    }
   }
 
   /**
@@ -2961,26 +2945,16 @@ export class IPhone implements Device {
     throw coded(new InputError("nothing was tapped: Screen Mirroring's capsule opened at the top of the screen, and was closed by moving the pointer away. Look again with `manina screen`, then tap again"), "input_invalid", "iphone.input")
   }
 
-  /**
-   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. Clicked where the
-   * aim ends, the pointer seen or not (over an icon it may not show); but once measuring was tried and failed, with
-   * the default travel still, another iPhone's travel lands the pointer far off where the picture cannot correct it:
-   * clicked only once a look shows the pointer on the place, on a Mac and a PC alike. A task does not get here (it
-   * does not start unmeasured, `calibrate`); a `tap` command does.
-   */
-  async tap(x: number, y: number): Promise<void> {
+  /** A tap for a task or a coordinate command. A previous aim can guide the move, never confirm the click. */
+  async tap(x: number, y: number, signal?: AbortSignal): Promise<void> {
     const at = await this.thousandths(x, y)
-    // Taken there by `hover` just before, with nothing moved since: where its aim ended is where this one would end.
-    const hovered = this.hovered
-    this.hovered = undefined
-    if (hovered && hovered.moves === this.moves && Date.now() - hovered.time < 10_000 && Math.abs(hovered.at[0] - at[0]) <= 2 && Math.abs(hovered.at[1] - at[1]) <= 2 && this.calibration() !== "failed") return this.input("click")
-    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
-    if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue(signal)
+    if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at, signal)
     // Another input can move the pointer without this server knowing. Even a repeat tap needs a new sighting.
     this.lastAt = undefined
     this.atHome = undefined
-    if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
-    await this.input("click")
+    if (!(await this.point(...at, { confirm: true, signal }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
+    await this.sendInput("click", signal)
   }
 
   /** Why a tap with the default travel clicked nothing, and the command that measures it. */
@@ -3025,7 +2999,7 @@ export class IPhone implements Device {
       calibration: () => this.calibration(),
       pictureAge: () => this.pictureAge(),
       frame: () => this.frame(),
-      tap: (x, y) => this.tap(x, y),
+      tap: (x, y, signal) => this.tap(x, y, signal),
       tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),
       homeFrame: (signal) => this.homeFrame(signal),
       press: (x, y, ms) => this.press(x, y, ms),
@@ -3044,18 +3018,8 @@ export class IPhone implements Device {
     }
   }
 
-  /** Where `hover` was asked to take the pointer (thousandths), with the moves made then. */
-  private hovered?: { at: [number, number]; moves: number; time: number }
-
-  /**
-   * The pointer taken to (x, y) and left there: a tap at the same place after it clicks at once, the pointer seen
-   * there or not (over an icon it may not show), as a tap clicks where its own aim ends.
-   */
   async hover(x: number, y: number, signal?: AbortSignal): Promise<void> {
-    const at = await this.thousandths(x, y)
-    this.hovered = undefined
-    await this.point(...at, { signal })
-    this.hovered = { at, moves: this.moves, time: Date.now() }
+    await this.point(...(await this.thousandths(x, y)), { signal })
   }
 
   async doubleTap(x: number, y: number): Promise<void> {

@@ -478,7 +478,7 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
-  /** Text not fully confirmed on screen, or a coordinate click sent without a confirmed pointer position. */
+  /** Text not fully confirmed on screen, or an unconfirmed coordinate click from an older server. */
   note?: string
   /**
    * iPhone, `tap X Y`: the click was sent (a tap that was not sent fails instead), and whether the pointer was seen

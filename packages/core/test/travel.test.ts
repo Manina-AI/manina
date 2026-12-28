@@ -194,37 +194,29 @@ test("the first aim far off three taps in a row measures the travel again at the
 /** A tap's aim: corrected on the picture, the way `tap` and `tap --text` aim. */
 const aim = (fake: IPhone) => (fake as unknown as { point(x: number, y: number): Promise<unknown> }).point(500, 500)
 
-test.each([false, true])("after a hidden pointer, confirm the next aim or go home (approximate travel %s)", async (approximate) => {
-  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X, approximate }))
-  const { fake, sent, state, at } = phone(X, "sheet")
+test("a lost aim starts over from home and clicks only after finding the pointer", async () => {
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
+  const { fake, sent, state, at } = phone(X)
   Object.assign(fake, { thousandths: async (x: number, y: number) => [x, y] })
-  await fake.tap(200, 200)
-  state.screen = "still"
+  await fake.tap(150, 385)
   sent.length = 0
-  await fake.tap(700, 600)
-  expect(Math.abs(at()[0] - 700)).toBeLessThan(5)
-  expect(Math.abs(at()[1] - 600)).toBeLessThan(5)
-  expect(sent).not.toContain("home")
-  expect(sent.filter((line) => line === "click")).toHaveLength(1)
   state.screen = "sheet"
-  await fake.tap(300, 300)
-  sent.length = 0
-  await fake.tap(700, 600)
+  const input = fake.input.bind(fake)
+  fake.input = async (line) => {
+    if (line === "home") state.screen = "still"
+    return input(line)
+  }
+  await fake.tap(150, 785)
   expect(sent[0]).toStartWith("move ")
   expect(sent).toContain("home")
+  expect(Math.abs(at()[1] - 785)).toBeLessThan(5)
   expect(sent.filter((line) => line === "click")).toHaveLength(1)
-  // Clicking where an unseen pointer was aimed would take the estimate itself for confirmation.
+  fake.input = input
+  state.screen = "sheet"
   sent.length = 0
-  await fake.tap(700, 600)
-  expect(sent[0]).toBe("home")
-  await fake.input("move 10 20 10")
-  sent.length = 0
-  await fake.tap(300, 300)
-  expect(sent[0]).toBe("home")
-  await Bun.sleep(10_001)
-  sent.length = 0
-  await fake.tap(700, 600)
-  expect(sent[0]).toBe("home")
+  const error = await fake.tap(150, 785).catch((e: unknown) => e)
+  expect(codeOf(error)?.code).toBe("pointer_unseen")
+  expect(sent).not.toContain("click")
 })
 
 test("a tap on a phone whose travel is the default measures it first on the screen as it is, and taps when that works", async () => {
@@ -430,20 +422,25 @@ test("on a PC, a pointer lifted at the bottom edge is clicked on the place, not 
       return run(command, args)
     }
     hides = 3
+    if (after === "unseen") {
+      await expect(fake.tap(500, 940)).rejects.toThrow()
+      expect(sent).not.toContain("click")
+      continue
+    }
     await fake.tap(500, 940)
     expect(sent.some((line) => /^move 0 -\d+ 10$/.test(line))).toBe(true)
     expect(sent.filter((line) => line === "click")).toHaveLength(1)
     expect(Math.abs(clicked![1] - 940)).toBeLessThan(15)
   }
-  // On a Mac nothing changed: the pointer not seen after the lift is not taken back down.
+  // On a Mac the pointer may still be hidden after lifting it.
   writeFileSync(file(), JSON.stringify({ ...MAIN, measured: X }))
   const mac = phone(X, "still", { hidden: (p) => p[1] > 820 })
   Object.assign(mac.fake, { thousandths: async (x: number, y: number) => [x, y] })
   expect(await mac.fake.verify()).toBe(true)
-  await mac.fake.tap(500, 940)
+  await expect(mac.fake.tap(500, 940)).rejects.toThrow()
   const lift = mac.sent.findIndex((line) => /^move 0 -\d+ 10$/.test(line))
   expect(lift).toBeGreaterThan(-1)
-  expect(mac.sent.slice(lift + 1)).toEqual(["click"])
+  expect(mac.sent).not.toContain("click")
 }, 30_000)
 
 test("on a PC, a tap at the bottom edge aims from home, not from where the last tap left the pointer; a Mac's as before", async () => {
@@ -511,8 +508,8 @@ test("on a PC, taps that move nothing undo the check, and the next command says 
     // From now on nothing sent reaches the phone.
     const pointer = (fake as Record<string, any>).pointer
     pointer.run = async () => {}
-    await fake.tap(700, 400)
-    await fake.tap(400, 300)
+    await expect(fake.tap(700, 400)).rejects.toThrow()
+    await expect(fake.tap(400, 300)).rejects.toThrow()
     const again = await fake.verify().catch((error: Error) => error)
     if (pc) {
       expect(again).toBeInstanceOf(Error)
