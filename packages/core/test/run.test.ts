@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { acted, ApiError, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import * as view from "../src/device/view.ts"
 import { png } from "./png.ts"
 
@@ -1259,6 +1259,106 @@ test("keys written several to a line, or bare, are done one key at a time in ord
   expect(result.status).toBe("done")
   expect(shown).toEqual(["1. Tap 3", "1. Tap 7", "1. Tap ×", "1. Tap 2", "1. Tap 4", "1. Tap ="])
   expect(did).toHaveLength(6)
+})
+
+test("iPhone: a keypad's keys due in order are pressed on the keyboard at once, AC tapped, and the plan checked at its end", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  device.frame = async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * did.length ? 255 : 0))
+  const shown: string[] = []
+  let located = 0
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: async () => (located++, nowhere()) }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 4, 8\n3. Tap "+"\n4. Tap 3\n5. Tap the × key\n6. Tap 7\n7. Tap "="') }
+  const result = await run({ actor, planner }, device, { goal: "48 + 3 × 7", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 800", "keypad 48+3*7="])
+  expect(shown).toEqual(['1. Tap "AC"', "1. Tap 4"])
+  expect(asked).toEqual(["plan", "check"])
+  // The keys typed are not looked for ahead on the screen of the AC tap.
+  expect(located).toBe(0)
+})
+
+test("iPhone: an ignored keyboard batch falls through to the chosen tap in the same step, including equals within the limit", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  const keys = ["AC", ..."123+456="]
+  const plan = keys.map((key, i) => `${i + 1}. Tap "${key}"`).join("\n")
+  const shown: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => {
+      shown.push(plan)
+      return answer({ step_text: plan.slice(3), point: { x: 30 + 50 * keys.indexOf(plan.split('"')[1]!), y: 800 }, present_prob: 1 })
+    },
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : plan) }
+  device.texts = async () => [display("579")]
+  const result = await run({ actor, planner }, device, { goal: "123+456", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(shown).toEqual(keys.map((key) => `1. Tap "${key}"`))
+  expect(did).toEqual(["tap 30 800", "keypad 123+456=", ...keys.slice(1).map((_, i) => `tap ${80 + 50 * i} 800`)])
+})
+
+test("iPhone: fallback taps the exposed part of an operator under the floating button", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async () => {}
+  device.frame = async () => png(540, 1170, (x, y) => {
+    if (Math.hypot(x - 465, y - 760) < 54) return x < 459 ? 176 : 30
+    return y < 120 + 30 * did.length ? 255 : 0
+  })
+  device.texts = async () => [display("7")]
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: plan.includes("-") ? 465 : 100, y: 760 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap 9\n2. Tap -\n3. Tap 2" }
+  const result = await run({ actor, planner }, device, { goal: "9-2", maxSteps: 4 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 760", "tap 435 760", "tap 100 760"])
+})
+
+test("iPhone: a late picture of the typed result does not repeat the first key", async () => {
+  const { device, did } = phone(true, "iphone")
+  let looks = 0
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  device.frame = async () => {
+    const changed = did.length > 0 && ++looks > 1
+    return png(540, 1170, (_, y) => (changed && y > 110 && y < 180 ? 255 : 0))
+  }
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 1\n2. Tap +\n3. Tap 2") }
+  device.texts = async () => [display("3")]
+  const result = await run({ actor, planner }, device, { goal: "1+2", maxSteps: 2 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["keypad 1+2"])
+})
+
+test("iPhone: stopping during keyboard input never repeats the keys as taps", async () => {
+  const { device, did } = phone(true, "iphone")
+  const stop = new AbortController()
+  device.keypad = async (keys) => {
+    did.push("keypad " + keys)
+    stop.abort()
+  }
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "1. Tap 1\n2. Tap +\n3. Tap 2" }
+  const result = await run({ actor, planner }, device, { goal: "1+2", signal: stop.signal, maxSteps: 2 })
+  expect(result.status).toBe("stopped")
+  expect(did).toEqual(["keypad 1+2"])
+})
+
+test("iPhone: a keypad plan of digits alone stays on taps", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 1\n2. Tap 2\n3. Tap 3") }
+  const result = await run({ actor, planner }, device, { goal: "Tap three digits", maxSteps: 4 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 800", "tap 100 800", "tap 100 800"])
+})
+
+test("keyboardKey: the keys a keyboard types, none for others", () => {
+  expect(["Tap 7", 'Tap "×"', "Press equals", "Tap the ÷ key", '点"+"', "Tap −", 'Tap "."'].map(keyboardKey)).toEqual(["7", "*", "=", "/", "+", "-", "."])
+  expect(["Tap AC", "Tap %", 'Tap "±"', "Tap Settings", "Tap 12", "Tap delete"].map(keyboardKey)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
 })
 
 // On our test 13 Pro: three "Swipe up" lines before Tap "System Services", done one each, swiped past the row and,
