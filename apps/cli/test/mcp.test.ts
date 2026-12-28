@@ -241,7 +241,10 @@ test("find_tap keeps purchase links out of account errors", async () => {
     return out.fail(new ServerError("https://manina.ai/account/billing", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).not.toContain("account/billing")
+  const text = (result.content[0] as { text: string }).text
+  expect(text).not.toContain("account/billing")
+  expect(text).toContain("credit is used up")
+  expect(text).toContain("manina auth")
 })
 
 test("account failures stop a run without purchase links", async () => {

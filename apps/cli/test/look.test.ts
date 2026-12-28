@@ -134,6 +134,18 @@ test("tap --text: Manina-4B-Lite finds the label and taps it; not found there, t
   expect(refused.err).toContain("not mirroring")
 })
 
+test("out of credit, find --tap and a tap --text not found say the credit is used up and how to top up", async () => {
+  findReply = { status: 402, error: "out of credit", code: "out_of_credit" }
+  actReply = { status: 422, error: '"General" is not on the screen as text, and nothing was tapped', code: "text_not_found" }
+  for (const args of [["tap", "--text", "General"], ["find", "General", "--tap"]]) {
+    const { code, err } = await manina(...args)
+    expect(code).toBe(1)
+    expect(err).toContain("credit is used up")
+    expect(err).toContain("account/billing")
+    expect(err).not.toMatch(/tap X Y|x y|x, y/)
+  }
+})
+
 test("tap --text without the model is one request: the server reads, checks and taps; the CLI says what it tapped or why not", async () => {
   actReply = { ok: true, phone: "iphone", text: "设置", x: 607, y: 458 }
   const tapped = await manina("tap", "--text", "设置", "--json")

@@ -159,17 +159,25 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
   const phone = await modelPhone(api, out, a.value("phone"))
+  let unusable: ServerError | undefined
   const found = await api.post<Found>("/find", { what: label, tap: true, text: true, phone }).catch((error) => {
     // The model could not be used: the tap goes by the text read off the screen.
     if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) {
       noteUnusable(error.code)
+      unusable = error
       return undefined
     }
     throw error
   })
   phoneUsed(found?.tapped === true)
   if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
-  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone })
+  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone }).catch((error) => {
+    // Not tapped by the text either, with no credit for the model: the credit is what to fix.
+    if (unusable?.code === "out_of_credit" && error instanceof ServerError && error.status < 500) {
+      throw new ServerError(`${quoted(label)} was not tapped: ${unusable.message}`, unusable.status, unusable.code, unusable.stage)
+    }
+    throw error
+  })
   phoneUsed(true)
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }

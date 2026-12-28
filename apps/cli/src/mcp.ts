@@ -416,7 +416,8 @@ const RUN_AGAIN = "To go on from this screen with Manina's model: run again with
 
 function accountStop(code: string | undefined): string {
   if (code === "signed_out") return "Manina's model requires sign-in with `manina login`."
-  if (code === "out_of_credit" || code === "plan_limit") return "Manina's model is unavailable for this account. Check the screen before resuming."
+  if (code === "out_of_credit") return "Manina credit is used up: Manina's model cannot be used until it is topped up. Stop and ask the person to top up (`manina auth` shows the balance and how to top up), then check the screen before resuming."
+  if (code === "plan_limit") return "Manina's model is unavailable for this account. Check the screen before resuming."
   return ""
 }
 
