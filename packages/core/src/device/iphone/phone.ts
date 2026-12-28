@@ -2020,6 +2020,8 @@ export class IPhone implements Device {
     const frameMs = this.frameMs()
     // The picture before the move sent since the last look, if one was, and when that move began to go.
     let lastFrame: Uint8Array | undefined = home
+    // Where the pointer was on `lastFrame`, in thousandths: home is at the top, as far left as `x0` units from the edge.
+    let leftFrom: [number, number] | undefined = from ?? [(-x0 * 1000) / width, 0]
     for (let round = 0; ; round++) {
       this.aimTimes?.rounds.push(Date.now())
       // On a PC, the first look is made once the picture changed from home (`pictureChanged`), which says how late it
@@ -2031,7 +2033,7 @@ export class IPhone implements Device {
       // Pro, the keypad's), and the pointer among them was not seen 5 times in 37.
       const wait = 100 + frameMs + (fast && round === 0 ? 150 : 0)
       if (this.pc && lastFrame && (round === 0 || this.lateBy() > 0)) {
-        await this.pictureChanged(lastFrame, movedAt, () => signal?.throwIfAborted())
+        await this.pictureChanged(lastFrame, movedAt, () => signal?.throwIfAborted(), leftFrom)
         await Bun.sleep(Math.max(0, movedAt + wait - Date.now()))
       } else await Bun.sleep(wait)
       lastFrame = undefined
@@ -2116,7 +2118,7 @@ export class IPhone implements Device {
           logLine(`aim ${x},${y}: pointer not seen at the bottom edge, lifted to look again`)
           ;[lastFrame, movedAt] = [frame, Date.now()]
           await this.input(`move 0 ${-Math.round((LIFT * height) / 1000)} 10`)
-          ;[sent, was] = [undefined, undefined]
+          ;[sent, was, leftFrom] = [undefined, undefined, undefined]
           continue
         }
         await unlift()
@@ -2148,7 +2150,7 @@ export class IPhone implements Device {
       signal?.throwIfAborted()
       ;[lastFrame, movedAt] = [frame, Date.now()]
       await this.input(`move ${dx} ${dy} 10`)
-      ;[sent, was] = [[dx!, dy!], now]
+      ;[sent, was, leftFrom] = [[dx!, dy!], now, now]
       this.aim.corrections++
       // The last correction: those before left the pointer off, and no more are made after this one.
       if (round === last - 1) {
@@ -2246,7 +2248,8 @@ export class IPhone implements Device {
       this.moveStarted = undefined
       const sent = Date.now()
       await this.point(x, y, { correct: false })
-      if (i === 0) await this.pictureChanged(before, this.moveStarted ?? sent, () => {})
+      const [x0, travelWidth] = this.travel()
+      if (i === 0) await this.pictureChanged(before, this.moveStarted ?? sent, () => {}, [(-x0 * 1000) / travelWidth, 0])
       else await Bun.sleep(wait())
       const there = await this.gray(await this.frame())
       await this.input("home")
@@ -2699,9 +2702,10 @@ export class IPhone implements Device {
     guard()
     // Where the pointer is on the picture before it goes home: the picture shows it leaving from there.
     const away = this.homedAt?.moves === this.moves ? undefined : await this.frame()
+    const leftFrom = this.lastSeen()
     const sent = Date.now()
     await this.enqueue("home", guard)
-    const changed = away && (await this.pictureChanged(away, sent, guard))
+    const changed = away && (await this.pictureChanged(away, sent, guard, leftFrom))
     const look = async (wait = settle) => {
       await Bun.sleep(wait)
       const frame = await this.gray(await this.frame())
@@ -2782,8 +2786,12 @@ export class IPhone implements Device {
    * may come late (LAG_WAIT_MS, more when it was seen later still): how late it came is noted (`noteLag`), and the
    * picture is waited on until it stops changing (the pointer got there). It stays the same when the pointer was
    * hidden there; the wait then ends, and nothing is noted. When it stopped changing, or undefined.
+   * On a PC, given where the pointer was on `before` (`from`, thousandths), only a change there (it left) or one
+   * pointer-sized disc (it came) is the pointer: on our test iPhone 15, the Home Screen's Clock icon moves its second
+   * hand every second, that change was taken for the pointer up to 1.3 s after the move, and every wait after it in
+   * the mirroring session was made that long (a tap there took 8 to 11 s).
    */
-  private async pictureChanged(before: Uint8Array, sent: number, guard: () => void): Promise<number | undefined> {
+  private async pictureChanged(before: Uint8Array, sent: number, guard: () => void, from?: readonly [number, number]): Promise<number | undefined> {
     const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
     let was: Gray | undefined
     const most = Math.max(LAG_WAIT_MS, 3 * (this.pictureLag ?? 0))
@@ -2795,7 +2803,7 @@ export class IPhone implements Device {
       if (bytes(now).equals(bytes(last))) continue
       last = now
       was ??= await this.gray(before, true)
-      if (changedShare(was, await this.gray(now, true)) > 0) {
+      if (changedShare(was, await this.gray(now, true)) > 0 && (await this.pointerChanged(before, now, from))) {
         // Late, then until the pointer got there on the picture: no new picture for a picture's time and a little
         // more. Not late, the pictures that follow are taken as long after the move as before.
         if (!this.noteLag(Date.now() - sent)) return Date.now()
@@ -2809,6 +2817,13 @@ export class IPhone implements Device {
         return Date.now()
       }
     }
+  }
+
+  /** Whether what changed from `before` to `now` can be the pointer (`pictureChanged`): always on a Mac, or with no `from`. */
+  private async pointerChanged(before: Uint8Array, now: Uint8Array, from?: readonly [number, number]): Promise<boolean> {
+    if (!this.pc || !from) return true
+    const [a, b] = [await this.gray(before), await this.gray(now)]
+    return changedNear(a, b, from[0], from[1]) >= (a.width * 0.02) ** 2 || Boolean(pointerAnywhere(a, b).at)
   }
 
   /**

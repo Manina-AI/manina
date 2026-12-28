@@ -4,6 +4,8 @@
 
 - On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
   that understands Chinese and English before falling back to Latin text only.
+- On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock
+  icon’s moving second hand. These changes could make later Home Screen taps wait longer (#763).
 
 ## 0.2.57 · 2026-12-28
 
