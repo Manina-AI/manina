@@ -644,17 +644,17 @@ export class Client {
     return plan
   }
 
+  /** Whether the selected model and API allow predictions and the server opted in. */
+  predicts(): boolean {
+    return !actModel() && process.env.MANINA_ACT_PREDICT === "1" && apiFeatures(this.session.env.api).actPredict !== false
+  }
+
   /**
-   * Ask Manina for the next action on this screen. Uses `/api/playground/act-predict` (single-finger Tier 2) when
+   * Ask Manina for the next action on this screen. With MANINA_ACT_PREDICT=1, uses `/api/playground/act-predict` when
    * available, falling back seamlessly to `/api/playground/act` on older servers (404/405/501) and remembering for the
    * session so 404 is never probed twice. What the answer says of itself (its id, the balance after it) is kept for the
    * very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  /** Whether act() goes to /api/playground/act-predict for now: not switched off, and not refused on this API. */
-  predicts(): boolean {
-    return !actModel() && process.env.MANINA_ACT_PREDICT !== "0" && apiFeatures(this.session.env.api).actPredict !== false
-  }
-
   async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = []): Promise<ActResult> {
     const model = actModel()
     const features = apiFeatures(this.session.env.api)
@@ -675,7 +675,7 @@ export class Client {
         return await this.retried(path, { ...body, plan: formatPlan(lines.slice(skipped)) }, this.tryMs, signal)
       }
     }
-    const usePredict = !model && !wantPlan && process.env.MANINA_ACT_PREDICT !== "0" && features.actPredict !== false
+    const usePredict = !wantPlan && this.predicts()
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text = ""
     let usedPredict = false

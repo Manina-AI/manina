@@ -678,6 +678,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
   step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
   else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
+- Single-finger prediction is off by default. Start the server with `MANINA_ACT_PREDICT=1` to let the model
+  predict follow-up actions such as typing after a tap. The client checks the screen before using a prediction.
+  Unset the variable or set it to `0` and restart the server to turn predictions off.
 - A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
   before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
   Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client

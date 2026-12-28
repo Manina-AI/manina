@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Runs use `/act` by default again. Set `MANINA_ACT_PREDICT=1` when starting the server to try single-finger predictions.
 - iPhone from a Windows PC: a tap at the bottom edge (a tab bar, the dock) no longer lands about 7% of the screen
   above it. When the pointer was not seen there and was lifted to look again, but the lift showed nothing new, the
   click went where the lift had left it; the pointer is now taken back down first.

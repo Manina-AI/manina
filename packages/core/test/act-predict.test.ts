@@ -1,7 +1,6 @@
-import { expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, test } from "bun:test"
 import { gunzipSync } from "node:zlib"
 import {
-  CAPABILITIES,
   checkCommitSafetyBoundary,
   Client,
   dhash64Roi,
@@ -27,6 +26,15 @@ import {
 import { modelSocket } from "../src/manina/socket.ts"
 import { makeShot } from "../src/shot.ts"
 import { png } from "./png.ts"
+
+const previous = process.env.MANINA_ACT_PREDICT
+beforeAll(() => {
+  process.env.MANINA_ACT_PREDICT = "1"
+})
+afterAll(() => {
+  if (previous === undefined) delete process.env.MANINA_ACT_PREDICT
+  else process.env.MANINA_ACT_PREDICT = previous
+})
 
 const run: typeof runTask = (brain, device, options) =>
   runTask(brain, device, { pauses: { settle: 0, wait: 0 }, ...options })
@@ -69,9 +77,7 @@ function makeScreenPng(opts: {
   })
 }
 
-test("CAPABILITIES declares Tier-2 single-finger prediction and chunking, and /api/playground/act-predict negotiates touch_mode=single", async () => {
-  expect(CAPABILITIES).toBe("gestures, act-v2, predict-v1, chunk-1f, goal-only-no-step-text")
-
+test("opting in advertises prediction and chunking and requests single-finger actions", async () => {
   const seen: { path: string; caps: string | null; encoding: string | null; body: any }[] = []
   const server = Bun.serve({
     port: 0,

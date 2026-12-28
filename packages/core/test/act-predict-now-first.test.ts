@@ -245,7 +245,9 @@ test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refuse
       return new Response("not found", { status: 404 })
     },
   })
+  const previous = process.env.MANINA_ACT_PREDICT
   try {
+    process.env.MANINA_ACT_PREDICT = "1"
     const api = `http://127.0.0.1:${srv.port}`
     expect((await new Client(Session.fake(api)).act("Back", "aGVsbG8=", "1. Go back", "", "run-409")).op).toBe("BACK")
     expect(paths).toEqual(["/api/playground/act-predict", "/api/playground/act"])
@@ -256,6 +258,8 @@ test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refuse
     expect(error.message).toContain("spend limit")
     expect(error.message).not.toContain("2,000")
   } finally {
+    if (previous === undefined) delete process.env.MANINA_ACT_PREDICT
+    else process.env.MANINA_ACT_PREDICT = previous
     srv.stop(true)
   }
 })
