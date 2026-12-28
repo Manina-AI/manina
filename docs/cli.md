@@ -583,6 +583,8 @@ for one step.
 On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
+  For a simple integer calculation on an iPhone, Manina also reads the large number on the portrait Calculator
+  display. A different or unreadable value ends the run as `needs`, even if the planner says the task is done.
   With a planner that sees the screen, it asks the planner to check completion when the actor says `done` (up to 30
   times per run, so a task of many pages gets a plan for each, and never twice with nothing done in between), and
   for the repeated steps below (up to three times per run), with automatic planning and with your own steps

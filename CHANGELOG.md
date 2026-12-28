@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On iPhone, simple integer calculations require the answer to be visible on the Calculator display.
 - iPhone taps retry from home if the pointer is lost. If the target still cannot be confirmed, nothing is clicked.
 
 - On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
