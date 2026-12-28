@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
-import { FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
+import { ASKS_SOMETHING, FINGER, InvalidAnswerError, actModel, decide, isV2, plainKey, simpleGoal, trustedDone, type V2Decision, formatPlan, historyLine, historyText, doneAnswer, isDonePlan, needsReason, planLines, readAct, shouldReplan, tapAction, type Action, type ActResult, type Decision, type Direction, type Point, type Queued } from "./act.ts"
 import { appFromGoal, appFromStep, goalApp as goalOpens, namedApp, pastedStep, sameApp, textFromStep, typedText } from "./apps.ts"
 import type { Ask, Brain } from "./brain/types.ts"
 import { metering, Tally, type Meter } from "./calls.ts"
@@ -382,6 +382,26 @@ const ASKS = { send: BEFORE.send, post: BEFORE.post, delete: BEFORE.delete }
  */
 const READS =
   /\b(?:view(?:s|ed|ing)?|read(?:s|ing)?|check(?:s|ed|ing)?|review(?:s|ed|ing)?|look(?:s|ed|ing)? at|see(?:s|n|ing)?|saw|show(?:s|n|ed|ing)?|open(?:s|ed|ing)?|find(?:s|ing)?|found|search(?:es|ed|ing)?)\b|查看|看看|看一下|浏览|阅读|读|检查|打开|找|搜索/i
+
+// A model's new plan cannot grant permission to change a setting. A question about a switch
+// ("How do I turn this off?") and a label ("Set Automatically") grant no permission either.
+const SWITCH_ACTION = /\b(?:toggle|enable|disable|(?:(?:turn|switch(?! to| is)) (?:[^.,;!?]{1,60} )?|set [^.,;!?]{1,60} to )(?:on|off))\b|开启|关闭(?!弹窗|窗口|对话框|提示|广告|页面|菜单|键盘)|启用|停用|禁用|切换.{0,16}开关/i
+const SWITCH_CONTROL = /\bswitch\b(?! (?:to|between|apps?\b|tabs?\b))|开关/i
+const NO_CHANGE = /\b(?:read only|no changes|(?:without|do not|don['’]t|never) (?:chang|modif|toggl|touch|turn|disabl|enabl))|(?:不要|别|勿|不)(?:更改|修改|改|动|切换|开关|关闭|开启)/i
+
+function unrequestedSwitch(goal: string, request: string, descriptions: string[]): boolean {
+  const asked = plain(goal)
+  if (!READS.test(asked) && !ASKS_SOMETHING.test(asked) && !NO_CHANGE.test(asked) && !/\b(?:is|are|does|how|display|inspect|report|verify|identify)\b|查询|显示|有没|吗|只看/i.test(asked)) return false
+  if (!descriptions.map(plain).some((text) => SWITCH_ACTION.test(text) || SWITCH_CONTROL.test(text))) return false
+  const instruction = plain(request)
+  if (NO_CHANGE.test(instruction)) return true
+  // Only an imperative or a direct request authorizes the change, including a later clause of a read goal.
+  return !instruction.replace(NOT_THIS, " ").split(/[,.;!?，。；！？]|\b(?:and|then)\b|然后|并且?|再/i).some((part) => {
+    const command = part.trim().replace(/^(?:(?:can|could|would) you |please |请|帮我)+/i, "")
+    return (/^(?:toggle\b|enable\b|disable\b|turn |switch |set |开启|关闭|启用|停用|禁用|切换)/i.test(command) && SWITCH_ACTION.test(command)) ||
+      (/^(?:tap|press|click|flip|打开|点击?)/i.test(command) && SWITCH_CONTROL.test(command))
+  })
+}
 
 /**
  * Whether the goal asks for a send, post or delete (in "ask", see confirm): never a step that spends money or only
@@ -2828,12 +2848,16 @@ class Loop {
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
     const kind = dragKind(`${line} ${answer.stepText ?? ""} ${this.goal}`, answer.held)
+    // A swipe to find a switch can carry the very same step text as the eventual tap.
+    const action = decision.kind === "handback" && decision.reason === "unsure" ? decide(answer, 0) : decision
+    const stopSwitch = (action.kind === "tap" || action.kind === "double" || action.kind === "confirm" || gesture) &&
+      unrequestedSwitch(this.goal, this.said.at(-1) ?? this.o.goal, [line, tag.written, answer.stepText ?? "", answer.target ?? "", answer.confirmReason ?? ""])
     // The model's own drag with both of its ends on the screen (to_point): made from one to the other, with no locate
     // of either end (each locate is another call and another second before the drag). A slide the model asks for
     // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
     const reached = this.slidTo?.plan === shown.plan && this.slidTo.no === no && answer.gesture === "drag"
-    const direct = !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
-    let gestured = direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
+    const direct = !stopSwitch && !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
+    let gestured = stopSwitch ? false : direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
     if (direct) this.counts.v2_native++
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
@@ -2848,7 +2872,10 @@ class Loop {
     this.tapLine = { shown, at, stayed: Boolean(this.last) && this.previous === "tap" && this.changed && screenMoved(this.last!, shot) <= SAME_PAGE }
     let more = false
     try {
-      if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
+      if (stopSwitch) {
+        step.op = "CHECK"
+        more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
+      } else if (decision.kind === "done") more = await this.act(decision, answer, shot, step, line, tag)
       else if (gestured !== undefined) more = gestured
       // The slide was read back at the value asked for: the planner sees whether the goal is done, not a drag more.
       else if (reached) more = await this.checkInstead(shot, step, "again", "The slide was read back at the value asked for and Manina asks for another drag")

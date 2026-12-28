@@ -474,6 +474,10 @@ The safety stop is one of three **modes**: `manina mode ask|auto|always`, or `--
 - **Paying or ordering asks, except in `always`.** 立即购买, 结算, 提交订单, 确认订单, 付款, 支付 (not 支付宝), 转账,
   充值, 红包, Buy, Buy now, Checkout, Place order, Pay, Purchase, Subscribe, Top up, and money sent ("Send 20 USD").
   A price named in a step ("加入购物车（¥12.80）") is not paying. Only `always` pays without asking.
+- **Read-only goals leave switches alone in every mode.** When a step describes changing a switch and the goal
+  only asks a question or asks to view something, the run stops with `needs` and `final_step` before the tap.
+  Ask for the change explicitly if you want it. This check uses the step and target descriptions, so it can miss
+  a switch the model describes as an ordinary button.
 - **What one tap undoes never asks**: adding to a cart or favourites, a search, choosing a spec or a quantity, clearing
   a field.
 - **In every mode, an irreversible button is not tapped twice.** A button that places an order or pays (下单, 提交订单,
