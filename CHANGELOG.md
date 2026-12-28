@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.55 · 2026-12-28
 
 - Out of credit, `find --tap`, `run` and a `tap --text` that also misses by the screen's text now say that the
   Manina credit is used up and how to top up, instead of a not-found error. Through MCP they say it without the
@@ -10,7 +10,6 @@
 - A command's usage stats (when they are on) say which of Manina's own hints its answer carried: that the phone
   skill is missing, that a newer release is out, that nobody is signed in, or none. Nothing else is added
   (docs/data.md).
-
 - On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
   model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
   sent once more with the same Idempotency-Key, so the API gives the answer it made for the first try and bills it
@@ -33,6 +32,26 @@
   contact ...") takes its button from its plan line, not from the goal's words. On our test iPhone Simulator, adding
   a contact, a reminder, a photo album, a Files folder or a Safari bookmark ended as needs at the first tap on the new
   form or menu: 9 of 21 runs before, none after.
+
+- `manina share` publishes a run as a replay page at manina.ai/runs: each step's screen, its tap and what it did (the
+  last run, one by id, or the last N as one). It lists the steps, writes the pictures to a folder here to look at
+  first, and asks before sending anything; a step that typed says only that it typed. Pages are link-only unless
+  `--index`; `share list`, `share delete` and `share index` manage them. Each picture is read on this computer before
+  it is published, and the serial number, IMEI, phone number, Model Number and the phone's name are blurred. A tap is
+  named by the words where it went ("Location Services", "Display & Text Size"), and called a switch only at the right
+  end of a settings row.
+- The smallest one-off top-up on manina.ai is now $10, and the docs say so.
+- `manina help` in a terminal ends with two lines on where to start; piped or with `--json` it is unchanged. `manina
+  devices` with no phone and `manina doctor`'s failed checks (no phone, adb missing, Android phone not allowed) each
+  name the one command that gets past it. Usage stats (when they are on) count the first `help`, the first `doctor`,
+  the first phone reached and the first time each of those stopped a command (docs/data.md).
+- iOS Simulator: input works with Xcode 27, whose SimulatorKit moved to `Contents/SharedFrameworks`.
+- When the computer's text reader started failing every picture (on our test Mac, after a long-running Simulator
+  server), each later step that needed the screen's text failed until the server restarted. Now a failed picture is
+  read again by a fresh reader, and the next picture starts a new one; the error carries the reader's own message.
+- `manina iphone pair` on a Mac running other Manina servers (separate config dirs) that only drive simulators or
+  Android phones no longer refuses to start. Only another Manina's Bluetooth radio, video helper or receiver blocks it,
+  each named with the server that started it, and the stop command ends that server.
 
 ## 0.2.54 · 2026-12-27
 
