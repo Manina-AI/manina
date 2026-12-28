@@ -622,8 +622,8 @@ export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] &
   const last = readCheck(file).hinted ?? {}
   const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < HINT_MS)
   const { update, login } = hints(args, o)
-  // No phone skill where this agent reads skills: said to an agent only, and only once nothing else is said.
-  const skill = !update && !login && due(last.skill) ? (o.skill ?? (() => skillHint(args)))() : undefined
+  // No phone skill where this agent reads skills: said to an agent only, on its own hour, beside the others.
+  const skill = due(last.skill) ? (o.skill ?? (() => skillHint(args)))() : undefined
   const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}), ...(skill ? { skill } : {}) }
   const kinds = Object.keys(give)
   if (!kinds.length) return {}

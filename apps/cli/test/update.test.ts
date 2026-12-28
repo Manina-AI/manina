@@ -379,6 +379,10 @@ test("an agent with no phone skill hears of `manina skill install` and of run on
   expect(said).toEqual([])
   expect([1000, 2000, 1000 + 3_600_000].map((now) => Boolean(agentHints(["screen"], { ...o, now, skill: none }).skill))).toEqual([true, false, true])
   expect(none()?.message).toContain('manina run "GOAL"')
+  // Signed out too: the sign-in hint does not push it out; both come, each on its own hour.
+  const out = { ...o, file: join(dir, "signed-out.json"), signedOut: () => true, skill: none }
+  expect(Object.keys(agentHints(["screen"], { ...out, now: 1000 })).sort()).toEqual(["login", "skill"])
+  expect(agentHints(["screen"], { ...out, now: 2000 })).toEqual({})
   expect(skillHint(["doctor"], () => "none")).toBeUndefined()
   expect(skillHint(["tap"], () => "current")).toBeUndefined()
 })

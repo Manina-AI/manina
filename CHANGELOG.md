@@ -5,6 +5,8 @@
 - Out of credit, `find --tap`, `run` and a `tap --text` that also misses by the screen's text now say that the
   Manina credit is used up and how to top up, instead of a not-found error. Through MCP they say it without the
   purchase link, and point to `manina auth`.
+- An agent with no phone skill hears of `manina skill install` once an hour even while it is also told to sign in
+  or that a newer release is out: before, either of those left the skill hint out every time.
 
 - On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
   model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
