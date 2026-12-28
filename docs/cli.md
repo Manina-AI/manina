@@ -559,7 +559,14 @@ done again, and it is still one step toward `--max-steps`. If the model is still
 the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
 call refused is not asked again. A call that gets no answer in its 25 s, or loses its connection, is sent once more
 by the client before anything is done on the phone, with the same Idempotency-Key: the API gives the answer it made
-for the first try again, billed once. On insufficient credit (402),
+for the first try again, billed once. The model's calls (find, act, plan) go straight to the nearer of Manina's two
+regional gateways, `sg.llm.manina.ai` or `us.llm.manina.ai`, not through `api.manina.ai`: when a command or the
+server starts, and again after ten minutes without a call, both are asked for `/v1/status` at once (2.5 s at most)
+and the first to answer is used for the whole run; when neither answers, the calls go through `api.manina.ai` as
+before. A screenshot goes gzipped. A find or a step's act still unanswered after 4.5 s is sent to the other region
+alongside it, with the same Idempotency-Key, and billed once. A call a gateway refuses for credit (402) is asked once
+more through `api.manina.ai`, where a new account's free credit pays it. `MANINA_API_ROUTE=edge` keeps every call on
+`api.manina.ai`. On insufficient credit (402),
 check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
 ($10 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
 remaining steps. Each
@@ -850,6 +857,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). At most once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` and, while nobody is signed in, `"login":{"command","message"}` (and an agent with no phone skill gets `"skill":{"command","message"}`, on its own hour) (the same lines end an MCP tool's result, once each in a session, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
+| `MANINA_API_ROUTE=edge\|sg\|us` | `edge`: the model's calls go through `api.manina.ai`, as before (set where the server runs); `sg` or `us`: always that regional gateway, no pick. Unset: the nearer region |
 | `MANINA_NO_REPLAY=1` | no picture of each step is kept for `storyboard --runs` (set where the server runs) |
 | `MANINA_AUTO_UPDATE=0` | the server does not update the install by itself after an hour unused (as `manina update --auto off`) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
