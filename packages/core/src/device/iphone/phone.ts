@@ -3880,20 +3880,9 @@ export class IPhone implements Device {
 
 
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
-  private async keys(text: string, signal?: AbortSignal): Promise<void> {
+  private async keys(text: string): Promise<void> {
     for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
-      await this.sendInput(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part, signal)
-    }
-  }
-
-  async keypad(keys: string, signal?: AbortSignal): Promise<void> {
-    if (!/^[0-9+\-*/=.]+$/.test(keys)) throw coded(new InputError(`only a keypad's digits and + - * / = . are pressed this way, not "${keys}"`), "input_invalid", "iphone.type")
-    this.typing = true
-    logLine(`keypad keys on the keyboard: ${keys.length}`)
-    try {
-      await this.keys(keys, signal)
-    } finally {
-      this.typing = false
+      await this.input(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part)
     }
   }
 
