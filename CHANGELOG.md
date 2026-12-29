@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
+  It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
+  once the receiver accepts a connection.
 - iPhone input pauses when system Zoom may still be magnifying the display. Check 1.0× on the phone
   before using `manina iphone confirm-zoom`. Manina blocks shortcuts that toggle or increase system Zoom
   and no longer repeats an unresponsive first tap with the pointer.
