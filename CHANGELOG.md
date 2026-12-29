@@ -2,10 +2,11 @@
 
 ## Unreleased
 
+## 0.2.63 · 2026-12-30
+
 - On a Mac, `manina receive` copies one file by name from an iPhone app that supports File Sharing.
   It uses an existing USB trust relationship, checks the saved bytes and keeps both the original
   and any existing file of the same name.
-
 - Mac: Bluetooth starts when a coding agent starts Manina. macOS asks for Bluetooth on behalf of the app a program was
   started from; where that app does not say what it uses Bluetooth for (Claude Code's own program does not), macOS
   ended Manina's Bluetooth helper each time instead of asking, and no iPhone could pair ("the Bluetooth helper
