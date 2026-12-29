@@ -9,6 +9,8 @@
 - On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear and tells you when
   an existing pairing can reconnect on its own.
 - The CLI and MCP explain when a requested step limit cuts a task short and how to check the result.
+- When Bluetooth comes back on in Windows, Manina retries a stalled keyboard advertisement and
+  starts a fresh connection attempt with the paired iPhone.
 
 ## 0.2.59 · 2026-12-29
 
