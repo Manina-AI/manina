@@ -4,7 +4,7 @@ import type { Shot } from "./shot.ts"
 
 const clean = (s: string) => s.trim().replace(/^["'\u201c\u300c]|["'\u201d\u300d]$/g, "")
 const label = (s: string) => clean(s).toLowerCase().replace(/[\s&]+/g, "")
-const ocrLabel = (s: string) => label(s.replace(/(?<=[a-z])I(?=[a-z]|$)/g, "l"))
+const ocrLabel = (s: string) => label(s.replace(/\bAirPIay\b/g, "AirPlay").replace(/(?<=[a-z])I(?=[a-z]|$)/g, "l"))
 const mid = (word: Token) => (word.top + word.bottom) / 2
 
 /** OCR can return either a line or individual words. Never join text from neighboring rows. */
