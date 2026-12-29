@@ -35,8 +35,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
     3. Read the end in run's answer: it ends with the screen's text. Apps can resume on a subpage. If stuck, write
        new steps from that screen, or tap one thing with \`manina find "the blue Continue button" --tap\` (its answer
        ends with the screen's text too). Check for partial input before retrying.
-    Only if the person explicitly chooses to continue without the model, use
-    \`manina screen\` and \`manina tap X Y\` yourself. \`manina skill install\` installs the full guide.
+    Use the picture to check the result. Never turn its pixels into taps. If the model is unavailable,
+    stop and tell the person. \`manina skill install\` installs the full guide.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
@@ -92,9 +92,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text [--places]]  the phone's screen now, as a picture for you to look at; --text lists the text on it
                                    (--places: with where each piece is, for reading; tap with find --tap). No model
-                                   sees it, and none decides what the next ones do:
-  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
-                                   when find cannot be used
+                                   sees a screen command's picture.
+  tap X Y | press X Y [--for MS]   manual pixel controls. Agents use find --tap or run.
   tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
                                    when signed in, else by the text read on this computer
   drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll]

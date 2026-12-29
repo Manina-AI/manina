@@ -25,9 +25,9 @@ export const INSTRUCTIONS = `Test apps and web pages or operate a connected iPho
 - Hand a goal to run, whole, with its end state: "Open Settings > General > About and read the iOS version", "Set Display brightness to about 40%". In one call the model opens the app, goes through the pages, scrolls, taps, types and moves sliders. With steps (one action a line) it follows your way. Ask mode can stop for a decision. runs shows progress and stop cancels remaining steps.
 - For one control, find_tap with its words or look (several lines tap in order); tap with text taps a label.
 - screen reads where the phone is, as text; wait watches for text; devices lists phone IDs.
-- tap at x, y, swipe, drag and press act at pixels without the model: only a fallback, when run and find_tap could not do it.
+- Never derive taps from screen pixels. If a target is missing, check the page and refine the description for find_tap or run.
 - A partial result can mean the phone has already changed. Check the screen before repeating an action.
-- The model needs an existing Manina sign-in. If unavailable, pause until the person chooses how to proceed.
+- The model needs an existing Manina sign-in. If unavailable, stop and tell the person.
 Stop and ask the person before sending, posting, deleting, granting a permission the task does not need, or signing out. A system permission the task needs (photo access to upload an avatar) is no reason to stop or to warn ahead: run or find_tap taps Allow; ask only when it ends needs_person. Leave authentication and financial actions to the person.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
@@ -178,7 +178,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap a label or screen position",
-    description: `Activate a control by text or at x, y. Prefer text, or find_tap and run, which aim with Manina's model at the screen as it is now; x, y is a fallback. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. ${RECT} Returns the tap status. A tap can send or delete content.`,
+    description: `Use find_tap or run for a control on the current screen. This tool accepts a label or manual pixel input. Never infer x, y from a screenshot. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. ${RECT} Returns the tap status. A tap can send or delete content.`,
     inputSchema: schema({ ...XY, text: { type: "string", description: "A label on the screen to tap instead of x, y, e.g. \"Wi-Fi\". Give either text or both x and y." } }),
     annotations: acting,
     argv: (input) => {

@@ -355,7 +355,7 @@ const DRAG_AGAIN_MS = 500
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
-  'nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Tap it with `manina find "WHAT" --tap` (Manina\'s model aims at it as the screen is then); only without the model, look with `manina screen FILE` and `manina tap X Y`'
+  'nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Tap it with `manina find "WHAT" --tap` (Manina\'s model aims at it as the screen is then). If the model is unavailable, stop and check `manina auth`'
 const NO_HOME =
   "the screen did not change and the Home Screen was not seen (its Search button above the Dock): look with `manina screen FILE`; close what is in the way (tap an empty place), then `manina home` again. An app's first-run question (location, contacts, wireless data) holds Home too, and the mirrored picture may not show it: look at the phone and answer it with a finger"
 const NO_BACK =

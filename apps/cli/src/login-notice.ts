@@ -8,7 +8,7 @@ import { remoteEndpoint } from "@manina/server"
 export type LoginHint = { command: string; message: string }
 
 /** What an agent is to do about it. The person signs in: an agent cannot, and one told no does not ask again. */
-export const ASK_LOGIN = "Ask the person to run it now, if you have not yet; do not ask again if they chose to go on without an account"
+export const ASK_LOGIN = "Ask the person to run it now if you have not asked yet. Wait for sign-in before acting on the phone"
 
 /** The commands that are the sign-in, say it themselves, or are about nothing it is for. */
 const NOT_AFTER = ["login", "logout", "auth", "doctor", "serve", "mcp", "update", "version", "--version", "help", "-h", "--help", "telemetry", "skill", "uninstall", "remote", "__check-update"]

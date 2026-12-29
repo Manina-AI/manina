@@ -3,7 +3,7 @@
 `manina mcp` is an MCP server on stdin and stdout. It gives an agent that takes MCP servers (Claude Code, Codex,
 Cursor and others) the commands the [skill](agents.md) teaches. Its main path is Manina's own phone model: `run`
 for a task, `find_tap` to tap one thing described in words, and `screen` to read where the phone is, as text. It
-also has the direct commands: type, swipe, go back or home, wait for text, tap at x, y as a fallback, put a file on
+also has the direct commands: type, swipe, go back or home, wait for text, manual tap at x, y, put a file on
 the phone and list the phones. Each tool call runs the command of the same name (`apps/cli/src/mcp.ts` calls `main` in
 `apps/cli/src/main.ts`), with the same checks. Account errors omit purchase links. The skill and the MCP server are two ways to the
 same commands: use the one your agent takes; both together work but say the same twice.
@@ -197,7 +197,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `tap`: Tap a label or screen position
 
-Activate a control by text or at x, y. Prefer text, or find_tap and run, which aim with Manina's model at the screen as it is now; x, y is a fallback. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
+Use find_tap or run for a control on the current screen. This tool accepts a label or manual pixel input. Never infer x, y from a screenshot. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
 
 - `x` (integer): Pixels from the left edge of the last screen picture.
 - `y` (integer): Pixels from the top edge of the last screen picture.

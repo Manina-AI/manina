@@ -267,7 +267,7 @@ test("a tap that must land on its place clicks only once a look sees the pointer
   const frozen = await aimed([undefined], true, screen())
   expect(frozen.error).toBeInstanceOf(Error)
   expect(frozen.error?.message).toContain("nothing was tapped")
-  expect(frozen.error?.message).toContain("manina tap X Y")
+  expect(frozen.error?.message).toContain('manina find "WHAT" --tap')
   expect(frozen.sent).not.toContain("click")
   // Still off after all three corrections: a look is added for this, and it is off too.
   const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545], [262, 545]], true)
