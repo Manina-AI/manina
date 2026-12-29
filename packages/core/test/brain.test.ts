@@ -3,15 +3,21 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chatActor, chatPlanner, credential, readConfig, findModel, listModels, listProviders, makeShot, resolveBrain, saveCredential, saveKey, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { sayWith } from "../src/brain/chat.ts"
+import { models } from "../src/models.ts"
+import { codeOf } from "../src/stats.ts"
 import { png } from "./png.ts"
 
 let last: any
 let reply: any
+let responseStatus = 200
+let calls = 0
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
     last = { path: new URL(req.url).pathname, auth: req.headers.get("authorization"), body: await req.json() }
-    return Response.json(reply)
+    calls++
+    return Response.json(reply, { status: responseStatus })
   },
 })
 // The settings folder this file was started with: put back when it is done, never left unset.
@@ -26,6 +32,7 @@ const base = `http://127.0.0.1:${server.port}`
 const shot = await makeShot(png(540, 1170))
 
 beforeEach(() => {
+  responseStatus = 200
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))
   delete process.env.TYPESAFE_API_KEY
   delete process.env.DEEPSEEK_API_KEY
@@ -97,6 +104,18 @@ test("a vision model's JSON becomes an action, fenced or not", async () => {
   const r = await chatActor("lab/seer", say).act({ goal: "g", shot, plan: "1. Tap OK", history: "", runId: "r" })
   expect(r).toMatchObject({ op: "TAP", stepText: "Tap OK", point: { x: 270, y: 585 }, presentProb: 0.9 })
   expect(asked!.image).toBe(shot.base64)
+})
+
+test("a provider returning a JSON error distinguishes a refusal from a retried rate limit", async () => {
+  const say = sayWith(models(), { ...findModel("google", "test")!, baseUrl: base }, "test")
+  for (const [status, code, retries] of [[400, "model_refused", 0], [429, "model_rate_limited", 2]] as const) {
+    responseStatus = status
+    reply = { error: { code: status, message: "refused" } }
+    calls = 0
+    const error = await say("test", "test").catch((e) => e)
+    expect(codeOf(error)).toMatchObject({ code, status, retries })
+    expect(calls).toBe(retries + 1)
+  }
 })
 
 test("providers and models are pi-ai's, as chosen here, and a provider of your own is added from manina.json", async () => {
