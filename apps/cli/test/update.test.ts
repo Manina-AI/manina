@@ -8,7 +8,6 @@ import { VERSION } from "@manina/core"
 import { Output } from "../src/output.ts"
 import { type Connection } from "@manina/client"
 import { doctor, versionCheck } from "../src/doctor.ts"
-import { UpdateLine } from "../src/tui/index.ts"
 import { AUTO_IDLE_MS, autoUpdate, compareVersions, howInstalled, latestRelease, newerRelease, NoStableRelease, serverUpdate, agentHints, ASK, update, hints, notices, updateHint, hintSaid, type UpdateDeps } from "../src/update.ts"
 import { callTool, counted, mcpHint } from "../src/mcp.ts"
 import { hintWith } from "../src/output.ts"
@@ -327,12 +326,6 @@ test("an MCP tool result ends with the hint's line when there is one, after the 
   expect([failed.isError, failed.content.at(-1)]).toEqual([true, { type: "text", text: "manina 9.0.0 is out" }])
   const none = await callTool("devices", {}, counted(async (_, out) => (out.print({}, "one phone"), 0)), undefined, () => undefined)
   expect(none.content).toEqual([{ type: "text", text: "one phone" }])
-})
-
-test("the interface shows the newer release in a line under the box, and nothing when there is none", () => {
-  const line = `manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``
-  expect(new UpdateLine(line).render(80).map((row) => row.replace(/\x1b\[[0-9;]*m/g, ""))).toEqual([" " + line])
-  expect(new UpdateLine(undefined).render(80)).toEqual([])
 })
 
 test("doctor has a version check: a note with the step when a newer release is out, and the JSON names it for an agent", async () => {

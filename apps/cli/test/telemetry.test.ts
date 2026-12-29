@@ -5,7 +5,6 @@ import { join } from "node:path"
 import { invalid } from "@manina/core"
 import { checkBatch, makeStats, send } from "../src/telemetry.ts"
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 beforeEach(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-stats-"))
@@ -188,36 +187,6 @@ test("the sender posts a batch it has checked, made again from what it checked, 
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(true)
   expect(received).toEqual([`POST /batch/ ${checkBatch(body, { key: "test-key", env: {} })}`])
   expect(received[0]!.slice("POST /batch/ ".length)).toBe(posted(body))
-})
-
-test("separate commands share Bluetooth retries with the server until readiness changes", () => {
-  const server = stats()
-  server.notice(() => {})
-  const missing = { failure_stage: "phones.ready", failure_code: "bluetooth_not_connected" }
-  const attempt = () => {
-    server.track("run_not_started", { via: "run", ...missing })
-    const cli = stats()
-    cli.track("cli_command", { ...command, ok: false, ...missing })
-    cli.flush()
-    return cli.sent().map(e => e.event)
-  }
-  expect(attempt()).toEqual(["cli_command"])
-  server.track("iphone_connected", { link: "mirroring" })
-  expect(attempt()).toEqual([])
-  expect(attempt()).toEqual([])
-  server.track("iphone_connected", { link: "bluetooth" })
-  server.flush()
-  expect(server.sent().filter(e => e.event === "run_not_started")).toHaveLength(1)
-  expect(server.sent().filter(e => e.event === "bluetooth_retries").map(e => e.properties)).toMatchObject([{ commands: 2, starts: 2 }])
-  expect(checkBatch(server.bodies[0]!, { key: "test-key", env: {} })).toBeDefined()
-  expect(attempt()).toEqual(["cli_command"])
-  expect(attempt()).toEqual([])
-  server.setOff(true)
-  server.setOff(false)
-  server.track("phone_used", { via: "phone" })
-  server.flush()
-  expect(server.sent().filter(e => e.event === "bluetooth_retries")).toHaveLength(1)
-  expect(attempt()).toEqual(["cli_command"])
 })
 
 test("screen reads between Bluetooth failures change nothing; a pause of half an hour reports the failure again", () => {

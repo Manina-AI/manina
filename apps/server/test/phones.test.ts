@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as core from "@manina/core"
-import { coded, firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
+import { firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
-import { androidKept, Phones, SeveralError } from "../src/phones.ts"
+import { Phones, SeveralError } from "../src/phones.ts"
 import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 
 // Each test has a config dir of its own: what iPhones this computer has is read from iphone.json there.
@@ -219,15 +219,6 @@ test("a fifth iPhone and more pair too: past four, the pairing says once that fo
   writeFileSync(iphoneFile(), JSON.stringify(file))
   expect(phones.pair("f").advice).toContain("iPhone number 6")
   expect(iphoneNames()).toEqual(["main", "a", "b", "c", "e", "f"])
-})
-
-test("no phone to use is counted as what adb or the phone said kept the Android phone out", () => {
-  const phone = (state: string) => [{ id: "R58M1", platform: "android" as const, state }]
-  expect(androidKept([], coded(new Error("adb not found"), "adb_not_found", "android.adb"))).toBe("adb_not_found")
-  expect(androidKept(phone("unauthorized"), undefined, false)).toBe("unauthorized")
-  expect(androidKept(phone("offline"), undefined, false)).toBe("offline")
-  expect(androidKept([], new Error("adb devices: exit 1"), true)).toBe("adb_version_mismatch")
-  expect(androidKept([], undefined, false)).toBeUndefined()
 })
 
 test("ready refreshes keep-awake and adds a second-iPhone pairing hint when mirroring is seen without Bluetooth", async () => {

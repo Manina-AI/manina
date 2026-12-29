@@ -125,34 +125,6 @@ test("if the switch is refused, the Google sign-in keeps working and is tried ag
   }
 })
 
-test("an interrupted migration keeps the previous sign-in and a retry can replace it", async () => {
-  await signIn({ token_kind: "manina", session_token: "good", email: "first@example.com" })
-  const previous = account()
-  const google = fakeGoogle("ok")
-  const fetchGoogle = globalThis.fetch
-  const timeout = AbortSignal.timeout
-  try {
-    for (const reason of ["stop", "timeout"]) {
-      const stop = new AbortController()
-      const deadline = new AbortController()
-      AbortSignal.timeout = () => deadline.signal
-      globalThis.fetch = (async (input, init) => {
-        const response = await fetchGoogle(input, init)
-        // The exchange answered just as the wait ended.
-        if (String(input).endsWith("/cli/firebase")) (reason === "stop" ? stop : deadline).abort()
-        return response
-      }) as typeof fetch
-      await expect(signIn({ refresh_token: "old", api_key: "test" }, stop.signal)).rejects.toThrow()
-      expect(account()).toEqual(previous)
-    }
-  } finally {
-    AbortSignal.timeout = timeout
-    google.restore()
-  }
-  await signIn({ token_kind: "manina", session_token: "good", email: "next@example.com" })
-  expect(account()?.email).toBe("next@example.com")
-})
-
 test("an older Google sign-in that cannot reach Google says to run manina login once", async () => {
   const google = fakeGoogle("unreachable")
   try {

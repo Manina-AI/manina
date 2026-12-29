@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
+import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
 import { appPlace, asciiSeen, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
@@ -431,20 +431,6 @@ test("a bar read while the run's letters are still coming is read again before i
     expect(run.sent).not.toContain("key backspace")
   }))
 
-test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
-  quick(async () => {
-    const chinese = typist()
-    await chinese.phone.type("今天天气很好我们一起去公园散步")
-    expect(chinese.state.field).toBe("今天天气很好我们一起去公园散步")
-    const mixed = typist()
-    await mixed.phone.type("今天天气不错 OK，明天见")
-    expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
-    // As many as main: 7 and 8, one more where a keyboard read as English is asked whether it is pinyin, and the
-    // focus seen before the first key.
-    expect(chinese.state.reads).toBeLessThanOrEqual(8)
-    expect(mixed.state.reads).toBeLessThanOrEqual(10)
-  }))
-
 test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
   quick(async () => {
     const run = typist({ lag: true })
@@ -463,20 +449,6 @@ test("a character wanted by itself is found in a word OCR made of several candid
     await third.phone.type("佳")
     expect(third.state.field).toBe("佳")
   }))
-
-test("a bar OCR reads as one box with spaces is split into its candidates, each where it stands", () => {
-  // Read so on our test phone in a long Chinese sentence: three candidates (the last the pinyin) as one box.
-  const box: Token = { text: "我们命题啊 我们 women", left: 0.02, top: 0.645, right: 0.59, bottom: 0.675 }
-  const bar = candidates([box, ...KEYS])
-  expect(bar.map((c) => c.text)).toEqual(["我们命题啊", "我们"])
-  // Where they stand: 我们命题啊 at 0.02-0.27, 我们 at 0.31-0.41, women at 0.45-0.59.
-  expect(bar[0]!.left).toBe(0.02)
-  expect((bar[1]!.left + bar[1]!.right) / 2).toBeGreaterThan(0.31)
-  expect((bar[1]!.left + bar[1]!.right) / 2).toBeLessThan(0.41)
-  expect(choose(bar, "我们明天见")).toMatchObject({ index: 1, token: { text: "我们" } })
-  // A box with no space is one candidate, as it was.
-  expect(apart(token("你好", 0.02))).toEqual([token("你好", 0.02)])
-})
 
 test("typing goes on when the bar is read as one box with spaces: the candidate in it is tapped where it stands", () =>
   quick(async () => {

@@ -2,8 +2,7 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { json } from "../src/brain/chat.ts"
-import { chatActor, chatPlanner, credential, readConfig, findModel, listModels, listProviders, makeShot, models, resolveBrain, saveCredential, saveKey, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
+import { chatActor, chatPlanner, credential, readConfig, findModel, listModels, listProviders, makeShot, resolveBrain, saveCredential, saveKey, splitModel, typesafeActor, writeConfig, type Say } from "../src/index.ts"
 import { png } from "./png.ts"
 
 let last: any
@@ -25,7 +24,6 @@ afterAll(() => {
 })
 const base = `http://127.0.0.1:${server.port}`
 const shot = await makeShot(png(540, 1170))
-const chatReply = (content: string) => ({ choices: [{ message: { content } }] })
 
 beforeEach(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-"))

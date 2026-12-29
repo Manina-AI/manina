@@ -191,12 +191,8 @@ async function adbOut(serial: string, args: string[]): Promise<string> {
 export class Scrcpy {
   /** The server's log lines, the last ones. */
   readonly log: string[] = []
-  /** Resolves when the server or its stream ends. */
-  readonly ended: Promise<void>
-  private finish!: () => void
   private closed = false
   private lastBusy = 0
-  private lastPacket = 0
   /** When the pictures were taken; and when something that may change the screen was last sent (Date.now()). */
   private taken = new Taken()
   private sentAt = 0
@@ -215,9 +211,7 @@ export class Scrcpy {
     private control: Socket,
     private decoder: Decoder,
     readonly reader: VideoReader,
-  ) {
-    this.ended = new Promise((resolve) => (this.finish = resolve))
-  }
+  ) {}
 
   /** Copies the server to the phone, starts it and connects to it; throws when it does not start within 10 s. */
   static async start(serial: string, decoder: Decoder): Promise<Scrcpy> {
@@ -289,7 +283,6 @@ export class Scrcpy {
 
   private packet(packet: Packet) {
     const now = performance.now()
-    this.lastPacket = now
     const asked = this.resetting && (packet.config || packet.key)
     if (packet.key) this.resetting = false
     if (!asked && (packet.config || packet.data.length > QUIET_BYTES)) this.lastBusy = now
@@ -322,12 +315,6 @@ export class Scrcpy {
 
   get alive(): boolean {
     return !this.closed
-  }
-
-  /** The stream's size when it started: the screen's, in the orientation it had. */
-  get size(): [number, number] | undefined {
-    const meta = this.reader.meta
-    return meta ? [meta.width, meta.height] : undefined
   }
 
   send(bytes: Uint8Array): void {
@@ -438,6 +425,5 @@ export class Scrcpy {
     this.server.kill()
     await adbOut(this.serial, ["forward", "--remove", `tcp:${this.port}`]).catch(() => {})
     await this.decoder.stop().catch(() => {})
-    this.finish()
   }
 }

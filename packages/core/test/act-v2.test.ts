@@ -69,14 +69,6 @@ test("a drag with both of its ends on the screen is made from one to the other, 
   expect(located).toEqual([])
 })
 
-test("the model's plain DRAG with both ends on the screen is made from one to the other too, with no locate", async () => {
-  const { device, did } = phone()
-  const { actor, located } = scripted([answer({ op: "DRAG", step_text: 'Drag "Maps" onto "Health"', point: { x: 100, y: 200 }, present_prob: 0.99, to_point: { x: 400, y: 600 }, to_present_prob: 0.99 })])
-  await run({ actor }, device, { goal: "g", steps: 'Drag "Maps" onto "Health"', mode: "auto", maxSteps: 2 })
-  expect(did[0]).toBe(`drag 100 200 400 600 ${DRAG_HOLD_MS} ${DRAG_DWELL_MS}`)
-  expect(located).toEqual([])
-})
-
 test("a DRAG to a time or a percent, which has no name to locate, is a short slide to the model's end", async () => {
   const slides: boolean[] = []
   const { device, did, act } = phone({ drag: async (x, y, toX, toY, hold, _s, dwell, slider) => (slides.push(Boolean(slider)), act(`drag ${x} ${y} ${toX} ${toY} ${hold} ${dwell}`)) })

@@ -5,7 +5,6 @@ import { Output } from "../src/output.ts"
 import { follow, GO_ON, PERSON_ONLY, report } from "../src/tasks.ts"
 
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
-const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
 
 /** A server and a terminal, both scripted: what the run says and when, and what is typed and when. */
 function scene(script: (say: (event: ServerEvent) => void, type: (line: string | undefined) => void, posted: [string, any][], later: (ms: number) => Promise<void>) => Promise<void>, refuse?: (path: string, body: any) => ServerError | undefined, slow?: (path: string, body: any) => number) {
