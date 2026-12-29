@@ -8,6 +8,8 @@
   stopped"). The helper is now started again as Manina itself: macOS asks once whether "Manina" may use Bluetooth, and
   the steps name Manina in System Settings. A terminal that was allowed before is not asked about again.
 - Usage stats: how the Bluetooth helper ended by itself (one of six words), and a pairing the server's stop cut short.
+- On iPhone, steps such as “Pinch out on the map to zoom in” now make a two-finger pinch, once per step.
+  Before, Manina double-tapped instead or stopped without zooming.
 - iPhone: `manina push` of a photo or a video says how to put it in Photos too. It lands in Files, and an app that asks
   for a picture (a profile photo, a post) shows only Photos: the answer now ends with the `manina run` that saves it
   there (`next` in `--json`), and the phone skill says the same.
