@@ -1,0 +1,125 @@
+import type { Token } from "./device/view.ts"
+import { grayFromPng } from "./pixels.ts"
+import type { Shot } from "./shot.ts"
+
+const clean = (s: string) => s.trim().replace(/^["'\u201c\u300c]|["'\u201d\u300d]$/g, "")
+const label = (s: string) => clean(s).toLowerCase().replace(/[\s&]+/g, "")
+const mid = (word: Token) => (word.top + word.bottom) / 2
+
+/** OCR can return either a line or individual words. Never join text from neighboring rows. */
+function matches(words: Token[], target: string, normalize: (s: string) => string): Token[] {
+  const wanted = normalize(target)
+  if (!wanted) return []
+  const found: Token[] = []
+  const sorted = [...words].sort((a, b) => a.left - b.left)
+  for (const first of sorted) {
+    let span = first
+    if (normalize(span.text) === wanted) found.push(span)
+    for (const next of sorted) {
+      if (!wanted.startsWith(normalize(span.text))) break
+      if (next.left < span.right - 0.005 || Math.abs(mid(next) - mid(first)) > 0.009) continue
+      if (next.left - span.right > 0.05) break
+      span = { ...span, right: next.right, text: span.text + " " + next.text }
+      if (normalize(span.text) === wanted) found.push(span)
+    }
+  }
+  return found
+}
+
+/** A centered title or the first large heading, never a back link or a row below another title. */
+export function hasTitle(words: Token[], title: string): boolean {
+  const header = words.filter(w => mid(w) >= 0.05 && mid(w) < 0.32)
+  return matches(header, title, label).some(t => {
+    const centered = Math.abs((t.left + t.right) / 2 - 0.5) < 0.1
+    // An isolated navigation arrow may be the only thing above a large heading.
+    if (header.some(w => mid(w) < t.top && w.right > 0.16)) return false
+    if (mid(t) < 0.15 && centered) return true
+    if (t.left > 0.16 || t.bottom - t.top < 0.021) return false
+    return !header.some(w => Math.abs(mid(w) - mid(t)) < 0.01 && w.left > t.right && w.left < 0.7)
+  })
+}
+
+/** Only explicit destinations. A label in a parent list does not establish a visit. */
+export function destination(goal: string): string | undefined {
+  const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?([^.,\n]+)/i.exec(goal)
+  const page = /\b(?:show|open|go to)\s+(?:the )?([^.,\n]+?)\s+page\b/i.exec(goal)
+  const child = /(?:\u6253\u5f00|\u8fdb\u5165).+?(?:\u7136\u540e|\u518d|>)\s*(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)\s*([^\u3002\uff0c,\n]+)/.exec(goal)
+  const title = path?.[1] ?? page?.[1] ?? child?.[1]
+  if (!title) return
+  const name = clean(title.replace(/^the /i, "").replace(/^.*\b(?:on|in) the /i, "")
+    .replace(/ (?:and (?:stay|stop|leave)|without |page\b).*$/i, ""))
+  if (!name || /\b(?:type|write|enter|enable|disable|toggle|turn|set|save|send|search|change|select|press|swipe|scroll|check|then)\b/i.test(name)) return
+  if (/\b(?:button|menu item|back|it|them|there|wait|return|to see|to find|to show|to choose|to open)\b|\u8f93\u5165|\u6253\u5f00.*\u5f00\u5173/i.test(name)) return
+  return name
+}
+
+/** Visits survive a rewritten plan. A new goal starts a new checklist. */
+export class PageVisits {
+  readonly pages: string[]
+  private seen = new Set<string>()
+
+  constructor(goal: string) {
+    const tour = /\b(?:check|visit|review)\s+([^.;\n]+?)(?:,?\s+then (?:finish|end|stop) (?:on|at) (?:the )?([^.,\n]+?)(?: settings)?(?: page)?)?(?:[.]|$)/i.exec(goal)
+    const list = tour?.[1]?.split(/,\s*(?:and )?|\s+and\s+/i).map(clean).filter(Boolean) ?? []
+    const namedPages = /\b(?:pages?|tabs?|screens?|settings|visit)\b/i.test(goal) || !!tour?.[2]
+    const commands = list.some(name => /^(?:tell|report|let|show|compare|say|verify|note|write|read)\b/i.test(name))
+    this.pages = namedPages && list.length >= 2 && !commands ? list : []
+    if (this.pages.length && tour?.[2]) this.pages.push(clean(tour[2]))
+  }
+
+  observe(words: Token[]): void {
+    for (const page of this.pages) if (hasTitle(words, page)) this.seen.add(page)
+  }
+
+  get remaining(): string[] {
+    return this.pages.filter(page => !this.seen.has(page))
+  }
+
+  history(previous: string): string {
+    if (!this.seen.size) return previous
+    const left = this.remaining
+    const note = "Visited " + [...this.seen].join(", ") + (left.length ? ". Still to visit " + left.join(", ") : ".")
+    return [previous, note].filter(Boolean).join("\n")
+  }
+
+  /** In a tour with explicit returns, each return needs its own observation of the parent. */
+  route(lines: string[]): string[] | undefined {
+    if (!this.pages.length) return
+    const names = lines.map(line => clean(/^(?:tap|open|go back to|return to|back to)\s+(?:the )?(.+?)\.?$/i.exec(line)?.[1] ?? ""))
+    if (names.length && names.every(Boolean) && this.remaining.every(page => names.some(name => label(name) === label(page)))) return names
+  }
+}
+
+/** A query in the result area, not just on the keyboard or in the bottom search bar. */
+export function searchArrived(goal: string, text: string, words: Token[]): boolean {
+  if (!/\bsearch for\b/i.test(goal) || !/\b(?:results visible|show (?:the )?results|stop (?:at|on) (?:the )?results)\b/i.test(goal)) return false
+  return !!text.trim() && goal.includes(text) && words.some(w => mid(w) > 0.1 && mid(w) < 0.5 && w.text.toLowerCase().includes(text.toLowerCase()))
+}
+
+export type Field = { left: number; top: number; right: number; bottom: number }
+
+/** Require ink near black on a light field or near white on a dark field. Gray hints are not input. */
+export async function fieldContains(shot: Shot, words: Token[], field: Field, text: string): Promise<boolean> {
+  const inside = words.filter(w => w.left >= Math.max(0, field.left) && w.right <= Math.min(1, field.right) &&
+    w.top >= 0 && w.bottom <= 1 && mid(w) >= field.top && mid(w) <= field.bottom)
+  const candidates = matches(inside, text, s => s.trim())
+  // A stray punctuation mark beside an existing word is no reason to append the word again.
+  if (/^[\p{L}\p{N}]+$/u.test(text)) {
+    candidates.push(...inside.filter(w => w.text !== text && w.text.split(/[^\p{L}\p{N}]+/u).includes(text)))
+  }
+  if (!candidates.length) return false
+  const png = await new Bun.Image(Buffer.from(shot.base64, "base64")).png({ compressionLevel: 0 }).bytes()
+  const { width, height, data } = grayFromPng(png)
+  return candidates.some(t => {
+    let dark = 0, light = 0, count = 0
+    for (let y = Math.ceil(t.top * height); y < t.bottom * height; y++) {
+      for (let x = Math.ceil(t.left * width); x < t.right * width; x++) {
+        const gray = data[y * width + x]!
+        if (gray < 85) dark++
+        if (gray > 185) light++
+        count++
+      }
+    }
+    return count > 0 && Math.min(dark, light) > count * 0.045
+  })
+}

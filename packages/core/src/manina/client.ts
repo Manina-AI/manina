@@ -1,4 +1,4 @@
-import { adaptivePrediction } from "./adaptive.ts"
+import { adaptivePrediction, predictionMode } from "./adaptive.ts"
 import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
@@ -579,18 +579,18 @@ export class Client {
   /** The part of GET /api/account that is shown. */
   async account(signal?: AbortSignal): Promise<Record<string, unknown>> {
     const account = JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
-    this.noteCredit(account.balance, account.freeCredit?.remainingMicroUsd)
+    this.noteCredit(account.balance)
     return account
   }
 
   private readonly anonymousAccount = Symbol()
 
-  /** A recent credit-only snapshot can save a paid-only probe. Never fetch it just for routing. */
-  private noteCredit(balance: unknown, free: unknown): void {
+  /** A recent zero balance can save a paid-only probe. Never fetch it just for routing. */
+  private noteCredit(balance: unknown): void {
     if (typeof balance !== "number") return
     const features = apiFeatures(this.session.env.api)
     const account = this.session.email ?? this.anonymousAccount
-    if (balance === 0 && typeof free === "number" && free > 0) {
+    if (balance === 0) {
       features.freeOnly = { account, until: Date.now() + 60_000 }
     } else if (features.freeOnly?.account === account) {
       delete features.freeOnly
@@ -662,13 +662,13 @@ export class Client {
     return plan
   }
 
-  /** Whether the selected model and API allow predictions and the server opted in. */
+  /** Whether prediction is enabled and available for this step. */
   predicts(goal?: string, plan = "", done: number[] = []): boolean {
     const features = apiFeatures(this.session.env.api)
     if (actModel() || features.actPredict === false) return false
     const credit = features.freeOnly
     if (credit && credit.until > Date.now() && credit.account === (this.session.email ?? this.anonymousAccount)) return false
-    const mode = process.env.MANINA_ACT_PREDICT
+    const mode = predictionMode()
     return mode === "1" || (mode === "adaptive" && (goal === undefined || adaptivePrediction(goal, plan, done)))
   }
 
@@ -787,7 +787,7 @@ export class Client {
       keep(error, said)
       throw error
     }
-    this.noteCredit(answer.balanceMicroUsd, answer.freeCreditMicroUsd)
+    this.noteCredit(answer.balanceMicroUsd)
     keep(answer, said)
     return answer
   }

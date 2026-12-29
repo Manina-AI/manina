@@ -1,0 +1,45 @@
+import { expect, test } from "bun:test"
+import { destination, fieldContains, hasTitle, PageVisits } from "../src/arrival.ts"
+import { clientCapabilities } from "../src/manina/socket.ts"
+import { makeShot } from "../src/shot.ts"
+import { png } from "./png.ts"
+
+test("the socket advertises adaptive prediction unless it is disabled", () => {
+  expect(clientCapabilities({})).toContain("predict-v1")
+  expect(clientCapabilities({ MANINA_ACT_PREDICT: "0" })).not.toContain("predict-v1")
+})
+
+const word = (text: string, top = 0.08, left = 0.4, right = 0.6) => ({ text, top, left, right, bottom: top + 0.024 })
+
+test("OCR distinguishes entered text from a gray hint and ignores matching results outside the field", async () => {
+  const field = { left: 0.1, right: 0.9, top: 0.06, bottom: 0.13 }
+  for (const [ink, paper, present] of [[20, 240, true], [160, 240, false], [230, 35, true], [110, 35, false]] as const) {
+    const shot = await makeShot(png(540, 1170, (x, y) => y > 95 && y < 120 && x % 8 < 2 ? ink : paper))
+    expect(await fieldContains(shot, [word("NFC")], field, "NFC")).toBe(present)
+    expect(await fieldContains(shot, [word("NFC", 0.28)], field, "NFC")).toBe(false)
+    expect(await fieldContains(shot, [word("NFC")], field, "NF")).toBe(false)
+  }
+})
+
+test("a back link, a row and a substring of a different title do not verify arrival", () => {
+  const words = [word("General", 0.08, 0.04, 0.19), word("About"), word("Keyboard", 0.18, 0.08, 0.36)]
+  expect(hasTitle(words, "General")).toBe(false)
+  expect(hasTitle(words, "Keyboard")).toBe(false)
+  expect(hasTitle(words, "About")).toBe(true)
+  expect(hasTitle([word("About this phone")], "About")).toBe(false)
+  expect(hasTitle([word("Picture", 0.08, 0.25, 0.43), word("in", 0.08, 0.44, 0.51), word("Picture", 0.08, 0.52, 0.74)], "Picture in Picture")).toBe(true)
+  expect(hasTitle([word("General", 0.28, 0.09, 0.31)], "General")).toBe(true)
+  expect(destination('Open "General", then "About". Leave that page visible.')).toBe("About")
+  expect(destination("Show the current region on the Language & Region page in Settings.")).toBe("Language & Region")
+  expect(destination("Open Notes then type a note")).toBeUndefined()
+})
+
+test("a visit is recorded once and a skipped page stays due", () => {
+  const tour = new PageVisits("In Settings, check About, AirDrop and Picture in Picture, then finish on the Keyboard settings page.")
+  tour.observe([word("About"), word("AirDrop", 0.4)])
+  tour.observe([word("About")])
+  tour.observe([word("Keyboard")])
+  expect(tour.remaining).toEqual(["AirDrop", "Picture in Picture"])
+  expect(tour.history("")).toContain("About, Keyboard")
+  expect(new PageVisits("Check the weather and tell me whether to walk.").pages).toEqual([])
+})

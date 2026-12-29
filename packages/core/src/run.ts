@@ -18,6 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
+import { destination, fieldContains, hasTitle, PageVisits, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -1000,6 +1001,9 @@ class Loop {
    * on the phone for, with the screen changed after it. `ownActed`: the line the last step did something for, or -1.
    */
   private ownAt = 0
+  private visits: PageVisits
+  private focus?: Field
+  private landed?: { text?: string; at: number; plan: Tagged }
   private ownActed = -1
   /** The line of the person's own steps this step does, as ownLine chose it; -1: none of theirs in particular. */
   private ownDoing = -1
@@ -1278,6 +1282,7 @@ class Loop {
         }
       },
     })
+    this.visits = new PageVisits(o.goal)
     const own = Boolean(o.steps?.trim())
     this.own = own
     if (own) {
@@ -1338,8 +1343,19 @@ class Loop {
     c.adb_command = failure.adb
     return false
   }
-  /** The planner can give the right arithmetic answer even when the phone shows a different number. */
+  /** Check the requested page or arithmetic result independently of the model verdict. */
   private async done(step: Step, answer = this.answer): Promise<false> {
+    const title = this.visits.pages.at(-1) ?? destination(this.said.at(-1) ?? this.o.goal)
+    if (title) {
+      const words = this.current && await this.screenTokens(this.current)
+      if (words) this.visits.observe(words)
+      if (!words || !hasTitle(words, title) || this.visits.remaining.length) {
+        step.op = "CHECK"
+        delete step.checked
+        this.counts.not_done++
+        return this.end("needs", "Could not verify the requested page titles.", { code: "not_done", stage: "run.decide" })
+      }
+    }
     const expected = this.device.source === "iphone" ? calculatorAnswer(this.said.at(-1) ?? this.o.goal) : undefined
     if (expected === undefined) return this.end("done", answer ?? "done")
     const words = this.current && await this.screenTokens(this.current)
@@ -1778,6 +1794,7 @@ class Loop {
       // What this phone does its own way goes with a check: the loop does not read it.
       if (ask.kind === "check" && this.device.ways) ask = { ...ask, ways: this.device.ways }
       if (this.lastOpen) ask = { ...ask, app: this.lastOpen }
+      if (this.visits.pages.length && ask.history !== undefined) ask = { ...ask, history: this.visits.history(ask.history) }
       const answer = await this.brain.planner.plan({ goal: this.goal, shot, runId: this.result.id, ask, signal: this.o.signal, served: (ms) => this.time("planner_server_ms", ms) })
       if (again && answer && !isDonePlan(answer) && ask.plan && !this.gone.includes(ask.plan)) this.gone.push(ask.plan)
       // Said, so that whoever follows the run sees that planning is over though no plan came of it.
@@ -2222,6 +2239,16 @@ class Loop {
           : {}),
       }
     }
+    if (resolved.op === "TYPE" && pending.now.op === "TAP") {
+      // Complete the local read before the fresh-frame check immediately preceding a prediction.
+      await this.screenTokens(shot)
+      const box = next?.guard?.prevBox ?? pending.now.box
+      const y = pending.now.point?.y
+      const { width, height } = pending.prevShot
+      this.focus = box && box.length === 4
+        ? { left: box[0]! / width, top: box[1]! / height, right: box[2]! / width, bottom: box[3]! / height }
+        : y === undefined ? undefined : { left: 0, top: y / height - 0.022, right: 1, bottom: y / height + 0.022 }
+    }
     if (pending.envelope.predictType === "SAME_SCREEN_CHUNK" && pending.envelope.chunkActions.length > 1) {
       this.nextPrediction = {
         now: resolved,
@@ -2334,6 +2361,9 @@ class Loop {
     const captureMs = Date.now() - captureStart
     this.current = shot
     this.o.onShot?.(shot)
+    // Read alongside the model when possible. A route needs the title before it can choose the due line.
+    if (this.visits.pages.length) this.visits.observe(await this.screenTokens(shot) ?? [])
+    else if (this.last && destination(this.goal)) void this.screenTokens(shot)
     this.changed = Boolean(this.last) && screenChanged(this.last!, shot)
     // A settle that ended on a screen standing still says nothing plays there: no second look.
     const nothing = this.changed && this.action?.action === "swipe" && !this.stood && (await this.swipedNothing(this.last!, shot))
@@ -2515,13 +2545,24 @@ class Loop {
     // the step it picks is judged on this one.
     let shown = this.plan
     let ordered = this.dueIn(shown)
+    const route = this.visits.pages.length && this.visits.route(planLines(shown.plan))
+    if (route && this.brain.planner?.sees) {
+      // A changed image alone can be a scroll or a highlight. Only a title advances a page visit.
+      const target = route[this.due.at]
+      if (target && hasTitle(await this.screenTokens(shot) ?? [], target)) {
+        this.due.at++
+        this.bounces = 0 // An explicit return to the parent made progress.
+        this.actorFrom = this.history.length
+      }
+      ordered = true
+    }
     // One ask of the actor about this screenshot for the step `left`, counted as one.
     const askFor = (left: string, signal = this.o.signal, done: number[] = []) => {
       this.tally.count("act")
       // The keyboard handles consecutive arithmetic keys until a batch fails. After typing,
       // the next screen needs a fresh decision even if the plan still names the input field.
       const single = this.brain.actor.adaptive && (this.previous === "type" || (ordered && this.keysTyped()))
-      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal, ...(done.length ? { done } : {}), ...(single ? { single } : {}) })
+      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: this.visits.history(historyText(this.history, this.actorFrom)), runId: this.result.id, signal, ...(done.length ? { done } : {}), ...(single ? { single } : {}) })
     }
     // The actor asked while the planner checks the app just opened, with the plan as it stands: the check most often
     // gives it back as it was, and the answer is then the one this step would ask for after it (0.9-1.1 s sooner).
@@ -2581,7 +2622,7 @@ class Loop {
     // Every one of the person's own lines done (a chunk or a typed field did the last): the screen is checked against
     // the goal, as at the end of a plan done in order, with no ask of the actor; once checked and found not done with
     // nothing done since, the actor is asked again.
-    const ownDone = predicts && ownLines > 0 && this.ownAt >= ownLines && this.checkedAt !== this.acted
+    const ownDone = predicts && this.brain.planner?.sees && ownLines > 0 && this.ownAt >= ownLines && this.checkedAt !== this.acted
     const toldDone = this.brain.actor.takesDone ? done : 0
     const skip = done - toldDone
     const left = ordered ? this.dueLines(shown) : skip > 0 ? formatPlan(planLines(shown.plan).slice(skip)) : shown.plan
@@ -2598,7 +2639,18 @@ class Loop {
     // The pointer moved to where the last answer said the next tap is likely, while this one is asked (MANINA_PREAIM=1).
     this.preaimNow(shot)
     const once = singleAction && !tookMessages
-    const checkNow = once || this.dueDone || ownDone || this.openDone
+    const landed = this.landed
+    this.landed = undefined
+    let checkNow = once || this.dueDone || ownDone || this.openDone
+    // OCR can request a visual verdict, never provide it. A queued action or a line still due takes priority.
+    if (!checkNow && landed?.plan === shown && landed.at >= 0 && !this.predicted && !this.queue && this.brain.planner?.sees &&
+        !this.out && !this.visits.remaining.length && !isFinalStep(this.goal) && planLines(shown.plan).slice(landed.at + 1).every(noOpStep)) {
+      const title = destination(this.goal)
+      if (title || landed.text) {
+        const words = await this.screenTokens(shot) ?? []
+        checkNow = Boolean((title && hasTitle(words, title)) || (landed.text && searchArrived(this.goal, landed.text, words)))
+      }
+    }
     const predicted = checkNow || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
     const queued = checkNow || given || predicted ? undefined : this.fromQueue(shot, n)
     const found = checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
@@ -2660,6 +2712,7 @@ class Loop {
       const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
       if (now && screenChanged(shot, { ...shot, thumb: now }) && !isMacroJiggle(shot.thumb, now)) {
         logLine(`predict abort (${predicted.fromPrediction ?? "predict"}): speculative_abort_screen_moved_before_action`)
+        this.focus = undefined
         this.note(`the screen moved after the prediction was verified, before ${predicted.op} was done: reading it again`)
         this.stirred = true
         this.free++
@@ -2926,6 +2979,23 @@ class Loop {
       if (stopSwitch) {
         step.op = "CHECK"
         more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
+      } else if (decision.kind === "type" && this.focus && answer.text && (answer.fromPrediction || this.typedTexts.has(answer.text)) &&
+          (!this.own || typedText(line) === answer.text) &&
+          await fieldContains(shot, await this.screenTokens(shot) ?? [], this.focus, answer.text).catch(() => false)) {
+        // No phone action or synthetic TYPE receipt. Advance the matching line or ask the visual planner.
+        step.op = "CHECK"
+        this.note("The field already contains the requested text")
+        this.nextPrediction = undefined
+        this.typedTexts.add(answer.text)
+        if (this.ownPlan(shown) && this.ownAt === at) this.ownAt++
+        if (at >= 0 && at + 1 < lines.length && typedText(line) === answer.text) {
+          if (!this.own) this.plan = afterLine(shown, at + 1)
+          more = true
+        } else if (this.brain.planner?.sees) {
+          more = await this.checkInstead(shot, step, "again", "The requested text is already in the field")
+        } else {
+          more = true
+        }
       } else if (once) {
         step.op = "CHECK"
         const messages = this.said.length
@@ -3008,6 +3078,9 @@ class Loop {
     }
     if (more) {
       this.last = shot
+      if (predicted && step.op !== "CHECK" && this.acted > actedBefore && this.madeAsAnswered(predicted, shot)) {
+        this.landed = { plan: shown, at, text: predicted.op === "TYPE" ? predicted.text : undefined }
+      }
       this.armPrediction(step.op === "CHECK" ? undefined : this.nextPrediction, shot, n, shown, at, actedBefore)
     } else {
       this.predicted = undefined
@@ -3551,6 +3624,8 @@ class Loop {
       this.emit({ type: "message", text })
     }
     this.result.messages = [...this.said]
+    this.visits = new PageVisits(this.said.at(-1)!)
+    this.landed = this.focus = undefined
     // What follows is a changed task: it is not stuck because the one before it was.
     this.idle = 0
     this.same = 0
@@ -3640,6 +3715,7 @@ class Loop {
   /** What was done on the phone, for the history; `byPerson`: the person did it when asked, and it was counted as theirs. */
   private record(action: Action, byPerson = false) {
     this.action = action
+    if (action.action !== "type" && action.action !== "wait" && action.action !== "swipe") this.focus = undefined
     this.stirred = true
     this.consecutiveHomes = action.action === "home" ? this.consecutiveHomes + 1 : 0
     this.retried = false
@@ -3886,7 +3962,7 @@ class Loop {
       step.value = value
       // A text typed once already in this run, and the screen shows it: it is in the field, and is not typed again
       // (on our test PC, a read-back that missed 玥 said "not confirmed", and the text went in twice).
-      if (kind === "type" && this.typedTexts.has(value) && (await this.device.shows?.(value, signal).catch(() => false))) {
+      if (kind === "type" && !this.focus && this.typedTexts.has(value) && (await this.device.shows?.(value, signal).catch(() => false))) {
         this.note(`"${value}" is on the screen already: not typed again`)
         this.record({ action: "type", text: value })
         return true
