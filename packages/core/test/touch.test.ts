@@ -21,7 +21,7 @@ test("both HID maps fit a single GATT value and describe the same two fingers", 
   expect(maps[0]!.toString("hex")).toEndWith("0954810285050955b102c0")
 })
 
-test("release keeps confidence, IDs and the last positions until the next frame", async () => {
+test("two fingers keep distinct endpoints through lift and clear", async () => {
   const events: (number[] | number)[] = []
   await gesture(async d => void events.push([...d]), [[[0, 10000], [5000, 42]], [[200, 300]]], 0, 12, 0,
     () => {}, async ms => events.push(ms))
@@ -29,7 +29,19 @@ test("release keeps confidence, IDs and the last positions until the next frame"
     [3, 1, 0, 0, 16, 39, 3, 2, 200, 0, 44, 1, 2], 12,
     [3, 1, 136, 19, 42, 0, 3, 2, 200, 0, 44, 1, 2],
     [2, 1, 136, 19, 42, 0, 2, 2, 200, 0, 44, 1, 2], 12,
-    Array(13).fill(0),
+    [0, 1, 136, 19, 42, 0, 0, 2, 200, 0, 44, 1, 0],
+  ])
+})
+
+test("a single drag carries the idle slot to the same endpoint without adding a contact", async () => {
+  const reports: number[][] = []
+  await gesture(async d => void reports.push([...d]), [[[1, 2], [6140, 1170]]], 800, 12, 850,
+    () => {}, async () => {})
+  expect(reports).toEqual([
+    [3, 1, 1, 0, 2, 0, 0, 2, 1, 0, 2, 0, 1],
+    [3, 1, 252, 23, 146, 4, 0, 2, 252, 23, 146, 4, 1],
+    [2, 1, 252, 23, 146, 4, 0, 2, 252, 23, 146, 4, 1],
+    [0, 1, 252, 23, 146, 4, 0, 2, 252, 23, 146, 4, 0],
   ])
 })
 
@@ -37,7 +49,7 @@ test("a cancelled swipe lifts at the last point sent", async () => {
   const reports: Uint8Array[] = []
   await expect(gesture(async d => void reports.push(d), [[[1, 2], [3, 4]]], 0, 24, 0,
     () => { if (reports.length) throw new Error("cancel") }, async () => {})).rejects.toThrow("cancel")
-  expect(reports.map(r => [r[0], r[2], r[4], r[12]])).toEqual([[3, 1, 2, 1], [2, 1, 2, 1], [0, 0, 0, 0]])
+  expect(reports.map(r => [r[0], r[2], r[4], r[12]])).toEqual([[3, 1, 2, 1], [2, 1, 2, 1], [0, 1, 2, 0]])
 })
 
 test("neither the encoder nor the radio accepts a third contact", async () => {
@@ -116,11 +128,11 @@ test("the model can pinch with two fingers but a direct client cannot", async ()
   expect(reports.at(-1)![12]).toBe(0)
 })
 
-test("a verified connection only toggles zoom for a stable Zoom Out menu", async () => {
+test("a verified connection only zooms out for a stable Zoom Out menu", async () => {
   const menu = (label: string) => [label, "Choose Region", "Choose Filter"].map((text, i) =>
     ({ text, left: .3, right: .7, top: .2 + i / 10, bottom: .24 + i / 10 }))
   const out = menu("Zoom Out")
-  const setup = async (reads: typeof out[]) => {
+  const setup = async (reads: typeof out[], retry = false) => {
     const phone = Object.create(IPhone.prototype) as IPhone
     const commands: string[] = []
     Object.assign(phone, {
@@ -129,6 +141,7 @@ test("a verified connection only toggles zoom for a stable Zoom Out menu", async
       read: async () => reads.shift() ?? [],
       enqueue: async (line: string, guard: () => void) => { guard(); commands.push(line) },
     })
+    if (retry) await expect(phone.verify(true)).rejects.toThrow("magnified")
     await phone.verify(true)
     await phone.verify(true)
     return commands
@@ -137,6 +150,6 @@ test("a verified connection only toggles zoom for a stable Zoom Out menu", async
   expect(await setup([out.slice(0, 1), out])).toEqual([])
   expect(await setup([menu("Zoom In"), menu("Zoom In")])).toEqual([])
   expect(await setup([out, []])).toEqual([])
-  expect(await setup([out, out, menu("Zoom In"), out, out])).toEqual(["key cmd+alt+8"])
-  await expect(setup([out, out, out])).rejects.toThrow("magnified")
+  expect(await setup([out, out, menu("Zoom In"), out, out])).toEqual(["key cmd+alt+-"])
+  await expect(setup([out, out, out, out, out, out], true)).rejects.toThrow("magnified")
 })

@@ -2230,7 +2230,14 @@ export class IPhone implements Device {
       const previous = this.checked
       const ok = await this.checkNow(timed)
       if (ok && this.checked && this.checked !== previous && this.radio.status.touch && !this.saved.pointerOnly) {
-        await this.checkZoom(this.checked)
+        const key = this.checked
+        try {
+          await this.checkZoom(key)
+        } catch (error) {
+          // A failed background check must not let the next command skip the Zoom check.
+          if (this.checked === key) this.checked = undefined
+          throw error
+        }
       }
       return ok
     } finally {
@@ -2248,7 +2255,7 @@ export class IPhone implements Device {
         throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
       }
     }
-    await this.enqueue("key cmd+alt+8", guard)
+    await this.enqueue("key cmd+alt+-", guard)
     await Bun.sleep(400)
     guard()
     if (await visible()) {

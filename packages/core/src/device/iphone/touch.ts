@@ -1,8 +1,8 @@
 import { InputError } from "./hid.ts"
 import type { Token } from "../view.ts"
 
-// Option-Command-8 toggles magnification. Only the active Zoom menu offering to zoom OUT is
-// positive evidence. An app's zoom button, Maximum Zoom Level and a normal mirror are inconclusive.
+// Only the active Zoom menu offering to zoom out is positive evidence.
+// An app's zoom button, Maximum Zoom Level and a normal mirror are inconclusive.
 export function magnified(tokens: readonly Token[]): boolean {
   const row = (label: RegExp) => tokens.find(t => label.test(t.text.trim()))
   const out = row(/^zoom out$/i)
@@ -15,7 +15,7 @@ export function magnified(tokens: readonly Token[]): boolean {
 
 type Point = readonly [number, number]
 type Orientation = "portrait" | "landscape-left" | "landscape-right"
-type Contact = { id: 1 | 2; at: Point; lifted?: boolean }
+type Contact = { id: 1 | 2; at: Point }
 
 // AirPlay gives us the frame dimensions, but no indication of which side is up.
 // Landscape left means the top of the phone is on the left of the picture.
@@ -35,19 +35,22 @@ export function absolute([x, y]: Point, [width, height]: Point, turn: Orientatio
 }
 
 /** Two six-byte Finger slots followed by Contact Count. The characteristic supplies report ID 4. */
-export function touchFrame(contacts: readonly Contact[]): Uint8Array {
-  if (contacts.length > 2 || new Set(contacts.map(c => c.id)).size !== contacts.length) throw new InputError("invalid touch contacts")
+export function touchFrame(contacts: readonly Contact[], phase: "down" | "lift" | "clear" = "down"): Uint8Array {
+  if (!contacts.length || contacts.length > 2 || new Set(contacts.map(c => c.id)).size !== contacts.length) throw new InputError("invalid touch contacts")
   const bytes = new Uint8Array(13)
   const view = new DataView(bytes.buffer)
-  for (const [slot, { id, at: [x, y], lifted }] of contacts.entries()) {
+  // Keep both identifiers and positions through lift and clear, even with only one finger.
+  const first = contacts[0]!
+  const second = contacts[1] ?? { id: first.id === 1 ? 2 : 1, at: first.at }
+  for (const [slot, { id, at: [x, y] }] of [first, second].entries()) {
     if (![x, y].every(n => Number.isInteger(n) && n >= 0 && n <= 10000)) throw new InputError("invalid touch position")
     const offset = 6 * slot
-    bytes[offset] = lifted ? 2 : 3
+    if (slot < contacts.length && phase !== "clear") bytes[offset] = phase === "lift" ? 2 : 3
     bytes[offset + 1] = id
     view.setUint16(offset + 2, x, true)
     view.setUint16(offset + 4, y, true)
   }
-  bytes[12] = contacts.length
+  bytes[12] = phase === "clear" ? 0 : contacts.length
   return bytes
 }
 
@@ -81,10 +84,10 @@ export async function gesture(
   } finally {
     // The down report may have arrived even if its acknowledgement did not.
     try {
-      await send(touchFrame(contacts.map(c => ({ ...c, lifted: true }))))
+      await send(touchFrame(contacts, "lift"))
     } finally {
       await sleep(12)
-      await send(touchFrame([]))
+      await send(touchFrame(contacts, "clear"))
     }
   }
 }

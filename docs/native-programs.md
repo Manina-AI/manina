@@ -82,7 +82,7 @@ the phone, a new session can report `Closed`. The helper gives it ten seconds be
 Turning the adapter off resets the count of links dropped without listening. If advertising fails to resume,
 the helper retries after five seconds, doubling the delay up to a minute, keeping the published services.
 
-**Reports**, by the server's numbers (`hid.ts` builds the bytes):
+**Reports**, by the server's numbers (`hid.ts` builds reports 1–3 and `touch.ts` builds report 4):
 
 | `report` | What | Bytes |
 |---|---|---|
@@ -91,8 +91,10 @@ the helper retries after five seconds, doubling the delay up to a minute, keepin
 | 3 | consumer key | 2: usage, little-endian |
 | 4 | touch screen | 13 bytes. Two slots of flags, contact ID, little-endian X and Y (0–10000), then contact count (0–2). |
 
-Feature 5 returns the maximum of two contacts. Each active finger has flags 03. A lift keeps the last
-position and ID with flags 02, then removes the contact about 12 ms later. The system owns GATT Service
+Feature 5 returns the maximum of two contacts. The fingers use IDs 1 and 2. An active finger has flags 03.
+With one finger down, the idle slot has its own ID, flags 00 and the same coordinates as the active finger.
+Lift changes active flags to 02. About 12 ms later both flags and the count become zero. Both frames
+keep the last coordinates and IDs. The system owns GATT Service
 Changed (0x2A05) on both hosts. If an old bond keeps the previous report map, forget the computer and pair again.
 
 The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`, `touchMap`), and
