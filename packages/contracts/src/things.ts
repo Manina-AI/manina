@@ -78,6 +78,8 @@ export interface IPhoneStatus {
   pairedBefore?: boolean
   /** The Mac's Bluetooth: "powered on", "powered off", "permission denied", … */
   bluetooth: string
+  /** macOS asks for Bluetooth for Manina itself, and lists it so in System Settings, not the app the server was started from. */
+  bluetoothOwn?: boolean
   advertising: boolean
   /** A phone has paired with this computer. */
   paired: boolean
