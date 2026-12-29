@@ -337,6 +337,8 @@ const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
 
 /** A final step by the words above: any of them, unless it only goes to a place, submits a search, or only clears a field's or a calculator's text. */
 function finalNow(step: string): boolean {
+  // The search field's clear icon can be described as adjacent. Only accept this entire instruction.
+  if (/^tap the clear button next to the search field[.]?$/i.test(step.trim())) return false
   const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ").replace(SEARCH_SUBMIT, " ")
   return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
