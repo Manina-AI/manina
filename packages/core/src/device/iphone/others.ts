@@ -15,6 +15,8 @@ export interface OtherManina {
   version?: string
   /** A receiver's identity ("02:…"): which phone it is for. */
   identity?: string
+  /** The server that started this helper or receiver, when it is still its parent (`holdingIphone`). */
+  server?: number
 }
 
 /**
@@ -134,14 +136,41 @@ export async function agentSessions(): Promise<number> {
   return (await read()).split(/\r?\n/).filter((line) => /(^|[\\/])manina(\.exe)?"?\s+mcp\b/i.test(line)).length
 }
 
+/**
+ * Of `others`, what holds an iPhone's way in: a Bluetooth radio (it holds this computer's Bluetooth name) or an
+ * AirPlay receiver (a second "Manina" under Screen Mirroring). Each says the server that started it. A server with
+ * neither holds nothing an iPhone uses (one that only drives simulators or Android phones, or has no iPhone yet: it
+ * starts its radio only for one), so it is left out: on a Mac shared by several servers, a server of another config
+ * dir that runs a simulator no longer keeps an iPhone from pairing here. A video helper is left out too: it only
+ * decodes a screen, and a server driving an Android phone runs one as well.
+ */
+export function holdingIphone(others: OtherManina[]): OtherManina[] {
+  const byPid = new Map(others.map((o) => [o.pid, o]))
+  const serverOf = (o: OtherManina): number | undefined => {
+    const seen = new Set<number>()
+    for (let up = o.ppid === undefined ? undefined : byPid.get(o.ppid); up && !seen.has(up.pid); up = up.ppid === undefined ? undefined : byPid.get(up.ppid)) {
+      if (up.what === "server") return up.pid
+      seen.add(up.pid)
+    }
+    return undefined
+  }
+  return others.filter((o) => o.what === "radio" || o.what === "receiver").map((o) => {
+    const server = serverOf(o)
+    return server === undefined ? o : { ...o, server }
+  })
+}
+
+/** What to end for them: the server each belongs to (else it starts its helper again), or the process itself. */
+const ends = (others: OtherManina[]): number[] => [...new Set(others.map((o) => o.server ?? o.pid))]
+
 /** The one command that stops them. */
 export const stopCommand = (others: OtherManina[]): string =>
-  process.platform === "win32" ? `taskkill /F ${others.map((o) => `/PID ${o.pid}`).join(" ")}` : `kill ${others.map((o) => o.pid).join(" ")}`
+  process.platform === "win32" ? `taskkill /F ${ends(others).map((pid) => `/PID ${pid}`).join(" ")}` : `kill ${ends(others).join(" ")}`
 
 /** What was found and how to stop it, in one message: refused to pair while it runs. */
 export function describeOthers(others: OtherManina[], computer: string): string {
   const what = { server: "manina serve", radio: "its Bluetooth radio", video: "its video helper", receiver: "its AirPlay receiver" }
-  const lines = others.map((o) => `  pid ${o.pid}  ${what[o.what]}${o.version ? ` ${o.version}` : ""}  ${o.path}`)
+  const lines = others.map((o) => `  pid ${o.pid}  ${what[o.what]}${o.version ? ` ${o.version}` : ""}${o.server ? ` (of manina serve pid ${o.server})` : ""}  ${o.path}`)
   return [
     `another Manina is running on ${computer} (another version or config): it holds the Bluetooth name, so the iPhone cannot see this one, and adds a second "Manina" under Screen Mirroring.`,
     ...lines,

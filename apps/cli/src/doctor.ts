@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
 import { failedAs } from "./ran.ts"
+import { FIX } from "./start.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
 
 /** One thing `manina doctor` looked at: whether it is fine, what it saw, and when it is not, what to do next. */
@@ -179,7 +180,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   const spec = (d: DeviceInfo) => (d.platform === "iphone" ? (named ?? d.id) : `${d.platform}:${d.id}`)
   if ((chosen === "android" || chosen === "iphone") && devices.length > 1) {
     const kind = chosen === "android" ? "Android phones" : "iPhones"
-    checks.push({ name: "phone", ok: false, saw: `several ${kind}`, next: `choose one with --phone ${chosen === "android" ? "android:SERIAL" : "iphone:NAME"} from \`manina devices\`` })
+    checks.push({ name: "phone", ok: false, saw: `several ${kind}`, next: `name one: ${devices.map((d) => `--phone ${spec(d)}`).join(", ")}` })
     return checks
   }
   const ready = devices.filter((d) => d.state === "device")
@@ -212,7 +213,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
   } else if (devices.length === 0) {
     // Where no iPhone can be driven, an Android phone is the only way: its steps, from adb on.
     if (!list.mac) checks.push(adbMissing ? NO_ADB : { name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: ANDROID_STEPS })
-    else checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: `pair an iPhone: run \`manina\` and type /connect (or \`manina iphone pair\`). An Android phone: ${adbMissing ? "first `manina android setup` (adb is not installed), then " : ""}${ANDROID_STEPS}` })
+    else checks.push({ name: "phone", ok: false, saw: ["no phone found", ...list.problems].join("; "), next: `an iPhone: ${FIX.iphone}. An Android phone: ${adbMissing ? `${FIX.adb} (adb is not installed), then ` : ""}${ANDROID_STEPS}` })
   }
 
   // An Android phone that is ready: whether it takes input from here (Xiaomi phones refuse it until a setting is on),
@@ -328,7 +329,7 @@ function simulatorStep(problems: string[]): string {
 
 function androidNotReady(d: DeviceInfo): Check {
   const saw = `android:${d.id} is ${d.state ?? "not ready"}`
-  if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: 'unlock the phone and tap Allow on "Allow USB debugging?"; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)' }
+  if (d.state === "unauthorized") return { name: "phone", ok: false, saw, next: `unlock the phone and ${FIX.unauthorized}; no prompt: unplug it and plug it in again (or Developer options → Revoke USB debugging authorizations, then plug it in)` }
   if (d.state === "no permissions") return { name: "phone", ok: false, saw, next: "this computer may not open the phone's USB port: add the udev rules for Android phones (the android-udev-rules package), then plug it in again" }
   return { name: "phone", ok: false, saw, next: overWifi(d.id) ? WIFI_AGAIN : "unplug the phone and plug it in again, with USB debugging on" }
 }
@@ -390,12 +391,15 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.paired) {
     checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${listedName()} → Pair${NOT_LISTED}` })
+  } else if (!s.keyboard && s.inputLost) {
+    // Connected over Bluetooth, but what was sent did not move the pointer on the picture (the server tries a new helper itself).
+    checks.push({ name: "iphone", ok: false, saw: `paired, but its pointer does not move: ${s.stage}`, next: "on the iPhone, turn Bluetooth off and on (Settings → Bluetooth), or restart the server with `manina serve --restart`" })
   } else if (!s.keyboard) {
     const another = s.mirroring || s.stage.includes("not let in")
       ? `; pairing an additional iPhone instead? Run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\` so iphone:${s.name} stays paired`
       : ""
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)${another}` })
-  } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
+  } else checks.push({ name: "iphone", ok: true, saw: s.touch === "available" ? "paired, listening to the keyboard and touch screen" : "paired, listening to the keyboard and pointer" })
   checks.push(
     s.mirroring
       ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
@@ -413,7 +417,16 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
           : { name: "mirroring", ok: false, saw: mirroringOff(s), next: `${mirrorAgain(s)}. The iPhone must be on the same Wi-Fi as ${THIS_COMPUTER}${lan ? ` (${THIS_COMPUTER} is at ${lan.join(", ")})` : ""}: on the iPhone, Settings → Wi-Fi` },
   )
   // Paired, the travel still another iPhone's: taps may land off (each is corrected on the picture), so a note, not a FAIL.
-  if (s.paired && s.pointer?.from === "default") {
+  if (s.keyboard && s.touch) {
+    const setup = "Settings → Accessibility → Zoom on at 1.0×, with Zoom Controller hidden"
+    const pointer = "Turn on AssistiveTouch under Accessibility → Touch for the pointer."
+    checks.push({ name: "input", ok: true, saw: s.touch === "available"
+      ? `touch subscribed. Use ${setup}. Check the phone itself for magnification. If magnified, choose Zoom Out. The first model tap checks for a response.`
+      : s.touch === "fallback"
+        ? `pointer selected after no visible response to touch. ${pointer} To retry touch, use ${setup} and pair again.`
+        : `pointer only. ${pointer} For touch, use ${setup}. For an old pairing, forget the computer in Bluetooth settings and pair again.` })
+  }
+  if (s.paired && s.touch !== "available" && s.pointer?.from === "default") {
     checks.push({ name: "pointer", ok: false, optional: true, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
   }
   return checks
@@ -430,7 +443,7 @@ export const mirrorAgain = (s: IPhoneStatus) =>
     : `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
-  const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). An agent asks the person before continuing without the model."
+  const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). Agents should wait for sign-in before acting."
   let state: AuthState
   try {
     state = await api.get<AuthState>("/auth")
@@ -485,5 +498,7 @@ export function doctorStat(checks: Check[], ready: boolean): Props<"doctor_ended
     const result = c.ok ? "ok" : c.optional ? "warn" : "fail"
     if (rank[result] > rank[out[c.name] ?? "none"]) out[c.name] = result
   }
-  return { ready, ...out }
+  // The common version field carries the CLI release, even when the version check failed.
+  const { version, ...rest } = out
+  return { ready, ...rest, version_check: version! }
 }

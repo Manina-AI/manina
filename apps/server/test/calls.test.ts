@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { listRuns, readAct, run, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
+import { listRuns, readAct, setStatsSink, type Actor, type Brain, type Device, type Planner, type RunRecord, type RunResult } from "@manina/core"
 import { runRecord } from "../src/index.ts"
 import { locator } from "../src/phones.ts"
 // Manina's own client keeps what an act answer says for that answer; the fakes standing in for it here do the same.

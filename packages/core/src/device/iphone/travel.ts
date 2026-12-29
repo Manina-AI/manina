@@ -104,12 +104,31 @@ export function landed(off: number[], within = AIM_UNITS): boolean {
 }
 
 /**
- * Whether a measured travel can be a phone's: home a little in from the left (the screen's rounded corner), and the
- * travel as tall as an iPhone is for how wide it is. Faster or slower tracking scales it all, so the size alone is
- * left wide.
+ * Whether a measured travel can be a phone's: home a little in from the left (the screen's rounded corner), or on the
+ * left edge on a screen with square corners (an iPhone 8 Plus: there the fit puts it a few units either side of 0, up to
+ * FIT_UNITS), and the travel as tall as an iPhone is for how wide it is. Faster or slower tracking scales it all, so the
+ * size alone is left wide.
  */
 export function plausible([x0, width, height]: Travel): boolean {
-  return width >= MIN_TRAVEL_WIDTH && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 < 0 && -x0 < width * 0.3
+  return width >= MIN_TRAVEL_WIDTH && width <= 2500 && height / width >= 1.6 && height / width <= 2.4 && x0 <= FIT_UNITS && -x0 < width * 0.3
+}
+
+/**
+ * An iPhone on its side can show a portrait Home Screen. Its mouse still moves along the desk:
+ * moving right goes up the picture when the top of the phone faces right. Undo each possible
+ * turn and require a fit on both axes, including the short edge starting at zero.
+ */
+export function pointerTurn(samples: Sample[]): "left" | "right" | undefined {
+  if (samples.length < 3) return
+  const across = samples.map(s => s.seen[0])
+  const down = samples.map(s => s.seen[1])
+  if (Math.max(...across) - Math.min(...across) < 100 || Math.max(...down) - Math.min(...down) < 80) return
+  for (const side of ["left", "right"] as const) {
+    const fit = fitTravel(samples.map(({ units, seen: [x, y] }) => ({ units, seen: side === "right" ? [1000 - y, x] : [y, 1000 - x] })))
+    if (!fit || fit.off > 2 * FIT_UNITS) continue
+    const [offset, long, short] = fit.travel
+    if (offset <= FIT_UNITS && -offset < long * 0.15 && plausible([0, short, long])) return side
+  }
 }
 
 /** The units from home that bring the pointer to (x, y) thousandths with `travel`, as `point` sends them. */

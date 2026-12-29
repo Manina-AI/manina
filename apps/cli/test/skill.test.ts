@@ -89,7 +89,7 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
  * on this computer before or without a server (`serve --stop` ends the real one, `skill` writes files), so it is not run.
  * `feedback` without --yes, out of a terminal, only says what it would send.
  */
-const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
+const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "safety", "doctor"])
 const STEPS = "Open Settings\nTap General\nTap About\n"
 
 function notForStandIn(line: string): string | undefined {
@@ -130,7 +130,7 @@ test("every manina command line the skill shows is taken as written by the progr
   expect((await dryRun("manina screen phone.jpg --text --phone iphone")).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
   expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
   expect((await dryRun('manina run "Show the iOS version in Settings" --steps steps.txt')).asked[0]).toMatchObject({ path: "/runs", body: { steps: STEPS } })
-  expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/find", body: { what: "Done", tap: true, phone: undefined } }])
+  expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/find", body: { what: "Done", tap: true, text: true, phone: undefined } }])
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.
   for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina drag 100 200 --for 800", "manina wait", "manina back now", "manina swipe upward", "manina screens", "manina open 设置"]) {

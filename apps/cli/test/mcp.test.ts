@@ -22,7 +22,7 @@ test("manina mcp lists its tools and runs each call as the command it is", async
   } })
   writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), "mcp"], {
-    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdin: "pipe", stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdin: "pipe", stdout: "pipe", stderr: "pipe",
   })
   const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader()
   let buffered = ""
@@ -241,7 +241,10 @@ test("find_tap keeps purchase links out of account errors", async () => {
     return out.fail(new ServerError("https://manina.ai/account/billing", 402, "out_of_credit", "manina.api"))
   })
   expect(result.isError).toBe(true)
-  expect((result.content[0] as { text: string }).text).not.toContain("account/billing")
+  const text = (result.content[0] as { text: string }).text
+  expect(text).not.toContain("account/billing")
+  expect(text).toContain("credit is used up")
+  expect(text).toContain("manina auth")
 })
 
 test("account failures stop a run without purchase links", async () => {
@@ -273,18 +276,4 @@ test("an action at pixels and a screen with places point the agent at run and fi
   }
   expect(await text("tap", { text: "General" })).not.toContain("find_tap")
   expect(await text("screen", {})).not.toContain("find_tap")
-})
-
-test("find without tap that found the thing says to tap it with find_tap; tapped or not found, it does not", async () => {
-  let onScreen = true
-  const command = async (argv: string[], out: Kept) => {
-    if (argv[0] === "devices") return out.print({ devices: [] }, ""), 0
-    if (argv[0] === "screen") return out.print({ width: 1, height: 1, phone: "iphone", text: [] }, ""), 0
-    return out.print({ x: 1, y: 2, on_screen: onScreen, present_prob: 1, tapped: argv.includes("--tap") }, "(1, 2) on screen"), 0
-  }
-  const text = async (args: object) => ((await callTool("find", args, command)).content[0] as { text: string }).text
-  expect(await text({ what: "Continue" })).toContain("find_tap with the same words")
-  expect(await text({ what: "Continue", tap: true })).not.toContain("find_tap with the same words")
-  onScreen = false
-  expect(await text({ what: "Continue" })).not.toContain("find_tap with the same words")
 })

@@ -16,6 +16,8 @@ export interface ConnectStep {
   mark: Mark
   /** Said beside it, dimmed: what may help that cannot be seen from here. */
   aside?: string
+  /** A paired iPhone should reconnect without another tap on Pair. */
+  reconnect?: boolean
   /** The most common cause, said when the step has been waited on for a while. */
   stuck?: string
   /** The System Settings pane that is where this is done. */
@@ -62,8 +64,17 @@ export const keyboardRadioNext = (bluetooth: string) =>
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
 
-/** The phone forgot this Mac (it was forgotten in its Bluetooth settings): it is to pair again on the phone. */
-const forgotMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone/.test(s.stage)
+/** A new pairing attempt failed or the Mac cleared the previous pairing. */
+const retryOnMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone|^Bluetooth pairing failed/.test(s.stage)
+
+/** A saved pairing can outlive the one on the phone. Only the iPhone shows the unsupported-device alert. */
+export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefined {
+  if (mac?.windows || !mac?.bluetoothName || s.keyboard || !s.advertising || s.bluetooth !== "powered on") return
+  const name = mac.bluetoothName
+  if (retryOnMac(s))
+    return `In Settings → Bluetooth, tap ${name} again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
+  if (s.paired) return `In Settings → Bluetooth, tap ${name} if it says Not Connected. Only if the iPhone says this Mac is not supported, choose Forget Device for this Mac, reopen Bluetooth settings and pair again.`
+}
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
 export function iphoneLabel(device: Pick<DeviceInfo, "id">): string {
@@ -110,7 +121,9 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   // Whom macOS asks about Bluetooth for: the app the server was started from, or Manina itself.
   const bluetoothApp = s?.bluetoothOwn ? "Manina" : app
   steps.push(
-    btOn
+    pc && btOn && s && !s.paired && !s.keyboard && s.advertising === false
+      ? { key: "bluetooth", where, what: "wait for the Bluetooth keyboard to appear", mark: "now", aside: "keep Windows Settings closed", stuck: "Still waiting? Turn Bluetooth off and on in Quick Settings, then close Windows Settings." }
+      : btOn
       ? { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "done" }
       : bt === "powered off"
         ? pc
@@ -143,39 +156,40 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     )
   }
   const away = s !== undefined && turnedAway(s)
+  const help = s && macPairingHelp(s, mac)
   const pair: ConnectStep = away
     ? { key: "pair", where: "iPhone", what: "its pointer did not show on the mirrored picture, so it was turned away", mark: "fail", aside: "turn AssistiveTouch on, then /connect" }
     : s?.keyboard
       ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
-      : s?.paired && !forgotMac(s)
-        ? { key: "pair", where: "iPhone", what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
+      : s?.paired && (pc || !retryOnMac(s))
+        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: help ?? `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
         : {
             key: "pair",
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
             aside: [
-              pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              pc ? "Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone." : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
               // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
             ].join("; "),
-            stuck: !s?.pairingSeconds
+            stuck: help ?? (!s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
                 ? "The Mac asks too: click Connect on its prompt."
                 : pc
                   ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an old entry for ${here} no longer works.`
-                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
+                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`),
           }
   steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)
   steps.push({
     key: "assistive",
     where: "iPhone",
-    what: "Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    what: "Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     mark: seen ? "done" : s?.keyboard ? "warn" : "todo",
-    ...(seen ? {} : { aside: "and its Pointer Devices → Always Show Menu off" }),
+    ...(seen ? {} : { aside: "hide Zoom Controller. Use AssistiveTouch for the pointer fallback" }),
   })
   const receiver = s?.receiver ?? "Manina"
   const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "catching_up" ? "its picture is coming back after the server started again: wait for it" : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
@@ -203,7 +217,7 @@ export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.m
 export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] {
   const now = currentStep(steps)
   if (now?.key === "pair" && now.mark === "now" && now.aside) {
-    if (mac?.windows) return [{ ...now, aside: "Tap Pair on the iPhone; nothing to click on the PC." }]
+    if (mac?.windows) return [now]
     if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
     if (mac?.accessibility) return [{ ...now, aside: "Manina clicks Connect on the Mac when it can; if its prompt stays, click Connect" }]
   }

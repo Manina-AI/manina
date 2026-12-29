@@ -287,6 +287,9 @@ static int codec(void *ctx, video_codec_t c, unsigned short sw, unsigned short s
 }
 static void format(void *ctx, unsigned char *ct, unsigned short *spf, bool *screen, bool *is_media, uint64_t *fmt) {}
 static void noop(void *ctx) {}
+/* The sender's heartbeat (its POST /feedback, every two seconds while it mirrors): passed on, so that a still screen,
+ * which brings no video, is told from a sender that has gone. */
+static void feedback(void *ctx) { event('F', NULL, 0, 0); }
 static void reset(void *ctx, reset_type_t why) {}
 static double volume(void *ctx) { return 0; }
 static void register_client(void *ctx, const char *id, const char *pk, const char *name) {}
@@ -508,7 +511,7 @@ int main(int argc, char **argv) {
     atomic_store(&owner, htonl(INADDR_LOOPBACK));
     raop_callbacks_t cb = {.audio_process=audio, .video_process=video,
         .video_set_codec_and_size=codec, .mirror_video_running=running, .video_reset=reset, .conn_init=connected,
-        .audio_get_format=format, .audio_set_client_volume=volume, .conn_feedback=noop, .report_client_request=client,
+        .audio_get_format=format, .audio_set_client_volume=volume, .conn_feedback=feedback, .report_client_request=client,
         .register_client=register_client, .passwd=password, .check_register=registered, .video_pause=noop, .video_resume=noop};
     ntp_global_init();
     int err = 0;

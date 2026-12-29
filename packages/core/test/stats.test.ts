@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import {
-  ApiError, BASE, codeOf, coded, codingAgent, describeFailure, EVENTS, funnelSteps, InputError, InvalidAnswerError, invalid, postJson, ProviderError,
-  providerWord, recoded, sayWith, setStatsSink, span, stat, statsOffByEnv, UnsupportedError,
+  ApiError, BASE, codeOf, coded, describeFailure, InputError, InvalidAnswerError, invalid, postJson, ProviderError,
+  recoded, UnsupportedError,
 } from "../src/index.ts"
 
 test("only declared events, properties and words pass", () => {
@@ -22,20 +22,6 @@ test("only declared events, properties and words pass", () => {
   expect(invalid("run_ended", { constructor: "x" })).toContain("undeclared property")
   expect(invalid("run_ended", JSON.parse('{"__proto__": "x"}'))).toContain("undeclared property")
   expect(invalid("toString", {})).toContain("undeclared event")
-})
-
-test("an undeclared event or property fails the test that sends it, and reaches no sink", () => {
-  const sent: string[] = []
-  setStatsSink((event) => sent.push(event))
-  try {
-    expect(() => stat("goal" as never, {})).toThrow("usage stats: undeclared event")
-    expect(() => stat("phone_used", { via: "run", goal: "buy milk" } as never)).toThrow("undeclared property")
-    expect(() => stat("phone_used", { via: "somewhere" as never })).toThrow("not declared")
-    stat("phone_used", { via: "run", agent: "codex" })
-    expect(sent).toEqual(["phone_used"])
-  } finally {
-    setStatsSink(undefined)
-  }
 })
 
 test("a failure is what was said where it was thrown, else what our classes tell, else the place's own", () => {

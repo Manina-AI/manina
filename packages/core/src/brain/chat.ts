@@ -23,22 +23,34 @@ export function sayWith(models: Models, model: Model<Api>, key?: string): Say {
     const timeout = AbortSignal.timeout(90_000)
     const content: (TextContent | ImageContent)[] = [{ type: "text", text: user }]
     if (image) content.push({ type: "image", data: image, mimeType: "image/jpeg" })
+    // Some SDKs put a JSON body in the message and report the HTTP status separately.
+    let responses = 0
+    let lastStatus: number | undefined
     const out = await models.complete(
       model,
       { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] },
       // A rate limit or a busy provider is asked again twice, after the wait it asks for (at most 30 s each).
-      { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, maxRetries: 2, maxRetryDelayMs: 30_000, ...(key ? { apiKey: key } : {}) },
+      {
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        maxRetries: 2, maxRetryDelayMs: 30_000, ...(key ? { apiKey: key } : {}),
+        onResponse: ({ status }) => {
+          responses++
+          lastStatus = httpStatus(status)
+        },
+        // A stream that started after a retry supersedes the earlier refusal.
+        onProviderStreamEvent: () => { lastStatus = undefined },
+      },
     )
     if (out.stopReason === "error" || out.stopReason === "aborted") {
       const late = timeout.aborted && !signal?.aborted
-      // The status the provider answered with: from the start of the message its SDK made ("429 …"), else a code
-      // pi-ai noted of the error, taken only when it is a whole number an HTTP status can be.
+      // Prefer a status attached to the final error. An earlier response may have triggered a retry.
       // A wait longer than pi-ai takes comes first: "Server requested 45s retry delay (max: 30s). 429 …".
       const said = httpStatus(Number(/^(?:Error: )?(?:Server requested [\d.]+s retry delay \(max: [\d.]+s\)\. )?([45]\d\d)\b/.exec(out.errorMessage ?? "")?.[1]))
-      const status = said ?? out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
-      const limited = status === 429 ? " is rate-limited, still after 3 tries" : ""
+      const diagnostic = out.diagnostics?.map((d) => httpStatus(d.error?.code)).find((code) => code !== undefined)
+      const status = late || signal?.aborted ? undefined : said ?? diagnostic ?? lastStatus
+      const limited = status === 429 ? " is rate-limited" : ""
       const error = new ProviderError(`${model.provider}/${model.id}${limited}: ${scrubSecrets(out.errorMessage ?? out.stopReason, model.provider)}`, late)
-      throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", status ? { status } : {})
+      throw coded(error, late ? "timeout" : status ? httpCode(status) : "model_error", "provider.chat", { status, retries: responses > 0 ? responses - 1 : undefined })
     }
     return out.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim()
   }

@@ -74,11 +74,14 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     // x y printed beside each piece read as places to tap, and a place read off a picture is often a little off:
     // the text comes first with how to act on it through the model, and the places only with --places (--json keeps
     // them either way). After the model could not be used, the account comes first: taps through it would fail too.
-    const next = pieces.length && out.aside ? (unusableLine() ?? TAP_HINT) : undefined
-    if (next) lines.push(next, a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
+    // A picture alone says it too: read off it, the next tap would be at a place.
+    const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
+    if (next) lines.push(next)
+    if (next && pieces.length) lines.push(a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
     if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     else for (const seen of pieces) lines.push(`  ${seen.text}`)
     phoneUsed(false)
+    if (screen.warning) lines.unshift(`warning: ${screen.warning}`)
     out.print({ file, ...screen, ...(next && { next }) }, lines.join("\n"))
     return
   }
@@ -156,17 +159,25 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
   const label = a.value("text")
   if (!label?.trim() || a.rest.length || a.value("phone") === "") throw new UsageError(usage)
   const phone = await modelPhone(api, out, a.value("phone"))
-  const found = await api.post<Found>("/find", { what: label, tap: true, phone }).catch((error) => {
+  let unusable: ServerError | undefined
+  const found = await api.post<Found>("/find", { what: label, tap: true, text: true, phone }).catch((error) => {
     // The model could not be used: the tap goes by the text read off the screen.
     if (error instanceof ServerError && MODEL_UNUSABLE.test(error.code ?? "")) {
       noteUnusable(error.code)
+      unusable = error
       return undefined
     }
     throw error
   })
   phoneUsed(found?.tapped === true)
   if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
-  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone })
+  const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone }).catch((error) => {
+    // Not tapped by the text either, with no credit for the model: the credit is what to fix.
+    if (unusable?.code === "out_of_credit" && error instanceof ServerError && error.status < 500) {
+      throw new ServerError(`${quoted(label)} was not tapped: ${unusable.message}`, unusable.status, unusable.code, unusable.stage)
+    }
+    throw error
+  })
   phoneUsed(true)
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }

@@ -380,7 +380,11 @@ runs on two phones go at once and two on one phone do not.
   side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
   looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the
   travel in use. If too few places are seen or the fitted travel is implausible, it retries that round with half
-  the travel while the smaller width is at least 100 units. A straight line through the samples (x0, width,
+  the travel while the smaller width is at least 100 units. If three or more samples instead fit
+  a quarter turn on both axes, Manina rotates relative moves in portrait and starts a fresh measurement.
+  On our test iPhone X, moving the mouse right moved the pointer up on the portrait Home Screen.
+  A successful measurement also tells landscape touch which way the phone faces until mirroring ends.
+  Only the need to check again is saved with the travel. A straight line through the samples (x0, width,
   height; y through home; `fitAmong` leaves out the look farthest off while more than four are left) gives the
   next travel. The next round aims with it at three of the places seen (two across, one down). A round with at least
   three places seen, all within 6 units, is saved (`landed`: over an icon the pointer is no disc). It takes about
@@ -404,8 +408,10 @@ runs on two phones go at once and two on one phone do not.
   opened). The run says first that it is measuring. `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
   (`CALIBRATE_TRIES`).
 - **A picture that comes late.** A measurement waits for the picture to show the pointer going home before it
-  pictures home, and that says how late the picture comes after the pointer moved; so does the pointer check
-  (`checkNow`), whose first look waits for the picture to change, and on a PC every aim (`steer`): its first look
+  pictures home. When the pointer is already there, the first move can reveal the delay instead.
+  Manina waits up to three seconds for a disc if the first look misses it. A clock tick alone does
+  not establish that the pointer moved. The pointer check also measures the delay
+  (`checkNow`), as does each aim on a PC (`steer`): its first look
   waits for the picture to change from home, and once the picture is late, so does the look after each correction.
   Clearly later than the host's own lag (250 ms on a PC; by two pictures' time and more), the longest seen in the mirroring session is the lag from then on
   (`pictureLag`): the looks after each move, the check's looks and every wait for the picture wait that much longer,
@@ -417,7 +423,7 @@ runs on two phones go at once and two on one phone do not.
   measures in the session, so it is its taps that see the lag: with the picture made to come 600 ms later, 5 taps
   of 12 at a place were confirmed before and 10 of 12 after; 1200 ms later, 0 of 12 before and 11 of 12 after
   (about 3.2 s a tap); unmade, 12 of 12 both, 1.6 and 1.2 s a tap.
-  A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, and twice as long once a round was made again) and, failed, is not tried
+  A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, with another budget for a repeated round or a detected quarter turn) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
   once measuring failed, with the default travel still, a `tap` clicks only where a look shows the pointer on the
@@ -428,10 +434,11 @@ runs on two phones go at once and two on one phone do not.
   again at the next command; less is the pointer's own spread, which a correction takes up (on a Mac, a long
   first move goes fast, see below, and counts only when it lands more than a quarter off what its reports did before). A model
   table was not enough: the iPhone X's travel from its size in points was `-62 474 1026`, by hand `-50 481 1034`.
-- **Aiming the next tap.** A recent position seen on the mirrored picture is reused until the pointer moves.
-  On a phone with measured travel, an icon can hide the pointer. For up to ten seconds in the same mirroring
-  session, the next tap can start a relative move from where the last tap aimed. The new target must be clear
-  of that position. If the picture does not confirm the new aim, the pointer goes home and aims as usual.
+- **Aiming the next tap.** A recent position can guide a move to a different target. Typing invalidates it.
+  A repeat tap aims from home. A coordinate tap that loses the pointer tries again from home once at the measured speed, and clicks
+  only after the picture confirms the aim, including after the last correction. On a dark key the disc can blend into
+  the background. On this retry a settled picture can also show the pointer by the part of a bright stroke it dims
+  near the target. The stroke must still be bright beyond the disc. The same distance check applies.
 - **Fast long moves (Mac).** A first move of 250 units or more goes in reports of 40 instead of 10, 8 ms apart as
   always: about 40 ms instead of 400 across a keypad. How far a report of 40 goes (about 3 units of 10; the pointer
   speeds up with its speed) is learned per phone while the server runs, from where each such move lands; the look
@@ -475,19 +482,12 @@ To do, with two phones in hand:
       a missed banner is found by the drag down from the top edge; the same with the receiving phone locked.
 - [ ] Two `run --phone iphone:any` at once on two free phones: each takes its own and says which.
 
-### 3. Worth trying on the Mac first: touches instead of a pointer
+### 3. Touch input
 
-`iOSBleDigitizer` presents the computer as a Bluetooth **touch screen** (a digitizer) rather than a mouse:
-touches at absolute coordinates, several at once, no pointer on the screen and no AssistiveTouch. *Read:* it
-needs Accessibility > Zoom switched on (at 1×), because that is what makes iOS accept digitizer reports.
-
-If it holds, most of the hard part of `phone.ts` goes away on every computer: no calibration (`POINTER`,
-`MANINA_POINTER`), no correcting the aim from the picture (`point`, `pointing.ts`), and swipes and home become
-real gestures. It is a change to the report map in the helper (`Radio.swift`) and to `hid.ts` and `phone.ts`.
-
-- [ ] On the Mac: add a digitizer report to the map in `Radio.swift`, turn Zoom on, send one touch. Does iOS
-      take it from a CoreBluetooth peripheral as it does from WinRT and BlueZ?
-- [ ] If yes, decide before writing the Windows helper: its `radio` would then only need the digitizer.
+The Mac and Windows helpers advertise a Touch Screen alongside the pointer. See [the report layout](native-programs.md)
+and [iOSBleDigitizer](references.md) for the Zoom setting. `touch.ts` encodes a gesture after the model has
+chosen it. In `phone.ts` an unsubscribed phone keeps using the pointer. A subscribed phone falls back on
+a silent first tap. Pairing and a subscription alone do not prove that iOS accepts touches.
 
 ## Out of scope here
 

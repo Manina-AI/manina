@@ -1,9 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { MODES, type Config, type Mode } from "@manina/contracts"
+import { DEFAULT_MODE, MODES, type Config, type Mode } from "@manina/contracts"
 import { configDir } from "./paths.ts"
 
-export { MODES, type Config, type Mode }
+export { DEFAULT_MODE, MODES, type Config, type Mode }
 
 const file = () => join(configDir(), "manina.json")
 

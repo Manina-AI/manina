@@ -60,7 +60,7 @@ iPhone's status then has `bluetoothOwn`, and the steps name Manina in System Set
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing (Windows: the helper pairs from inside). |
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
-| `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
+| `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3\|4,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
 | `{"op":"unpair","ids":[ID],"why":"pair"\|"forget"}` | Windows only (`Host.unpairs`; a Mac's helper is never sent it): remove the computer's own pairing with these devices, before reading the next line. `pair` (a window opens for a phone that does not listen) leaves one that listens, and one whose link is up without having dropped unheard (the iPhone keeps that link with the pairing, so it still has it); `forget` removes it all the same. Answer with `bond` for `pair`. |
 | `{"op":"stop"}` | Stop advertising and exit. |
@@ -87,16 +87,25 @@ keyboard and pointer without it.
 The Windows helper keeps a GATT session for each paired phone with `MaintainConnection` enabled. While it waits for
 the phone, a new session can report `Closed`. The helper gives it ten seconds before replacing it, even though
 `state` arrives every second. A phone that was listening and disconnects can be reached again immediately.
+Turning the adapter off resets the count of links dropped without listening. If advertising fails to resume,
+the helper retries after five seconds, doubling the delay up to a minute, keeping the published services.
 
-**Reports**, by the server's numbers (`hid.ts` builds the bytes):
+**Reports**, by the server's numbers (`hid.ts` builds reports 1–3 and `touch.ts` builds report 4):
 
 | `report` | What | Bytes |
 |---|---|---|
 | 1 | keyboard | 8: modifiers, 0, six key usages |
 | 2 | relative mouse | 5: buttons, dx, dy, wheel, pan (signed 8-bit) |
 | 3 | consumer key | 2: usage, little-endian |
+| 4 | touch screen | 13 bytes. Two slots of flags, contact ID, little-endian X and Y (0–10000), then contact count (0–2). |
 
-The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`), and
+Feature 5 returns the maximum of two contacts. The fingers use IDs 1 and 2. An active finger has flags 03.
+With one finger down, the idle slot has its own ID, flags 00 and the same coordinates as the active finger.
+Lift changes active flags to 02. About 12 ms later both flags and the count become zero. Both frames
+keep the last coordinates and IDs. The system owns GATT Service
+Changed (0x2A05) on both hosts. If an old bond keeps the previous report map, forget the computer and pair again.
+
+The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`, `touchMap`), and
 the same bytes in `native/windows/Radio.cs`;
 note its ids on the wire are not the server's numbers (`reportShapes`). Use the same map: iOS's pointer speed, on
 which `POINTER` in `phone.ts` was measured, depends on it.
@@ -109,7 +118,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"advertising"}` | Visible to phones now. |
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
 | `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. With `"id":ID`, it is about that phone alone, and stays its stage until it listens (the Windows helper says so when a paired phone keeps dropping the link without listening). |
-| `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
+| `{"event":"hid","ready":[ID],"touch":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. `touch` lists those also subscribed to report 4. On every change, and after `state`. |
 | `{"event":"unused","id":ID}` | Windows only: an owner has held its link 20 s, with the keyboard published, without reading, writing or subscribing anything on it. The iPhone keeps such a link by itself and its keyboard host never uses it; nothing on the PC drops it short of removing the pairing. Said once per link; the server makes it that phone's stage until it listens, with the step that brings it back. |
 | `{"event":"bond","id":ID,"removed":B,"status":S}` | Windows only: the PC held its own pairing with a phone that did not listen, and removed it (or could not: `status` says why). Windows keeps a pairing the iPhone has lost, and then drops the iPhone's new pairing request without a word, so the phone could never pair again. Said after `unpair` with `pair`, and by the helper itself when an owner links and drops without listening at least three times and for at least a minute (a quick burst of drops while the helper starts is not a lost pairing). |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. With `"fresh":true`, the pairing was made now on the iPhone (not a device bonded before that began to listen): the newest pairing, which the phone takes in place of an old device that only listens, and whatever was remembered of it when another phone was forgotten. |
@@ -189,6 +198,10 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 - One entry per run of characters between spaces, so each candidate of the keyboard's bar has its own box
   (`pinyin.ts`, `candidates`).
 - Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
+- On macOS 27 and later, if the accurate reader fails (for example, `TextRecognition.CRImageReaderError 1`),
+  Vision tries the same picture at the accurate level with revision 2, which also reads Chinese and English.
+  If both fail in `ocr-serve`, the server retries the picture with a fresh `ocr` process.
+  On all macOS versions the last fallback is the fast reader, which reads Latin text only.
 - On failure: a line on stderr, exit 1.
 
 On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when it is installed (Settings > Time &
@@ -255,6 +268,7 @@ little-endian), the payload.
 | `M` | — | model, ASCII | The sender's model (`iPhone16,2`). |
 | `B` / `E` | — | — | Mirroring began / ended. |
 | `V` | — | one H.264 access unit, Annex B | Passed on to `video` unchanged. |
+| `F` | — | — | The sender's heartbeat (its `POST /feedback`, every two seconds while it mirrors, whether or not the screen changes). The server takes a picture with no video for 8 s for possibly dead only once this has stopped for 8 s too; from a receiver that does not send it, no video for 8 s is enough. Not sent again to a server that takes the receiver over: the next one comes within two seconds. |
 
 **Taken over** (after `keep`): a server connects to `PATH`, and the connection is the receiver's input and output
 from then on (the same lines and events); the socket or pipe is removed, and the next end of the input ends the receiver

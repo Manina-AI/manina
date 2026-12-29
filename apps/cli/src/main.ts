@@ -1,4 +1,4 @@
-import { coded, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
+import { coded, DEFAULT_MODE, MODES, readConfig, stopResident, VERSION, writeConfig, type Mode, type Way } from "@manina/core"
 import { ran } from "./ran.ts"
 import type { Connection } from "@manina/client"
 import { BACKGROUND, connect, remoteEndpoint, running, serve, stopServer, webAddress, type ServerInfo } from "@manina/server"
@@ -19,6 +19,7 @@ import { autoUpdate, serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
+import { startHere } from "./start.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -34,8 +35,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
     3. Read the end in run's answer: it ends with the screen's text. Apps can resume on a subpage. If stuck, write
        new steps from that screen, or tap one thing with \`manina find "the blue Continue button" --tap\` (its answer
        ends with the screen's text too). Check for partial input before retrying.
-    Only if the person explicitly chooses to continue without the model, use
-    \`manina screen\` and \`manina tap X Y\` yourself. \`manina skill install\` installs the full guide.
+    Use the picture to check the result. Never turn its pixels into taps. If the model is unavailable,
+    stop and tell the person. \`manina skill install\` installs the full guide.
 
   (no command)                     in a terminal: the interface to stay in; type a goal, follow the task, change it
   web [--no-open]                  the same in a browser, with the phone's screen beside the task: starts Manina when it is
@@ -69,8 +70,11 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
       --phone android[:SERIAL]|iphone[:NAME]|simulator[:UDID]   which phone (default: Android, then iPhone,
                                      then simulator. Name one if the preferred kind has several)
                                      iphone:any: the first paired iPhone that is ready and free, and it says which
-      --mode ask|auto|always         how much it does without asking, for this run (--yes is always)
-      --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
+      --no-safety                    no safety stop for this run: it also pays, orders and deletes (--yes too)
+      --safety                       the safety stop on for this run, when manina safety is off
+      --mode ask|auto|always         how much it does without asking, for this run (always: --no-safety)
+      --max-steps N                  cap total steps, including progress and checks (default 100, 0 = no limit)
+                                     for a single tap, use find --tap
       --save NAME                    also save it as an intent (the same name replaces it; --phone is its phone)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
@@ -89,9 +93,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (Manina's model finds it; signed in to the Manina account)
   screen [FILE] [--text [--places]]  the phone's screen now, as a picture for you to look at; --text lists the text on it
                                    (--places: with where each piece is, for reading; tap with find --tap). No model
-                                   sees it, and none decides what the next ones do:
-  tap X Y | press X Y [--for MS]   a tap, or a long press, at a place on that picture (its own pixels); tap X Y only
-                                   when find cannot be used
+                                   sees a screen command's picture.
+  tap X Y | press X Y [--for MS]   manual pixel controls. Agents use find --tap or run.
   tap --text "LABEL"               a tap on the piece of text on the screen now that reads LABEL: found by Manina's model
                                    when signed in, else by the text read on this computer
   drag X Y TO_X TO_Y [--hold MS] [--slider | --scroll]
@@ -104,6 +107,10 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    the same from pictures alone, in that order (docs/cli.md has the manifest's fields)
   storyboard --runs N [--out OUT.png|.svg]   the same from the last N runs on this computer, oldest first: each step
                                    on the screen it was chosen on (kept 3 days), its tap where it went
+  share [RUN_ID] [--runs N] [--title TEXT] [--skip 2,5] [--index] [--yes]
+                                   publish a run as a replay page at manina.ai/runs/...: shows every picture and step
+                                   first and asks; nothing leaves this computer before. Link-only unless --index;
+                                   share list | share delete NAME | share index NAME on|off
   swipe up|down|left|right         move the content that way
   back | home
   type "TEXT"                      into the field that has the keyboard
@@ -139,12 +146,14 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    here, its lines of server.log and its last screen; shown first, sent on Enter (--yes
                                    sends, --show prints all of it, --no-screenshot, --contact EMAIL, --github opens a
                                    GitHub issue instead); feedback --delete ID deletes what was sent
-  mode [ask | auto | always]       how much a run does without asking: nothing it is unsure of or that publishes, sends,
-                                   pays or deletes (ask, the default); sends, posts and deletes the goal names, never
-                                   payments (auto); all (always)
+  safety [on | off]                the safety stop: on (the default), a run stops only before it pays, places an order
+                                   or deletes what the goal does not ask to delete; off, it stops for nothing
+  mode [ask | auto | always]       how much a run does without asking: auto (the default, safety on); ask also asks
+                                   when unsure and before it sends, publishes or confirms; always (safety off) asks nothing
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
+  serve --act-predict off|on|adaptive  choose when to ask for follow-up actions (default adaptive)
   serve --restart                  start it again now; an iPhone that mirrors goes on mirroring
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
@@ -190,7 +199,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -206,9 +215,9 @@ export function usageOf(command: string): string {
   return lines.length ? `manina ${command}:\n${lines.join("\n")}\n` : USAGE
 }
 /** The commands the server answers that need no phone. */
-const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "runs"])
+const NO_PHONE = new Set(["login", "logout", "auth", "model", "history", "mode", "safety", "runs"])
 /** The commands the server answers, as `main` takes them. */
-const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode"])
+const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", "run", "skydive", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "history", "mode", "safety"])
 
 /**
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
@@ -235,13 +244,20 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "help":
       case "-h":
       case "--help":
-        process.stdout.write(linuxNote() + USAGE)
+        // In a terminal the end of the usage is what stays in sight: it ends with where to start.
+        process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
         return 0
       case "version":
       case "--version":
         out.print({ version: VERSION }, "manina " + VERSION)
         return 0
       case "serve": {
+        const predict = args.findIndex((arg) => arg === "--act-predict" || arg.startsWith("--act-predict="))
+        if (predict >= 0) {
+          const mode = args[predict] === "--act-predict" ? args[predict + 1] : args[predict]!.slice("--act-predict=".length)
+          if (mode !== "off" && mode !== "on" && mode !== "adaptive") throw new UsageError("manina serve --act-predict off|on|adaptive")
+          process.env.MANINA_ACT_PREDICT = mode === "on" ? "1" : mode === "off" ? "0" : mode
+        }
         if (args.includes("--stop")) {
           const stopped = await stopServer()
           // The Bluetooth helper that stays between servers (Windows) ends too: Manina is stopped.
@@ -309,6 +325,10 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
         const { storyboard } = await import("./storyboard.ts")
         await storyboard(out, args)
         return 0
+      }
+      case "share": {
+        const { share } = await import("./share.ts")
+        return await share(out, args)
       }
       case "mcp": {
         const usage = "manina mcp [--phone iphone[:NAME]|android[:SERIAL]|simulator[:UDID]]   an MCP server on stdin and stdout, for agents that take one (docs/mcp.md)\n  --phone P (or MANINA_PHONE=P): every call goes to P, and a call naming another phone is refused"
@@ -429,7 +449,20 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "mode": {
         if (args.length > 1 || (args[0] !== undefined && !MODES.includes(args[0] as Mode))) throw new UsageError("manina mode [ask | auto | always]")
         const config = args[0] ? await api.put("/config", { mode: args[0] }) : (await api.get("/auth")).config
-        out.print({ mode: config.mode ?? "ask" }, `mode: ${config.mode ?? "ask"}`)
+        out.print({ mode: config.mode ?? DEFAULT_MODE }, `mode: ${config.mode ?? DEFAULT_MODE}`)
+        return 0
+      }
+      case "safety": {
+        // The safety stop by name: on is "auto", off is "always" (see manina mode).
+        if (args.length > 1 || (args[0] !== undefined && args[0] !== "on" && args[0] !== "off")) throw new UsageError("manina safety [on | off]")
+        const config = args[0] ? await api.put("/config", { mode: args[0] === "on" ? "auto" : "always" }) : (await api.get("/auth")).config
+        const mode: Mode = config.mode ?? DEFAULT_MODE
+        const said = {
+          auto: "safety: on. A run stops only before it pays, places an order or deletes what the goal does not ask to delete. manina safety off turns it off.",
+          ask: "safety: on, and more (mode ask): a run also asks when unsure and before it sends, publishes or confirms. manina safety on keeps only the stop before paying, ordering and deleting.",
+          always: "safety: off. A run stops for nothing: it also pays, places orders and deletes. manina safety on turns it on again.",
+        }[mode]
+        out.print({ safety: mode !== "always", mode }, said)
         return 0
       }
     }

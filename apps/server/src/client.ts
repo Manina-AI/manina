@@ -266,7 +266,7 @@ export async function stopServer(keep = false): Promise<boolean> {
   const info = await alive(readServerInfo())
   if (!info) return false
   const helpers = (await maninasNow()).filter((o) => o.ppid === info.pid)
-  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", keep ? { keep } : {}, AbortSignal.timeout(2000)).catch(() => {})
+  await new Connection(endpoint(info), statsHeaders()).post("/shutdown", { ...(keep ? { keep } : {}), by: asker() }, AbortSignal.timeout(2000)).catch(() => {})
   // Its process is what has to be gone: a server that is slow to answer is still there.
   for (let i = 0; i < 100 && exists(info.pid); i++) await Bun.sleep(100)
   if (exists(info.pid)) throw new Error(`the manina server did not end (pid ${info.pid})`)
@@ -280,6 +280,21 @@ export async function stopServer(keep = false): Promise<boolean> {
   const left = stays()
   if (left.length) throw new Error(`the manina server ended, but not its ${left.map((o) => `${o.what} (pid ${o.pid})`).join(", ")}`)
   return true
+}
+
+/**
+ * This program, as the server it stops writes it in server.log: its pid and version, its command by name (never what
+ * follows, a goal may be private) and the program that started it, so a server ended by an agent's cleanup says whose.
+ */
+export function asker(argv = process.argv.slice(2)): string {
+  const command = [argv[0], argv[1]?.startsWith("--") ? argv[1] : undefined].filter(Boolean).join(" ")
+  let parent = ""
+  if (process.platform !== "win32") {
+    try {
+      parent = Bun.spawnSync(["ps", "-o", "comm=", "-p", String(process.ppid)], { stderr: "ignore" }).stdout.toString().trim().split("/").pop() ?? ""
+    } catch {}
+  }
+  return `pid ${process.pid} (manina ${VERSION}${command ? ` ${command}` : ""}), started by pid ${process.ppid}${parent ? ` (${parent})` : ""}`
 }
 
 function exists(pid: number): boolean {

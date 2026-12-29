@@ -19,6 +19,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { compiled } from "@manina/server"
+import type { Check } from "./poll.ts"
 import { howInstalled } from "./update.ts"
 import { base, configDir, FUNNEL, type InstallWord, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Props, type Value } from "@manina/core"
 
@@ -72,10 +73,61 @@ interface State {
    * the first and the last were (ms; absent in a file of an older version).
    */
   blocked?: { commands: number; starts: number; since?: number; at?: number }
+  checks?: Partial<Record<Check | "doctor_ended", PendingCheck>>
   /** Whether the account could pay for a call when a command last read it; gone when it is signed out. */
   credit?: "has" | "none"
   /** This stretch of use (no pause of SESSION_MS): when its last command was, and which kinds it has had. */
   session?: { at: number; help?: boolean; doctor?: boolean; model?: boolean }
+}
+
+type PendingCheck = {
+  signature: string
+  since: number
+  at: number
+  repeats: number
+  failure_code?: Props<"cli_command">["failure_code"]
+  failure_stage?: Props<"cli_command">["failure_stage"]
+}
+
+const CHECKS = ["android", "doctor", "doctor_ended"] as const
+
+/** Group only repeated, redirected status checks. Keep each change in the doctor report even when the
+ * command's first failure stays the same. The exact comparison stays local and excludes elapsed time. */
+function updateChecks(state: State, check: Check | undefined, at: number, event: EventName, props: Record<string, Value>) {
+  const summaries: Props<"check_retries">[] = []
+  let duplicate = false
+  let changed = false
+  const current = event === "doctor_ended" && check === "doctor" ? "doctor_ended"
+    : event === "cli_command" && check === props.command && props.via === "cli" ? check : undefined
+  const { failure_code, failure_stage } = props as Props<"cli_command">
+  const failed = current === "doctor_ended"
+    ? props.ready === false && [props.phone, props.bluetooth, props.iphone, props.mirroring].includes("fail")
+    : props.ok === false && failure_stage !== "phones.ready" &&
+      ["bluetooth_not_connected", "no_phone", "several_phones", "not_mirroring"].includes(failure_code ?? "")
+  for (const name of CHECKS) {
+    const previous = state.checks?.[name]
+    const recent = previous && at >= previous.at && at - previous.at < 10_000
+    const recovered = (event === "iphone_connected" && name !== "android") || (event === "phone_used" && props.acted === true)
+    if (name !== current && recent && !recovered) continue
+    const signature = name === current && failed ? JSON.stringify(props, (key, value) => key === "ms" ? undefined : value) : undefined
+    if (!previous && !signature) continue
+    changed = true
+    const same = recent && previous.signature === signature
+    if (previous && (!same || at - previous.since >= 60_000)) {
+      const { repeats, failure_code, failure_stage } = previous
+      if (repeats) summaries.push({ check: name, repeats, ...(failure_code ? { failure_code } : {}), ...(failure_stage ? { failure_stage } : {}) })
+      delete state.checks![name]
+    }
+    if (signature) {
+      const pending = (state.checks ??= {})[name] ??= { signature, since: at, at, repeats: 0, failure_code, failure_stage }
+      pending.at = at
+      if (same) {
+        duplicate = true
+        pending.repeats++
+      }
+    }
+  }
+  return { changed, duplicate, summaries }
 }
 
 /** The file as it is: none yet, one that cannot be read (stats are off then, until they are turned on), or a state. */
@@ -124,6 +176,14 @@ function read(now: number): Read {
   if (blocked && [blocked.commands, blocked.starts].every(n => Number.isSafeInteger(n) && n >= 0)) {
     state.blocked = { commands: blocked.commands, starts: blocked.starts }
     for (const key of ["since", "at"] as const) if (Number.isSafeInteger(blocked[key]) && blocked[key]! >= 0) state.blocked[key] = blocked[key]
+  }
+  for (const name of CHECKS) {
+    const pending = (r.checks as State["checks"])?.[name]
+    if (!pending || typeof pending.signature !== "string" || pending.signature.length > 1024) continue
+    const { signature, since, at, repeats, failure_code, failure_stage } = pending
+    if (![since, at, repeats].every(n => Number.isSafeInteger(n) && n >= 0)) continue
+    const failure = { ...(failure_code ? { failure_code } : {}), ...(failure_stage ? { failure_stage } : {}) }
+    if (!invalid("check_retries", failure)) (state.checks ??= {})[name] = { signature, since, at, repeats, ...failure }
   }
   if (r.credit === "has" || r.credit === "none") state.credit = r.credit
   const session = r.session as State["session"]
@@ -220,7 +280,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
         const file = read(at)
         const state = "state" in file ? file.state : { ...fresh(at), ...("broken" in file ? { upgraded: true } : {}) }
         // Off begins a new epoch: whatever was noted before, here or in another process, is never sent.
-        write({ ...state, off, ...(off ? { epoch: newEpoch(), blocked: undefined, credit: undefined, session: undefined } : {}) })
+        write({ ...state, off, ...(off ? { epoch: newEpoch(), blocked: undefined, checks: undefined, credit: undefined, session: undefined } : {}) })
       })
     },
     /** Mark this computer as one of Manina's own test machines, or not: its events say so from now on. */
@@ -292,12 +352,13 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
      * event of the day: each of those is claimed in the file, once across every process, before it is noted.
      * Nothing is noted before the notice was shown in a terminal, nor when the file cannot be read or written.
      */
-    track(event: EventName, properties: Record<string, Value>) {
+    track(event: EventName, properties: Record<string, Value>, check?: Check) {
       if (invalid(event, properties)) return
       // The time is taken first: nothing is called out to while the file is held.
       const at = now()
       if (offBecause()) return
       let repeat = false
+      let summaries: Props<"check_retries">[] = []
       let retries: Props<"bluetooth_retries"> | undefined
       let noted: { id: string; epoch: string; since: number; fresh: boolean; day: boolean; steps: string[]; internal: boolean } | undefined
       try {
@@ -331,7 +392,10 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
             repeat = counts[kind]++ > 0
             counts.at = at
           }
-          if (file.repairedId || steps.length || day || missing || changed) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
+          const polls = updateChecks(state, check, at, event, properties)
+          repeat ||= polls.duplicate
+          summaries = polls.summaries
+          if (file.repairedId || steps.length || day || missing || changed || polls.changed) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })
           return { id: state.id, epoch: epochOf(state), since: Math.max(0, at - Date.parse(state.first!)), fresh: !state.upgraded, day, steps, internal: state.internal === true }
         })
       } catch {
@@ -346,6 +410,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
       }
       if (noted.day) push("active_day", { days_since_first: Math.floor(noted.since / DAY_MS), new_install: noted.fresh })
       for (const step of noted.steps) push("funnel", { step, since_first: span(noted.since), new_install: noted.fresh, ...(options.installedBy ? { installed_by: options.installedBy() } : {}) })
+      for (const summary of summaries) push("check_retries", summary)
       if (retries) push("bluetooth_retries", retries)
       if (!repeat) push(event, properties)
       if (!queue.length) return
@@ -438,8 +503,8 @@ export const { offBecause, setOff, notice, flush, setInternal, internal, recall 
  * when its own stats are off for any reason (a build from source, its environment, the setting), so a server of
  * another build sends none from then on either.
  */
-export function sendStats(): void {
-  setStatsSink(stats.track, stats.hold)
+export function sendStats(check?: Check): void {
+  setStatsSink((event, props) => stats.track(event, props, check), stats.hold)
   setStatsOffHere(offBecause)
 }
 

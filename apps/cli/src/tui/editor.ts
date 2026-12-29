@@ -64,9 +64,9 @@ export function commands(api: Pick<Connection, "get">): Command[] {
         typed.includes(" ")
           ? null
           : last(typed, [
-              { value: "ask", label: "ask", description: "asks when unsure, and before sending, deleting or paying" },
-              { value: "auto", label: "auto", description: "acts when unsure; sends or deletes when the goal says to; asks to pay" },
-              { value: "always", label: "always", description: "does everything without asking, paying too" },
+              { value: "ask", label: "ask", description: "asks when unsure, and before sending, confirming, deleting or paying" },
+              { value: "auto", label: "auto", description: "the default (safety on): stops only to pay, order or delete" },
+              { value: "always", label: "always", description: "safety off: does everything without asking, paying too" },
             ]),
     },
     {

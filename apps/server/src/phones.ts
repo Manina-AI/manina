@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, HELPER_STOPPED, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, HELPER_STOPPED, holdingIphone, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, logTime, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -139,6 +139,11 @@ export function androidKept(devices: DeviceInfo[], failed?: unknown, otherAdb = 
   return otherAdb ? "adb_version_mismatch" : undefined
 }
 
+/** Lost input on a PC still has a Bluetooth link. Let the command reach the pointer check under Runs.hold. */
+function linked(s: IPhoneStatus): boolean {
+  return s.keyboard || Boolean(s.inputLost)
+}
+
 /** What an iPhone still lacked, as a kind. */
 export function missing(s: IPhoneStatus): Missing {
   if (s.bluetooth !== "powered on") {
@@ -237,9 +242,11 @@ export class IPhoneWatch {
 
   /**
    * `lastInput`: when input was last sent to the phone, to tell whether it was idle when a link dropped. `windowSaw`: what
-   * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends.
+   * the pairing window saw (an AirPlay sender, a Bluetooth central), said when the pairing ends; with `firewall`, what
+   * the server itself found of the firewall in front of the receiver, said when `manina iphone pair` told nothing (a
+   * pairing opened from the page or by an agent).
    */
-  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen = () => ({ contacted: false, bluetoothSeen: false })) {
+  constructor(private status: () => IPhoneStatus, private now: () => number = Date.now, private lastInput: () => number | undefined = () => undefined, private windowSaw: () => PairingSeen & { firewall?: ToldFacts["firewall"] } = () => ({ contacted: false, bluetoothSeen: false })) {
     this.startedAt = now()
   }
 
@@ -303,7 +310,7 @@ export class IPhoneWatch {
     if (this.pairing === undefined) return
     const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
     const why =
-      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
+      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? this.windowSaw().firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
       : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
       : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
@@ -347,7 +354,7 @@ export class IPhoneWatch {
     if (this.stopped) return
     const s = this.status()
     const now = this.now()
-    for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", s.keyboard]] as const) {
+    for (const [link, on] of [["mirroring", s.mirroring], ["bluetooth", linked(s)]] as const) {
       const since = this.up[link]
       if (on && since === undefined) {
         this.up[link] = now
@@ -462,7 +469,7 @@ export class Phones {
       if (status.keyboard && status.mirroring && !this.holding?.(phone.id)) phone.checkAhead()
       return status
     }
-    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => phone.pairingSeen())
+    const watch = new IPhoneWatch(watched, Date.now, () => phone.lastInput, () => ({ ...phone.pairingSeen(), firewall: this.firewallSeen() }))
     watch.start()
     this.held.set(name, { phone, watch })
     return phone
@@ -566,12 +573,14 @@ export class Phones {
   }
 
   /**
-   * Another Manina running on this computer. A receiver of one of this computer's own phones left alone (its server
-   * gone) is not counted: it is ended when that phone's receiver starts.
+   * Another Manina running on this computer that holds what an iPhone pairs and mirrors with (`holdingIphone`): its
+   * Bluetooth radio, video helper or AirPlay receiver, each with the server that started it. A server holding none
+   * (a simulator's or an Android phone's) is not counted. A receiver of one of this computer's own phones left alone
+   * (its server gone) is not counted either: it is ended when that phone's receiver starts.
    */
   async othersRunning(): Promise<OtherManina[]> {
     const ours = new Set(iphoneNames().map((n) => loadIphone(n).identity.toLowerCase()))
-    return (await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
+    return holdingIphone(await runningManinas()).filter((o) => !(o.what === "receiver" && o.identity && ours.has(o.identity)))
   }
 
   /**
@@ -695,7 +704,21 @@ export class Phones {
     })().finally(() => (this.firewallLook = undefined))
   }
 
-  /** Hold the paired iPhones from the start: they reconnect by themselves. */
+  /**
+   * The firewall in front of the receiver as this server found it, for the usage stats: let in, blocking all, or not
+   * let in (a PC with no rule made, a Mac whose list blocks the receiver); undefined when it was not looked at.
+   */
+  private firewallSeen(): ToldFacts["firewall"] {
+    if (this.firewall === "allowed" || this.firewall === "block_all") return this.firewall
+    if (this.firewall === undefined) return undefined
+    return process.platform === "win32" ? "no_rule" : "blocked"
+  }
+
+  /**
+   * Hold the paired iPhones from the start: they reconnect by themselves. With none paired, nothing is held: the
+   * Bluetooth radio starts only for an iPhone (`hold`), so a server for simulators or Android phones never takes it.
+   * Another Manina's radio up already keeps these from connecting: server.log says whose it is.
+   */
   startPaired(): void {
     if (!hostsIphone()) return
     for (const name of pairedIphones()) {
@@ -705,6 +728,10 @@ export class Phones {
         console.error(`iphone:${name}: ` + (error as Error).message)
       }
     }
+    void this.othersRunning().then((others) => {
+      const radios = others.filter((o) => o.what === "radio")
+      if (radios.length) console.error(`${logTime()} manina: ` + describeOthers(radios, THIS_COMPUTER))
+    })
   }
 
   /**
@@ -782,6 +809,11 @@ export class Phones {
           problems.push(`${id}: ` + (error as Error).message)
         }
       }
+      // One of them not connected while another Manina's radio holds the Bluetooth name: said, with whose it is.
+      if (statuses.some((s) => !s.keyboard)) {
+        const radios = (await this.othersRunning()).filter((o) => o.what === "radio")
+        if (radios.length) problems.push("iphone: " + describeOthers(radios, THIS_COMPUTER).split("\n").join(" "))
+      }
       return { list: { devices, problems, mac: await this.mac(statuses) }, android }
     }
     return { list: { devices, problems }, android }
@@ -801,7 +833,7 @@ export class Phones {
         const device = this.hold(name)
         const status = device.status()
         if (status.bluetooth === HELPER_OUTDATED) return { phone, why: HELPER_OUTDATED }
-        if (!status.keyboard) return { phone, why: "not connected over Bluetooth" }
+        if (!linked(status)) return { phone, why: "not connected over Bluetooth" }
         if (status.otherPicture) return { phone, why: `showing the picture of iphone:${status.otherPicture}` }
         if (!status.mirroring) return { phone, why: "not mirroring" }
         return { phone, device }
@@ -893,7 +925,7 @@ export class Phones {
     // Right after the helper starts, the radio is still "starting" for a moment: the phone links once it is on.
     const radio = (s: IPhoneStatus) => s.bluetooth === "powered on" || (s.bluetooth === "starting" && Boolean(watch?.mayComeBack("bluetooth")))
     const waiting = (s: IPhoneStatus) => s.paired && radio(s) &&
-      ((!s.keyboard && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
+      ((!linked(s) && watch?.mayComeBack("bluetooth")) || (!s.mirroring && watch?.mayComeBack("mirroring")))
     for (const until = Date.now() + this.linkBackMs; waiting(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
@@ -922,8 +954,8 @@ export class Phones {
    */
   private async askedAgain(name: string, phone: IPhone, status: IPhoneStatus): Promise<IPhoneStatus> {
     const last = this.lastNotConnected(name)
-    if (status.keyboard || !status.paired || !last) return status
-    for (const until = Date.now() + this.backoff(last.times); !status.keyboard && Date.now() < until; status = phone.status()) await Bun.sleep(250)
+    if (linked(status) || !status.paired || !last) return status
+    for (const until = Date.now() + this.backoff(last.times); !linked(status) && Date.now() < until; status = phone.status()) await Bun.sleep(250)
     return status
   }
 
@@ -933,12 +965,12 @@ export class Phones {
     phone.used()
     const status = await this.askedAgain(named, phone, await this.linksBack(named, phone))
     const times = (this.lastNotConnected(named)?.times ?? 0) + 1
-    if (status.keyboard) this.notConnected.delete(named)
+    if (linked(status)) this.notConnected.delete(named)
     else this.notConnected.set(named, { at: Date.now(), times })
     const pair = status.name === firstIphone() ? "manina iphone pair" : `manina iphone pair ${status.name}`
     if (!status.paired) throw new NotReadyError("not_paired", notPaired(pair, status.mirroring))
     if (status.bluetooth === HELPER_OUTDATED) throw new NotReadyError("helper_missing", HELPER_OUTDATED)
-    if (!status.keyboard) {
+    if (!linked(status)) {
       const wait = Math.round(this.backoff(times) / 1000)
       // This computer's Bluetooth is off or not allowed for Manina: no unlocking of the phone links it again.
       const off = radioBlocked(status)

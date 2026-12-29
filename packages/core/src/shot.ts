@@ -67,6 +67,26 @@ export function screenChanged(before: Shot, after: Shot): boolean {
   return screenMoved(before, after) > 0.001
 }
 
+/**
+ * Whether the screen changed other than at its right edge, where a list's scroll bar shows for a moment after a swipe,
+ * also one that moved nothing (on our test simulator, a General page swiped at its end: 1.2% changed, all of it the bar).
+ */
+export function changedBesideBar(before: Shot, after: Shot): boolean {
+  const [a, b] = [before.thumb.data, after.thumb.data]
+  if (a.length !== b.length || a.length === 0) return true
+  const width = before.thumb.width
+  const bar = Math.ceil(width * 0.06)
+  const start = Math.ceil(before.thumb.height * 0.04) * width
+  let count = 0
+  let total = 0
+  for (let i = start; i < a.length; i++) {
+    if (i % width >= width - bar) continue
+    total++
+    if (Math.abs(a[i]! - b[i]!) > 24) count++
+  }
+  return count / Math.max(total, 1) > 0.001
+}
+
 /** The share of the screen that differs between two shots, as `screenChanged` counts it; 1 when they can't be compared. */
 export function screenMoved(before: Shot, after: Shot): number {
   const [a, b] = [before.thumb.data, after.thumb.data]
@@ -78,12 +98,69 @@ export function screenMoved(before: Shot, after: Shot): number {
 }
 
 /**
+ * Whether two frames differ only by distributed in-place micro-jiggle (e.g. Home Screen edit mode where icons wobble
+ * ±1-2 px inside their cells while macro layout stands still): fine pixel edges change across >= 4 cells on >= 2 rows,
+ * yet every macro cell conserves its mean luminance (no slide, scroll, modal or page transition).
+ */
+export function isMacroJiggle(before: Gray, after: Gray): boolean {
+  const [a, b] = [before.data, after.data]
+  const [w, h] = [before.width, before.height]
+  if (w !== after.width || h !== after.height || a.length !== b.length || w < 18 || h < 26) return false
+  const top = Math.ceil(h * 0.05)
+  const cols = 9
+  const rows = 13
+  let totalFine = 0
+  let totalArea = 0
+  let totalMeanDiff = 0
+  let jigglingCells = 0
+  let rowMask = 0
+  for (let cy = 0; cy < rows; cy++) {
+    const y0 = top + Math.floor((cy * (h - top)) / rows)
+    const y1 = Math.max(y0 + 1, top + Math.floor(((cy + 1) * (h - top)) / rows))
+    for (let cx = 0; cx < cols; cx++) {
+      const x0 = Math.floor((cx * w) / cols)
+      const x1 = Math.max(x0 + 1, Math.floor(((cx + 1) * w) / cols))
+      let sumA = 0
+      let sumB = 0
+      let fine = 0
+      const area = (x1 - x0) * (y1 - y0)
+      for (let y = y0; y < y1; y++) {
+        const off = y * w
+        for (let x = x0; x < x1; x++) {
+          const va = a[off + x]!
+          const vb = b[off + x]!
+          sumA += va
+          sumB += vb
+          if (Math.abs(va - vb) > 12) fine++
+        }
+      }
+      const meanDiff = Math.abs(sumA - sumB) / area
+      if (meanDiff > 9.0) return false
+      totalMeanDiff += meanDiff
+      totalFine += fine
+      totalArea += area
+      if (fine >= 2) {
+        jigglingCells++
+        rowMask |= 1 << cy
+      }
+    }
+  }
+  const fineShare = totalFine / Math.max(1, totalArea)
+  if (fineShare <= 0.001 || fineShare > 0.22) return false
+  if (totalMeanDiff / (cols * rows) > 2.5 || jigglingCells < 4) return false
+  let distinctRows = 0
+  for (let m = rowMask; m > 0; m &= m - 1) distinctRows++
+  return distinctRows >= 2
+}
+
+/**
  * Whether something plays on the screen (a video, an animation): at least half a percent of it changed between two
- * looks a moment apart, with nothing done (a text cursor blinking is less).
+ * looks a moment apart, with nothing done (a text cursor blinking is less; in-place icon jiggle is macro-still).
  */
 export function playing(before: Gray, after: Gray): boolean {
   const [a, b] = [before.data, after.data]
   if (a.length !== b.length || a.length === 0) return false
+  if (isMacroJiggle(before, after)) return false
   const start = Math.ceil((a.length / before.width) * 0.04) * before.width
   let count = 0
   for (let i = start; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 12) count++

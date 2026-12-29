@@ -3,7 +3,7 @@
 `manina mcp` is an MCP server on stdin and stdout. It gives an agent that takes MCP servers (Claude Code, Codex,
 Cursor and others) the commands the [skill](agents.md) teaches. Its main path is Manina's own phone model: `run`
 for a task, `find_tap` to tap one thing described in words, and `screen` to read where the phone is, as text. It
-also has the direct commands: type, swipe, go back or home, wait for text, tap at x, y as a fallback, put a file on
+also has the direct commands: type, swipe, go back or home, wait for text, manual tap at x, y, put a file on
 the phone and list the phones. Each tool call runs the command of the same name (`apps/cli/src/mcp.ts` calls `main` in
 `apps/cli/src/main.ts`), with the same checks. Account errors omit purchase links. The skill and the MCP server are two ways to the
 same commands: use the one your agent takes; both together work but say the same twice.
@@ -124,8 +124,8 @@ The first choice for any goal on the phone, in one call: Manina's model opens th
 
 - `goal` (string, required): The task in plain words with its end state, e.g. "Turn on Wi-Fi and see it connected" (at most 1000 characters).
 - `steps` (string): Your own steps, one action per line (e.g. "Open Settings", "tap Wi-Fi", type "hello"), done instead of Manina's plan. Omit to let Manina plan.
-- `mode` (`ask`, `auto`, `always`): How much it does without asking. ask (default): nothing unsure, nothing that publishes, sends, pays or deletes; auto: also sends, posts and deletes what the goal names; always: all of it.
-- `max_steps` (integer): Stop a run that goes nowhere after this many steps (default 100; 0: no limit).
+- `mode` (`ask`, `auto`, `always`): How much it does without asking. auto (default, safety on): everything but paying, placing an order or deleting what the goal does not ask to delete; ask: also asks when unsure and before it sends, publishes or confirms; always (safety off): all of it.
+- `max_steps` (integer): Total step limit, including progress and checks. Leave room to verify the result. Use find_tap for one tap. Defaults to 100. Zero removes the limit.
 
 Hints: `destructiveHint`, `openWorldHint`.
 
@@ -197,7 +197,7 @@ Hints: `destructiveHint`, `openWorldHint`.
 
 ### `tap`: Tap a label or screen position
 
-Activate a control by text or at x, y. Prefer text, or find_tap and run, which aim with Manina's model at the screen as it is now; x, y is a fallback. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
+Use find_tap or run for a control on the current screen. This tool accepts a label or manual pixel input. Never infer x, y from a screenshot. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. Coordinates are pixels from the top left of the last screen image. A change in screen size blocks the gesture. Returns the tap status. A tap can send or delete content.
 
 - `x` (integer): Pixels from the left edge of the last screen picture.
 - `y` (integer): Pixels from the top edge of the last screen picture.

@@ -16,7 +16,7 @@ person before renaming (`manina iphone rename OLD NEW`, e.g. `alice`, `bob`), si
 names; the phone keeps its pairing and its receiver.
 
 A place belongs to the phone whose picture it came from: the two screens differ, often in size too. Never use a
-place read on one phone in a command for the other. `wait` and `tap --text` find their place on the phone named.
+place read on one phone in a command for the other. Use `find --tap` on the phone that should act.
 
 Each phone does one thing at a time: while a run drives a phone, every command that acts on it (`tap`, `type`,
 another run, …) is refused as busy; `screen` and `wait` still look. What happens on one phone never waits for the other.
@@ -25,7 +25,7 @@ another run, …) is refused as busy; `screen` and `wait` still look. What happe
 
 1. Get both to the start. The receiving phone on its Home Screen or in another app: an app that is open usually
    shows no banner for its own message. `manina home --phone iphone:bob`
-2. Act on the sending phone, step by step, and look: `manina tap --text "Send" --phone iphone:alice`. Sending
+2. Act on the sending phone, step by step, and look: `manina find "Send button" --tap --phone iphone:alice`. Sending
    from a test account is the task when the person asked for this test; anything else, see When to stop.
 3. Wait on the receiving phone for what should arrive: `manina wait "Alice" --timeout 60 --phone iphone:bob`. It
    prints the text and the place it saw it.
@@ -42,13 +42,10 @@ A push can take many seconds to arrive: give `--timeout 60`.
 
 - Wait for a short part of the banner: the sender's name, or the app's name as the phone writes it. The message
   itself is often cut off.
-- Open it at once with a plain tap at the place `wait` printed: `manina tap X Y --phone iphone:bob`. Not
-  `tap --text`: it reads the screen several times first, and the banner may be gone by then. Look: the app should
-  be open where the banner points.
-- Missed (gone before the tap): it is kept in Notification Centre, which opens with a drag down from the top
-  edge, left of the middle: `manina drag 150 2 150 900 --phone iphone:bob` (not yet tried: look). Then tap the
-  notification. If that does not open it, open the app from the Home Screen, check the message is there, and say
-  the banner was not caught.
+- Use `manina find "the notification banner from Alice" --tap --phone iphone:bob` while it is visible.
+  Check that the intended conversation opened. Never tap a position from `wait` after the banner disappears.
+- If the banner disappears first, use `run` on the receiving phone to open the app and check for the
+  message. Report separately whether the banner appeared and whether the message arrived.
 - Locked phone: the notification stays on the Lock Screen, so `wait` sees it later too; but a locked iPhone
   usually shows only the app's name, not the message, so wait for the app's name. Opening it asks for Face ID or the
   passcode: stop and ask the person. A black screen is a phone asleep: `manina home` once on it, and look.

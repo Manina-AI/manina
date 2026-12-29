@@ -29,8 +29,13 @@ sealed class Radio
     static readonly byte[] KeyboardMap = Hex("05 01 09 06 a1 01 85 02 05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02 95 01 75 08 81 01 95 05 75 01 05 08 19 01 29 05 91 02 95 01 75 03 91 01 95 06 75 08 15 00 26 ff 00 05 07 19 00 2a ff 00 81 00 c0");
     static readonly byte[] ConsumerMap = Hex("05 0c 09 01 a1 01 85 03 15 00 26 ff 03 19 00 2a ff 03 75 10 95 01 81 00 c0");
 
+    // Touch Screen. Push/Pop restores the 8-bit count fields after each Finger.
+    // Each slot holds Tip and Confidence, an ID, then absolute X and Y (0..10000).
+    static readonly byte[] Finger = Hex("09 22 a1 02 a4 09 42 09 47 25 01 75 01 95 02 81 02 75 06 95 01 81 03 09 51 25 02 75 08 81 02 05 01 09 30 09 31 26 10 27 75 10 95 02 81 02 b4 c0");
+    static readonly byte[] TouchMap = [.. Hex("05 0d 09 04 a1 01 85 04 15 00 25 02 75 08 95 01"), .. Finger, .. Finger, .. Hex("09 54 81 02 85 05 09 55 b1 02 c0")];
+
     /// The reports, by the server's numbers: the report's id on the wire and its length.
-    static readonly (int id, int wire, int length)[] ReportShapes = [(2, 1, 5), (1, 2, 8), (3, 3, 2)];
+    static readonly (int id, int wire, int length)[] ReportShapes = [(2, 1, 5), (1, 2, 8), (3, 3, 2), (4, 4, 13)];
 
     readonly object gate = new();
     string name = "Manina";
@@ -99,9 +104,9 @@ sealed class Radio
     bool started;
     /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
     readonly SemaphoreSlim advertiseGate = new(1, 1);
-    /// First publishings that failed in a row, for the wait before the next; whether one is waiting to be tried.
+    /// Backoff shared by initial publication and resuming an interrupted advertisement.
     int publishFailures;
-    bool publishWaiting;
+    int publishWaiting;
 
     public async Task Run()
     {
@@ -187,7 +192,8 @@ sealed class Radio
         var now = single
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
-        var key = string.Join("\n", now);
+        var touch = now.Where(id => Subscriptions(id).Contains(4)).ToList();
+        var key = string.Join("\n", now) + "|" + string.Join("\n", touch);
         foreach (var id in now) { listened.Add(id); lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id); }
         foreach (var id in now) if (classicChecked.Add(id)) _ = DropClassic(id);
         Explain(now);
@@ -200,7 +206,8 @@ sealed class Radio
                 ["detail"] = now.Count == 0 ? "waiting for the iPhone to connect and pair" : "the iPhone is listening to the keyboard and pointer",
             });
         else
-            Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()) });
+            Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()),
+                ["touch"] = new JsonArray(touch.Select(x => (JsonNode?)x).ToArray()) });
     }
 
     string lastWhy = "";
@@ -276,7 +283,7 @@ sealed class Radio
     /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
     void LinkEnded(string id)
     {
-        if (!owners.Contains(id) || listened.Remove(id))
+        if (!owners.Contains(id) || listened.Remove(id) || State() != 5)
         {
             lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id);
             return;
@@ -565,6 +572,14 @@ sealed class Radio
         {
             Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
             if (State() == 5) _ = Task.Run(() => Advertise());
+            else lock (gate)
+            {
+                // Time with the adapter off is not evidence that a phone forgot its pairing.
+                lost.Clear();
+                lostSince.Clear();
+                givenUp.Clear();
+                reachAfter.Clear();
+            }
         };
         Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
         return State() == 5 && await Advertise();
@@ -613,7 +628,14 @@ sealed class Radio
                 // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
                 // tells the server, so this does.
                 if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
+                {
+                    publishFailures = 0;
+                    Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
                     Program.Emit(new JsonObject { ["event"] = "advertising" });
+                }
+                // StartAdvertising can throw or return without a status change after a power cycle.
+                // Keep the existing services and subscriptions, and check again after the delay.
+                else PublishLater();
             }
             lock (gate)
             {
@@ -627,20 +649,20 @@ sealed class Radio
         finally { advertiseGate.Release(); }
     }
 
-    /// A first publishing that failed with Bluetooth on is tried again by itself: right after the PC starts or signs in,
+    /// Retry while Bluetooth is on. Right after the PC starts, signs in or turns Bluetooth back on,
     /// Windows can take longer than the wait to start advertising (it said Aborted and nothing more), and with
     /// nothing advertised the iPhone connects but finds no keyboard (paired, not connected) until the server restarts.
     /// 5 s, then twice as long each time up to a minute, for as long as it fails.
     void PublishLater()
     {
-        if (State() != 5 || publishWaiting) return;
-        publishWaiting = true;
-        var wait = Math.Min(60, 5 << Math.Min(publishFailures++, 4));
+        if (State() != 5 || Interlocked.Exchange(ref publishWaiting, 1) != 0) return;
+        var wait = Math.Min(60, 5 << Math.Min(Interlocked.Increment(ref publishFailures) - 1, 4));
         Program.Log($"publishing again in {wait} s");
         _ = Task.Run(async () =>
         {
             await Task.Delay(wait * 1000);
-            publishWaiting = false;
+            Interlocked.Exchange(ref publishWaiting, 0);
+            lock (gate) if (hidProvider?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started) return;
             await Advertise();
         });
     }
@@ -672,7 +694,7 @@ sealed class Radio
         // says "Connection Unsuccessful"). The reports themselves and subscribing to them stay encrypted.
         var open = GattProtectionLevel.Plain;
         await Readable(service, 0x2A4A, [0x11, 1, 0, 3], open);
-        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], open);
+        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap, .. TouchMap], open);
         await Writable(service, 0x2A4C, GattCharacteristicProperties.WriteWithoutResponse, null, enc, (id, v) =>
         {
             if (v[0] == 0) suspended.Add(id); else suspended.Remove(id);
@@ -680,6 +702,13 @@ sealed class Radio
         await Writable(service, 0x2A4E, GattCharacteristicProperties.Read | GattCharacteristicProperties.WriteWithoutResponse, [1], enc, null);
         foreach (var shape in ReportShapes)
         {
+            // Keep the LED at its old position for peers with cached handles.
+            if (shape.id == 4)
+            {
+                var led = await Writable(service, 0x2A4D,
+                    GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
+                await Reference(led, 2, 2, open);
+            }
             var ch = await Characteristic(service, 0x2A4D, new GattLocalCharacteristicParameters
             {
                 CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Notify,
@@ -697,9 +726,8 @@ sealed class Radio
             var number = shape.id;
             ch.SubscribedClientsChanged += (c, _) => Subscribed(c, number);
         }
-        var led = await Writable(service, 0x2A4D,
-            GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
-        await Reference(led, 2, 2, open);
+        var maximum = await Readable(service, 0x2A4D, [2], enc);
+        await Reference(maximum, 5, 3, open);
 
         // The phone reads these before the link is bonded: that is how this side learns who to ask for pairing.
         try
@@ -727,6 +755,7 @@ sealed class Radio
             // from it.
             if (a.Status == GattServiceProviderAdvertisementStatus.Started)
             {
+                publishFailures = 0;
                 everStarted = true;
                 started.TrySetResult(true);
                 if (State() == 5)
@@ -741,7 +770,7 @@ sealed class Radio
             else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
             {
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
-                _ = Task.Run(async () => { await Task.Delay(5000); await Advertise(); });
+                PublishLater();
             }
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
@@ -786,7 +815,7 @@ sealed class Radio
         if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"report reference: {result.Error}");
     }
 
-    async Task Readable(GattLocalService s, int uuid, byte[] value, GattProtectionLevel level)
+    async Task<GattLocalCharacteristic> Readable(GattLocalService s, int uuid, byte[] value, GattProtectionLevel level)
     {
         var ch = await Characteristic(s, uuid, new GattLocalCharacteristicParameters
         {
@@ -794,6 +823,7 @@ sealed class Radio
             ReadProtectionLevel = level,
         });
         Serve(ch, value);
+        return ch;
     }
 
     /// A value served on request: it tells this side which phone is reading, and each phone reads its own.
@@ -985,7 +1015,8 @@ sealed class Radio
             try { data = Convert.FromBase64String((string?)m["data"] ?? ""); }
             catch (FormatException) { Ack(ticket.Value, false); return; }
             client = ch == null ? null : Live(ch).FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
-            if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length)
+            if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length
+                || (ch == reports.GetValueOrDefault(4) && data[12] > 2))
             {
                 Ack(ticket.Value, false);
                 return;

@@ -44,6 +44,11 @@ export interface Device {
    * iPhone's); an InputError when it could not be, and the run goes on with the default travel.
    */
   calibrate?(signal?: AbortSignal): Promise<void>
+  /**
+   * iPhone: how long ago the phone last sent a new picture, in ms, and whether it has gone quiet (no picture and no
+   * heartbeat for a while as it mirrors), so the picture may be old. Nothing when it is not mirroring.
+   */
+  pictureAge?(): { ms: number; quiet: boolean } | undefined
   /** iPhone: where the pointer's travel comes from, for the usage stats (`IPhone.calibration`). */
   calibration?(): "auto" | "approx" | "manual" | "failed" | "default"
   /**
@@ -64,7 +69,10 @@ export interface Device {
   frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
   /** Whether the screen now is the Home Screen, where the phone can tell; false when it cannot be read. */
   onHomeScreen?(): Promise<boolean>
-  tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** Model taps use absolute touch. Recheck a moving row directly on the frame before sending. */
+  readonly touching?: boolean
+  /** A final action must never be repeated when a transport gets no visible response. */
+  tap(x: number, y: number, signal?: AbortSignal, allowRetry?: boolean): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
    * picture of that size shows the pointer there; otherwise an InputError and nothing is clicked, also when a
@@ -129,10 +137,23 @@ export interface Device {
   open(app: string, signal?: AbortSignal, nextStep?: string, held?: Promise<{ next?: string } | false>): Promise<void>
   /** Whether `open` takes `held`. */
   opensHeld?: boolean
+  /**
+   * iPhone: the keys of a keypad on the screen (a calculator's "48+37=") pressed on the keyboard, one after the other,
+   * with no field to take them and nothing read back: the app takes them as presses of its own keys, or not at all
+   * (the run then sees the screen as it was). Only digits and + - * / = . are given.
+   */
+  keypad?(keys: string, signal?: AbortSignal): Promise<void>
   /** One key of the keyboard pressed: Return (a new line, or what the field's own key does: search, send, go) or delete. */
   pressKey?(key: "enter" | "backspace", signal?: AbortSignal): Promise<void>
+  /**
+   * Text is typed on a keyboard of its own (the simulator's hardware keyboard), so the phone shows no keyboard while
+   * a field is edited: a step that taps the keyboard's go, search or return key has no key on the screen to tap.
+   */
+  readonly noKeyboard?: boolean
   /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
   hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** A model-requested two-finger pinch around a point on the frame. */
+  pinch?(x: number, y: number, scale: number, signal?: AbortSignal): Promise<void>
   /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
   doubleTap?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**

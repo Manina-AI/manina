@@ -8,6 +8,7 @@ import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList,
 import { parse, UsageError } from "./args.ts"
 import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
+import { FIX } from "./start.ts"
 import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
 export function readSteps(spec?: string): string {
@@ -25,9 +26,9 @@ export interface Task {
   mode?: Mode
 }
 
-/** --mode's value, checked; --yes is "always". */
+/** --mode's value, checked; --yes and --no-safety are "always", --safety is "auto" (the safety stop on for this run). */
 function modeFlag(a: { value(name: string): string | undefined; flag(name: string): boolean }, usage: string): Mode | undefined {
-  const value = a.value("mode") ?? (a.flag("yes") ? "always" : undefined)
+  const value = a.value("mode") ?? (a.flag("yes") || a.flag("no-safety") ? "always" : a.flag("safety") ? "auto" : undefined)
   if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(`--mode takes ask, auto or always, not "${value}"\n${usage}`)
   return value as Mode | undefined
 }
@@ -335,13 +336,16 @@ export function onlyPerson(result: { failure?: string }): boolean {
 export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
-export function report(out: Output, result: Followed, screen?: Seen): number {
+export function report(out: Output, result: Followed, screen?: Seen, maxSteps?: number): number {
   noteUnusable(result.failure)
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
   const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + (onlyPerson(result) ? PERSON_ONLY : GO_ON) : ""
-  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
-  if (screen) result = { ...result, ...screen } as Followed
+  const limit = result.status === "max_steps" && maxSteps
+    ? `\nThe requested limit of ${maxSteps} covers the whole run, including progress. Check the result before repeating any action. Allow room for verification if more work remains.`
+    : ""
+  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + (limit || onward) + screenParagraph(screen)
+  if (limit || screen) result = { ...result, ...screen, ...(limit && { maxSteps }) } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
   // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
   // ended it, as the server counted it, in code.
@@ -376,8 +380,8 @@ export async function modelPhone(api: Connection, out: Output, named?: string): 
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--no-safety | --safety | --mode ask|auto|always] [--max-steps N] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
   // Checked, as the goal, before anything is saved or sent.
@@ -400,7 +404,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   const phone = await modelPhone(api, out, a.value("phone"))
   const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.
-  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined)
+  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined, maxSteps)
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {
@@ -408,8 +412,18 @@ export async function devices(api: Connection, out: Output): Promise<void> {
   const idWidth = Math.max(20, ...found.devices.map((d) => d.id.length))
   const lines = found.devices.map((d) => `${d.platform.padEnd(9)} ${d.id.padEnd(idWidth)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on (or start an emulator); for an iPhone, `manina iphone pair` on a Mac, or boot an iOS Simulator.")
+  if (!found.devices.length) lines.push(noPhone(found, process.platform))
   out.print(found, lines.join("\n"))
+}
+
+/** No phone listed: one command for each way to get one, adb first when it is missing. */
+export function noPhone(found: DeviceList, platform: string): string {
+  const noAdb = found.problems.some((p) => p.startsWith("android: adb not found"))
+  return [
+    "No phone yet. One command for each:",
+    `  Android: ${noAdb ? `${FIX.adb}, ` : ""}${FIX.android}`,
+    `  iPhone: ${platform === "linux" ? FIX.linuxIphone : FIX.iphone}`,
+  ].join("\n")
 }
 
 /** Where one thing is on the phone's screen now; --tap taps it. */
@@ -467,10 +481,12 @@ export type Seen = { screen: string[]; picture: string }
 export const screenParagraph = (seen: Seen | undefined) => (seen ? `\n\nThe screen now (read just now: no \`manina screen\` is needed; its picture: ${seen.picture}), top to bottom: ${seen.screen.join(" · ")}` : "")
 
 export async function history(api: Connection, out: Output, args: string[]): Promise<void> {
-  const { runs } = await api.get<History>("/history")
   const [sub = "list", ...rest] = args
+  // As many as are shown: the record keeps up to a thousand runs.
+  const limit = sub === "list" || sub === "ls" ? 30 : sub === "show" && rest[0] === "latest" ? 1 : 0
+  const { runs } = await api.get<History>(limit ? `/history?limit=${limit}` : "/history")
   if (sub === "list" || sub === "ls") {
-    const lines = runs.slice(0, 30).map(historyLine)
+    const lines = runs.map(historyLine)
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
@@ -491,7 +507,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents add NAME --flow FILE
-manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
+manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--no-safety | --safety | --mode ask|auto|always]
 manina intents approve NAME [--phone P]
 manina intents rm NAME|ID`
 
@@ -558,7 +574,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     approveFlow(flow, a.value("phone") ?? "")
     out.print({ approved: flow.id, phase: flow.flow.approval }, `Approved ${flow.title} ${flow.flow.approval}: the phases after it may run in the next 15 minutes.`)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
     const flow = findFlow(a.rest[0]!)
     if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })

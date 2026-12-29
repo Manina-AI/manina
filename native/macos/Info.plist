@@ -7,5 +7,5 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
-<key>NSBluetoothAlwaysUsageDescription</key><string>Manina uses Bluetooth to be the keyboard and pointer of your iPhone.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Manina uses Bluetooth to send touches, keystrokes and pointer movements to your iPhone.</string>
 </dict></plist>

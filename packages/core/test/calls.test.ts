@@ -4,7 +4,7 @@
 // A loopback server (127.0.0.1, not the network) stands in for the Manina service.
 
 import { afterAll, afterEach, expect, test } from "bun:test"
-import { Client, maninaBrain, meterOf, readAct, run as runTask, Session, type Actor, type Device, type Planner, type RunEvent, type RunOptions, type RunResult } from "../src/index.ts"
+import { Client, maninaBrain, readAct, run as runTask, Session, type Actor, type Device, type Planner } from "../src/index.ts"
 // Manina's own client keeps what an act answer says for that answer (`keep`); the fakes standing in for it here do the same.
 import { keep, type Said } from "../src/calls.ts"
 import { png } from "./png.ts"
@@ -49,16 +49,7 @@ const nowhere = async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_
 /** An act id as the service makes them: "act_" and 16 hex digits. */
 const id = (n: number) => "act_" + n.toString(16).padStart(16, "0")
 const tap = { step_text: "Tap OK", point: { x: 100, y: 100 }, present_prob: 0.9 }
-const DONE = '{"op": "DONE", "op_prob": 0.9, "step": "done"}'
 const none = { act: 0, locate: 0, plan: 0, replan: 0, check: 0, type: 0, open: 0, act_ids: [] }
-/** A run with its notes. */
-async function noted(brain: Parameters<typeof run>[0], device: Device, options: RunOptions) {
-  const events: RunEvent[] = []
-  const result = await run(brain, device, { ...options, onEvent: (e) => events.push(e) })
-  return { result, notes: events.flatMap((e) => (e.type === "note" ? [e.text] : [])) }
-}
-/** The run as the base saw it: how it ended, what it said, its steps' operations, and its notes. */
-const outcome = ({ result, notes }: { result: RunResult; notes: string[] }) => [result.status, result.text, result.steps.map((s) => s.op), notes]
 
 test("the Manina account's calls: each kind counted, the act ids in order, the balance first and last", async () => {
   let n = 0
@@ -111,26 +102,6 @@ test("a run that ends early keeps what it used: an error, a stop, a step left fo
   expect(needs.calls).toEqual({ ...none, act: 1, act_ids: [id(9)] })
 })
 
-test("a finished run's meter is let go, however it ended", async () => {
-  const device = phone("iphone")
-  const planner: Planner = { id: "manina", plan: async () => "1. Tap OK" }
-  const ends: [string, Actor, object][] = [
-    ["done", { id: "manina", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }, {}],
-    ["error", { id: "manina", act: async () => Promise.reject(new Error("gone")), locate: nowhere }, {}],
-    ["needs", { id: "manina", act: async () => answer({ ...tap, op_prob: 0.3 }), locate: nowhere }, { steps: "Tap OK", mode: "ask" }],
-    ["max_steps", { id: "manina", act: async () => answer(tap), locate: nowhere }, { maxSteps: 1 }],
-  ]
-  for (const [status, actor, options] of ends) {
-    const result = await run({ actor, planner }, device, { goal: "g", mode: "always", ...options })
-    expect(result.status).toBe(status as never)
-    expect(meterOf(device)).toBeUndefined()
-  }
-  const stop = new AbortController()
-  const stopped = await run({ actor: { id: "manina", act: async () => (stop.abort(), answer(tap)), locate: nowhere }, planner }, device, { goal: "g", signal: stop.signal })
-  expect(stopped.status).toBe("stopped")
-  expect(meterOf(device)).toBeUndefined()
-})
-
 /** The service's answers: as given, or made from the request (its run_id). */
 type Reply = unknown | ((body: { run_id?: string; history?: string | null }) => unknown)
 let reply: { plan: Reply; act: Reply; raw?: string } = { plan: null, act: null }
@@ -147,11 +118,6 @@ const service = Bun.serve({
 afterAll(() => service.stop(true))
 const client = () => new Client(Session.fake(`http://127.0.0.1:${service.port}`))
 
-async function hosted(plan: Reply, act: Reply, options: Partial<RunOptions> = {}) {
-  reply = { plan, act }
-  const brain = maninaBrain(client())
-  return noted({ actor: brain, planner: brain }, phone(), { goal: "g", ...options })
-}
 
 const byRun = (body: { run_id?: string }) => {
   const n = body.run_id === "run-a" ? 0xa : body.run_id === "run-b" ? 0xb : 0xf

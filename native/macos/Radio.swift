@@ -9,7 +9,7 @@
 //   {"op":"accept","on":bool}                                     open or close the window for a new phone
 //   {"op":"identity","id":UUID}                                   another identity of a phone (see attachPhone)
 //   {"op":"deny","id":UUID}                                       a device that is not a mirroring phone: no reports
-//   {"op":"hid","ticket":N,"to":ID,"report":1|2|3,"data":base64}  send one input report to that phone alone
+//   {"op":"hid","ticket":N,"to":ID,"report":1|2|3|4,"data":base64}  send one input report to that phone alone
 //   {"op":"state"}                                                report which phones are listening
 //   {"op":"stop"}
 // stdout, one JSON object per line: radio, advertising, error, setup, hid, paired, ack.
@@ -59,8 +59,13 @@ let keyboardMap = hex(
 )
 let consumerMap = hex("05 0c 09 01 a1 01 85 03 15 00 26 ff 03 19 00 2a ff 03 75 10 95 01 81 00 c0")
 
+// Touch Screen. Push/Pop restores the 8-bit count fields after each Finger.
+// Each slot holds Tip and Confidence, an ID, then absolute X and Y (0..10000).
+let finger = hex("09 22 a1 02 a4 09 42 09 47 25 01 75 01 95 02 81 02 75 06 95 01 81 03 09 51 25 02 75 08 81 02 05 01 09 30 09 31 26 10 27 75 10 95 02 81 02 b4 c0")
+let touchMap = hex("05 0d 09 04 a1 01 85 04 15 00 25 02 75 08 95 01") + finger + finger + hex("09 54 81 02 85 05 09 55 b1 02 c0")
+
 /// The reports the server sends, by its own numbers: the report's id on the wire and its length.
-let reportShapes: [(id: Int, wire: Int, length: Int)] = [(2, 1, 5), (1, 2, 8), (3, 3, 2)]
+let reportShapes: [(id: Int, wire: Int, length: Int)] = [(2, 1, 5), (1, 2, 8), (3, 3, 2), (4, 4, 13)]
 
 final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelegate {
   // bluetoothd looks for a session attached to the phone before it lets a pairing request through. The phone
@@ -205,6 +210,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   func ready(_ id: UUID) -> Bool {
     !suspended.contains(id) && allowed(id.uuidString) && subscriptions[id]?.contains(2) == true
   }
+  var lastTouch: [String] = []
   var lastReady: [String]?
   func reportState(always: Bool = false) {
     let now = single ? [singlePhone()?.uuidString].compactMap { $0 } : subscriptions.keys.filter(ready).map(\.uuidString).sorted()
@@ -214,7 +220,9 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       failingSince[id] = nil
       reachAfter[id] = nil
     }
-    guard always || lastReady != now else { return }
+    let touch = now.filter { UUID(uuidString: $0).map { subscriptions[$0]?.contains(4) == true } ?? false }
+    guard always || lastReady != now || lastTouch != touch else { return }
+    lastTouch = touch
     if lastReady != now {
       // Why each owner is not listening: whether it subscribed to the reports, and whether its host said it is suspended.
       let why = owners.compactMap(UUID.init(uuidString:)).filter { !now.contains($0.uuidString) }.map { id in
@@ -230,7 +238,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
         "detail": now.isEmpty ? "waiting for the iPhone to connect and pair" : "the iPhone is listening to the keyboard and pointer",
       ])
     } else {
-      emit(["event": "hid", "ready": now])
+      emit(["event": "hid", "ready": now, "touch": touch])
     }
   }
 
@@ -347,7 +355,7 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     writable = [ObjectIdentifier(control), ObjectIdentifier(mode)]
     var list = [
       ch(0x2A4A, .read, Data([0x11, 1, 0, 3]), read),
-      ch(0x2A4B, .read, mouseMap + keyboardMap + consumerMap, read),
+      ch(0x2A4B, .read, mouseMap + keyboardMap + consumerMap + touchMap, read),
       control, mode,
     ]
     reports.removeAll()
@@ -362,7 +370,12 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
     led.descriptors = [CBMutableDescriptor(type: sig(0x2908), value: Data([2, 2]) as NSData)]
     dynamic[ObjectIdentifier(led)] = Data([0])
     writable.insert(ObjectIdentifier(led))
-    list.append(led)
+    // Keep the LED at its old position for peers with cached handles.
+    list.insert(led, at: list.count - 1)
+    let maximum = ch(0x2A4D, .read, nil, read)
+    maximum.descriptors = [CBMutableDescriptor(type: sig(0x2908), value: Data([5, 3]) as NSData)]
+    dynamic[ObjectIdentifier(maximum)] = Data([2])
+    list.append(maximum)
     let hid = CBMutableService(type: sig(0x1812), primary: true)
     hid.characteristics = list
     // The phone reads these before the link is bonded: that is how this side learns who to ask for pairing.
@@ -537,7 +550,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       guard !ending, let to = single ? singlePhone() : named, ready(to),
         let phone = centrals[to], let ch = reports[m["report"] as? Int ?? 0],
         let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }),
-        dynamic[ObjectIdentifier(ch)]?.count == d.count
+        dynamic[ObjectIdentifier(ch)]?.count == d.count,
+        ch !== reports[4] || (subscriptions[to]?.contains(4) == true && d[12] <= 2)
       else {
         ack(ticket, false)
         return

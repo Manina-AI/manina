@@ -1,4 +1,4 @@
-import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, DEFAULT_MODE, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
@@ -204,7 +204,7 @@ export class Runs {
 
   private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable, chosen?: string): Live {
     stat("phone_used", { via: origin.way, agent: origin.agent })
-    const mode = request.mode ?? readConfig().mode
+    const mode = request.mode ?? readConfig().mode ?? DEFAULT_MODE
     let counted: RunStats | undefined
     const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, ...localName(device), device: device.id, ...(chosen ? { chosen } : {}), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
@@ -545,7 +545,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     model: actor === "manina" ? "manina" : "own",
     actor,
     plan_model: providerWord(o.brain.planner?.id, own),
-    mode: oneOf(MODES, o.mode, "ask"),
+    mode: oneOf(MODES, o.mode, DEFAULT_MODE),
     attended: o.attended,
     seconds: Math.round(result.seconds),
     steps: c.steps,
