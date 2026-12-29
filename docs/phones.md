@@ -380,7 +380,11 @@ runs on two phones go at once and two on one phone do not.
   side) in one move, as a tap's first aim does, and finds it anywhere on the picture (`pointerAnywhere`, once two
   looks 150 ms apart agree: the picture comes up to 370 ms after the move ends). The first round aims with the
   travel in use. If too few places are seen or the fitted travel is implausible, it retries that round with half
-  the travel while the smaller width is at least 100 units. A straight line through the samples (x0, width,
+  the travel while the smaller width is at least 100 units. If three or more samples instead fit
+  a quarter turn on both axes, Manina rotates relative moves in portrait and starts a fresh measurement.
+  On our test iPhone X, moving the mouse right moved the pointer up on the portrait Home Screen.
+  A successful measurement also tells landscape touch which way the phone faces until mirroring ends.
+  Only the need to check again is saved with the travel. A straight line through the samples (x0, width,
   height; y through home; `fitAmong` leaves out the look farthest off while more than four are left) gives the
   next travel. The next round aims with it at three of the places seen (two across, one down). A round with at least
   three places seen, all within 6 units, is saved (`landed`: over an icon the pointer is no disc). It takes about
@@ -404,8 +408,10 @@ runs on two phones go at once and two on one phone do not.
   opened). The run says first that it is measuring. `manina iphone pointer NAME measure` goes to the Home Screen first, three tries
   (`CALIBRATE_TRIES`).
 - **A picture that comes late.** A measurement waits for the picture to show the pointer going home before it
-  pictures home, and that says how late the picture comes after the pointer moved; so does the pointer check
-  (`checkNow`), whose first look waits for the picture to change, and on a PC every aim (`steer`): its first look
+  pictures home. When the pointer is already there, the first move can reveal the delay instead.
+  Manina waits up to three seconds for a disc if the first look misses it. A clock tick alone does
+  not establish that the pointer moved. The pointer check also measures the delay
+  (`checkNow`), as does each aim on a PC (`steer`): its first look
   waits for the picture to change from home, and once the picture is late, so does the look after each correction.
   Clearly later than the host's own lag (250 ms on a PC; by two pictures' time and more), the longest seen in the mirroring session is the lag from then on
   (`pictureLag`): the looks after each move, the check's looks and every wait for the picture wait that much longer,
@@ -417,7 +423,7 @@ runs on two phones go at once and two on one phone do not.
   measures in the session, so it is its taps that see the lag: with the picture made to come 600 ms later, 5 taps
   of 12 at a place were confirmed before and 10 of 12 after; 1200 ms later, 0 of 12 before and 11 of 12 after
   (about 3.2 s a tap); unmade, 12 of 12 both, 1.6 and 1.2 s a tap.
-  A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, and twice as long once a round was made again) and, failed, is not tried
+  A measurement made by itself gives up after `MEASURE_BUDGET` (30 s; on a PC 60 s, where each place looked at takes about 2 s; longer by 40 looks' worth of the lag above the host's, with another budget for a repeated round or a detected quarter turn) and, failed, is not tried
   again for `MEASURE_AGAIN` (10 min). A tap or a move measures it when due and goes on with what it had when that
   fails, trying again at a later command, three times at most while the server runs (the note is in `manina iphone pointer`);
   once measuring failed, with the default travel still, a `tap` clicks only where a look shows the pointer on the

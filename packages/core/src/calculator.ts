@@ -14,9 +14,11 @@ export function calculatorAnswer(goal: string): number | undefined {
   return Number.isSafeInteger(answer) ? answer : undefined
 }
 
-/** Portrait iPhone Calculator: the large, right-aligned value above the keys, below any smaller expression. */
-export function calculatorDisplay(words: Token[]): number | undefined {
-  const values = words.filter(t => t.top > 0.07 && t.bottom < 0.4 && t.right > 0.75 && t.bottom - t.top > 0.04)
+/** The large, right-aligned value above the keys. In landscape the scientific keypad starts much higher. */
+export function calculatorDisplay(words: Token[], landscape = false): number | undefined {
+  const values = words.filter(t => t.right > 0.75 && (landscape
+    ? t.top >= 0 && t.bottom < 0.2 && t.bottom - t.top > 0.07
+    : t.top > 0.07 && t.bottom < 0.4 && t.bottom - t.top > 0.04))
   if (values.length !== 1) return
   const text = values[0]!.text.normalize("NFKC").trim().replace(/^−/, "-")
   if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)) return

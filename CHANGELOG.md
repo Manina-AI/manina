@@ -4,6 +4,13 @@
 
 - On iPhone, steps such as “Pinch out on the map to zoom in” now make a two-finger pinch, once per step.
   Before, Manina double-tapped instead or stopped without zooming.
+- iPhone pointer calibration waits for a delayed first move and detects a phone resting sideways.
+  Landscape touch can use the measured side, and Calculator checks the result above the scientific keys.
+
+## 0.2.62 · 2026-12-29
+
+- On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
+  shows magnification, Manina asks iOS to zoom out instead of toggling magnification (#811).
 
 ## 0.2.61 · 2026-12-29
 

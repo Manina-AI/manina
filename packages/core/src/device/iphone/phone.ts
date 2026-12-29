@@ -21,7 +21,7 @@ import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
-import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, pointerTurn, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
@@ -67,6 +67,8 @@ interface Saved {
   pointer?: [number, number, number]
   /** The pointer's travel on this phone as Manina measured it on the picture (`measure`). */
   measured?: [number, number, number]
+  /** A sideways setup must be checked again after reconnecting. */
+  measuredSideways?: boolean
   /** That travel was measured only approximately: taps correct the rest (`measureOnce`). */
   approximate?: boolean
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
@@ -638,6 +640,7 @@ export class IPhone implements Device {
   private airStamp?: Stamp
   private video: Video
   private pointer: Pointer
+  private measuredSide?: "left" | "right"
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
   lastInput?: number
   private mirroring = false
@@ -1008,7 +1011,8 @@ export class IPhone implements Device {
 
   /** The pointer's travel on this phone, and where it comes from (`pointerTravel`). */
   private travelNow(): ReturnType<typeof pointerTravel> {
-    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer, this.saved?.measured, this.pc)
+    const measured = this.saved?.measuredSideways && !this.measuredSide ? undefined : this.saved?.measured
+    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer, measured, this.pc)
   }
 
   private travel(): readonly [number, number, number] {
@@ -1049,7 +1053,8 @@ export class IPhone implements Device {
   setPointer(travel: [number, number, number] | undefined): void {
     if (travel && !travelOk(travel)) throw coded(new InputError("a pointer travel is three whole numbers, X0 WIDTH HEIGHT: WIDTH 100 to 4000, HEIGHT 100 to 8000, X0 less than WIDTH either way"), "input_invalid", "iphone.input")
     if (travel) return this.save({ pointer: travel })
-    this.save({ pointer: undefined, measured: undefined, approximate: undefined })
+    this.measuredSide = this.pointer.turn = undefined
+    this.save({ pointer: undefined, measured: undefined, measuredSideways: undefined, approximate: undefined })
     this.measureTries = this.farAims = 0
     this.measureAgainAt = 0
     this.drifted = false
@@ -1553,6 +1558,9 @@ export class IPhone implements Device {
     else if (event.type === "mirror") {
       if (this.replayed) this.catchingUp = false
       this.mirroring = event.on
+      if (this.measuredSide) this.measuredSide = this.pointer.turn = undefined
+      this.pictureLag = this.hostLag
+      this.lags = []
       this.lastVideoAt = Date.now()
       this.mirrorSince = Date.now()
       this.decodable = false
@@ -1623,6 +1631,10 @@ export class IPhone implements Device {
   async frame(): Promise<Uint8Array> {
     const picture = this.mirroring ? await this.video.frame() : undefined
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
+    if (this.measuredSide) {
+      const { width, height } = await new Bun.Image(picture).metadata()
+      this.pointer.turn = width > height ? undefined : this.measuredSide
+    }
     return picture
   }
 
@@ -2230,7 +2242,14 @@ export class IPhone implements Device {
       const previous = this.checked
       const ok = await this.checkNow(timed)
       if (ok && this.checked && this.checked !== previous && this.radio.status.touch && !this.saved.pointerOnly) {
-        await this.checkZoom(this.checked)
+        const key = this.checked
+        try {
+          await this.checkZoom(key)
+        } catch (error) {
+          // A failed background check must not let the next command skip the Zoom check.
+          if (this.checked === key) this.checked = undefined
+          throw error
+        }
       }
       return ok
     } finally {
@@ -2248,7 +2267,7 @@ export class IPhone implements Device {
         throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
       }
     }
-    await this.enqueue("key cmd+alt+8", guard)
+    await this.enqueue("key cmd+alt+-", guard)
     await Bun.sleep(400)
     guard()
     if (await visible()) {
@@ -2642,6 +2661,7 @@ export class IPhone implements Device {
       logLine((error as Error).message)
       throw error
     } finally {
+      if (!this.measuredSide) this.pointer.turn = undefined
       this.calibrateMs += Date.now() - started
     }
   }
@@ -2660,7 +2680,8 @@ export class IPhone implements Device {
     const session = this.session
     // A picture that comes late makes every look wait longer (`lateBy`), and a round made again waits twice as long:
     // the time the measurement may take grows with them, so it does not stop for want of the time it waited.
-    const limit = () => budget * slow + LATE_LOOKS * this.lateBy()
+    let turned = false
+    const limit = () => budget * (slow + Number(turned)) + LATE_LOOKS * this.lateBy()
     const timeout = () => fail(`it took over ${Math.round(limit() / 1000)} s`, "timeout")
     // A stillness check can exhaust the budget before the first aim. Later rounds can keep a fit already made.
     const guard = (beforeFirstMove = false) => {
@@ -2676,10 +2697,14 @@ export class IPhone implements Device {
     // the next), the aims of the last round can miss by more than AIM_UNITS: that line is then kept as the travel,
     // said to be approximate, and each tap corrects the rest on the picture, as it does from the default travel.
     let best: Travel | undefined
+    const saveTravel = (travel: Travel, approximate?: true) => {
+      guard()
+      this.measuredSide = this.pointer.turn
+      this.save({ measured: travel, approximate, measuredSideways: this.measuredSide ? true : undefined })
+    }
     const approximate = (travel: Travel, why: string) => {
       const seconds = Math.round((Date.now() - started) / 100) / 10
-      guard()
-      this.save({ measured: travel, approximate: true })
+      saveTravel(travel, true)
       this.farAims = 0
       this.drifted = false
       this.measureFailed = false
@@ -2744,8 +2769,7 @@ export class IPhone implements Device {
       })()
       if (round > 0 && (landed(off, AIM_UNITS * slack) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
-        guard()
-        this.save({ measured: travel, approximate: undefined })
+        saveTravel(travel)
         this.farAims = 0
         this.drifted = false
         this.measureFailed = false
@@ -2755,6 +2779,22 @@ export class IPhone implements Device {
       before ??= { travel: first, off: offs(byPlace) }
       samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
       const fit = fitAmong(samples)
+      // A sideways mouse cannot be calibrated by shortening the same moves. Start over once
+      // in the picture's axes. Only a new, independently checked portrait fit can be saved.
+      if (round === 0 && !turned && !this.measuredSide && (!fit || !plausible(fit.travel))) {
+        const side = pointerTurn(samples)
+        if (side) {
+          guard()
+          this.pointer.turn = side
+          turned = true
+          before = undefined
+          travel = first
+          places = AIM.map((_, i) => i)
+          samples.length = aimedAt = 0
+          round--
+          continue
+        }
+      }
       // A fast pointer can hit the edges even at half the starting travel. Take fresh looks closer to home.
       if (round === 0 && travel[1] >= 2 * MIN_TRAVEL_WIDTH && (!fit || !plausible(fit.travel))) {
         travel = travel.map((v) => Math.round(v / 2)) as Travel
@@ -2836,12 +2876,26 @@ export class IPhone implements Device {
     // The picture comes a little after the pointer moved (at five frames a second, and late): a look is taken when
     // it shows the pointer where the look before did, four more at most. A disc where the stop before saw it (`last`)
     // is that stop's picture still, when it comes late: not seen yet.
-    const settled = async (last?: [number, number]) => {
+    const settled = async (last?: [number, number], probeSince?: number) => {
       const lookAt = async () => {
         const found = pointerAnywhere(base, await this.gray(await this.frame()))
         return found.at && last && Math.abs(found.at[0] - last[0]) < 2 && Math.abs(found.at[1] - last[1]) < 2 ? { moving: false } : found
       }
       let seen = await lookAt()
+      // Home may already have been at the corner, so its picture could not reveal a slow
+      // mirror. Wait for the first disc before sending another move over the one in flight.
+      if (probeSince !== undefined && !seen.at && !seen.moving) {
+        while (Date.now() - probeSince < LAG_WAIT_MS) {
+          await Bun.sleep(LAG_LOOK_MS)
+          guard()
+          seen = await lookAt()
+          if (seen.moving) break
+          if (seen.at) {
+            this.noteLag(Date.now() - probeSince)
+            break
+          }
+        }
+      }
       for (let more = 0; more < 4 && !seen.moving; more++) {
         await Bun.sleep(settle / 2)
         const now = await lookAt()
@@ -2862,10 +2916,11 @@ export class IPhone implements Device {
       await Bun.sleep(Math.max(100, this.hostLag ?? this.pictureLag) * slow)
       guard(still && i === 0)
       await this.enqueue(`move ${units[0]} ${units[1]} 10`, guard)
+      const probeSince = still && i === 0 && this.lateBy() === 0 ? Date.now() : undefined
       // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before;
       // where it comes later, that much later.
       await Bun.sleep((settle * 7) / 6 + this.lateBy())
-      const found = await settled(last)
+      const found = await settled(last, probeSince)
       guard()
       // Hovering a large Home Screen widget (Weather, Calendar) highlights >2% of the screen even when the screen
       // itself is still: skip that single stop instead of aborting the whole sweep, and only report MOVING when
@@ -2893,7 +2948,7 @@ export class IPhone implements Device {
    * may come late (LAG_WAIT_MS, more when it was seen later still): how late it came is noted (`noteLag`), and the
    * picture is waited on until it stops changing (the pointer got there). It stays the same when the pointer was
    * hidden there; the wait then ends, and nothing is noted. When it stopped changing, or undefined.
-   * On a PC, given where the pointer was on `before` (`from`, thousandths), only a change there (it left) or one
+   * Given where the pointer was on `before` (`from`, thousandths), only a change there (it left) or one
    * pointer-sized disc (it came) is the pointer: on our test iPhone 15, the Home Screen's Clock icon moves its second
    * hand every second, that change was taken for the pointer up to 1.3 s after the move, and every wait after it in
    * the mirroring session was made that long (a tap there took 8 to 11 s).
@@ -2921,13 +2976,11 @@ export class IPhone implements Device {
           guard()
           const next = await this.frame()
           if (bytes(next).equals(bytes(last))) continue
-          if (this.pc) previous ??= await this.gray(last)
+          previous ??= await this.gray(last)
           last = next
-          if (previous) {
-            const current = await this.gray(next)
-            if (changedShare(previous, current) * previous.data.length < (previous.width * 0.02) ** 2) continue
-            previous = current
-          }
+          const current = await this.gray(next)
+          if (changedShare(previous, current) * previous.data.length < (previous.width * 0.02) ** 2) continue
+          previous = current
           since = Date.now()
         }
         return Date.now()
@@ -2935,11 +2988,10 @@ export class IPhone implements Device {
     }
   }
 
-  /** Whether what changed from `before` to `now` can be the pointer (`pictureChanged`): always on a Mac, or with no `from`. */
+  /** Ignore a ticking icon even when we do not know where the pointer started. */
   private async pointerChanged(before: Uint8Array, now: Uint8Array, from?: readonly [number, number]): Promise<boolean> {
-    if (!this.pc || !from) return true
     const [a, b] = [await this.gray(before), await this.gray(now)]
-    return changedNear(a, b, from[0], from[1]) >= (a.width * 0.02) ** 2 || Boolean(pointerAnywhere(a, b).at)
+    return Boolean((from && changedNear(a, b, ...from) >= (a.width * 0.02) ** 2) || pointerAnywhere(a, b).at)
   }
 
   /**
@@ -2996,7 +3048,7 @@ export class IPhone implements Device {
     guard()
     const frame = await this.frame()
     const { width, height } = await new Bun.Image(frame).metadata()
-    const turn = orientation(width, height)
+    const turn = orientation(width, height, this.measuredSide)
     const paths = (second ? [path, second] : [path]).map(p => p.map(point => absolute(point, normalized ? [1001, 1001] : [width, height], turn)))
     for (const points of paths) {
       const [x, y] = points[0]!
