@@ -1,6 +1,6 @@
 import type { DeviceList, MacState, Pairing, SettingsPane } from "@manina/contracts"
 import { turnedAway } from "@manina/client"
-import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, HELPER_STOPPED, holdingIphone, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, listedName, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, logTime, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
+import { ADB_TWO_VERSIONS, allowOnMacFirewall, allowReceiverRule, androidDevices, BLUETOOTH_NAME, closeAndroid, closeSimulators, codeOf, coded, describeOthers, firstIphone, HELPER_OUTDATED, HELPER_STOPPED, holdingIphone, IPHONE_CHOICES, LINK_BACK_MS, IPhone, iphoneHost, isOldBond, isUnusedLink, iphoneName, iphoneNames, iphoneNameTaken, iphonePaired, InputError, macFirewall, macName, macReceivers, MAIN_IPHONE, makeShot, RECOMMENDED_IPHONES, meterOf, openAndroid, openSimulator, otherAdbLately, pairedIphones, receiverProgram, receiverRule, restartRadio, runningManinas, simulatorProblem, simulators, loadIphone, logTime, type OtherManina, span, stat, THIS_COMPUTER, type Brain, type Device, type DeviceInfo, type DirectDevice, type FailureCode, type IPhoneStatus, type Locator, type Missing, logLine, type Remirrored, type PairingSeen, type RadioState, type ReceiverFirewall, VERSION } from "@manina/core"
 
 /**
  * The app the server was started from, as System Settings lists it under Accessibility: the terminal's, from what
@@ -85,7 +85,7 @@ export class NotReadyError extends Error {
  */
 export function notPaired(pair = "manina iphone pair", mirroring = false): string {
   const extra = mirroring ? " (mirroring is seen without Bluetooth; to add another iPhone beside an existing one, run `manina iphone pair <name>` and use `--phone iphone:<name>`)" : ""
-  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Settings > Bluetooth > “${listedName()}”, then Screen Mirroring), about a minute in all${extra}`
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (the entry to tap in Settings > Bluetooth, then Screen Mirroring), about a minute in all${extra}`
 }
 
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */
@@ -744,7 +744,7 @@ export class Phones {
       const firewall = this.firewall === "block_all" ? undefined : this.firewall
       return { app, windows: { name: BLUETOOTH_NAME, ...(firewall ? { firewall } : {}) } }
     }
-    // An iPhone lists the Mac under its computer name in Settings > Bluetooth, not under the name the helper gives.
+    // An iPhone that reached the Mac before may show its computer name instead of the advertised name.
     const computer = macName()
     const host = iphoneHost()
     // Kept off the local network: the app to allow under Local Network is named by where it is.

@@ -16,7 +16,7 @@ import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.t
 import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { aimAtReceiver, listedNow, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
-import { absolute, gesture, magnified, orientation } from "./touch.ts"
+import { absolute, gesture, orientation, zoomMenu } from "./touch.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
@@ -48,6 +48,8 @@ interface Saved {
   owner?: string
   /** A subscribed digitizer whose first tap had no visible effect. Reset on a new pairing. */
   pointerOnly?: boolean
+  /** A system Zoom menu was seen and the physical scale is still unknown. */
+  zoomPending?: boolean
   /**
    * A device that paired as this phone since, not yet seen to be the one that mirrors: the reports go to it while it
    * listens, to check it. Seen, it becomes `owner`; not seen, it is turned away and `owner` stays as it was, also
@@ -400,10 +402,10 @@ function pointerHidden(name: string, moving: boolean, still = false): string {
  */
 const STILL = 0.003
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
-/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it (a Mac by its own name). */
+/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it. */
 export const otherDevice = () =>
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
-  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName()} under Settings > Bluetooth`
+  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName(loadAll()[0]?.identity)} under Settings > Bluetooth`
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
@@ -598,6 +600,7 @@ export class IPhone implements Device {
   id: string
   readonly source = "iphone"
   readonly ways = IOS_WAYS
+  private readonly keyboardName: string
   /** What the phone chooses under Screen Mirroring: "Manina" for the first phone, "Manina NAME" for another. */
   readonly receiver: string
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
@@ -780,9 +783,10 @@ export class IPhone implements Device {
     const [width = 480, height = 1040, fps = host.pc ? 5 : 30] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
     this.fps = fps
     const phones = loadAll()
+    this.keyboardName = listedName(phones[0]?.identity)
     this.radio = Radio.shared({
       host,
-      name: NAME,
+      name: this.keyboardName,
       owners: phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))),
       denied: phones.flatMap((p) => p.denied ?? []),
     }).view({
@@ -835,7 +839,7 @@ export class IPhone implements Device {
    */
   private async keepAwake(): Promise<void> {
     const due = awakeDue({ now: Date.now(), usedAt: this.usedAt, lastInput: this.lastInput ?? 0, minutes: this.awakeMinutes, mirroring: this.mirroring, listening: this.radio.status.ready })
-    if (!due || this.calibrating || this.pairingUntil) return
+    if (!due || this.calibrating || this.pairingUntil || this.saved.zoomPending) return
     const next = this.busy.then(async () => {
       await this.pointer.run("move", "1 0 1")
       await this.pointer.run("move", "-1 0 1")
@@ -1092,6 +1096,7 @@ export class IPhone implements Device {
     return {
       name: this.saved.name,
       receiver: this.listed,
+      keyboardName: this.keyboardName,
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
@@ -1100,6 +1105,7 @@ export class IPhone implements Device {
       ...(radio.own ? { bluetoothOwn: true } : {}),
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
+      ...(this.saved.zoomPending ? { zoomPending: true } : {}),
       touch: !radio.ready ? undefined : !radio.touch ? "unavailable" : this.saved.pointerOnly ? "fallback" : "available",
       // Taps that moved nothing on a PC (`noteSilent`): not said to listen until a check sees the pointer again.
       keyboard: radio.ready && !this.inputLost,
@@ -1156,6 +1162,7 @@ export class IPhone implements Device {
   pair(): void {
     // Zoom can change while the same phone keeps mirroring.
     this.touchChecked = undefined
+    this.zoomChecked = undefined
     if (this.saved.pointerOnly) this.save({ pointerOnly: undefined })
     // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
@@ -1279,7 +1286,7 @@ export class IPhone implements Device {
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
     // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
     this.radio.unpair(devices, "forget")
-    this.save({ owner: undefined, pointerOnly: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
+    this.save({ owner: undefined, pointerOnly: undefined, zoomPending: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()
       for (const device of devices) stored.former[device] = this.saved.name
@@ -1320,6 +1327,15 @@ export class IPhone implements Device {
     return this.enqueue(line)
   }
 
+  /** Setup commands skip identity verification. They must never initiate Zoom recovery. */
+  async rawInput(line: string): Promise<void> {
+    if (!/^(release|reset)$/.test(line.trim())) {
+      this.requireScale()
+      if (this.mirroring && this.watchZoom) await this.checkZoom()
+    }
+    await this.input(line)
+  }
+
   private sendInput(line: string, signal?: AbortSignal): Promise<void> {
     if (!signal) return this.input(line)
     signal.throwIfAborted()
@@ -1335,6 +1351,7 @@ export class IPhone implements Device {
     const moves = this.moves
     this.usedAt = Date.now()
     const next = this.busy.then(() => {
+      if (command !== "release" && command !== "reset") this.requireScale()
       guard?.()
       if (command === "move") this.moveStarted ??= Date.now()
       return this.pointer.run(command, command === "type" ? rest : rest.trim(), guard)
@@ -2244,40 +2261,91 @@ export class IPhone implements Device {
   private async check(timed = false): Promise<boolean> {
     this.inCheck = true
     try {
-      const previous = this.checked
+      this.requireScale()
       const ok = await this.checkNow(timed)
-      if (ok && this.checked && this.checked !== previous && this.radio.status.touch && !this.saved.pointerOnly) {
-        const key = this.checked
-        try {
-          await this.checkZoom(key)
-        } catch (error) {
-          // A failed background check must not let the next command skip the Zoom check.
-          if (this.checked === key) this.checked = undefined
-          throw error
-        }
-      }
+      // Identity is cached. Scale can change between commands on the same connection.
+      if (ok && this.checked && this.watchZoom) await this.checkZoom(this.checked)
       return ok
     } finally {
       this.inCheck = false
     }
   }
 
-  private async checkZoom(key: string): Promise<void> {
-    const visible = async () => magnified(await this.read().catch(() => []))
-    if (!(await visible())) return
-    await Bun.sleep(120)
-    if (!(await visible())) return
+  private get watchZoom(): boolean {
+    return Boolean(this.radio?.status?.touch || this.saved?.pointerOnly)
+  }
+
+  private zoomError(reason: string) {
+    return coded(new InputError(`${reason}. Check the iPhone itself. If magnified, choose Zoom Out. Close the Zoom menu. Only after you see 1.0× on the phone, run \`manina iphone confirm-zoom ${this.saved.name}\``), "input_invalid", "iphone.input")
+  }
+
+  private requireScale(): void {
+    if (this.saved?.zoomPending) throw this.zoomError("iPhone input paused")
+  }
+
+  private async readZoom(frame?: Uint8Array) {
+    try {
+      return zoomMenu(await (frame ? this.textOn(frame) : this.read()))
+    } catch (error) {
+      if (codeOf(error)?.code === "mirroring_lost") throw error
+      throw coded(new InputError("Could not check iPhone Zoom. Restore screen reading, check the iPhone itself at 1.0× and retry."), "ocr_failed", "iphone.ocr")
+    }
+  }
+
+  /** Only a verified connection can request a reduction. Losing the menu never proves 1×. */
+  private async checkZoom(verified?: string, frame?: Uint8Array): Promise<void> {
+    const key = `${this.radio.status.phone}|${this.session}`
     const guard = () => {
-      if (!this.mirroring || !this.radio.status.ready || this.checked !== key || key !== `${this.radio.status.phone}|${this.session}`) {
+      if (!this.mirroring || !this.radio.status.ready || key !== `${this.radio.status.phone}|${this.session}` ||
+          (verified && (this.checked !== key || verified !== key || this.radio.status.phone !== this.saved.owner))) {
         throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
       }
     }
-    await this.enqueue("key cmd+alt+-", guard)
-    await Bun.sleep(400)
+    const menu = await this.readZoom(frame)
     guard()
-    if (await visible()) {
-      throw coded(new InputError("the iPhone is magnified. Choose Zoom Out on the iPhone and hide Zoom Controller before continuing"), "input_invalid", "phones.ready")
+    if (!menu || menu === "in") return
+    if (this.saved.pending) {
+      this.checkNote = "Check Zoom on the iPhone itself. Choose Zoom Out if magnified, close the menu and retry pairing at 1.0×."
+      this.tried = undefined
+      throw coded(new InputError(this.checkNote), "input_invalid", "phones.ready")
     }
+    this.requireScale()
+    if (verified && menu === "out") {
+      try {
+        await Bun.sleep(120)
+        if (await this.readZoom() === "out") {
+          guard()
+          await this.enqueue("key cmd+alt+-", guard)
+          await Bun.sleep(400)
+          const after = await this.readZoom()
+          guard()
+          if (after === "in") return
+        }
+      } catch (error) {
+        this.save({ zoomPending: true })
+        throw error
+      }
+    }
+    this.save({ zoomPending: true })
+    throw this.zoomError("The iPhone may be magnified")
+  }
+
+  /** A person's confirmation, never inferred from a subscription or an ordinary mirror. */
+  async confirmZoom(): Promise<void> {
+    if (!this.saved.zoomPending) throw new InputError("There is no pending Zoom check on this iPhone.")
+    const owner = this.saved.owner
+    const session = this.session
+    const guard = () => {
+      if (!owner || this.saved.pending || this.saved.owner !== owner || this.radio.status.phone !== owner ||
+          !this.radio.status.ready || !this.mirroring || this.session !== session) {
+        throw coded(new InputError("Connect and mirror the paired iPhone before confirming Zoom."), "other_device", "phones.ready")
+      }
+    }
+    guard()
+    if (await this.readZoom()) throw this.zoomError("The Zoom menu is still open")
+    guard()
+    this.zoomChecked = undefined
+    this.save({ zoomPending: undefined })
   }
 
   private async checkNow(timed: boolean): Promise<boolean> {
@@ -2304,6 +2372,7 @@ export class IPhone implements Device {
         dropMirror(sender, this.saved.name)
       }
     }
+    if (this.saved.pointerOnly && device !== this.saved.pending) await this.checkZoom()
     if (this.radio.status.touch && (device === this.saved.pending || !this.saved.pointerOnly)) {
       // A known sender and its verified Bluetooth owner can reconnect without moving a cursor.
       // For a new pair, open and dismiss Spotlight. Never probe an unknown screen with a tap.
@@ -2311,6 +2380,7 @@ export class IPhone implements Device {
         accept()
         return true
       }
+      await this.checkZoom()
       const before = (await this.look()).thumb
       await this.input("key cmd+space")
       const opened = await this.changes(before, undefined, 1000)
@@ -3037,11 +3107,12 @@ export class IPhone implements Device {
   }
 
   private touchChecked?: string
+  private zoomChecked?: string
 
   /** Only model actions use this path. The direct device and raw input grammar have no touch command. */
   private async touch(path: readonly (readonly [number, number])[], options: {
     hold?: number; duration?: number; dwell?: number; signal?: AbortSignal
-    normalized?: boolean; probe?: boolean; allowRetry?: boolean; second?: readonly (readonly [number, number])[]
+    normalized?: boolean; probe?: boolean; second?: readonly (readonly [number, number])[]
   }): Promise<void> {
     const { hold = 0, duration = 0, dwell = 0, signal, normalized, probe, second } = options
     const session = this.session
@@ -3051,7 +3122,13 @@ export class IPhone implements Device {
       if (!owner || this.radio.status.phone !== owner || this.checked !== `${owner}|${session}`) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
     }
     guard()
+    this.requireScale()
     const frame = await this.frame()
+    if (this.zoomChecked !== this.checked) {
+      await this.checkZoom(undefined, frame)
+      guard()
+      this.zoomChecked = this.checked
+    }
     const { width, height } = await new Bun.Image(frame).metadata()
     const turn = orientation(width, height, this.measuredSide)
     const paths = (second ? [path, second] : [path]).map(p => p.map(point => absolute(point, normalized ? [1001, 1001] : [width, height], turn)))
@@ -3083,27 +3160,21 @@ export class IPhone implements Device {
     do {
       await Bun.sleep(50)
       guard()
-      if (movedShare(before, (await this.look()).thumb) > 0.001) {
+      const response = await this.look()
+      if (movedShare(before, response.thumb) > 0.001) {
+        // The Zoom menu itself can be the change. It cannot verify a tap.
+        await this.checkZoom(undefined, response.frame)
+        guard()
         this.touchChecked = key
         return
       }
     } while (Date.now() < until)
     guard()
+    // A normal mirror can hide a displaced viewport. Keep the pointer fallback, never replay the tap.
     this.save({ pointerOnly: true })
-    if (options.allowRetry === false) {
-      throw coded(new NoEffectError("no visible response to touch. This action was not repeated. Check the screen before continuing with the pointer"), "no_effect", "iphone.input")
-    }
-    // Keep the model's original target. A slow page may have arrived while the pointer was aiming.
-    const [x, y] = path[0]!
-    await this.tapConfirmed(normalized ? x * width / 1000 : x, normalized ? y * height / 1000 : y,
-      [width, height], signal, async shown => {
-        guard()
-        if (movedShare(before, await this.gray(shown, true)) > CHANGED) {
-          throw coded(new NoEffectError("the screen changed before the pointer retry. Check the screen before continuing"), "no_effect", "iphone.input")
-        }
-        await this.islandShut(normalized ? y : y * 1000 / height, shown)
-        guard()
-      })
+    await this.checkZoom()
+    guard()
+    throw coded(new NoEffectError("No visible response to touch. This action was not repeated. Check the result and 1.0× on the iPhone itself before continuing with the AssistiveTouch pointer."), "no_effect", "iphone.input")
   }
 
   /** Tap at a place given in thousandths of the screen. */
@@ -3144,8 +3215,8 @@ export class IPhone implements Device {
   }
 
   /** A tap for a task or a coordinate command. A previous aim can guide the move, never confirm the click. */
-  async tap(x: number, y: number, signal?: AbortSignal, allowRetry = true): Promise<void> {
-    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, probe: true, allowRetry })
+  async tap(x: number, y: number, signal?: AbortSignal, _allowRetry?: boolean): Promise<void> {
+    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, probe: true })
     return this.pointerTap(x, y, signal)
   }
 

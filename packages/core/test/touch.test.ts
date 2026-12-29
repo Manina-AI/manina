@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { absolute, gesture, orientation, touchFrame } from "../src/device/iphone/touch.ts"
+import { codeOf } from "../src/stats.ts"
+import { Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { Radio } from "../src/device/iphone/radio.ts"
 import { png } from "./png.ts"
@@ -93,7 +95,7 @@ test("a touch subscription alone cannot authorize input on an unverified mirror"
   expect(sent).toBe(false)
 })
 
-test("a silent first model tap retries once in the same step and remembers the pointer", async () => {
+test("a silent first tap on an ordinary mirror switches to the pointer without replaying the action", async () => {
   const phone = Object.create(IPhone.prototype) as IPhone
   const sent: number[] = []
   const saved = { owner: "A", pointerOnly: false }
@@ -102,7 +104,8 @@ test("a silent first model tap retries once in the same step and remembers the p
   Object.assign(phone, {
     saved, checked: "A|1", session: 1, mirroring: true, busy: Promise.resolve(),
     frame: async () => frame, gray: async () => thumb, look: async () => ({ frame, thumb }),
-    radio: { status: { phone: "A", touch: true }, report: async (_id: number, d: Uint8Array) => sent.push(d[0]!) },
+    textOn: async () => [], read: async () => [],
+    radio: { status: { phone: "A", touch: true, ready: true }, report: async (_id: number, d: Uint8Array) => sent.push(d[0]!) },
     save: (change: object) => Object.assign(saved, change), pointerTap: async () => sent.push(-1),
     point: async (x: number, y: number) => {
       expect([x, y]).toEqual([500, 500])
@@ -115,15 +118,11 @@ test("a silent first model tap retries once in the same step and remembers the p
   })
   await phone.unaided().tap(50, 100)
   expect(sent).toEqual([-1])
-  await phone.tap(50, 100)
+  expect(await phone.tap(50, 100).catch(e => codeOf(e)?.code)).toBe("no_effect")
   expect(saved.pointerOnly).toBe(true)
-  expect(sent).toEqual([-1, 3, 2, 0, -2])
+  expect(sent).toEqual([-1, 3, 2, 0])
   await phone.tap(50, 100)
-  expect(sent).toEqual([-1, 3, 2, 0, -2, -1])
-  saved.pointerOnly = false
-  await expect(phone.tap(50, 100, undefined, false)).rejects.toThrow("not repeated")
-  expect(sent.slice(-3)).toEqual([3, 2, 0])
-  expect(saved.pointerOnly).toBe(true)
+  expect(sent).toEqual([-1, 3, 2, 0, -1])
 })
 
 test("the model can pinch with two fingers but a direct client cannot", async () => {
@@ -133,7 +132,8 @@ test("the model can pinch with two fingers but a direct client cannot", async ()
   Object.assign(phone, {
     saved: { owner: "A" }, checked: "A|1", session: 1, mirroring: true, busy: Promise.resolve(),
     frame: async () => frame,
-    radio: { status: { phone: "A", touch: true }, report: async (_id: number, data: Uint8Array) => reports.push(data) },
+    textOn: async () => menu("Zoom Out").slice(0, 1),
+    radio: { status: { phone: "A", touch: true, ready: true }, report: async (_id: number, data: Uint8Array) => reports.push(data) },
   })
   expect(phone.unaided().pinch).toBeUndefined()
   await phone.pinch(50, 100, 2)
@@ -143,28 +143,135 @@ test("the model can pinch with two fingers but a direct client cannot", async ()
   expect(reports.at(-1)![12]).toBe(0)
 })
 
-test("a verified connection only zooms out for a stable Zoom Out menu", async () => {
-  const menu = (label: string) => [label, "Choose Region", "Choose Filter"].map((text, i) =>
-    ({ text, left: .3, right: .7, top: .2 + i / 10, bottom: .24 + i / 10 }))
-  const out = menu("Zoom Out")
-  const setup = async (reads: typeof out[], retry = false) => {
-    const phone = Object.create(IPhone.prototype) as IPhone
-    const commands: string[] = []
-    Object.assign(phone, {
-      saved: { owner: "A", mirrors: ["sender"], wayBack: {} }, sender: "sender", session: 1, mirroring: true,
-      radio: { status: { phone: "A", touch: true, ready: true } },
-      read: async () => reads.shift() ?? [],
-      enqueue: async (line: string, guard: () => void) => { guard(); commands.push(line) },
-    })
-    if (retry) await expect(phone.verify(true)).rejects.toThrow("magnified")
-    await phone.verify(true)
-    await phone.verify(true)
-    return commands
+const menu = (label: string) => [label, "Choose Region", "Choose Filter"].map((text, i) =>
+  ({ text, left: .3, right: .7, top: .2 + i / 10, bottom: .24 + i / 10 }))
+
+function zoomPhone() {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const reports: number[][] = []
+  const saved = { name: "test", owner: "A", mirrors: ["sender"], wayBack: {}, pointerOnly: false }
+  const screens: (ReturnType<typeof menu> | Error)[] = []
+  let reads = 0
+  const read = async () => {
+    reads++
+    const screen = screens.shift()
+    if (screen instanceof Error) throw screen
+    return screen ?? []
   }
-  expect(await setup([[], out, out])).toEqual([])
-  expect(await setup([out.slice(0, 1), out])).toEqual([])
-  expect(await setup([menu("Zoom In"), menu("Zoom In")])).toEqual([])
-  expect(await setup([out, []])).toEqual([])
-  expect(await setup([out, out, menu("Zoom In"), out, out])).toEqual(["key cmd+alt+-"])
-  await expect(setup([out, out, out, out, out, out], true)).rejects.toThrow("magnified")
+  Object.assign(phone, {
+    saved, sender: "sender", session: 1, mirroring: true, busy: Promise.resolve(),
+    radio: { status: { phone: "A", touch: true, ready: true },
+      report: async (_id: number, data: Uint8Array) => reports.push([...data]) },
+    pointer: new Pointer(async (_id, data, guard) => { guard?.(); reports.push([...data]) }),
+    frame: async () => png(100, 200), read, textOn: read,
+    save: (change: object) => Object.assign(saved, change),
+  })
+  return { phone, saved, reports, screens, reads: () => reads }
+}
+
+test("a verified connection only reduces stable system magnification and checks the result", async () => {
+  const { phone, reports, screens } = zoomPhone()
+  screens.push(menu("Zoom Out"), menu("Zoom Out"), menu("Zoom In"))
+  expect(await phone.verify(true)).toBe(true)
+  expect(reports.map(d => d.slice(0, 3))).toEqual([[12, 0, 45], [0, 0, 0]])
+})
+
+test("a missing menu after Zoom Out cannot clear the pause or repeat the key", async () => {
+  const { phone, reports, screens } = zoomPhone()
+  screens.push(menu("Zoom Out"), menu("Zoom Out"), [])
+  await expect(phone.verify(true)).rejects.toThrow()
+  await expect(phone.verify()).rejects.toThrow()
+  await expect(phone.rawInput("click")).rejects.toThrow()
+  await expect(phone.unaided().chord!("cmd+space")).rejects.toThrow()
+  expect(reports).toHaveLength(2)
+  screens.push(menu("Zoom Out"), new Error("unreadable"), [])
+  await expect(phone.confirmZoom()).rejects.toThrow()
+  await expect(phone.confirmZoom()).rejects.toThrow()
+  await phone.confirmZoom()
+  await phone.rawInput("key enter")
+  expect(reports[2]?.[2]).toBe(40)
+})
+
+test("a first gesture checks scale after verification, then a multi-step task reuses the check", async () => {
+  const { phone, reports, screens, reads } = zoomPhone()
+  await phone.verify(true)
+  screens.push(menu("Zoom Out"))
+  await expect(phone.press(50, 100, 1)).rejects.toThrow()
+  expect(reports).toEqual([])
+  await phone.confirmZoom()
+  const before = reads()
+  await phone.press(50, 100, 1)
+  await phone.press(50, 100, 1)
+  expect(reads() - before).toBe(1)
+  expect(reports).toHaveLength(6)
+})
+
+test("a cached identity and pointer fallback still check Zoom before input", async () => {
+  const { phone, saved, screens, reports } = zoomPhone()
+  await phone.verify(true)
+  saved.pointerOnly = true
+  screens.push(menu("Zoom Out"), [])
+  await expect(phone.verify(true)).rejects.toThrow()
+  await expect(phone.rawInput("key enter")).rejects.toThrow()
+  expect(reports).toEqual([])
+})
+
+test("direct keys and model chords cannot toggle or increase system Zoom", async () => {
+  const { phone, reports } = zoomPhone()
+  await expect(phone.rawInput("key cmd+alt+8")).rejects.toThrow()
+  await expect(phone.chord("alt+cmd+=")).rejects.toThrow()
+  await expect(phone.chord("shift+cmd+8+alt")).rejects.toThrow()
+  expect(reports).toEqual([])
+  await phone.chord("cmd+=")
+  expect(reports[0]?.slice(0, 3)).toEqual([8, 0, 46])
+})
+
+test("a system menu appearing on a first tap cannot count as a successful response", async () => {
+  const { phone, screens, reports } = zoomPhone()
+  const frame = png(100, 200)
+  const thumb = (value: number) => ({ width: 10, height: 20, data: new Uint8Array(200).fill(value) })
+  Object.assign(phone, { gray: async () => thumb(0), look: async () => ({ frame, thumb: thumb(255) }) })
+  await phone.verify(true)
+  screens.push([], menu("Zoom Out"))
+  await expect(phone.tap(50, 100)).rejects.toThrow()
+  await expect(phone.rawInput("click")).rejects.toThrow()
+  expect(reports.map(d => d[0])).toEqual([3, 2, 0])
+})
+
+test("an unreadable recheck after a system warning stops input even on a later ordinary frame", async () => {
+  const { phone, screens, reports } = zoomPhone()
+  screens.push(menu("Zoom Out"), new Error("unreadable"))
+  await expect(phone.verify(true)).rejects.toThrow()
+  await expect(phone.rawInput("click")).rejects.toThrow()
+  expect(reports).toEqual([])
+})
+
+test("a Chinese Zoom menu stops a raw pointer click without sending a recovery key", async () => {
+  const { phone, screens, reports } = zoomPhone()
+  screens.push(menu("缩小").map((row, i) => ({ ...row, text: ["缩小", "选取区域", "选取滤镜"][i]! })))
+  await expect(phone.rawInput("click")).rejects.toThrow()
+  expect(reports).toEqual([])
+  await phone.rawInput("release")
+  expect(reports).toEqual([[0, 0, 0, 0, 0]])
+})
+
+test("a new touch pairing sees the Zoom warning before the Spotlight probe", async () => {
+  const { phone, saved, screens, reports } = zoomPhone()
+  Object.assign(saved, { owner: undefined, pending: "A", mirrors: [] })
+  screens.push(menu("Zoom Out"))
+  expect(await phone.verify(true).catch(e => codeOf(e)?.code)).toBe("input_invalid")
+  expect(reports).toEqual([])
+})
+
+test("ordinary taps add one check before and one after the first tap only", async () => {
+  const { phone, reads, reports } = zoomPhone()
+  const frame = png(100, 200)
+  const thumb = (value: number) => ({ width: 10, height: 20, data: new Uint8Array(200).fill(value) })
+  Object.assign(phone, { gray: async () => thumb(0), look: async () => ({ frame, thumb: thumb(255) }) })
+  await phone.verify(true)
+  await phone.tap(50, 100)
+  await phone.tap(50, 100)
+  await phone.tap(50, 100)
+  expect(reads()).toBe(3)
+  expect(reports.map(d => d[0])).toEqual([3, 2, 0, 3, 2, 0, 3, 2, 0])
 })

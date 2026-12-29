@@ -5,17 +5,17 @@
 - After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
   It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
   once the receiver accepts a connection.
+- iPhone input pauses when system Zoom may still be magnifying the display. Check 1.0× on the phone
+  before using `manina iphone confirm-zoom`. Manina blocks shortcuts that toggle or increase system Zoom
+  and no longer repeats an unresponsive first tap with the pointer.
 
 - On a Mac, `manina receive` copies one file by name from an iPhone app that supports File Sharing.
   It uses an existing USB trust relationship, checks the saved bytes and keeps both the original
   and any existing file of the same name.
 
-- Mac: pairing an iPhone names the Bluetooth entry that is Manina's. An iPhone that never paired with this Mac lists
-  Manina's keyboard as “Manina”; the steps said to tap the Mac's computer name, which is the Mac's own Bluetooth there:
-  iOS says it is not supported, and Manina hears nothing (reproduced on our test iPhone). The steps now say to tap
-  Manina; an iPhone that reached it before lists it under the computer name, beside the Mac's own entry, and the steps
-  say to tap the other one when iOS says that one is not supported. Not listed: go back and open Settings → Bluetooth
-  again, since a page opened before Manina started may not list it.
+- For a first iPhone pairing, Windows names the PC in Bluetooth and explains why to skip nearby “Manina” entries.
+  On a Mac the keyboard advertises a short suffix such as “Manina-ABCD” so nearby keyboards can be told apart.
+  The guide also covers iPhones that display “Mac” or the computer name instead.
 - Mac: Bluetooth starts when a coding agent starts Manina. macOS asks for Bluetooth on behalf of the app a program was
   started from; where that app does not say what it uses Bluetooth for (Claude Code's own program does not), macOS
   ended Manina's Bluetooth helper each time instead of asking, and no iPhone could pair ("the Bluetooth helper

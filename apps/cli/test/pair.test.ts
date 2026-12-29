@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
 import { PairPage, pageState } from "../src/pair-page.ts"
-import { connectSteps } from "@manina/client"
+import { listedName } from "@manina/core"
+import { connectSteps, listedAs } from "@manina/client"
 import { bluetoothBlocked, bluetoothOff, doneLine, hintFor, notThese, pairAction, pairFailed, redrawn, render, Screen, shown, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
 import { describeOthers, holdingIphone, otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
@@ -14,6 +15,16 @@ const phone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
   mirroring: false, model: "", phoneIp: null, pairingSeconds: 150, ...change,
 })
 const view = (s: IPhoneStatus, more = {}) => ({ status: s, mac, retry: "manina iphone pair demo", ...more })
+
+test("nearby Macs can advertise different keyboards while the receivers have the same name", () => {
+  const keyboardName = listedName("02:10:20:30:ab:cd", "darwin")
+  const other = listedName("02:10:20:30:ab:ef", "darwin")
+  const s = phone({ keyboardName, receiver: "Manina", paired: false, keyboard: false })
+  expect(keyboardName).not.toBe(other)
+  expect(listedAs(s, mac)).toBe(keyboardName)
+  expect(listedAs(s, { app: "Terminal", windows: { name: "Test-PC" } })).toBe("Test-PC")
+  expect(listedAs(phone(), mac)).toBe("Manina")
+})
 
 test("the pair screen names what the iPhone shows under Bluetooth and Screen Mirroring, and what not to choose", () => {
   const text = render(view(phone({ paired: false, keyboard: false, receiversAlike: ["Manina demo (2)"], computerReceiver: "Test Mac" }), { otherPhones: [{ receiver: "Manina", name: "main" }] }), plain).join("\n")

@@ -60,6 +60,8 @@ export interface IPhoneStatus {
    * network lists it, so "Manina (2)" when another computer there announced "Manina" first.
    */
   receiver: string
+  /** The Bluetooth row for a first pairing. Absent on older servers. */
+  keyboardName?: string
   /** Other receivers on the network listed under the same name or a renamed copy of it: not this computer's. */
   receiversAlike?: string[]
   /** This computer's own AirPlay Receiver (a Mac's, under its name), listed beside Manina's: not the one to choose. */
@@ -87,6 +89,8 @@ export interface IPhoneStatus {
   keyboard: boolean
   /** Touch input subscription and the remembered result of the first tap. */
   touch?: "available" | "fallback" | "unavailable"
+  /** Input is paused until someone checks the physical display at 1×. */
+  zoomPending?: boolean
   /** Connected, but what was sent did not move the pointer on the picture (a PC): not listening, though it says so. */
   inputLost?: boolean
   /** The last thing that happened while connecting or pairing. */
