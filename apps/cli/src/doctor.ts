@@ -418,9 +418,11 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
   )
   // Paired, the travel still another iPhone's: taps may land off (each is corrected on the picture), so a note, not a FAIL.
   if (s.keyboard && s.touch) {
-    const setup = "Settings → Accessibility → Zoom on at 1.0×, with Zoom Controller hidden"
+    const setup = "Settings → Accessibility → Zoom on at 1.0×, with Maximum Zoom Level at its lowest, Show While Mirroring on and Zoom Controller hidden"
     const pointer = "Turn on AssistiveTouch under Accessibility → Touch for the pointer."
-    checks.push({ name: "input", ok: true, saw: s.touch === "available"
+    if (s.zoomPending) checks.push({ name: "input", ok: false, saw: "input paused for a physical display check",
+      next: `Check the iPhone itself. If magnified, choose Zoom Out. Once at 1.0×, run manina iphone confirm-zoom ${s.name}` })
+    else checks.push({ name: "input", ok: true, saw: s.touch === "available"
       ? `touch subscribed. Use ${setup}. Check the phone itself for magnification. If magnified, choose Zoom Out. The first model tap checks for a response.`
       : s.touch === "fallback"
         ? `pointer selected after no visible response to touch. ${pointer} To retry touch, use ${setup} and pair again.`

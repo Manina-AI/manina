@@ -487,7 +487,7 @@ To do, with two phones in hand:
 The Mac and Windows helpers advertise a Touch Screen alongside the pointer. See [the report layout](native-programs.md)
 and [iOSBleDigitizer](references.md) for the Zoom setting. `touch.ts` encodes a gesture after the model has
 chosen it. In `phone.ts` an unsubscribed phone keeps using the pointer. A subscribed phone falls back on
-a silent first tap. Pairing and a subscription alone do not prove that iOS accepts touches.
+a silent first tap, starting with the next action. The tap is never replayed. Pairing and a subscription alone do not prove that iOS accepts touches.
 
 ## Out of scope here
 
