@@ -73,6 +73,10 @@ test("AirPlay & Handoff requires the renamed page title and Handoff control on n
   const page = word("AirPlay & Continuity")
   const control = word("Handoff", 0.56, 0.08, 0.28)
   expect(hasTitle([page, control], "AirPlay & Handoff")).toBe(true)
+  const split = [word("AirPIay", 0.08, 0.3, 0.44), word("&", 0.08, 0.45, 0.48), word("Continuity", 0.08, 0.49, 0.7)]
+  expect(hasTitle([...split, control], "AirPlay & Handoff")).toBe(true)
+  expect(hasTitle(split, "AirPlay & Handoff")).toBe(false)
+  expect(hasTitle([word("General"), word("AirPIay & Continuity", 0.25), control], "AirPlay & Handoff")).toBe(false)
   expect(hasTitle([page], "AirPlay & Handoff")).toBe(false)
   expect(hasTitle([word("General"), word(page.text, 0.25), control], "AirPlay & Handoff")).toBe(false)
   expect(hasTitle([word("AirPlay & Handoff")], "AirPlay & Handoff")).toBe(true)
