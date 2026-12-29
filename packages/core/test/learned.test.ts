@@ -156,3 +156,24 @@ test("calculator and scrolling need separate flags, a strong anchor and local ev
     }
   }
 })
+
+test("a saved step the screen moved under is asked again, and a recovery is never retried", async () => {
+  const two: Learned = { ...item, steps: [item.steps[0]!, { ...item.steps[0]!, what: "About" }] }
+  const shot = { width: 540, height: 960, base64: "" } as never
+  const asked: string[] = []
+  let reply: object = { status: "reflex_hit", advance_step: true, present_prob: 1, action: { op: "TAP", point: { x: 100, y: 100 } } }
+  const replay = new Replay(two, { anchor, flow: async (_, body) => {
+    asked.push((body as { step: { what: string } }).step.what)
+    return reply
+  } })
+  expect(await replay.next(shot, "", true)).toHaveProperty("answer")
+  expect(replay.undo()).toBe(true)
+  expect(replay.undo()).toBe(false)
+  expect(await replay.next(shot, "", true)).toHaveProperty("answer")
+  expect(asked).toEqual(["General", "General"])
+  reply = { status: "reflex_miss_recovered", action: { op: "TAP", step_text: "Dismiss", point: { x: 100, y: 100 }, present_prob: 1, op_prob: 1 } }
+  expect(await replay.next(shot, "", true)).toHaveProperty("answer")
+  expect(replay.undo()).toBe(false)
+  expect(await replay.next(shot, "", true)).toBeUndefined()
+  expect(asked).toEqual(["General", "General", "About"])
+})

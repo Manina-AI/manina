@@ -2742,9 +2742,9 @@ class Loop {
         checkNow = Boolean((title && hasTitle(words, title)) || (landed.text && searchArrived(this.goal, landed.text, words)))
       }
     }
-    const predicted = checkNow || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
-    const queued = checkNow || given || predicted ? undefined : this.fromQueue(shot, n)
-    const found = checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
+    const predicted = replayed || checkNow || given ? undefined : await this.fromPrediction(shot, n, shown, ordered)
+    const queued = replayed || checkNow || given || predicted ? undefined : this.fromQueue(shot, n)
+    const found = replayed || checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
     if (replayed) answer = replayed
@@ -2819,6 +2819,8 @@ class Loop {
       const now = await this.device.frame(this.o.signal).then(frameThumb, () => undefined)
       if (now && screenChanged(shot, { ...shot, thumb: now }) && !isMacroJiggle(shot.thumb, now)) {
         this.note(`the screen moved after it was read, before ${answer.op} was done: reading it again`)
+        // A saved step that was not made is asked again; it never counts as done.
+        if (replayed && !this.replay?.undo()) this.replay = undefined
         this.lateMove = true
         this.stirred = true
         this.free++

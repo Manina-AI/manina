@@ -130,7 +130,27 @@ export class Replay {
 
   constructor(readonly item: Learned, private client: Service) {}
 
+  private from?: number
+
+  /** The next saved step for this screen: an action to take, a question for the person, or nothing (leave the saved steps). */
   async next(shot: Shot, history: string, changed: boolean, signal?: AbortSignal, read?: () => Promise<Token[] | undefined>): Promise<Choice> {
+    const from = this.at
+    const choice = await this.pick(shot, history, changed, signal, read)
+    // Only a hit can be asked again: a recovery is the one attempt the run gets.
+    this.from = choice && "answer" in choice && !this.stopped ? from : undefined
+    return choice
+  }
+
+  /** The last action was not made (the screen moved first): the same saved step is asked again on the next picture. */
+  undo(): boolean {
+    if (this.from === undefined) return false
+    this.at = this.from
+    this.from = undefined
+    this.stopped = false
+    return true
+  }
+
+  private async pick(shot: Shot, history: string, changed: boolean, signal?: AbortSignal, read?: () => Promise<Token[] | undefined>): Promise<Choice> {
     if (this.stopped) return
     this.stopped = true
     if (this.at && !changed) return
@@ -150,7 +170,7 @@ export class Replay {
       if (local?.skip !== undefined) {
         this.at = local.skip
         this.stopped = false
-        return this.next(shot, history, true, signal, read)
+        return this.pick(shot, history, true, signal, read)
       }
       if (local?.op && (local.op === "SWIPE_UP" || inside(local.point, shot))) {
         this.at++
@@ -171,7 +191,7 @@ export class Replay {
     if (result.status === "fast_forward_next" && result.advance_step === true && this.item.steps[this.at + 1]) {
       this.at++
       this.stopped = false
-      return this.next(shot, history, true, signal, read)
+      return this.pick(shot, history, true, signal, read)
     }
     const hit = result.status === "reflex_hit"
     const recovery = result.status === "reflex_miss_recovered"
