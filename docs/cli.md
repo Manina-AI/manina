@@ -132,6 +132,11 @@ the second.
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
    there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone). When this
    computer was paired with an iPhone before, `manina iphone pair` says this beside the step from the start.
+   On Mac, first unlock the iPhone nearby and let it reconnect. If the Mac still says **Not Connected** on
+   the iPhone, tap its name. Only if iOS says this Mac is **not supported**, choose **Forget Device** for that
+   Mac, reopen Bluetooth settings and pair again while `manina iphone pair` is running. The first attempt
+   may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
+   failing, try the other. Confirm only a request from your Mac.
 4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
    Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
    cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-8 on a connected

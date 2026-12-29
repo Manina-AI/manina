@@ -3,7 +3,7 @@
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
 // opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
-import { allDone, appName, connectSteps, currentStep, hintAfterMs, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, appName, connectSteps, currentStep, hintAfterMs, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -118,7 +118,7 @@ export function hintFor(v: PairView, st: Style): string | undefined {
   // Another of this computer's phones is connected while this one waits: most likely this iPhone, paired before.
   const holder = v.otherPhones?.find((p) => p.keyboard && !v.connectedBefore?.includes(p.name))
   if (holder && !v.status.paired) return connectedAs(holder.name, v.status.name)
-  return !v.status.paired ? pairHint(v, st) : now.stuck
+  return macPairingHelp(v.status, v.mac) ?? (!v.status.paired ? pairHint(v, st) : now.stuck)
 }
 
 /** What the phone itself reported that is worth a line (another phone took the receiver, an address was refused). */
@@ -451,6 +451,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (qrAt && !page?.opened && status.keyboard && Date.now() - qrAt >= QR_HINT_MS) note(NOT_REACHED)
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)
+    if (now?.key === "pair" && !now.reconnect) note(macPairingHelp(status, mac))
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
     if (now && waiting && !waiting.told && Date.now() - waiting.since >= hintAfterMs(now)) {
       waiting.told = true
@@ -496,10 +497,13 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   const code = turnedAway(status) ? "pointer_unseen" : noBluetooth ? noBluetooth.code : !status.paired ? "not_paired" : !status.keyboard ? "bluetooth_not_connected" : !status.mirroring ? "not_mirroring" : "other"
   failedAs(code)
   const plain = styleFor(false)
+  const help = macPairingHelp(status, mac)
   const said = turnedAway(status)
     ? `Turned away: its pointer did not show on the mirrored picture. Turn AssistiveTouch on (Settings → Accessibility → Touch), then run \`${retry}\` again: it lets the iPhone in again.`
     : noBluetooth
       ? `${gaveUp ? "" : "The pairing window closed. "}${noBluetooth.said}`
+    : help
+      ? `Run \`${retry}\` again. ${help}`
     : !status.paired && mac?.windows
       ? `The pairing window closed. Run \`${retry}\` again and keep Windows Settings closed. ${pairHint({ mac }, plain)}`
     : !status.paired

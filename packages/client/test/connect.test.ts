@@ -55,6 +55,15 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
 })
 
+test("a failed Mac pairing moves the guide from automatic reconnection back to Pair", () => {
+  const mac = { app: "Terminal", bluetoothName: "Test Mac" }
+  const step = (stage: string) => guideSteps(connectSteps(iphone({ keyboard: false, pairingSeconds: 90, stage }), mac), mac)[0]
+  expect(step("starting")?.reconnect).toBe(true)
+  expect(step("Bluetooth pairing failed: Unknown error.")).toMatchObject({ key: "pair", mark: "now" })
+  expect(step("Bluetooth pairing failed: Unknown error.")?.reconnect).toBeUndefined()
+  expect(step("the iPhone had forgotten this Mac: its old pairing is removed here, pair again on the iPhone")?.reconnect).toBeUndefined()
+})
+
 test("Windows waits for the keyboard advertisement before asking to pair a new phone", () => {
   const pc = { app: "Terminal", windows: { name: "DESK-7" } }
   const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, mirroring: false, pairingSeconds: 90 }), pc), pc)[0]?.key
