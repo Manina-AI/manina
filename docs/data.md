@@ -36,8 +36,8 @@ themselves are in [cli.md](cli.md).
   `~/Library/Application Support/manina/runs.jsonl` on a Mac, `%AppData%\manina\runs.jsonl` on Windows and
   `~/.config/manina/runs.jsonl` on Linux (or in `MANINA_CONFIG_DIR`). `manina history export` copies them first.
 - **The program itself** is kept in `~/.manina/versions` (`%USERPROFILE%\.manina` on Windows), about 70 MB a
-  version: `manina update` keeps the new one and those still running, and removes the rest; the npm package keeps
-  every version it ran (delete the folders yourself). `manina android setup` puts Google's `platform-tools` (adb) in the
+  version: `manina update` keeps the new one and those still running, and removes the rest; the npm package
+  removes those not run for 14 days. `manina android setup` puts Google's `platform-tools` (adb) in the
   config dir, beside `runs.jsonl`; delete the folder to remove it.
 - **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
   run's short id, and a run that ends in an error writes the error there. It says each step (op, what it was for,

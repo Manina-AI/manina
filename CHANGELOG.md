@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- npm: the launcher no longer keeps every version it ever unpacked in `~/.manina/versions` (about 70 MB each).
+  Each run marks its own version as used, and removes the versions not run for 14 days, but never the one the
+  installer named current or the one Manina's server is running. Nothing changes with `MANINA_INSTALL_DIR`.
 - The record of runs (`runs.jsonl`) no longer grows for good: past 4 MB it keeps the last 1,000 runs. The page,
   `manina history` and `history show latest` ask the server for the few runs they show, not the whole record;
   `history --json` lists the last 30, and `history export` still writes all that are kept. docs/data.md says how
