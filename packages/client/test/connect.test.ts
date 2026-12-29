@@ -55,6 +55,14 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
 })
 
+test("Windows waits for the keyboard advertisement before asking to pair a new phone", () => {
+  const pc = { app: "Terminal", windows: { name: "DESK-7" } }
+  const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, mirroring: false, pairingSeconds: 90 }), pc), pc)[0]?.key
+  expect(step(false)).toBe("bluetooth")
+  expect(step(true)).toBe("pair")
+  expect(step(false, true)).toBe("pair")
+})
+
 test("a Mac that keeps the server off the local network: the mirroring step names the app and opens Local Network", () => {
   const offNetwork = iphone({ mirroring: false, localNetwork: "denied" })
   expect(connectSteps(offNetwork, { app: "iTerm" }).find((step) => step.key === "mirroring")).toMatchObject({ mark: "now", pane: "local-network" })
