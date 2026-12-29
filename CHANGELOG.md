@@ -5,6 +5,9 @@
 - On iPhone, a time zone query no longer finishes while the Date & Time row is still loading.
 - An AirPlay & Handoff goal recognizes the AirPlay & Continuity page on newer iPhones.
 
+- On Intel Macs, the CLI and AirPlay receiver now pass `codesign --verify` with ad hoc signatures.
+  These signatures do not establish developer identity or grant Gatekeeper approval.
+
 - If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
   Back action after checking that the same page is still open.
 
