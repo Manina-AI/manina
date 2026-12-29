@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import type { View } from "@manina/client"
 import { Keys } from "../src/tui/index.ts"
 
-const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "")
 const running = (asking?: NonNullable<View["run"]>["asking"]): View => ({
   lines: [],
   status: "",

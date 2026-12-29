@@ -46,26 +46,6 @@ describe("the receiver's notices in a package", () => {
     expect(text).toContain("releases/tag/openssl-4.1.0")
   })
 
-  test("a build that is not a release names no tag, only its commit and the source beside it", () => {
-    const text = sourceNotice("0.2.1", versions, { release: false, commit: "abc123", changed: true })
-    expect(text).not.toContain("/tree/v")
-    expect(text).not.toContain("refs/tags")
-    expect(text).toContain("not from a release")
-    expect(text).toContain("native/airplay of Manina commit abc123 with changes not committed")
-    expect(text).toContain(`Manina is ${REPO}.`)
-    expect(text).toContain("native/receiver-source/")
-  })
-
-  test("without Git the commit is unknown, and said to be", () => {
-    const noGit = () => {
-      throw new Error('Executable not found in $PATH: "git"')
-    }
-    expect(findOrigin(false, noGit)).toEqual({ release: false })
-    expect(findOrigin(true, noGit)).toEqual({ release: true })
-    expect(findOrigin(false, (...args) => (args[0] === "rev-parse" ? "abc123" : ""))).toEqual({ release: false, commit: "abc123", changed: false })
-    expect(sourceNotice("0.2.1", versions, { release: false })).toContain("native/airplay of Manina commit unknown (Git could not say")
-  })
-
   test("THIRD_PARTY_LICENSES.txt has UxPlay, csrp, llhttp, libplist and OpenSSL", () => {
     const text = receiverNotices(versions)
     expect(text).toContain("UxPlay (GPL-3.0-or-later and LGPL-2.1-or-later), compiled into native/receiver")

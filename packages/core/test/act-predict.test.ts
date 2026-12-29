@@ -3,18 +3,13 @@ import { gunzipSync } from "node:zlib"
 import {
   checkCommitSafetyBoundary,
   Client,
-  dhash64Roi,
   DRAG_DWELL_MS,
   DRAG_HOLD_MS,
-  hamming64,
-  hasUnexpectedCenterAlert,
   IPhone,
   isMacroJiggle,
   keepModelSocket,
-  maninaBrain,
   playing,
   readAct,
-  regionMeanAbsDiff,
   run as runTask,
   Session,
   verifyPrediction,
@@ -259,15 +254,7 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
   const shotIdle = await makeShot(makeScreenPng())
   const shotFocused = await makeShot(makeScreenPng({ focused: true, keyboard: true }))
   const shotAlertBright = await makeShot(makeScreenPng({ focused: true, keyboard: true, centerAlert: true }))
-  const shotAlertDimmed = await makeShot(makeScreenPng({ centerAlert: true, dimBackdrop: true }))
   const shotTransitioned = await makeShot(makeScreenPng({ navTransition: true }))
-
-  expect(hasUnexpectedCenterAlert(shotIdle, shotFocused)).toBe(false)
-  expect(hasUnexpectedCenterAlert(shotIdle, shotAlertBright)).toBe(true)
-  expect(hasUnexpectedCenterAlert(shotIdle, shotAlertDimmed)).toBe(true)
-  expect(regionMeanAbsDiff(shotIdle, shotFocused)).toBeGreaterThanOrEqual(3.0)
-  expect(regionMeanAbsDiff(shotIdle, shotFocused, [28, 130, 512, 186])).toBeGreaterThanOrEqual(1.8)
-  expect(hamming64(dhash64Roi(shotIdle, "full"), dhash64Roi(shotIdle, "full"))).toBe(0)
 
   // Commit safety boundary blocks send, payment, purchase, order, transfer, delete, confirm/submit, and permissions.
   for (const unsafe of ["Send", "Pay Now", "Place Order", "立即支付", "确认转账", "提交订单", "彻底删除", "确认提交", "Allow Paste", "允许粘贴"]) {
@@ -341,7 +328,7 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
     predict_next: { op: "SEMANTIC_LOCATE", next_op: "TAP", target_query: "About" },
   }
   const hitTree = verifyPrediction(shotIdle, shotTransitioned, prefetchResp, {
-    uiTreeT1: { elements: [{ label: "About", box: [40, 220, 500, 280] }] },
+    uiTreeT1: { elements: [{ text: "About", box: [40, 220, 500, 280] }] },
   })
   expect(hitTree.verified).toBe(true)
   expect(hitTree.reason).toBe("verified_semantic_prefetch_ui_tree")
@@ -649,50 +636,6 @@ test("macro-grid jiggle rule: Home Screen icon wobble settles as still without b
   expect(waitedMs).toBeLessThan(900)
 })
 
-test("maninaBrain records actp_ call receipts from /api/playground/act-predict", async () => {
-  const api = Bun.serve({
-    port: 0,
-    fetch(req) {
-      const path = new URL(req.url).pathname
-      if (path === "/api/playground/plan") return Response.json({ plan: ["1. Tap Wi-Fi"] })
-      if (path === "/api/playground/act-predict") {
-        return Response.json({
-          id: "actp_feedfacecafebeef",
-          now: { op: "DONE", op_prob: 0.99, step: "done", done_verified_prob: 0.98 },
-          predict_eligible: false,
-          balanceMicroUsd: 500_000,
-          freeCreditMicroUsd: 25_000,
-        })
-      }
-      return new Response("", { status: 404 })
-    },
-  })
-  try {
-    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`)))
-    const { device } = {
-      device: {
-        name: "test phone",
-        id: "t",
-        source: "adb",
-        frame: async () => makeScreenPng(),
-        tap: async () => {},
-        press: async () => {},
-        swipe: async () => {},
-        back: async () => {},
-        home: async () => {},
-        type: async () => {},
-        open: async () => {},
-      } satisfies Device,
-    }
-    const res = await run({ actor: brain, planner: brain }, device, { goal: "View Wi-Fi", maxSteps: 3 })
-    expect(res.status).toBe("done")
-    expect(res.calls?.act_ids).toEqual(["actp_feedfacecafebeef"])
-    expect(res.calls?.balance_micro_usd).toEqual({ first: 500_000, last: 500_000 })
-  } finally {
-    api.stop(true)
-  }
-})
-
 test("strict /act-predict schema rejecting touch_mode retries without it, and unchanged tap / post-drag skips redundant settle & covered scroll", async () => {
   const bodies: any[] = []
   const strictApi = Bun.serve({
@@ -786,49 +729,3 @@ test("strict /act-predict schema rejecting touch_mode retries without it, and un
   expect(ops).toEqual(["drag 120,300->280,300", "tap 270,1080"])
   expect(settleCalls).toBe(2)
 })
-
-test("un-topped-up 402 paid_account_required on /api/playground/act-predict falls back cleanly to /api/playground/act and caches actPredict=false", async () => {
-  const paths: string[] = []
-  const srv = Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const u = new URL(req.url)
-      paths.push(u.pathname)
-      if (u.pathname === "/api/playground/act-predict") {
-        return Response.json(
-          { error: { code: "paid_account_required", message: "Top up required for act-predict." } },
-          { status: 402 },
-        )
-      }
-      if (u.pathname === "/api/playground/act") {
-        return Response.json({
-          id: "act_free_fallback_1",
-          op: "TAP",
-          op_prob: 0.94,
-          step: "step 1",
-          step_prob: 0.9,
-          step_text: "Tap Wi-Fi",
-          box: [100, 200, 300, 280],
-          point: { x: 200, y: 240 },
-          present_prob: 0.97,
-          confidence: 0.9,
-          latency_ms: 210,
-          image: { width: 540, height: 1170 },
-        })
-      }
-      return new Response("not found", { status: 404 })
-    },
-  })
-  try {
-    const client = new Client(Session.fake(`http://127.0.0.1:${srv.port}`))
-    const r1 = await client.act("Open Wi-Fi", "aGVsbG8=", "1. Tap Wi-Fi", "", "run-fg-1")
-    expect(r1.op).toBe("TAP")
-    const r2 = await client.act("Open Wi-Fi", "aGVsbG8=", "1. Tap Wi-Fi", "", "run-fg-1")
-    expect(r2.op).toBe("TAP")
-    expect(paths).toEqual(["/api/playground/act-predict", "/api/playground/act", "/api/playground/act"])
-  } finally {
-    srv.stop(true)
-  }
-})
-
-

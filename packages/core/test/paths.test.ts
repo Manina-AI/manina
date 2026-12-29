@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { mkdtempSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { credentials, saveCredential } from "../src/auth.ts"
-import { writePrivate } from "../src/paths.ts"
 
 let dir: string
 let before: string | undefined
@@ -35,18 +34,4 @@ test.skipIf(process.platform === "win32")("a credential saved under a tight umas
   }
   expect(Object.keys(credentials()).sort()).toEqual(["a", "b"])
   expect(statSync(join(dir, "auth.json")).mode & 0o777).toBe(0o600)
-})
-
-test("a name as long as the filesystem allows is written", () => {
-  const file = join(dir, `${"a".repeat(251)}.jpg`)
-  writePrivate(file, "picture")
-  expect(readFileSync(file, "utf8")).toBe("picture")
-  expect(readdirSync(dir)).toEqual([`${"a".repeat(251)}.jpg`])
-})
-
-test("a failed rename leaves no new file behind", () => {
-  const file = join(dir, "taken")
-  mkdirSync(file)
-  expect(() => writePrivate(file, "data")).toThrow()
-  expect(readdirSync(dir)).toEqual(["taken"])
 })

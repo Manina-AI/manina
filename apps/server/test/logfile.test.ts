@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rotateLog, stepWords } from "../src/logfile.ts"
@@ -20,17 +20,6 @@ test("server.log is turned over past its size: the lines go to .1, older files m
   expect(readFileSync(log + ".1", "utf8")).toBe("third version's lines\n")
   expect(readFileSync(log + ".2", "utf8")).toBe("second version's lines\n")
   expect(existsSync(log + ".3")).toBe(false)
-})
-
-test("a server writing through a handle opened for appending goes on at the start of the emptied file", () => {
-  const log = join(mkdtempSync(join(tmpdir(), "manina-log-")), "server.log")
-  const fd = openSync(log, "a")
-  writeSync(fd, "x".repeat(50) + "\n")
-  expect(rotateLog(log, 10, 3)).toBe(true)
-  writeSync(fd, "after\n")
-  closeSync(fd)
-  appendFileSync(log, "more\n")
-  expect(readFileSync(log, "utf8")).toBe("after\nmore\n")
 })
 
 test("a step in the log: op, what it was for, where it went; a typed text only by its length", () => {

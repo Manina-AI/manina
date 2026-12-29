@@ -27,7 +27,6 @@ function link(lines: Record<number, string> = {}) {
   const fakeLink: Link = {
     log: [],
     alive: true,
-    ended: new Promise(() => {}),
     send: (bytes) => {
       sent.push(Buffer.from(bytes))
       const line = lines[bytes[0]!]

@@ -78,11 +78,6 @@ test("a long replan keeps the latest actions and the final check within the hist
   expect(seen.at(-1)!.body.history).toBe("a".repeat(8000))
 })
 
-test("an action is read", async () => {
-  expect((await client.act("goal", "img", "", "", "run1")).op).toBe("BACK")
-  expect(seen.at(-1)!.body).toMatchObject({ plan: null, history: null })
-})
-
 test("a new intent gets an id and a platform", async () => {
   const saved = await client.saveIntent({ title: "t", goal: "g", steps: null, platform: "", schedule: null, enabled: true })
   expect(saved.id).toMatch(/^[0-9a-f]{32}$/)

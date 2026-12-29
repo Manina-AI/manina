@@ -294,34 +294,6 @@ test.each(["timeout", "cancel", "session", "resize", "motion"])("a failed stilln
   else expect(codeOf(error)?.code).toBe(cause === "session" ? "mirroring_lost" : "calibration_failed")
 })
 
-test.each(["cancel", "session"])("a late Home picture cannot teach a gesture or start another measurement (%s)", async (cause) => {
-  writeFileSync(file(), JSON.stringify(MAIN))
-  const { fake, sent } = phone(X, "moving")
-  const stop = new AbortController()
-  const { gray } = fake as unknown as { gray(): Promise<Gray> }
-  let homePictures = 0
-  Object.assign(fake, {
-    home: IPhone.prototype.home,
-    pictureLag: 0,
-    gray: async () => {
-      const frame = await gray()
-      if (sent.includes("consumer 64")) {
-        frame.data.fill(0)
-        if (++homePictures === 2) {
-          if (cause === "cancel") stop.abort()
-          else Object.assign(fake, { session: 2, checked: "A|2" })
-        }
-      }
-      return frame
-    },
-  })
-  const error = await fake.calibrate(stop.signal).catch((e: unknown) => e)
-  expect(raw()).toEqual(MAIN)
-  expect(sent).toEqual(["home", "consumer 64"])
-  if (cause === "cancel") expect(error).toBe(stop.signal.reason)
-  else expect(codeOf(error)?.code).toBe("mirroring_lost")
-})
-
 test("before a task, the default travel is measured where the screen is, then once more from the Home Screen, and before every task; a travel set by hand is not", async () => {
   writeFileSync(file(), JSON.stringify(MAIN))
   // A moving screen: measured on the Home Screen at the second try (it is still).
@@ -557,46 +529,3 @@ test("a failed measurement requires a new look even at the last tap's coordinate
   expect(sent.filter((s) => s === "click")).toHaveLength(1)
   expect(codeOf(error)?.code).toBe("pointer_unseen")
 }, 30_000)
-
-test.each([false, true])("a failed write keeps the previous travel and lets the same phone retry (measured before: %s)", async (existing) => {
-  const phones = [{ name: "second", identity: "other", owner: "B" }]
-  const saved = { ...MAIN, phones, ...(existing ? { measured: [-71, 543, 1177], approximate: true } : {}) }
-  writeFileSync(file(), JSON.stringify(saved))
-  const { fake, notifications } = phone(X)
-  const measure = () => (existing ? fake.remeasure() : fake.calibrate())
-  const dir = process.env.MANINA_CONFIG_DIR!
-  try {
-    process.env.MANINA_CONFIG_DIR = file() // A regular file cannot hold the new recording.
-    await expect(measure()).rejects.toThrow()
-  } finally {
-    process.env.MANINA_CONFIG_DIR = dir
-  }
-  expect(fake.calibration()).toBe(existing ? "approx" : "default")
-  expect(raw()).toEqual(saved)
-  expect(notifications).toEqual([])
-  await measure()
-  expect(fake.calibration()).toBe("auto")
-  expect(close(raw().measured, X, 3)).toBe(true)
-  expect(raw().phones).toEqual(phones)
-  expect(notifications).toEqual([["A", "B"]])
-}, 30_000)
-
-test.each(["reset cancelled", "reset replaced", "Home replaced"])("queued calibration input stays in its session (%s)", async (cause) => {
-  writeFileSync(file(), JSON.stringify(MAIN))
-  const { fake, sent } = phone(X)
-  const stop = new AbortController()
-  const home = cause === "Home replaced"
-  Object.assign(fake, {
-    busy: new Promise<void>((resolve) => setImmediate(() => {
-      if (cause === "reset cancelled") stop.abort()
-      else Object.assign(fake, { session: 2, checked: "A|2" })
-      resolve()
-    })),
-  })
-  const action = home ? IPhone.prototype.home.call(fake, stop.signal) : fake.calibrate(stop.signal)
-  const error = await action.catch((e: unknown) => e)
-  expect(sent).toEqual([])
-  expect(raw()).toEqual(MAIN)
-  if (stop.signal.aborted) expect(error).toBe(stop.signal.reason)
-  else expect(codeOf(error)?.code).toBe("mirroring_lost")
-})

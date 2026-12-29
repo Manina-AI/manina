@@ -16,7 +16,6 @@ export const MAX_SKYDIVE_TEXT = 600
 export const skydiveBody = z
   .object({ text: z.string().trim().max(MAX_SKYDIVE_TEXT).optional(), voice: z.boolean().optional(), phone: z.string().optional(), most: z.number().int().min(1).max(500).optional(), confirm: z.boolean().optional() })
   .refine((body) => Boolean(body.text) || body.voice === true, "a task (text) is needed unless it is a voice session")
-export type SkydiveRequest = z.infer<typeof skydiveBody>
 export interface SkydiveStarted {
   id: string
   phone: string

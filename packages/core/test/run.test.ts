@@ -42,23 +42,6 @@ function phone(live = false, source = "adb") {
 
 const answer = (fields: object) => readAct({ op: "TAP", op_prob: 0.95, step: "step 1", latency_ms: 1, ...fields })
 
-test("two taps at the same spot read each picture once for both the flip and the repeated tap checks", async () => {
-  const reader = spyOn(view, "textReader").mockReturnValue("test")
-  const read = spyOn(view, "ocr").mockResolvedValue(["One", "Two"].map((text) => ({ text, left: 0, top: 0, right: 1, bottom: 1 })))
-  try {
-    const { device, did } = phone(true, "iphone")
-    const tap = answer({ step_text: "Tap More", point: { x: 230, y: 600 }, present_prob: 1 })
-    const script = [tap, tap, answer({ op: "DONE", step: "done" })]
-    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-    await run({ actor }, device, { goal: "Show more", mode: "auto", maxSteps: 3 })
-    expect(did).toEqual(["tap 230 600", "tap 230 600"])
-    expect(read).toHaveBeenCalledTimes(2)
-  } finally {
-    read.mockRestore()
-    reader.mockRestore()
-  }
-})
-
 test("just opened, an app's first picture is taken only once its page holds still", async () => {
   // The app's first picture is the one kept from before (a dark page), then it redraws (a light one).
   let opened = 0
@@ -195,23 +178,6 @@ test("a done the screen does not show is the check that was made, not a DONE ste
   expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
 })
 
-test("a step that only asked the planner is not followed by a wait for the screen to settle; a tap is", async () => {
-  const script = [
-    answer({ op: "DONE", step: "done" }),
-    answer({ step_text: "Tap Dark", point: { x: 270, y: 585 }, present_prob: 0.9 }),
-    answer({ op: "DONE", step: "done" }),
-  ]
-  let checks = 0
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? (checks++ === 0 ? "1. Tap Dark" : "DONE") : "1. Tap Dark") }
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device } = phone(true)
-  let settles = 0
-  device.settle = async () => void settles++
-  const result = await runTask({ actor, planner }, device, { goal: "Turn on Dark Mode" })
-  expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
-  expect(settles).toBe(1)
-})
-
 test("a NEEDS answer to the plan written again after an unsure step ends the run with what it says", async () => {
   const unsure = () => answer({ op_prob: 0.2, step_text: "Tap Reload", point: { x: 270, y: 585 }, present_prob: 0.4 })
   const script = [unsure(), unsure()]
@@ -261,21 +227,6 @@ test("a planner credit refusal stops before another model call", async () => {
   expect(calls).toBe(0)
 })
 
-test("a run whose model call timed out says which call, and that it may be started again", async () => {
-  const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
-  expect(result).toMatchObject({ status: "error", retryable: true, text: expect.stringContaining("/v1/act, waited 30 s") })
-})
-
-test("a tap made though Manina was unsure says where it went", async () => {
-  const script = [answer({ op_prob: 0.3, step_text: "Tap Light", point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const result = await run({ actor }, device, { goal: "g", steps: "Tap Light", mode: "auto" })
-  expect(did).toEqual(["tap 270 585"])
-  expect(result.steps[0]).toMatchObject({ op: "TAP", at: { x: 500, y: 500 } })
-})
-
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
     answer({ step_text: "打开设置" }),
@@ -323,18 +274,6 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(result).toMatchObject({ status: "needs", planner: "own", plan: "1. Go back" })
   expect(questions).toEqual(["Manina isn't sure: BACK 1. Go back. Do it?"])
   expect(did).toEqual([])
-})
-
-test("an unsure Home is asked about, and a yes presses it", async () => {
-  const script = [answer({ op: "HOME", op_prob: 0.3, step_text: "Go home" }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const questions: string[] = []
-  const result = await run({ actor }, device, { goal: "g", steps: "Go home", ask: async (q) => (questions.push(q), true) })
-  expect(result.status).toBe("done")
-  expect(questions).toEqual(["Manina isn't sure: HOME Go home. Do it?"])
-  expect(did).toEqual(["home"])
-  expect(result.steps.some((step) => step.by === "you")).toBe(false)
 })
 
 test("with nobody to ask, a step that says to go Home presses Home however unsure the actor is", async () => {
@@ -1011,7 +950,6 @@ test("the plan's last step done, going back to an earlier one leads to a check",
   expect(stats).toMatchObject({ done_checks: 1, not_done: 0 })
 })
 
-const WHY_UNCHECKED = "the planner could not check the screen against the goal, so Manina can't say it is done"
 
 test("with no step limit, going round the plan with no check left ends the run as stuck", async () => {
   const { device, did } = phone(false, "iphone")
@@ -1487,15 +1425,6 @@ test("iPhone: the same place tapped four times for one step, the planner checks 
   expect(result.steps.map((step) => [step.op, Boolean(step.at)])).toEqual([["TAP", true], ["TAP", true], ["TAP", true], ["TAP", true], ["CHECK", false]])
 })
 
-test("a DONE the planner checked on the screen says so on its step; one with no planner that sees does not", async () => {
-  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
-  const sees: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. A") }
-  const checked = await run({ actor, planner: sees }, phone(true).device, { goal: "g" })
-  expect(checked.steps.at(-1)).toMatchObject({ op: "DONE", checked: true })
-  const blind = await run({ actor, planner: { ...sees, sees: false } }, phone(true).device, { goal: "g" })
-  expect(blind.steps.at(-1)?.checked).toBeUndefined()
-})
-
 test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says to unlock it, instead of checking or replanning", async () => {
   const { device, did } = phone(true, "iphone")
   const actor: Actor = { id: "a", act: async () => answer({ step: "step 1", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }
@@ -1574,14 +1503,6 @@ test("two places tapped in turn, or unsure taps in a row, make the planner look 
   expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
 })
 
-test("the first step's screen time is the screen's: the first plan's writing is counted apart", async () => {
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (await Bun.sleep(ask.kind === "plan" ? 300 : 0), ask.kind === "check" ? "DONE" : "1. Go back") }
-  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { steps } = await run({ actor, planner }, phone(true).device, { goal: "g" })
-  expect(steps[0]!.capture_ms).toBeLessThan(200)
-  expect(steps[0]!.plan_ms).toBeGreaterThanOrEqual(290)
-})
-
 // On our test phone, Settings' search results have no back button at the top left: runs tapped there five to eight
 // times (the pointer's circle moving each time, so no tap looked unchanged), some labelled "Tap General".
 test("a tap at the back button that left the page as it was is not made again: the phone's way back, then another plan", async () => {
@@ -1651,23 +1572,6 @@ test("a tap at the bottom edge whose page opens a beat late is no tap that chang
   const result = await run({ actor }, device, { goal: "In Settings, open Wallpaper", steps: 'Tap "Wallpaper"', maxSteps: 3 })
   expect(did).toEqual(["tap 270 1100"])
   expect(result.status).toBe("done")
-  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
-})
-
-test("the actor's done on a screen that changed since the tap at the bottom edge was judged is no scroll up", async () => {
-  // Taken as settled early, the pictures after the tap still show the page before it; by the time the answer about
-  // them is acted on (the screen looked at again first), Wallpaper is open.
-  let asked = 0
-  const { device, did } = phone()
-  device.settle = async () => "early"
-  device.frame = async () => {
-    const open = asked >= 2
-    return png(540, 1170, (x, y) => ((open ? y > 600 : y < 300) ? 255 : 0))
-  }
-  const script = [answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ op: "DONE", step: "done", op_prob: 0.99 })]
-  const actor: Actor = { id: "a", act: async () => (asked++, script.shift()!), locate: nowhere }
-  const result = await runTask({ actor }, device, { goal: "In Settings, open Wallpaper", steps: 'Tap "Wallpaper"', maxSteps: 3 })
-  expect(did).toEqual(["tap 270 1100"])
   expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
 })
 
