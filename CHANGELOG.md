@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On iPhone, a time zone query no longer finishes while the Date & Time row is still loading.
+
 - If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
   Back action after checking that the same page is still open.
 

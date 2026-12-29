@@ -2048,6 +2048,27 @@ test("simulator: a tap on go right after typing presses Return; a phone that sho
   }
 })
 
+test("iPhone Date & Time needs a visible time zone value before accepting the planner's answer", async () => {
+  for (const [query, value, status] of [
+    ["Show the current time zone", "", "needs"],
+    ["Show the current time zone", "London", "done"],
+    ["Is Set Automatically on?", "", "done"],
+  ] as const) {
+    const { device } = phone(true, "iphone")
+    device.texts = async () => [
+      { text: "Date & Time", left: 0.35, right: 0.65, top: 0.05, bottom: 0.07 },
+      { text: "Time Zone", left: 0.1, right: 0.3, top: 0.32, bottom: 0.35 },
+      { text: "London", left: 0.55, right: 0.9, top: 0.38, bottom: 0.42 },
+      ...(value ? [{ text: value, left: 0.65, right: 0.9, top: 0.32, bottom: 0.35 }] : []),
+    ]
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE: London" : "1. Wait for the page" }
+    const result = await run({ actor, planner }, device, { goal: query + " on the Date & Time page in Settings", maxSteps: 2 })
+    expect(result.status).toBe(status)
+    if (status === "needs") expect(result.steps.at(-1)?.op).toBe("CHECK")
+  }
+})
+
 test("a read-only goal stops before a switch tap, even when a swipe used the same plan line", async () => {
   const { device, did } = phone(true, "iphone")
   const line = 'Tap the switch next to "Set Automatically"'

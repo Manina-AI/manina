@@ -18,7 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { destination, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
+import { destination, emptyTimeZone, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -1357,7 +1357,15 @@ class Loop {
         return this.end("needs", "Could not verify the requested page titles.", { code: "not_done", stage: "run.decide" })
       }
     }
-    const expected = this.device.source === "iphone" ? calculatorAnswer(this.said.at(-1) ?? this.o.goal) : undefined
+    const goal = this.said.at(-1) ?? this.o.goal
+    if (this.device.source === "iphone" && /\btime ?zone\b|\u65f6\u533a/i.test(goal) && guardSwitches(goal, goal) &&
+        this.current && emptyTimeZone(await this.screenTokens(this.current) ?? [])) {
+      step.op = "CHECK"
+      delete step.checked
+      this.counts.not_done++
+      return this.end("needs", "The time zone value is not visible yet.", { code: "not_done", stage: "run.decide" })
+    }
+    const expected = this.device.source === "iphone" ? calculatorAnswer(goal) : undefined
     if (expected === undefined) return this.end("done", answer ?? "done")
     const words = this.current && await this.screenTokens(this.current)
     const shown = words && calculatorDisplay(words)
