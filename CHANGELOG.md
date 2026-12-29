@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+## 0.2.62 · 2026-12-29
+
 - On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
-  shows magnification, Manina asks iOS to zoom out instead of toggling magnification.
+  shows magnification, Manina asks iOS to zoom out instead of toggling magnification (#811).
 
 ## 0.2.61 · 2026-12-29
 
