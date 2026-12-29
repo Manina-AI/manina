@@ -24,7 +24,7 @@ function server(at: string, slowStatus: number) {
         await Bun.sleep(slowStatus)
         return Response.json({ ok: true, region: at })
       }
-      if (path === "/api/account") return Response.json({ balance, freeCredit: { remainingMicroUsd: 100 } })
+      if (path === "/api/account") return Response.json({ balance })
       const raw = new Uint8Array(await req.arrayBuffer())
       const gzip = req.headers.get("content-encoding") === "gzip"
       const body = JSON.parse(new TextDecoder().decode(gzip ? gunzipSync(raw) : raw))
@@ -184,7 +184,7 @@ test("adaptive prediction covers same-screen actions and chains of dialogs", asy
   expect(seen.map((s) => s.path)).toEqual(["/v1/act-predict", "/v1/act-predict", "/v1/act-predict", "/v1/act", "/v1/act", "/v1/act"])
 })
 
-test("a known credit-only account skips the paid probe until a new balance arrives", async () => {
+test("a zero balance without a credit amount skips the paid probe until a new balance arrives", async () => {
   process.env.MANINA_ACT_PREDICT = "1"
   const c = client()
   balance = 0
@@ -217,4 +217,14 @@ test("adaptive uses a credit snapshot in an act response without an account requ
   await c.act("Search for Battery", "img", "", "", "test")
   await c.act("Search for Battery", "img", "", "", "test")
   expect(seen.map((s) => s.path)).toEqual(["/v1/act", "/v1/act", "/v1/act", "/v1/act-predict"])
+})
+
+test("without a setting prediction is selective, and the off switch overrides it", async () => {
+  delete process.env.MANINA_ACT_PREDICT
+  const c = client()
+  await c.act("Go to General", "img", "Tap General", "", "test")
+  await c.act("Search for maps", "img", "", "", "test")
+  process.env.MANINA_ACT_PREDICT = "0"
+  await c.act("Search for maps", "img", "", "", "test")
+  expect(seen.map(s => s.path)).toEqual(["/v1/act", "/v1/act-predict", "/v1/act"])
 })

@@ -1,3 +1,4 @@
+import { predictionMode } from "../manina/adaptive.ts"
 import type { Client } from "../manina/client.ts"
 import type { Actor, Planner } from "./types.ts"
 
@@ -14,7 +15,7 @@ export function maninaBrain(client: Client): Actor & Planner {
       return client.predicts()
     },
     get adaptive() {
-      return process.env.MANINA_ACT_PREDICT === "adaptive"
+      return predictionMode() === "adaptive"
     },
     plan: ({ goal, shot, runId, ask, signal, served }) => client.plan(goal, shot.base64, runId, ask, signal, served),
     act: ({ goal, shot, plan, history, runId, signal, wantPlan, done, single }) => client.act(goal, shot.base64, plan, history, runId, signal, wantPlan, done, single),

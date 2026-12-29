@@ -1,3 +1,4 @@
+import { predictionMode } from "./adaptive.ts"
 import { VERSION } from "../version.ts"
 
 /**
@@ -26,7 +27,7 @@ export function clientCapabilities(env: Record<string, string | undefined> = pro
   return [
     "gestures",
     ...(env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
-    ...(env.MANINA_ACT_PREDICT === "1" || env.MANINA_ACT_PREDICT === "adaptive" ? ["predict-v1", "chunk-1f"] : []),
+    ...(["1", "adaptive"].includes(predictionMode(env)) ? ["predict-v1", "chunk-1f"] : []),
     "goal-only-no-step-text",
     // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
     // to two actions after the first on the same screen (run.ts fromQueue).

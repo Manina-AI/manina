@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Start the server with `manina serve --act-predict adaptive` to let Manina predict follow-up actions
-  for text entry, consecutive keys, form controls and dialog dismissal. Prediction stays off by default.
+- Manina now predicts follow-up actions selectively by default. To disable prediction, start the server
+  with `manina serve --act-predict off` or `MANINA_ACT_PREDICT=0`.
+- Manina checks the focused field before repeating text and verifies page titles on navigation tours.
 
 ## 0.2.58 · 2026-12-29
 
