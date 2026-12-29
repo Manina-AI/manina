@@ -919,6 +919,7 @@ const OPENED_STILL = 2
 const BACK_SPOT = { x: 200, y: 120 }
 /** A plan step that goes back: the phone has its own way to (the edge swipe on an iPhone, the Back key on Android). */
 const BACK = /返回|后退|\bback\b|[<‹←]/i
+const BACK_BUTTON = /^(?:(?:tap|press|click) (?:the )?["']?back["']?(?: button)?|(?:点击|点按)?返回(?:按钮)?)[.!。]?$/i
 
 const WHY: Record<string, string> = {
   home: "go to the Home Screen",
@@ -4071,8 +4072,25 @@ class Loop {
         const words = child || answer.fromPrediction ? await this.screenTokens(shot) ?? [] : []
         const y = d.y / shot.height
         const row = (child && rowAt(words, child, y)) || (answer.fromPrediction && target.length > 1 && rowAt(words, target, y))
-        if (!row) await this.device.tap(...point, signal, allowRetry)
-        else {
+        if (!row) {
+          try {
+            await this.device.tap(...point, signal, allowRetry)
+          } catch (error) {
+            // The pointer was not seen, so no click was sent. A page that arrived while aiming must stay open.
+            const failure = codeOf(error)
+            if (!allowRetry || this.device.source !== "iphone" || failure?.code !== "pointer_unseen" || failure.stage !== "iphone.input" ||
+                at.x > BACK_SPOT.x || at.y > BACK_SPOT.y || !BACK_BUTTON.test((line || text).trim())) throw error
+            signal?.throwIfAborted()
+            const now = await makeShot(await this.device.frame(signal))
+            if (now.width !== shot.width || now.height !== shot.height || screenMoved(shot, now) > SAME_PAGE) throw error
+            this.nextPrediction = this.queue = undefined
+            step.op = "BACK"
+            delete step.at
+            await this.device.back(signal)
+            this.record({ action: "back" })
+            return true
+          }
+        } else {
           const shifted = new Error("The target row moved while aiming")
           const verify = async (frame: Uint8Array) => {
             const read = this.device.texts && (process.env.NODE_ENV === "test" || !textReader())
