@@ -399,7 +399,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
       ? `; pairing an additional iPhone instead? Run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\` so iphone:${s.name} stays paired`
       : ""
     checks.push({ name: "iphone", ok: false, saw: `paired, not connected${s.stage ? ` (${s.stage})` : ""}`, next: `it links again by itself once the iPhone is unlocked near ${THIS_COMPUTER}: ask the person to unlock it, then run \`manina doctor\` once more (running it again and again does not link it)${another}` })
-  } else checks.push({ name: "iphone", ok: true, saw: "paired, listening to the keyboard and pointer" })
+  } else checks.push({ name: "iphone", ok: true, saw: s.touch === "available" ? "paired, listening to the keyboard and touch screen" : "paired, listening to the keyboard and pointer" })
   checks.push(
     s.mirroring
       ? { name: "mirroring", ok: true, saw: `on${s.model ? ` (${s.model})` : ""}` }
@@ -417,7 +417,16 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
           : { name: "mirroring", ok: false, saw: mirroringOff(s), next: `${mirrorAgain(s)}. The iPhone must be on the same Wi-Fi as ${THIS_COMPUTER}${lan ? ` (${THIS_COMPUTER} is at ${lan.join(", ")})` : ""}: on the iPhone, Settings → Wi-Fi` },
   )
   // Paired, the travel still another iPhone's: taps may land off (each is corrected on the picture), so a note, not a FAIL.
-  if (s.paired && s.pointer?.from === "default") {
+  if (s.keyboard && s.touch) {
+    const setup = "Settings → Accessibility → Zoom on at 1.0×, with Zoom Controller hidden"
+    const pointer = "Turn on AssistiveTouch under Accessibility → Touch for the pointer."
+    checks.push({ name: "input", ok: true, saw: s.touch === "available"
+      ? `touch subscribed. Use ${setup}. The first model tap checks for a response.`
+      : s.touch === "fallback"
+        ? `pointer selected after no visible response to touch. ${pointer} To retry touch, use ${setup} and pair again.`
+        : `pointer only. ${pointer} For touch, use ${setup}. For an old pairing, forget the computer in Bluetooth settings and pair again.` })
+  }
+  if (s.paired && s.touch !== "available" && s.pointer?.from === "default") {
     checks.push({ name: "pointer", ok: false, optional: true, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
   }
   return checks

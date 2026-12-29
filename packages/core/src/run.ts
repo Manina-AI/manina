@@ -3237,6 +3237,10 @@ class Loop {
         if (!device.doubleTap) return cannot()
         await device.doubleTap(...toDevice(shot, d.x, d.y), signal)
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
+      } else if (d.kind === "pinch") {
+        if (!device.pinch) return cannot()
+        await device.pinch(...toDevice(shot, d.x, d.y), d.scale, signal)
+        this.record({ action: "pinch", ...step.at!, scale: d.scale })
       } else if (d.kind === "secondary") {
         // A right click on a phone is what its long press is: the menu of the thing under it.
         await device.press(...toDevice(shot, d.x, d.y), PRESS_MS, signal)
@@ -3649,7 +3653,7 @@ class Loop {
       this.counts.actions++
     }
     if (action.action === "tap" && this.current) this.tapped = { at: { x: action.x, y: action.y }, before: this.current, line: this.forLine, acted: this.acted }
-    const kind = ({ tap: "taps", press: "taps", drag: "swipes", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    const kind = ({ tap: "taps", press: "taps", drag: "swipes", pinch: "swipes", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
 

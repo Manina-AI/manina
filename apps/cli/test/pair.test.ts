@@ -23,7 +23,7 @@ test("the pair screen names what the iPhone shows under Bluetooth and Screen Mir
   expect(text).toContain("“Test Mac” (this Mac's own AirPlay)")
   expect(text).toContain("“Manina demo (2)” (another computer running Manina)")
   expect(text).toContain("Same Wi-Fi as this Mac")
-  expect(text).toContain("Always Show Menu")
+  expect(text).toContain("Zoom Controller")
   // The radio's own stages are not repeated as status lines.
   expect(text).not.toContain("subscribed to report")
 })

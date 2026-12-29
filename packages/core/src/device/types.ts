@@ -149,6 +149,8 @@ export interface Device {
   readonly noKeyboard?: boolean
   /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
   hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** A model-requested two-finger pinch around a point on the frame. */
+  pinch?(x: number, y: number, scale: number, signal?: AbortSignal): Promise<void>
   /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
   doubleTap?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**

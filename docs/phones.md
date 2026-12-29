@@ -476,19 +476,12 @@ To do, with two phones in hand:
       a missed banner is found by the drag down from the top edge; the same with the receiving phone locked.
 - [ ] Two `run --phone iphone:any` at once on two free phones: each takes its own and says which.
 
-### 3. Worth trying on the Mac first: touches instead of a pointer
+### 3. Touch input
 
-`iOSBleDigitizer` presents the computer as a Bluetooth **touch screen** (a digitizer) rather than a mouse:
-touches at absolute coordinates, several at once, no pointer on the screen and no AssistiveTouch. *Read:* it
-needs Accessibility > Zoom switched on (at 1×), because that is what makes iOS accept digitizer reports.
-
-If it holds, most of the hard part of `phone.ts` goes away on every computer: no calibration (`POINTER`,
-`MANINA_POINTER`), no correcting the aim from the picture (`point`, `pointing.ts`), and swipes and home become
-real gestures. It is a change to the report map in the helper (`Radio.swift`) and to `hid.ts` and `phone.ts`.
-
-- [ ] On the Mac: add a digitizer report to the map in `Radio.swift`, turn Zoom on, send one touch. Does iOS
-      take it from a CoreBluetooth peripheral as it does from WinRT and BlueZ?
-- [ ] If yes, decide before writing the Windows helper: its `radio` would then only need the digitizer.
+The Mac and Windows helpers advertise a Touch Screen alongside the pointer. See [the report layout](native-programs.md)
+and [iOSBleDigitizer](references.md) for the Zoom setting. `touch.ts` encodes a gesture after the model has
+chosen it. In `phone.ts` an unsubscribed phone keeps using the pointer. A subscribed phone falls back on
+a silent first tap. Pairing and a subscription alone do not prove that iOS accepts touches.
 
 ## Out of scope here
 
