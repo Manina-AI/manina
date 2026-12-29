@@ -456,7 +456,7 @@ export const EVENTS = {
     result: word(["succeeded", "failed"]), failure_code: word(["download", "checksum", "unpack", "probe", "install"]),
   },
   /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
-  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
+  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version_check: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
   /**
