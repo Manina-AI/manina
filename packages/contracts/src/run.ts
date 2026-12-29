@@ -21,6 +21,8 @@ export interface Step {
   /** Writing a plan before the model chose the action (the first plan, or one for a message), when it took any time. */
   plan_ms?: number
   act_ms: number
+  /** Asking for the next saved step (optional flows), and any lookups it made, when it took any time. */
+  flow_ms?: number
   /** Of `act_ms`, what the model's server says it spent itself, when it says so: the rest is the network and the sign-in. */
   act_server_ms?: number
   /**

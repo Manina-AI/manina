@@ -2543,9 +2543,12 @@ class Loop {
     const tookMessages = await this.takeSent(shot)
     if (tookMessages) this.predicted = undefined
     let replayed: ActResult | undefined
+    let flowMs = 0
     if (this.replay) {
       const cursor = this.replay
+      const flowStart = Date.now()
       const choice = tookMessages ? undefined : await cursor.next(shot, historyText(this.history), this.changed, this.o.signal, () => this.screenTokens(shot)).catch(() => undefined)
+      flowMs = Date.now() - flowStart
       if (this.stopped) return false
       if (choice && "ask" in choice) {
         const question = "Approval required. Review this step on the phone: " + choice.ask
@@ -2828,7 +2831,7 @@ class Loop {
     if (counted) answer = { ...answer, step: `step ${Math.min(Number(counted[1]) + skip, planLines(shown.plan).length)}` }
     // Its op is what the actor chose; where the planner is asked in place of doing it, the step says CHECK: nothing
     // was done on the phone (a second like that was never tapped read as tapped in the run's history).
-    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(answer.latencyMs > 0 ? { act_server_ms: Math.round(answer.latencyMs) } : {}), ...(planMs > 0 ? { plan_ms: planMs } : {}) }
+    const step: Step = { n: n - this.free, op: answer.op, capture_ms: captureMs, act_ms: Date.now() - actStart, ...(flowMs > 0 ? { flow_ms: flowMs } : {}), ...(answer.latencyMs > 0 ? { act_server_ms: Math.round(answer.latencyMs) } : {}), ...(planMs > 0 ? { plan_ms: planMs } : {}) }
     this.phase = "phone"
     // The text of "other" is the model's own description of that choice ("Something the plan does not cover."), no line of the plan.
     if (answer.stepText && answer.step !== "other") step.text = answer.stepText

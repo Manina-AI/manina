@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Client, Session, compile, listRuns, remember, codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
+import { Client, Session, compile, formatPlan, listRuns, planLines, remember, codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
 import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
@@ -529,8 +529,9 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     if (rest.length !== 2) throw new UsageError("manina intents learn RUN_ID NAME")
     const intent = findIntent((await listed()).intents, rest[1]!)
     const run = listRuns().find(r => r.id === rest[0])
-    if (!run || !intent.id || run.goal !== intent.goal || intent.steps?.trim()) {
-      throw new UsageError("Choose a local run with exactly this saved goal and an intent without custom steps.")
+    const steps = intent.steps?.trim() ? formatPlan(planLines(intent.steps)) : ""
+    if (!run || !intent.id || run.goal !== intent.goal || (run.planner === "own" ? run.plan : "") !== steps) {
+      throw new UsageError("Choose a local run with exactly this saved goal and the intent's own steps, if it has any.")
     }
     const item = await compile(new Client(Session.load()), run, intent.id)
     remember(item)

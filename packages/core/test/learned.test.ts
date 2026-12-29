@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { compile, matches, Replay, verified, type Learned } from "../src/learned.ts"
 import { type Actor, type Device, type RunResult, readAct, run } from "../src/index.ts"
 import { png } from "./png.ts"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 
 const item: Learned = { goal: "Open Settings and view General", app: "Settings", phone: "test", rate: 1, id: "fixture",
   steps: [{ kind: "reflex_locate", op: "TAP", what: "General", self_check: { passed: true } }] }
@@ -41,8 +43,30 @@ test("compile cannot send a stopped, incomplete, unverified or edited task", asy
     await expect(compile(service, bad)).rejects.toThrow()
   }
   expect(sent).toBe(0)
+  const folder = join(process.env.MANINA_CONFIG_DIR!, "replay", good.id)
+  mkdirSync(folder, { recursive: true })
+  for (const n of [1, 2]) writeFileSync(join(folder, `${n}.jpg`), "")
   expect((await compile(service, good)).rate).toBe(1)
   expect(sent).toBe(1)
+  // A screen read again before acting leaves one picture more than steps: their numbers no longer match.
+  writeFileSync(join(folder, "3.jpg"), "")
+  await expect(compile(service, good)).rejects.toThrow()
+  expect(sent).toBe(1)
+  rmSync(folder, { recursive: true, force: true })
+})
+
+test("a sensitive saved step asks the person before any request, even with the service down", async () => {
+  for (const flag of [{ final: true }, { requires_approval: true }]) {
+    let sent = 0
+    const replay = new Replay({ ...item, steps: [{ ...item.steps[0]!, ...flag }] }, { anchor, flow: async () => {
+      sent++
+      throw new Error("unavailable")
+    } })
+    const choice = await replay.next({ width: 540, height: 960, base64: "" } as never, "", true)
+    expect(choice).toEqual({ ask: "General" })
+    expect(sent).toBe(0)
+    expect(replay.approvals).toBe(1)
+  }
 })
 
 async function exercise(reply: object, ask?: () => Promise<boolean>) {

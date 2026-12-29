@@ -6,7 +6,7 @@ import type { Token } from "./device/view.ts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "./act.ts"
 import { goalApp } from "./apps.ts"
 import { configDir, writePrivate } from "./paths.ts"
-import { stepShot } from "./replay.ts"
+import { stepShot, stepShotCount } from "./replay.ts"
 import type { Client } from "./manina/client.ts"
 import type { Shot } from "./shot.ts"
 
@@ -54,6 +54,8 @@ export function verified(run: RunResult): boolean {
 export async function compile(client: Service, run: RunResult, intent?: string): Promise<Learned> {
   if (!verified(run) || !/^[\da-f-]+$/i.test(run.id) || process.env.MANINA_NO_REPLAY === "1")
     throw new Error("Learning needs a navigation task with a checked DONE and its step pictures.")
+  // A screen read again before acting keeps an extra picture, and step numbers no longer name their pictures.
+  if (stepShotCount(run.id) !== run.steps.length) throw new Error("The step pictures do not match the steps.")
   const app = goalApp(run.goal)
   const steps = []
   for (const s of run.steps) {
@@ -135,7 +137,12 @@ export class Replay {
     const step = this.item.steps[this.at]
     if (!step) return { answer: readAct({ op: "DONE", step: "done", op_prob: 1 }) }
     const label = step.what || step.app || step.op
-    if (read && !step.final && !step.requires_approval) {
+    // A sensitive step stops for the person before anything is asked, so an unanswered request cannot skip the pause.
+    if (step.final || step.requires_approval) {
+      this.approvals++
+      return { ask: label }
+    }
+    if (read) {
       const local = await this.controls.next(this.item.app, this.item.steps, this.at, shot, read, text => {
         this.lookups++
         return this.client.anchor(shot.base64, text, signal)
@@ -157,7 +164,7 @@ export class Replay {
       goal: this.item.goal, flow_id: this.item.id, step, history, image: shot.base64,
     }, signal) as Reply
     const a = result.action
-    if (result.status === "approval_required" || result.requires_approval || a?.op === "ASK_CONFIRM" || step.final || step.requires_approval) {
+    if (result.status === "approval_required" || result.requires_approval || a?.op === "ASK_CONFIRM") {
       this.approvals++
       return { ask: result.confirm_reason || label }
     }

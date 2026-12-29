@@ -28,6 +28,15 @@ export function stepShot(run: string, n: number): string | undefined {
   return existsSync(file) ? file : undefined
 }
 
+/** How many step pictures a run kept: more than its steps when a screen was read again before acting. */
+export function stepShotCount(run: string): number {
+  try {
+    return readdirSync(join(dir(), run)).filter(name => /^\d+\.jpg$/.test(name)).length
+  } catch {
+    return 0
+  }
+}
+
 /** Runs' pictures older than KEEP_DAYS days taken out. */
 export function pruneReplays(now = Date.now()): void {
   pruned = true
