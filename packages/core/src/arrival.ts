@@ -50,6 +50,14 @@ export function hasTitle(words: Token[], title: string): boolean {
   })
 }
 
+/** A loading indicator beside Time Zone is not evidence of a city, even if the title is right. */
+export function emptyTimeZone(words: Token[]): boolean {
+  if (!hasTitle(words, "Date & Time") && !hasTitle(words, "\u65e5\u671f\u4e0e\u65f6\u95f4")) return false
+  const rows = [...matches(words, "Time Zone", label), ...matches(words, "\u65f6\u533a", label)]
+  return rows.some(row => row.left < 0.3 && !words.some(w =>
+    w.left > row.right && Math.abs(mid(w) - mid(row)) < 0.012 && /\p{L}{2}/u.test(w.text)))
+}
+
 /** Only explicit destinations. A label in a parent list does not establish a visit. */
 export function destination(goal: string): string | undefined {
   const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?([^.,\n]+)/i.exec(goal)
