@@ -57,6 +57,11 @@ export function keyboardReport(combo: string): Uint8Array {
     } else throw new InputError("unknown key")
     if (!keys.includes(key)) keys.push(key)
   }
+  // Check usages after decoding, including reordered modifiers and shifted keys.
+  // Option-Command-8 toggles system Zoom and Option-Command-= increases it.
+  if ((modifiers & 12) === 12 && (keys.includes(37) || keys.includes(46))) {
+    throw new InputError("iPhone system Zoom shortcut blocked. Check magnification on the iPhone itself.")
+  }
   if (keys.length > 6) throw new InputError("too many keys")
   const report = new Uint8Array(8)
   report.set([modifiers, 0, ...keys])

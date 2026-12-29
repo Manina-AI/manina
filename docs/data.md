@@ -6,6 +6,7 @@ themselves are in [cli.md](cli.md).
 - **[`manina receive`](cli.md#receive-one-file-on-a-mac)** reads one shared file over USB into a private
   folder. It opens no network listener and skips account, usage and update checks. The command line
   can appear in shell history. The JSON result includes the local path, byte count, SHA-256 and what was checked.
+- **iPhone Zoom** keeps a pending physical display check in `iphone.json` until you confirm the scale.
 - **Restoring iPhone mirroring** stores the positions of the Screen Mirroring control and receiver row, and
   whether it was the only receiver, in `iphone.json` on this computer. Manina finds them locally. If you set
   a WebDriverAgent port for a phone, Manina requests pictures from that local port to check the receiver row
