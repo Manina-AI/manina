@@ -395,8 +395,8 @@ test("a visual verdict cannot skip a requested visit, even on the correct last p
 })
 
 test("a predicted row is rechecked on the aiming frame and never clicked after it moves", async () => {
-  for (const moved of [false, true]) {
-    let aiming = false, taps = 0, checks = 0, calls = 0
+  for (const touching of [false, true]) for (const moved of [false, true]) {
+    let aiming = false, taps = 0, checks = 0, calls = 0, reads = 0
     const actor: Actor = {
       id: "manina", locate: noTarget,
       act: async () => ++calls > 1 ? complete() : readAct({
@@ -406,8 +406,13 @@ test("a predicted row is rechecked on the aiming frame and never clicked after i
       }),
     }
     const result = await run({ actor }, device({
+      touching,
       frame: async () => keypad(taps),
-      texts: async () => [title("Battery Health", aiming && moved ? 0.83 : 0.55, 0.1, 0.53)],
+      texts: async () => {
+        // The digitizer checks a fresh frame without moving the pointer to the row.
+        const rechecking = touching ? taps === 1 && ++reads > 1 : aiming
+        return [title("Battery Health", rechecking && moved ? 0.83 : 0.55, 0.1, 0.53)]
+      },
       tap: async () => { taps++ },
       tapConfirmed: async (x, y, _size, _signal, verify) => {
         aiming = true
@@ -416,7 +421,7 @@ test("a predicted row is rechecked on the aiming frame and never clicked after i
         taps++
       },
     }), { goal: "Show battery details", steps: "Tap Details\nTap Battery Health", mode: "auto", maxSteps: 4 })
-    expect(checks).toBe(1)
+    expect(checks).toBe(touching ? 0 : 1)
     expect(taps).toBe(moved ? 1 : 2)
     expect(result.steps[1]?.op).toBe(moved ? "CHECK" : "TAP")
     expect(calls).toBe(2)

@@ -69,7 +69,10 @@ export interface Device {
   frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
   /** Whether the screen now is the Home Screen, where the phone can tell; false when it cannot be read. */
   onHomeScreen?(): Promise<boolean>
-  tap(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** Model taps use absolute touch. Recheck a moving row directly on the frame before sending. */
+  readonly touching?: boolean
+  /** A final action must never be repeated when a transport gets no visible response. */
+  tap(x: number, y: number, signal?: AbortSignal, allowRetry?: boolean): Promise<void>
   /**
    * iPhone: a tap at (x, y) on a frame of `size` (the one the place was found on), made only once a mirrored
    * picture of that size shows the pointer there; otherwise an InputError and nothing is clicked, also when a
@@ -149,6 +152,8 @@ export interface Device {
   readonly noKeyboard?: boolean
   /** iPhone: the pointer taken to (x, y) and left there, nothing clicked: a tap there after it is made at once. */
   hover?(x: number, y: number, signal?: AbortSignal): Promise<void>
+  /** A model-requested two-finger pinch around a point on the frame. */
+  pinch?(x: number, y: number, scale: number, signal?: AbortSignal): Promise<void>
   /** Two taps at (x, y), one right after the other: what zooms a picture or picks a word. */
   doubleTap?(x: number, y: number, signal?: AbortSignal): Promise<void>
   /**

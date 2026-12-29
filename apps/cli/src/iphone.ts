@@ -55,13 +55,13 @@ function describe(s: IPhoneStatus): string {
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
     `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
-    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
+    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? `, listening to the keyboard and ${s.touch === "available" ? "touch screen" : "pointer"}` : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
     ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
-    ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.touch === "available" ? ["Input       Bluetooth touch (Zoom at 1.0×, Zoom Controller hidden)"] : s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
     ...(s.awake !== undefined ? [`Awake       ${awakeLine(s.awake)}`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")

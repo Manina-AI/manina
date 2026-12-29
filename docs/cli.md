@@ -95,7 +95,7 @@ a minute with Bluetooth connected and the page never opened says the iPhone is l
 `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
 page's address as one line instead (on stderr); with a server on another computer, or on Windows, neither. The page is served on
 the address the receiver is announced on. Each step says
-where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
+where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows the Zoom setting
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
@@ -132,10 +132,11 @@ the second.
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
    there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone). When this
    computer was paired with an iPhone before, `manina iphone pair` says this beside the step from the start.
-4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
-   **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
-   hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
-   again while Manina is not connected.
+4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
+   Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
+   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-8 on a connected
+   keyboard to return to normal size. Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
+   report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
 
@@ -147,7 +148,19 @@ that is on, where the receiver (a program called "receiver") was denied on macOS
 blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
 firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
-When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
+For a new touch pairing Manina briefly opens and closes Spotlight to match the keyboard to the picture.
+When a verified connection starts, Manina checks for the English Zoom menu offering **Zoom Out** and
+uses the Zoom keyboard shortcut once if that menu is visible. It leaves the accessibility switch alone.
+If the menu is hidden or the mirror omits magnification, check the iPhone itself and choose Zoom Out
+if needed. Leave Zoom on and hide its controller.
+On the first tap it watches for a visible change for about a second. If none appears, Manina remembers the
+pointer for subsequent actions and retries the same target once with a confirmed pointer. Final actions
+such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
+The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
+Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
+In landscape keep the top of the phone on the left, or set `MANINA_IPHONE_LANDSCAPE=right` on the server.
+
+When pairing by pointer, if Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
 helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone once it has paired.
 `manina doctor` lists what to check first: AssistiveTouch, then a still screen, then another device on the same Apple
@@ -731,9 +744,8 @@ What the phone and the computer must be:
   Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
-- AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button
-  stays hidden while Manina is connected. With that switch on, the button can sit on a control, and the agent drags
-  it aside (`manina drag`).
+- Zoom at 1.0× with its controller hidden for touch. For the pointer, turn on AssistiveTouch and turn off
+  **Always Show Menu** to hide its floating button while connected.
 - For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
 - The phone unlocked: Manina does not get past the Lock Screen's passcode.
 

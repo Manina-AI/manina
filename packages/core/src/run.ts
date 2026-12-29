@@ -3316,6 +3316,10 @@ class Loop {
         if (!device.doubleTap) return cannot()
         await device.doubleTap(...toDevice(shot, d.x, d.y), signal)
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
+      } else if (d.kind === "pinch") {
+        if (!device.pinch) return cannot()
+        await device.pinch(...toDevice(shot, d.x, d.y), d.scale, signal)
+        this.record({ action: "pinch", ...step.at!, scale: d.scale })
       } else if (d.kind === "secondary") {
         // A right click on a phone is what its long press is: the menu of the thing under it.
         await device.press(...toDevice(shot, d.x, d.y), PRESS_MS, signal)
@@ -3731,7 +3735,7 @@ class Loop {
       this.counts.actions++
     }
     if (action.action === "tap" && this.current) this.tapped = { at: { x: action.x, y: action.y }, before: this.current, line: this.forLine, acted: this.acted }
-    const kind = ({ tap: "taps", press: "taps", drag: "swipes", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
+    const kind = ({ tap: "taps", press: "taps", drag: "swipes", pinch: "swipes", swipe: "swipes", type: "types", key: "types", open: "opens", back: "backs", home: "homes", wait: "waits" } as const)[action.action]
     this.counts[kind]++
   }
 
@@ -4059,6 +4063,7 @@ class Loop {
         }
         const before = this.device.aim?.corrections ?? 0
         if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
+        const allowRetry = !final && !adding && !isFinalStep(text) && !isFinalStep(line)
         const point = toDevice(shot, d.x, d.y)
         const target = answer.target || (line || text).replace(/^(?:tap|click|press|\u70b9\u51fb?)\s*(?:the )?/i, "")
         // A named child may be below a chart that loads after the parent opens, even on an ordinary action.
@@ -4066,7 +4071,7 @@ class Loop {
         const words = child || answer.fromPrediction ? await this.screenTokens(shot) ?? [] : []
         const y = d.y / shot.height
         const row = (child && rowAt(words, child, y)) || (answer.fromPrediction && target.length > 1 && rowAt(words, target, y))
-        if (!row) await this.device.tap(...point, signal)
+        if (!row) await this.device.tap(...point, signal, allowRetry)
         else {
           const shifted = new Error("The target row moved while aiming")
           const verify = async (frame: Uint8Array) => {
@@ -4077,10 +4082,10 @@ class Loop {
             if (!same) throw shifted
           }
           try {
-            if (this.device.tapConfirmed) await this.device.tapConfirmed(...point, [shot.frameWidth, shot.frameHeight], signal, verify)
+            if (this.device.tapConfirmed && !this.device.touching) await this.device.tapConfirmed(...point, [shot.frameWidth, shot.frameHeight], signal, verify)
             else {
               await verify(await this.device.frame(signal))
-              await this.device.tap(...point, signal)
+              await this.device.tap(...point, signal, allowRetry)
             }
           } catch (error) {
             if (error !== shifted) throw error

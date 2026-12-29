@@ -362,6 +362,7 @@ export const FINGER: Record<Direction, Direction> = { down: "up", up: "down", le
 
 /** An action as the model reads it in its history: taps in 0-1000 of the image. */
 export type Action =
+  | { action: "pinch"; x: number; y: number; scale: number }
   | { action: "tap"; x: number; y: number }
   | { action: "press"; x: number; y: number }
   | { action: "drag"; x: number; y: number; toX: number; toY: number }
@@ -379,6 +380,7 @@ export function tapAction(x: number, y: number, width: number, height: number): 
 /** One line of the model's history: the JSON action and what happened to the screen. */
 export function historyLine(a: Action, changed?: boolean): string {
   const parts = [`"action": ${JSON.stringify(a.action)}`]
+  if (a.action === "pinch") parts.push(`"x": ${a.x}`, `"y": ${a.y}`, `"scale": ${a.scale}`)
   if (a.action === "tap" || a.action === "press" || a.action === "drag") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
   if (a.action === "drag") parts.push(`"to_x": ${a.toX}`, `"to_y": ${a.toY}`)
   if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)

@@ -252,6 +252,10 @@ test("each way the iPhone can be not ready has its own next step", () => {
   const base: IPhoneStatus = { name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
   const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok).map((c) => [c.name, c.next])
   expect(failing({})).toEqual([])
+  const input = (touch: IPhoneStatus["touch"]) => iphoneChecks({ ...base, touch }).find(c => c.name === "input")?.saw
+  expect(input("available")).toContain("Zoom on at 1.0×")
+  expect(input("fallback")).toContain("Turn on AssistiveTouch")
+  expect(input("unavailable")).toContain("forget the computer")
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   // An old entry under AssistiveTouch hides this computer from Settings → Bluetooth: where to forget it is said too.

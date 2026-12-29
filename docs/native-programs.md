@@ -52,7 +52,7 @@ build sends it `stop` and starts its own, and `manina serve --stop` ends it.
 | `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing (Windows: the helper pairs from inside). |
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
-| `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
+| `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3\|4,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
 | `{"op":"state"}` | Say `hid` again. Sent every second; also the moment to ask each connected, unbonded phone to pair (every one seen, not only the last). |
 | `{"op":"unpair","ids":[ID],"why":"pair"\|"forget"}` | Windows only (`Host.unpairs`; a Mac's helper is never sent it): remove the computer's own pairing with these devices, before reading the next line. `pair` (a window opens for a phone that does not listen) leaves one that listens, and one whose link is up without having dropped unheard (the iPhone keeps that link with the pairing, so it still has it); `forget` removes it all the same. Answer with `bond` for `pair`. |
 | `{"op":"stop"}` | Stop advertising and exit. |
@@ -87,8 +87,13 @@ the phone, a new session can report `Closed`. The helper gives it ten seconds be
 | 1 | keyboard | 8: modifiers, 0, six key usages |
 | 2 | relative mouse | 5: buttons, dx, dy, wheel, pan (signed 8-bit) |
 | 3 | consumer key | 2: usage, little-endian |
+| 4 | touch screen | 13 bytes. Two slots of flags, contact ID, little-endian X and Y (0–10000), then contact count (0–2). |
 
-The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`), and
+Feature 5 returns the maximum of two contacts. Each active finger has flags 03. A lift keeps the last
+position and ID with flags 02, then removes the contact about 12 ms later. The system owns GATT Service
+Changed (0x2A05) on both hosts. If an old bond keeps the previous report map, forget the computer and pair again.
+
+The report map (the HID descriptor) is in `native/macos/Radio.swift` (`mouseMap`, `keyboardMap`, `consumerMap`, `touchMap`), and
 the same bytes in `native/windows/Radio.cs`;
 note its ids on the wire are not the server's numbers (`reportShapes`). Use the same map: iOS's pointer speed, on
 which `POINTER` in `phone.ts` was measured, depends on it.
@@ -101,7 +106,7 @@ which `POINTER` in `phone.ts` was measured, depends on it.
 | `{"event":"advertising"}` | Visible to phones now. |
 | `{"event":"error","message":S}` | Could not start or advertise; shown as the Bluetooth state. |
 | `{"event":"setup","stage":S}` | The last thing that happened while connecting or pairing, in words, for `manina iphone status`. With `"id":ID`, it is about that phone alone, and stays its stage until it listens (the Windows helper says so when a paired phone keeps dropping the link without listening). |
-| `{"event":"hid","ready":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. On every change, and after `state`. |
+| `{"event":"hid","ready":[ID],"touch":[ID]}` | The phones listening now: owners (and, while the window is open, any device not denied) subscribed to the keyboard report and not suspended. `touch` lists those also subscribed to report 4. On every change, and after `state`. |
 | `{"event":"unused","id":ID}` | Windows only: an owner has held its link 20 s, with the keyboard published, without reading, writing or subscribing anything on it. The iPhone keeps such a link by itself and its keyboard host never uses it; nothing on the PC drops it short of removing the pairing. Said once per link; the server makes it that phone's stage until it listens, with the step that brings it back. |
 | `{"event":"bond","id":ID,"removed":B,"status":S}` | Windows only: the PC held its own pairing with a phone that did not listen, and removed it (or could not: `status` says why). Windows keeps a pairing the iPhone has lost, and then drops the iPhone's new pairing request without a word, so the phone could never pair again. Said after `unpair` with `pair`, and by the helper itself when an owner links and drops without listening at least three times and for at least a minute (a quick burst of drops while the helper starts is not a lost pairing). |
 | `{"event":"paired","id":ID}` | While the window is open, a device that is not an owner paired, or began to listen: it is an owner from now on (once per window), and the server gives it to the phone whose window it is, or says `owners` without it. An owner is never replaced. With `"fresh":true`, the pairing was made now on the iPhone (not a device bonded before that began to listen): the newest pairing, which the phone takes in place of an old device that only listens, and whatever was remembered of it when another phone was forgotten. |
