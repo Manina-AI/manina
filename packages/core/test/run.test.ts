@@ -1835,6 +1835,26 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
   expect(result.calls?.locate).toBe(6)
 })
 
+test("a changed search field drops its clear step before refocusing and typing", async () => {
+  const { device, did } = phone(true, "iphone")
+  const clear = "Tap the clear button next to the search field"
+  const actor: Actor = {
+    id: "a", locate: nowhere,
+    act: async ({ plan }) => {
+      if (did.includes("type keyboard")) return answer({ op: "DONE", step: "done" })
+      if (plan.startsWith("1. Type")) return answer({ op: "TYPE", step_text: 'Type "keyboard"' })
+      const clearing = plan.includes(clear)
+      return answer({ step_text: clearing ? clear : "Tap the search field", point: { x: clearing ? 400 : 200, y: 120 }, present_prob: 0.99 })
+    },
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "type" ? "keyboard" : ask.kind === "check" ? "DONE" : '1. ' + clear + '\n2. Tap the search field\n3. Type "keyboard"',
+  }
+  await run({ actor, planner }, device, { goal: "Show search results for keyboard instead of the current query.", maxSteps: 4 })
+  expect(did).toEqual(["tap 400 120", "tap 200 120", "type keyboard"])
+})
+
 test("after the search field opens, the run moves on to typing the query", async () => {
   const { device, did } = phone(true)
   const actor: Actor = {
