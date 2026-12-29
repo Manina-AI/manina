@@ -2976,7 +2976,7 @@ export class IPhone implements Device {
     return this.pairingUntil > Date.now() && !this.saved.mirrors?.length && others.every((p) => p.mirrors?.length && !p.mirrors.includes(sender))
   }
 
-  private get touching(): boolean {
+  get touching(): boolean {
     return Boolean(this.radio?.status?.touch && !this.saved.pointerOnly && !this.inCheck && !this.calibrating)
   }
 

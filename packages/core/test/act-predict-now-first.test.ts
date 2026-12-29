@@ -270,3 +270,160 @@ test("own steps: a FOCUS_THEN_TYPE that typed the last line ends in the check, n
   expect(asked).toEqual([[]])
   expect(checks).toContain("check")
 })
+
+const title = (text: string, top = 0.08, left = 0.4, right = 0.6) => ({ text, top, left, right, bottom: top + 0.022 })
+const noTarget = async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 })
+const complete = () => readAct({ op: "DONE", step: "done", op_prob: 1, done_verified_prob: 1 })
+
+async function searchRun(ink: number, verdict: string, extra = "", fallback: false | "fresh" | "wait" = false) {
+  let focused = false, writes = 0, calls = 0, checks = 0
+  const actor: Actor = {
+    id: "manina", adaptive: true, predicts: true, takesDone: true, locate: noTarget,
+    act: async () => {
+      calls++
+      if (calls === 1) return readAct({
+        now: { op: "TAP", op_prob: 1, step: "step 1", step_text: "Tap the search bar", point: { x: 270, y: 158 }, present_prob: 1 },
+        predict_eligible: !fallback, predict_type: "FOCUS_THEN_TYPE",
+        predict_next: { op: "TYPE", kind: "FOCUS_THEN_TYPE", text: "NFC", guard: { prev_box: [28, 130, 512, 186] } },
+      })
+      if (fallback === "wait" && calls === 2) return readAct({ op: "WAIT", step: "step 1", op_prob: 1 })
+      if (fallback && calls === (fallback === "wait" ? 3 : 2)) {
+        return readAct({ op: "TYPE", step: "step 1", step_text: 'Type "NFC"', text: "NFC", op_prob: 1 })
+      }
+      return complete()
+    },
+  }
+  const planner: Planner = {
+    id: "manina", sees: true,
+    plan: async ({ ask }) => ask.kind === "check" ? (checks++, verdict) : '1. Tap the search bar\n2. Type "NFC"' + extra,
+  }
+  const filled = png(540, 1170, (x, y) => {
+    if (y >= 700) return ((x >> 5) + (y >> 5)) % 2 ? 245 : 75
+    if (y >= 130 && y <= 186) return x >= 80 && x < 160 && y >= 143 && y < 170 && x % 8 < 3 ? ink : 250
+    return 176
+  })
+  const result = await run({ actor, planner }, device({
+    source: "adb",
+    frame: async () => writes ? otherPage() : focused ? filled : search(false),
+    texts: async () => [writes ? title("NFC settings", 0.27) : title("NFC", 0.122, 0.15, 0.29)],
+    tap: async () => { focused = true },
+    type: async () => { writes++ },
+  }), { goal: 'Search for "NFC" and stop with the search results visible.', mode: "auto", maxSteps: 5 })
+  return { status: result.status, writes, calls, checks, ops: result.steps.map(s => s.op) }
+}
+
+test("a predicted TYPE already in the field is checked without a second write", async () => {
+  expect(await searchRun(20, "DONE")).toMatchObject({ writes: 0, calls: 1, checks: 1, status: "done", ops: ["TAP", "CHECK"] })
+})
+
+test("a fresh actor TYPE after tapping the search field also checks existing text", async () => {
+  expect(await searchRun(20, "DONE", "", "fresh")).toMatchObject({ writes: 0, calls: 2, checks: 1, status: "done" })
+})
+
+test("waiting for search results preserves the focus check", async () => {
+  expect(await searchRun(20, "DONE", "", "wait")).toMatchObject({ writes: 0, calls: 3, checks: 1, status: "done" })
+})
+
+test("a gray hint is typed over, then a visual model judges the result without another actor call", async () => {
+  expect(await searchRun(160, "DONE")).toMatchObject({ writes: 1, calls: 1, checks: 1, status: "done" })
+  const refused = await searchRun(160, "NEEDS: No matching results")
+  expect(refused.calls).toBe(1)
+  expect(refused.status).not.toBe("done")
+  expect((await searchRun(160, "DONE", '\n3. Type "more"')).calls).toBeGreaterThan(1)
+})
+
+test("a confident model DONE on a parent row cannot verify the requested child", async () => {
+  const actor: Actor = { id: "manina", act: async () => complete(), locate: noTarget }
+  for (const child of [false, true]) {
+    const result = await run({ actor }, device({
+      texts: async () => child ? [title("About")] : [title("General"), title("About", 0.25)],
+    }), { goal: "Open General, then open About.", mode: "auto", maxSteps: 3 })
+    expect(result.status).toBe(child ? "done" : "needs")
+  }
+})
+
+test("a tour advances on titles, including repeated returns, and asks for just the next visit", async () => {
+  const lines = ["Tap General", "Tap About", "Go back to General", "Tap AirDrop", "Go back to General", "Tap Keyboard"]
+  const screens = ["Settings", "General", "About", "General", "AirDrop", "General", "Keyboard"]
+  const asked: string[] = []
+  let at = 0
+  const actor: Actor = {
+    id: "manina", takesDone: true, locate: noTarget,
+    act: async ({ plan }) => {
+      asked.push(plan)
+      return readAct({ op: "TAP", step: "step 1", op_prob: 1, point: { x: 120, y: 300 + 50 * at }, present_prob: 1 })
+    },
+  }
+  const planner: Planner = { id: "manina", sees: true, plan: async () => "DONE" }
+  const result = await run({ actor, planner }, device({
+    frame: async () => at % 2 ? otherPage() : keypad(at),
+    texts: async () => [title(screens[at]!)],
+    tap: async () => { at++ },
+  }), { goal: "In Settings, check About and AirDrop, then finish on the Keyboard page.", steps: lines.join("\n"), mode: "auto", maxSteps: 9 })
+  expect(asked).toEqual(lines.map(line => "1. " + line))
+  expect(result.status).toBe("done")
+})
+
+test("a model tap on an already visited sibling is rejected before the device sees it", async () => {
+  const screens = ["General", "About", "General", "Keyboard"]
+  let taps = 0
+  let calls = 0
+  const actor: Actor = {
+    id: "manina", locate: noTarget,
+    act: async () => readAct({
+      op: "TAP", step: "step 1", op_prob: 1,
+      point: { x: 120, y: [590, 85, 590, 775][calls++]! }, present_prob: 1,
+    }),
+  }
+  const planner: Planner = { id: "manina", sees: true, plan: async () => "DONE" }
+  const result = await run({ actor, planner }, device({
+    frame: async () => taps % 2 ? otherPage() : keypad(taps),
+    texts: async () => [title(screens[taps]!), title("About", 0.49, 0.1, 0.3)],
+    tap: async () => { taps++ },
+  }), { goal: "In Settings, visit About and Keyboard.", steps: "Tap About\nGo back to General\nTap Keyboard", mode: "auto", maxSteps: 7 })
+  expect(result.steps[2]?.op).toBe("CHECK")
+  expect(taps).toBe(3)
+  expect(result.status).toBe("done")
+})
+
+test("a visual verdict cannot skip a requested visit, even on the correct last page", async () => {
+  const actor: Actor = { id: "manina", act: async () => complete(), locate: noTarget }
+  const planner: Planner = { id: "manina", sees: true, plan: async () => "DONE" }
+  const result = await run({ actor, planner }, device({ texts: async () => [title("Keyboard"), title("About", 0.4)] }),
+    { goal: "In Settings, check About and AirDrop, then finish on the Keyboard page.", steps: "Tap Keyboard", mode: "auto", maxSteps: 3 })
+  expect(result.status).toBe("needs")
+})
+
+test("a predicted row is rechecked on the aiming frame and never clicked after it moves", async () => {
+  for (const touching of [false, true]) for (const moved of [false, true]) {
+    let aiming = false, taps = 0, checks = 0, calls = 0, reads = 0
+    const actor: Actor = {
+      id: "manina", locate: noTarget,
+      act: async () => ++calls > 1 ? complete() : readAct({
+        now: { op: "TAP", op_prob: 1, step: "step 1", point: { x: 200, y: 410 }, present_prob: 1 },
+        predict_eligible: true, predict_type: "SAME_SCREEN_CHUNK",
+        chunk_actions: [{ op: "TAP", point: { x: 200, y: 655 }, target: "Battery Health", confidence: 0.99 }],
+      }),
+    }
+    const result = await run({ actor }, device({
+      touching,
+      frame: async () => keypad(taps),
+      texts: async () => {
+        // The digitizer checks a fresh frame without moving the pointer to the row.
+        const rechecking = touching ? taps === 1 && ++reads > 1 : aiming
+        return [title("Battery Health", rechecking && moved ? 0.83 : 0.55, 0.1, 0.53)]
+      },
+      tap: async () => { taps++ },
+      tapConfirmed: async (x, y, _size, _signal, verify) => {
+        aiming = true
+        checks++
+        await verify!(keypad(taps), [x, y])
+        taps++
+      },
+    }), { goal: "Show battery details", steps: "Tap Details\nTap Battery Health", mode: "auto", maxSteps: 4 })
+    expect(checks).toBe(touching ? 0 : 1)
+    expect(taps).toBe(moved ? 1 : 2)
+    expect(result.steps[1]?.op).toBe(moved ? "CHECK" : "TAP")
+    expect(calls).toBe(2)
+  }
+})

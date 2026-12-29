@@ -1,5 +1,9 @@
 import { planLines } from "../act.ts"
 
+export function predictionMode(env: Record<string, string | undefined> = process.env) {
+  return env.MANINA_ACT_PREDICT ?? "adaptive"
+}
+
 const field = /\b(?:search (?:field|bar|box)|(?:text|input|address) (?:field|box|bar))\b|\u641c\u7d22\u6846|\u641c\u7d22\u680f|\u8f93\u5165\u6846/i
 const type = /^(?:(?:type|enter|input)\s|\u8f93\u5165|\u952e\u5165)/i
 const compound = /\b(?:search for|fill (?:in|out)|calculate|compute|dial (?:the )?number)\b|\bsearch\s*["'\u201c][^"'\u201d]+|\d\s*[+*/\xd7\xf7\u2212-]\s*\d|\u641c\u7d22[\u201c\u300c"]|\u4f9d\u6b21\u6309|\u586b\u5199\u8868\u5355/i

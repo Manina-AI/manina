@@ -69,6 +69,8 @@ export interface Device {
   frame(signal?: AbortSignal, since?: number): Promise<Uint8Array>
   /** Whether the screen now is the Home Screen, where the phone can tell; false when it cannot be read. */
   onHomeScreen?(): Promise<boolean>
+  /** Model taps use absolute touch. Recheck a moving row directly on the frame before sending. */
+  readonly touching?: boolean
   /** A final action must never be repeated when a transport gets no visible response. */
   tap(x: number, y: number, signal?: AbortSignal, allowRetry?: boolean): Promise<void>
   /**
