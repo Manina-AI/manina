@@ -70,7 +70,7 @@ function useLists(api: Api, when: unknown) {
   useEffect(() => {
     let current = true
     const quiet = <T,>(asked: Promise<T>) => asked.catch(() => undefined)
-    void Promise.all([quiet(api.get<IntentList>("/intents")), quiet(api.get<History>("/history"))]).then(([intents, history]) => current && setLists({ intents, history }))
+    void Promise.all([quiet(api.get<IntentList>("/intents")), quiet(api.get<History>("/history?limit=8"))]).then(([intents, history]) => current && setLists({ intents, history }))
     return () => {
       current = false
     }
