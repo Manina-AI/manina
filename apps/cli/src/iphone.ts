@@ -55,7 +55,7 @@ function describe(s: IPhoneStatus): string {
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
-    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
+    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${s.keyboardName ?? listedName()}` : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? `, listening to the keyboard and ${s.touch === "available" ? "touch screen" : "pointer"}` : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
@@ -171,7 +171,8 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "pair") return pair(api, out, rest[0])
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
-    const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
+    const keyboard = status.keyboardName ?? BLUETOOTH_NAME
+    const shown = status.computerReceiver && status.computerReceiver !== keyboard ? `${status.computerReceiver} (or ${keyboard})` : keyboard
     // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings. An
     // iPhone on the Mac's Apple Account keeps its pairing whatever is removed (it lists the Mac under Other Devices
     // only, with no ⓘ to forget it, and bonds again at once when the Mac removes it: on our test 13 Pro), and

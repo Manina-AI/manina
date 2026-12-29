@@ -402,10 +402,10 @@ function pointerHidden(name: string, moving: boolean, still = false): string {
  */
 const STILL = 0.003
 const MOVING = "the screen moved by itself (a video, an animation, a list still searching)"
-/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it (a Mac by its own name). */
+/** The keyboard reaches another device: what to do, naming this computer as the iPhone lists it. */
 export const otherDevice = () =>
   "the Bluetooth keyboard and pointer reach another device, not the iPhone that mirrors (it was turned away): " +
-  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName()} under Settings > Bluetooth`
+  `run \`manina iphone pair\` and pair the mirroring iPhone with ${listedName(loadAll()[0]?.identity)} under Settings > Bluetooth`
 
 const file = () => join(configDir(), "iphone.json")
 const newIdentity = () => [2, ...randomBytes(5)].map((byte) => byte.toString(16).padStart(2, "0")).join(":")
@@ -600,6 +600,7 @@ export class IPhone implements Device {
   id: string
   readonly source = "iphone"
   readonly ways = IOS_WAYS
+  private readonly keyboardName: string
   /** What the phone chooses under Screen Mirroring: "Manina" for the first phone, "Manina NAME" for another. */
   readonly receiver: string
   /** Set by whoever runs tasks: how apps' icons and back arrows are found. */
@@ -782,9 +783,10 @@ export class IPhone implements Device {
     const [width = 480, height = 1040, fps = host.pc ? 5 : 30] = (process.env.MANINA_AIRPLAY ?? "").split(/\s+/).filter(Boolean).map(Number)
     this.fps = fps
     const phones = loadAll()
+    this.keyboardName = listedName(phones[0]?.identity)
     this.radio = Radio.shared({
       host,
-      name: NAME,
+      name: this.keyboardName,
       owners: phones.flatMap((p) => [p.owner, p.pending].filter((id): id is string => Boolean(id))),
       denied: phones.flatMap((p) => p.denied ?? []),
     }).view({
@@ -1094,6 +1096,7 @@ export class IPhone implements Device {
     return {
       name: this.saved.name,
       receiver: this.listed,
+      keyboardName: this.keyboardName,
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
       ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),

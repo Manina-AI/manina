@@ -109,7 +109,7 @@ Welcome to Manina   step 2 of 3
 
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   advances automatically
-         ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+         ⠋ iPhone: Settings → Bluetooth → Manina-ABCD → Pair  (click Connect on the Mac when asked)
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -131,7 +131,7 @@ Use `/connect` to see it again or `manina iphone pair` for the full checklist.
 
 ```
 Connect your iPhone
-    ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+    ⠋ iPhone: Settings → Bluetooth → Manina-ABCD → Pair  (click Connect on the Mac when asked)
 ```
 
 For touch, open **Settings → Accessibility → Zoom** on the iPhone. Use the lowest **Maximum Zoom Level**,
@@ -144,10 +144,10 @@ and stops without repeating the tap. Check what happened on the phone before con
 Turn on **Accessibility → Touch → AssistiveTouch** for the pointer. If `manina doctor` reports an old pairing,
 forget the computer in Bluetooth settings and pair again to enable touch.
 
-If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
-its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
-pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the
-same Wi-Fi.
+If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. In Settings → Bluetooth,
+tap the exact name shown by the pairing guide. On Windows this is the PC name. On a Mac look for a name like
+`Manina-ABCD`. Tap Pair on the iPhone. On Windows, leave Settings closed. Then on the same Wi-Fi, choose the
+receiver shown under Screen Mirroring in the guide.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
 `iPhone ready`, or what it lacks and what to do next. Once paired, the iPhone links again over Bluetooth by itself:
 on later days only start Screen Mirroring, and leave Settings → Bluetooth alone (the computer may still be listed
