@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chat providers can now report a refusal or rate limit even when the error message contains only JSON.
 - The CLI, MCP and phone skill now direct agents to locate tap targets with Manina and pause if the model is unavailable.
 - On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear and tells you when
   an existing pairing can reconnect on its own.
