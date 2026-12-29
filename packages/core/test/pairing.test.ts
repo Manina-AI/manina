@@ -148,6 +148,16 @@ test("only the newest pairing counts: one made now on the iPhone is taken over a
   expect(main.fake.saved.pending).toBe("C")
 })
 
+test("pairing again checks the next touch even if touch worked before Zoom was turned off", () => {
+  write(MAIN)
+  const { fake } = phone("main")
+  const state = Object.assign(fake, { touchChecked: "A|1" })
+  fake.pair()
+  expect(state.touchChecked).toBeUndefined()
+  expect(fake.saved.owner).toBe("A")
+  ;(fake as any).closeWindow()
+})
+
 test("pairing a phone that is paired and works: its device keeps its place, its address is kept, and the timed check leaves it alone", async () => {
   write(MAIN)
   const main = phone("main")
