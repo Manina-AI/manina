@@ -31,6 +31,7 @@ test("a back link, a row and a substring of a different title do not verify arri
   expect(hasTitle([word("General", 0.28, 0.09, 0.31)], "General")).toBe(true)
   expect(destination('Open "General", then "About". Leave that page visible.')).toBe("About")
   expect(destination("Show the current region on the Language & Region page in Settings.")).toBe("Language & Region")
+  expect(destination("Open General and then Keyboard in Settings without changing anything. Stop on the Keyboard screen.")).toBe("Keyboard")
   expect(destination("Open Notes then type a note")).toBeUndefined()
 })
 
@@ -41,6 +42,10 @@ test("a visit is recorded once and a skipped page stays due", () => {
   tour.observe([word("Keyboard")])
   expect(tour.remaining).toEqual(["AirDrop", "Picture in Picture"])
   expect(tour.history("")).toContain("About, Keyboard")
+  const rows = [word("About", 0.49), word("AirDrop", 0.55)]
+  expect(tour.repeatsRow(rows, "AirDrop", 0.506)).toBe(true)
+  expect(tour.repeatsRow(rows, "AirDrop", 0.56)).toBe(false)
+  expect(tour.repeatsRow(rows, "General", 0.506)).toBe(false)
   expect(new PageVisits("Check the weather and tell me whether to walk.").pages).toEqual([])
 })
 

@@ -58,7 +58,8 @@ export function destination(goal: string): string | undefined {
   const title = path?.[1] ?? page?.[1] ?? child?.[1]
   if (!title) return
   const name = clean(title.replace(/^the /i, "").replace(/^.*\b(?:on|in) the /i, "")
-    .replace(/ (?:and (?:stay|stop|leave)|without |page\b).*$/i, ""))
+    .replace(/ (?:and (?:stay|stop|leave)|without |page\b).*$/i, "")
+    .replace(/ in Settings$/i, ""))
   if (!name || /\b(?:type|write|enter|enable|disable|toggle|turn|set|save|send|search|change|select|press|swipe|scroll|check|then)\b/i.test(name)) return
   if (/\b(?:button|menu item|back|it|them|there|wait|return|to see|to find|to show|to choose|to open)\b|\u8f93\u5165|\u6253\u5f00.*\u5f00\u5173/i.test(name)) return
   return name
@@ -86,10 +87,16 @@ export class PageVisits {
     return this.pages.filter(page => !this.seen.has(page))
   }
 
+  /** A return to the parent is intentional. A tap on a completed sibling is not. */
+  repeatsRow(words: Token[], target: string, y: number): boolean {
+    if (!this.remaining.includes(target) || y < 0.15) return false
+    return [...this.seen].some(page => !!rowAt(words, page, y))
+  }
+
   history(previous: string): string {
     if (!this.seen.size) return previous
     const left = this.remaining
-    const note = "Visited " + [...this.seen].join(", ") + (left.length ? ". Still to visit " + left.join(", ") : ".")
+    const note = "Visited " + [...this.seen].join(", ") + (left.length ? ". Still to visit " + left.join(", ") + ". Scroll to find a missing row instead of reopening a visited page." : ".")
     return [previous, note].filter(Boolean).join("\n")
   }
 

@@ -364,6 +364,28 @@ test("a tour advances on titles, including repeated returns, and asks for just t
   expect(result.status).toBe("done")
 })
 
+test("a model tap on an already visited sibling is rejected before the device sees it", async () => {
+  const screens = ["General", "About", "General", "Keyboard"]
+  let taps = 0
+  let calls = 0
+  const actor: Actor = {
+    id: "manina", locate: noTarget,
+    act: async () => readAct({
+      op: "TAP", step: "step 1", op_prob: 1,
+      point: { x: 120, y: [590, 85, 590, 775][calls++]! }, present_prob: 1,
+    }),
+  }
+  const planner: Planner = { id: "manina", sees: true, plan: async () => "DONE" }
+  const result = await run({ actor, planner }, device({
+    frame: async () => taps % 2 ? otherPage() : keypad(taps),
+    texts: async () => [title(screens[taps]!), title("About", 0.49, 0.1, 0.3)],
+    tap: async () => { taps++ },
+  }), { goal: "In Settings, visit About and Keyboard.", steps: "Tap About\nGo back to General\nTap Keyboard", mode: "auto", maxSteps: 7 })
+  expect(result.steps[2]?.op).toBe("CHECK")
+  expect(taps).toBe(3)
+  expect(result.status).toBe("done")
+})
+
 test("a visual verdict cannot skip a requested visit, even on the correct last page", async () => {
   const actor: Actor = { id: "manina", act: async () => complete(), locate: noTarget }
   const planner: Planner = { id: "manina", sees: true, plan: async () => "DONE" }

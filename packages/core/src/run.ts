@@ -2979,6 +2979,12 @@ class Loop {
       if (stopSwitch) {
         step.op = "CHECK"
         more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
+      } else if (decision.kind === "tap" && route && ordered && this.visits.repeatsRow(
+          await this.screenTokens(shot) ?? [], route[this.due.at] ?? "", decision.y / shot.height)) {
+        step.op = "CHECK"
+        this.note("The proposed row belongs to a page already visited. Asking the model again.")
+        this.queue = undefined
+        more = true
       } else if (decision.kind === "type" && this.focus && answer.text && (answer.fromPrediction || this.typedTexts.has(answer.text) || /\bsearch for\b/i.test(this.goal)) &&
           (!this.own || typedText(line) === answer.text) &&
           await fieldContains(shot, await this.screenTokens(shot) ?? [], this.focus, answer.text).catch(() => false)) {
