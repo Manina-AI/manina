@@ -2,7 +2,16 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { pollDelay } from "../src/poll.ts"
+import { pollDelay, scriptedCheck } from "../src/poll.ts"
+
+test("only plain scripted checks can share a retry count", () => {
+  expect(scriptedCheck(["android"], false)).toBe("android")
+  expect(scriptedCheck(["android", "status"], false)).toBe("android")
+  expect(scriptedCheck(["doctor"], false)).toBe("doctor")
+  expect(scriptedCheck(["doctor"], true)).toBeUndefined()
+  for (const args of [["android", "connect"], ["android", "--phone", "android:demo"], ["doctor", "--ask"], ["tap"]])
+    expect(scriptedCheck(args, false)).toBeUndefined()
+})
 
 test("only repeated missing links slow a scripted check, and recovery clears the delay", () => {
   const previous = process.env.MANINA_CONFIG_DIR
@@ -18,6 +27,10 @@ test("only repeated missing links slow a scripted check, and recovery clears the
     expect(pollDelay(android, "status")).toBe(2000)
     expect(pollDelay({ command: "android", ok: true })).toBe(0)
     expect(pollDelay(android)).toBe(0)
+    const several = { ...android, failure_code: "several_phones" } as const
+    expect(pollDelay(several)).toBe(0)
+    expect(pollDelay(several)).toBe(2000)
+    expect(pollDelay(several, "pair")).toBe(0)
     expect(pollDelay({ ...doctor, form: "doctor_ask" })).toBe(0)
   } finally {
     if (previous === undefined) delete process.env.MANINA_CONFIG_DIR
