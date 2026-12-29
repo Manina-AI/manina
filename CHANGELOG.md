@@ -9,7 +9,8 @@
   These signatures do not establish developer identity or grant Gatekeeper approval.
 
 - If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
-  Back action after checking that the same page is still open.
+  Back action after checking that the same page is still open. If the pointer is still missing
+  over the located arrow, Back checks the screen again before trying the keyboard shortcut.
 
 - Manina can replace a search query when the plan describes the clear button by its position
   in the field or by naming the current query. After clearing the query, it can refocus the field
