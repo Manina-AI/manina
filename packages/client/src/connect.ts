@@ -77,14 +77,14 @@ export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefi
 }
 
 /**
- * On a Mac, beside "Manina", the name to tap: what else the iPhone may list Manina's keyboard as, and the row that is
+ * On a Mac, beside the advertised name: what else the iPhone may list Manina's keyboard as, and the row that is
  * not it. On our test iPhone a Mac's keyboard it had never reached was listed as Manina; one it had reached before was
  * listed under the Mac's computer name, and so was the Mac's own Bluetooth, which iOS said is not supported (Manina
  * heard nothing).
  */
 export const macOwnRow = (mac?: MacState) => {
   const name = mac?.bluetoothName ? `“${mac.bluetoothName}”` : "this Mac's computer name"
-  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other`
+  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other. If only “Mac” appears, pause other nearby copies of Manina and reopen Bluetooth before choosing`
 }
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
@@ -100,8 +100,12 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
       ? "Windows Firewall keeps the screen out: run `manina iphone pair` and choose Yes on Windows' administrator prompt"
       : undefined
 
-/** The name the iPhone shows this computer's keyboard under in its Bluetooth settings: the PC's, or Manina from a Mac. */
-const listedAs = (mac?: MacState) => mac?.windows?.name ?? "Manina"
+/** The name the iPhone shows this computer's keyboard under in its Bluetooth settings: as advertised by the server. */
+export const listedAs = (s?: IPhoneStatus, mac?: MacState, fallback = "Manina") => mac?.windows?.name ?? s?.keyboardName ?? fallback
+
+export const windowsRow = (name: string) => name.toLowerCase() === "manina"
+  ? "If several entries match this PC, pause other nearby copies of Manina and reopen Bluetooth."
+  : `Choose only “${name}”. Skip any “Manina” rows in Bluetooth.`
 
 /** The app the server was started from as System Settings lists it: its bundle's name when known ("Visual Studio Code", not "vscode"). */
 export const appName = (mac: MacState | undefined) => mac?.appPath?.split("/").pop()?.replace(/\.app$/, "") || mac?.app || "your terminal"
@@ -125,7 +129,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const pc = mac?.windows
   const where = pc ? "PC" : "Mac"
   const here = pc ? "this PC" : "this Mac"
-  const name = listedAs(mac)
+  const name = listedAs(s, mac)
   const steps: ConnectStep[] = []
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
@@ -180,7 +184,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
             aside: [
-              pc ? "Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone." : `or ${macOwnRow(mac)}; an iPhone on this Mac's Apple Account connects by itself, with no tap`,
+              pc ? `${windowsRow(name)} Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone.` : `or ${macOwnRow(mac)}; an iPhone on this Mac's Apple Account connects by itself, with no tap`,
               // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
@@ -247,7 +251,7 @@ export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
   if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
   let next: string
   if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
-  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${listedAs(mac)} → Pair`
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${listedAs(s, mac)} → Pair`
   else {
     const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
     next = step ? doNext(step) : "wait a moment"

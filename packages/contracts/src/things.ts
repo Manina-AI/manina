@@ -60,6 +60,8 @@ export interface IPhoneStatus {
    * network lists it, so "Manina (2)" when another computer there announced "Manina" first.
    */
   receiver: string
+  /** The Bluetooth row for a first pairing. Absent on older servers. */
+  keyboardName?: string
   /** Other receivers on the network listed under the same name or a renamed copy of it: not this computer's. */
   receiversAlike?: string[]
   /** This computer's own AirPlay Receiver (a Mac's, under its name), listed beside Manina's: not the one to choose. */
