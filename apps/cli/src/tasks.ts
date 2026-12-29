@@ -336,13 +336,16 @@ export function onlyPerson(result: { failure?: string }): boolean {
 export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
-export function report(out: Output, result: Followed, screen?: Seen): number {
+export function report(out: Output, result: Followed, screen?: Seen, maxSteps?: number): number {
   noteUnusable(result.failure)
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
   const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + (onlyPerson(result) ? PERSON_ONLY : GO_ON) : ""
-  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
-  if (screen) result = { ...result, ...screen } as Followed
+  const limit = result.status === "max_steps" && maxSteps
+    ? `\nThe requested limit of ${maxSteps} covers the whole run, including progress. Check the result before repeating any action. Allow room for verification if more work remains.`
+    : ""
+  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + (limit || onward) + screenParagraph(screen)
+  if (limit || screen) result = { ...result, ...screen, ...(limit && { maxSteps }) } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
   // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
   // ended it, as the server counted it, in code.
@@ -401,7 +404,7 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
   const phone = await modelPhone(api, out, a.value("phone"))
   const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.
-  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined)
+  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined, maxSteps)
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {

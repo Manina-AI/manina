@@ -5,6 +5,7 @@
 - The CLI, MCP and phone skill now direct agents to locate tap targets with Manina and pause if the model is unavailable.
 - On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear and tells you when
   an existing pairing can reconnect on its own.
+- The CLI and MCP explain when a requested step limit cuts a task short and how to check the result.
 
 ## 0.2.59 · 2026-12-29
 

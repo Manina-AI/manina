@@ -723,9 +723,10 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client
   cannot make hands back as an unsure step. Unset, nothing changes.
 
-`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
-to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
-says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
+`--max-steps` defaults to **100**. It caps the whole run, even while the phone is making progress.
+Opening an app can use a step before the model checks the result. At the limit, inspect the returned screen
+before repeating an action. For an explicit cap reached by `run`, `--json` includes the limit in `data.maxSteps`.
+For a single tap, use `manina find "WHAT" --tap`. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
 
 ## Limits
 
