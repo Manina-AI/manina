@@ -3,7 +3,7 @@
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
 // opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
-import { allDone, appName, connectSteps, currentStep, hintAfterMs, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, appName, connectSteps, currentStep, hintAfterMs, macOwnRow, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -65,8 +65,8 @@ export interface PairView {
 
 const here = (mac?: MacState) => (mac?.windows ? "this PC" : "this Mac")
 
-/** The name the iPhone lists this computer under in Settings > Bluetooth: the PC's, or the Mac's computer name. */
-export const bluetoothName = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? BLUETOOTH_NAME
+/** The name the iPhone lists this computer's keyboard under in Settings > Bluetooth: the PC's, or Manina from a Mac. */
+export const bluetoothName = (mac?: MacState) => mac?.windows?.name ?? (mac ? "Manina" : BLUETOOTH_NAME)
 
 /** This computer's own AirPlay Receiver, as the network lists it: a Mac's; a PC has none. */
 const ownAirPlay = (v: Pick<PairView, "status" | "mac">) => (v.mac?.windows ? undefined : v.status.computerReceiver)
@@ -106,7 +106,8 @@ export const connectedAs = (other: string, name: string) =>
 
 /** The one next step when nothing has paired over Bluetooth for a while. */
 export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
-  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).${v.mac?.windows ? ` Tapping it fails at once (“Connection Unsuccessful”)? Go back, open Settings → Bluetooth again and tap it again: an old entry for ${here(v.mac)} no longer works.` : ""}`
+  const not = v.mac?.windows ? `, not “PC”` : ` (or ${macOwnRow(v.mac)})`
+  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair${not}. Not listed? Go back and open Settings → Bluetooth again, with the iPhone near ${here(v.mac)}: a page opened before Manina started may not list it (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).${v.mac?.windows ? ` Tapping it fails at once (“Connection Unsuccessful”)? Go back, open Settings → Bluetooth again and tap it again: an old entry for ${here(v.mac)} no longer works.` : ""}`
 }
 
 /** Help for the step still waiting under the block. */
@@ -235,7 +236,7 @@ export function render(v: PairView, st: Style): string[] {
   lines.push(
     ...phone,
     `1  ${mark(pairing?.mark, reconnect ? pairing.what : `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
+    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(v.mac?.windows ? `      this PC's name, under Other Devices (My Devices if it paired before). Not “PC” under Other Devices (this PC's own Bluetooth), and not names like Manina04 (ESP32 boards).` : `      Under Other Devices, or ${macOwnRow(v.mac)}. Not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
     // The helper accepts the pairing on the PC by itself. With Windows Settings open, the PC is listed twice under the
     // same name (its own Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is
     // to stay closed.
