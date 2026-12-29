@@ -29,6 +29,10 @@ function matches(words: Token[], target: string, normalize: (s: string) => strin
 
 /** A centered title or the first large heading, never a back link or a row below another title. */
 export function hasTitle(words: Token[], title: string): boolean {
+  // Settings can label the row "Keyboard" and the page "Keyboards". Require a control
+  // unique to the settings page so a plural list or a link in its parent cannot count.
+  if (label(title) === "keyboard" && hasTitle(words, "Keyboards") &&
+      matches(words.filter(w => mid(w) > 0.15), "Text Replacement", ocrLabel).length) return true
   const header = words.filter(w => mid(w) >= 0.05 && mid(w) < 0.32)
   // OCR can substitute a capital I after a lowercase letter for a lowercase l.
   const headings = matches(header, title, ocrLabel)

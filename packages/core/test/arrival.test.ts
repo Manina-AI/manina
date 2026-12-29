@@ -56,3 +56,10 @@ test("a narrow l can read as a capital I and an icon above a heading is not a pa
   expect(hasTitle([word("0", 0.26, 0.25, 0.29), word("General", 0.285, 0.09, 0.3)], "General")).toBe(true)
   expect(hasTitle([word("Settings"), word("General", 0.285, 0.09, 0.3)], "General")).toBe(false)
 })
+
+test("a plural keyboard heading also needs the settings controls", () => {
+  const controls = [word("Text", 0.24, 0.1, 0.18), word("RepIacement", 0.24, 0.19, 0.45)]
+  expect(hasTitle([word("Keyboards"), ...controls], "Keyboard")).toBe(true)
+  expect(hasTitle([word("Keyboards")], "Keyboard")).toBe(false)
+  expect(hasTitle([word("General"), word("Keyboards", 0.2), ...controls], "Keyboard")).toBe(false)
+})
