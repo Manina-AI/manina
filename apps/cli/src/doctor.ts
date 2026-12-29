@@ -498,5 +498,7 @@ export function doctorStat(checks: Check[], ready: boolean): Props<"doctor_ended
     const result = c.ok ? "ok" : c.optional ? "warn" : "fail"
     if (rank[result] > rank[out[c.name] ?? "none"]) out[c.name] = result
   }
-  return { ready, ...out }
+  // The common version field carries the CLI release, even when the version check failed.
+  const { version, ...rest } = out
+  return { ready, ...rest, version_check: version! }
 }

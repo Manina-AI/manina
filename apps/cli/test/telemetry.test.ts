@@ -2,7 +2,8 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { invalid } from "@manina/core"
+import { invalid, VERSION } from "@manina/core"
+import { doctorStat } from "../src/doctor.ts"
 import { checkBatch, makeStats, send } from "../src/telemetry.ts"
 
 
@@ -31,6 +32,15 @@ const posted = (body: string) => {
   expect(epoch).toBe(state().epoch ?? "")
   return JSON.stringify(rest)
 }
+
+test("the doctor result carries both the CLI version and the outcome of the version check", () => {
+  const s = stats()
+  s.notice(() => {})
+  s.track("doctor_ended", doctorStat([{ name: "version", ok: false, saw: "unavailable" }], false))
+  s.flush()
+  const report = s.sent().find(e => e.event === "doctor_ended")
+  expect(report?.properties).toMatchObject({ version: VERSION, version_check: "fail", ready: false })
+})
 
 test("a build from source sends nothing, and says why", () => {
   const s = stats({ key: "" })
