@@ -201,8 +201,10 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 - Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
 - On macOS 27 and later, if the accurate reader fails (for example, `TextRecognition.CRImageReaderError 1`),
   Vision tries the same picture at the accurate level with revision 2, which also reads Chinese and English.
-  If both fail in `ocr-serve`, the server retries the picture with a fresh `ocr` process.
-  On all macOS versions the last fallback is the fast reader, which reads Latin text only.
+- When the accurate reader fails in `ocr-serve` (after revision 2 on macOS 27), it answers `{"error": ...}`: the
+  server reads that picture with a fresh `ocr` process and starts a new `ocr-serve` for the next. A reader that has
+  run a while can fail every picture after that (on macOS 26 after about 500).
+- A single `ocr` falls back to the fast reader last, which reads Latin text only.
 - On failure: a line on stderr, exit 1.
 
 On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when it is installed (Settings > Time &

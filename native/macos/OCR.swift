@@ -7,7 +7,10 @@ private enum OCRFailure: Error {
   case unreadable
 }
 
-func readText(serving: Bool, _ perform: (VNRecognizeTextRequest) throws -> Void) throws -> [VNRecognizedTextObservation] {
+func readText(
+  serving: Bool, revisionTwo: Bool = VNRecognizeTextRequest.supportedRevisions.contains(2),
+  _ perform: (VNRecognizeTextRequest) throws -> Void
+) throws -> [VNRecognizedTextObservation] {
   func recognize(_ level: VNRequestTextRecognitionLevel, revision: Int? = nil) throws -> [VNRecognizedTextObservation] {
     let request = VNRecognizeTextRequest()
     if let revision { request.revision = revision }
@@ -23,14 +26,13 @@ func readText(serving: Bool, _ perform: (VNRecognizeTextRequest) throws -> Void)
   } catch {
     // On macOS 27 the Neural Engine can lose a cached model (CRImageReaderError 1).
     // Revision 2 still reads Chinese and English. The fast reader only reads Latin text.
-    if #available(macOS 27, *) {
-      if VNRecognizeTextRequest.supportedRevisions.contains(2),
-        let text = try? recognize(.accurate, revision: 2) {
-        return text
-      }
-      // Both models can go stale. Let the server retry this picture in a fresh process first.
-      if serving { throw error }
+    if #available(macOS 27, *), revisionTwo, let text = try? recognize(.accurate, revision: 2) {
+      return text
     }
+    // A reader that has run a while can fail every picture after that (on macOS 26 after about 500). The fast
+    // reader would answer with Latin guesses that look like words, and the server would keep this process. Let the
+    // server read this picture in a fresh process and start a new one for the next.
+    if serving { throw error }
     guard let fast = try? recognize(.fast) else { throw error }
     return fast
   }
