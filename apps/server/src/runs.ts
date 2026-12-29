@@ -1,5 +1,4 @@
-import { hostname } from "node:os"
-import { cutGoal, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
+import { cutGoal, DEFAULT_MODE, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
   account, answerAbout, Client, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
@@ -117,10 +116,11 @@ export class Runs {
   constructor(private deps: RunDeps) {}
 
   /** Hold the phone before verification, which can itself move the pointer. */
-  async hold(device: Pick<Device, "id" | "verify">, owner: Owner = "command"): Promise<Disposable> {
+  async hold(device: Pick<Device, "id" | "verify" | "used">, owner: Owner = "command"): Promise<Disposable> {
     const current = this.busy.get(device.id)
     if (current) throw new BusyError(current, owner === "run" ? "run.start" : "server")
     this.busy.set(device.id, owner)
+    device.used?.()
     const release = () => { this.busy.delete(device.id) }
     try {
       // the keyboard may be on another device than the phone that mirrors: nothing is done before it is checked
@@ -204,7 +204,7 @@ export class Runs {
 
   private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable, chosen?: string): Live {
     stat("phone_used", { via: origin.way, agent: origin.agent })
-    const mode = request.mode ?? readConfig().mode
+    const mode = request.mode ?? readConfig().mode ?? DEFAULT_MODE
     let counted: RunStats | undefined
     const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, ...localName(device), device: device.id, ...(chosen ? { chosen } : {}), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
     const push = (event: ServerEvent) => {
@@ -545,7 +545,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     model: actor === "manina" ? "manina" : "own",
     actor,
     plan_model: providerWord(o.brain.planner?.id, own),
-    mode: oneOf(MODES, o.mode, "ask"),
+    mode: oneOf(MODES, o.mode, DEFAULT_MODE),
     attended: o.attended,
     seconds: Math.round(result.seconds),
     steps: c.steps,
@@ -623,7 +623,6 @@ export function runRecord(result: RunResult, source: string, intentId?: string):
     seconds: result.seconds,
     steps: result.steps.map((s) => ({ op: s.op, text: s.text ?? "", confidence: s.confidence ?? null, ms: s.capture_ms + (s.plan_ms ?? 0) + s.act_ms, by: s.by })),
     runner: "cli",
-    host: hostname().slice(0, 80),
     intentId: intentId || undefined,
   }
 }

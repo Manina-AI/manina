@@ -144,7 +144,12 @@ export function keptPids(): number[] {
 export async function launchOutside(program: string, args: string[]): Promise<number | undefined> {
   if (process.platform === "win32") {
     const line = [program, ...args].map((a) => `"${a}"`).join(" ").replaceAll("'", "''")
-    const script = `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='${line}'}; if ($r.ReturnValue -eq 0) { $r.ProcessId }`
+    // windowsHide covers PowerShell only. WMI must start the radio and receiver with DETACHED_PROCESS.
+    const script = `
+$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{CreateFlags=[uint32]8; ShowWindow=[uint16]0}
+$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='${line}'; ProcessStartupInformation=$startup}
+if ($r.ReturnValue -eq 0) { $r.ProcessId }
+`
     try {
       const child = Bun.spawn(["powershell", "-NoProfile", "-Command", script], { stdout: "pipe", stderr: "ignore", windowsHide: true })
       const pid = Number((await new Response(child.stdout).text()).trim())

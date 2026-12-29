@@ -26,9 +26,12 @@ $found = foreach ($t in Get-ScheduledTask | Where-Object { $_.TaskPath -notlike 
 ConvertTo-Json -Compress -InputObject @($found)
 `
 
-/** A line that starts Manina's server: `manina serve …`, or `… manina … index.ts serve …` from a checkout. */
+/**
+ * A line that starts Manina's server: `manina serve …` (also the installed `manina.cmd`), or `… manina … index.ts
+ * serve …` from a checkout.
+ */
 export const startsServer = (line: string): boolean =>
-  !/\bserve\s+--(stop|ensure|idle)\b/i.test(line) && (/(^|[\\/\s"'])manina(\.exe)?"?\s+serve\b/i.test(line) || /manina.*[\\/]index\.ts"?\s+serve\b/i.test(line))
+  !/\bserve\s+--(stop|ensure|idle)\b/i.test(line) && (/(^|[\\/\s"'])manina(\.exe|\.cmd)?"?\s+serve\b/i.test(line) || /manina.*[\\/]index\.ts"?\s+serve\b/i.test(line))
 
 /** The first task in `listing` (LIST's output) that starts Manina's server and is not disabled. */
 export function serverTaskIn(listing: string): ServerTask | undefined {

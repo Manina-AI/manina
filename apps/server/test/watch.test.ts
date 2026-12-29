@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { codeOf, IPhone, iphoneId, setStatsSink, type IPhoneStatus } from "@manina/core"
+import { codeOf, IPhone, iphoneId, setStatsSink, UNUSED_LINK, type IPhoneStatus } from "@manina/core"
 import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, NotReadyError, Phones } from "../src/phones.ts"
 
 let sent: [string, Record<string, unknown>][] = []
@@ -70,10 +70,11 @@ test("a link down GONE_MS is lost when it dropped, with what was missing and whe
   expect(watch.mayComeBack("bluetooth")).toBe(false)
   const lost = sent.at(-1)!
   expect(lost).toEqual(["iphone_disconnected", { link: "bluetooth", lasted: "1_5m", drops: 0, ended: "lost", reason: "other_device", idle: false }])
-  // It comes back later: a new connection.
+  // It comes back later: a new connection, and a reconnect counted with how long it was down.
   s = status()
   watch.check()
-  expect(sent.at(-1)).toEqual(["iphone_connected", { link: "bluetooth", first_since_start: false, while_pairing: false }])
+  expect(sent.at(-2)).toEqual(["iphone_connected", { link: "bluetooth", first_since_start: false, while_pairing: false }])
+  expect(sent.at(-1)).toEqual(["iphone_recovered", { link: "bluetooth", way: "itself", result: "succeeded", failed_step: "none", seconds: 45, attempt: 0, reconnects: 1 }])
   // Mirroring stops with nothing sent for a minute: idle.
   now += 600_000
   s = status({ mirroring: false })
@@ -119,6 +120,13 @@ test("a command during a short Bluetooth drop waits for it to come back; one lon
   const at = Date.now()
   expect(await failure(never.pick("iphone"))).toBe("bluetooth_not_connected")
   expect(Date.now() - at).toBeLessThan(1000)
+})
+
+test("input lost on a connected iPhone still lets the next command reach the pointer check", async () => {
+  const s = status({ keyboard: false, inputLost: true })
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => Date.now()))
+  phones.linkBackMs = 0
+  expect((await phones.one("iphone")).phone).toBe("iphone")
 })
 
 test("Bluetooth gone: the first command fails at once, one asked again soon after waits for it", async () => {
@@ -186,10 +194,14 @@ test("a pairing that times out says why: what the pair command found, whether a 
     const { result, took, ...why } = sent.find(([event]) => event === "pairing_ended")![1]
     return why
   }
-  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes" })
-  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no" })
-  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes" })
-  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter" })
+  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule", qr: "opened" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes", qr: "opened" })
+  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no", qr: "not_shown" })
+  // Opened from the page or by an agent: nothing told, so what the server found of the firewall is said.
+  expect(ended({ mirroring: false }, { contacted: false, bluetoothSeen: true, firewall: "no_rule" } as never)).toMatchObject({ firewall: "no_rule", contacted: "no" })
+  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes", qr: "not_shown" })
+  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter", qr: "not_shown" })
+  expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual({ missing: "bluetooth_not_connected", link: "unused", qr: "not_shown" })
+  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual({ missing: "bluetooth_not_connected", link: "other", qr: "not_shown" })
 })
 
 test("this computer's Bluetooth off: said as off with what turns it on, and asked again soon after it waits as well", async () => {
@@ -205,4 +217,32 @@ test("this computer's Bluetooth off: said as off with what turns it on, and aske
   const at = Date.now()
   expect(await failure(phones.pick("iphone"))).toBe("bluetooth_off")
   expect(Date.now() - at).toBeGreaterThanOrEqual(550)
+})
+
+test("not mirroring with Bluetooth connected: Manina chooses the receiver again before failing, one try at a time, the next after a wait", async () => {
+  let s = status({ mirroring: false })
+  const phones = oneStandIn(() => s, new IPhoneWatch(() => s, () => Date.now()))
+  const phone = (phones as unknown as { held: Map<string, { phone: { mirrorBack: () => Promise<unknown> } }> }).held.get("main")!.phone
+  let tries = 0
+  let result: { ok: boolean; step?: string; ms: number } = { ok: false, step: "not_chosen", ms: 9000 }
+  phone.mirrorBack = async () => (tries++, await Bun.sleep(20), result.ok && (s = status()), result)
+  Object.assign(phone, { doubtWayBack() {} })
+  // Two commands at once: one try on the phone, both told it failed and when the next is.
+  const [a, b] = await Promise.all([phones.pick("iphone").catch((e) => e), phones.pick("iphone").catch((e) => e)])
+  expect(tries).toBe(1)
+  for (const error of [a, b]) {
+    expect(codeOf(error)?.code).toBe("not_mirroring")
+    expect((error as NotReadyError).retryAfter).toBe(30)
+  }
+  expect(sent.find(([event]) => event === "iphone_recovered")).toEqual(["iphone_recovered", { link: "mirroring", way: "manina", result: "failed", failed_step: "not_chosen", seconds: 9, attempt: 1 }])
+  // Asked again before the next try is due: nothing is done on the phone.
+  expect(await failure(phones.pick("iphone"))).toBe("not_mirroring")
+  expect(tries).toBe(1)
+  // Its turn: it mirrors again, and the command goes on.
+  const remirrors = (phones as unknown as { remirrors: Map<string, { at: number }> }).remirrors
+  remirrors.get("main")!.at -= 30_000
+  result = { ok: true, ms: 4000 }
+  expect(await failure(phones.pick("iphone"))).toBe("none")
+  expect(tries).toBe(2)
+  expect(sent.at(-1)).toEqual(["iphone_recovered", { link: "mirroring", way: "manina", result: "succeeded", failed_step: "none", seconds: 4, attempt: 2 }])
 })

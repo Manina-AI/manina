@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Gray } from "../src/pixels.ts"
 import { png } from "./png.ts"
-import { changedNear, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
+import { changedNear, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt } from "../src/device/iphone/pointing.ts"
 import { fastClockInTests } from "./clock.ts"
 
 fastClockInTests()
@@ -25,6 +25,27 @@ test("the pointer is found where it landed, in thousandths", () => {
   const seen = pointerAt(screen([HOME]), screen([[250, 530, 21]]), 500, 500)!
   expect(Math.abs(seen[0] - (250 / 480) * 1000)).toBeLessThan(3)
   expect(Math.abs(seen[1] - (530 / 1040) * 1000)).toBeLessThan(3)
+})
+
+test("a dark pointer over a dark key dims only the middle of a bright stroke", () => {
+  const key = (level: number, half: number) => {
+    const g = screen()
+    for (let y = 505; y < 535; y++) {
+      const shade = y >= 520 - half && y < 520 + half ? level : 240
+      g.data.fill(shade, y * g.width + 238, y * g.width + 242)
+    }
+    return g
+  }
+  const before = key(240, 15)
+  const landed = key(150, 10)
+  expect(pointerAt(before, landed, 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, landed, 500, 500)).toEqual([500, 500])
+  expect(dimmedStroke(before, landed, 570, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(150, 15), 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(40, 10), 500, 500)).toBeUndefined()
+  expect(dimmedStroke(before, key(150, 4), 500, 500)).toBeUndefined()
+  landed.data[200 * 480 + 300] = 220
+  expect(dimmedStroke(before, landed, 500, 500)).toBeUndefined()
 })
 
 test("the pointer beside text the video's compression shifted a little is still found", () => {
@@ -74,6 +95,16 @@ test("a button the pointer lit up around the place is the pointer on it; a row o
   const row = screen()
   for (let y = 300; y < 340; y++) for (let x = 0; x < 480; x++) row.data[y * 480 + x] = 70
   expect(litAround(screen(), row, 500, 307)).toBeUndefined()
+})
+
+test("an app icon grown under the pointer on the Home Screen is the pointer on it; a page changing is not", () => {
+  // On our test 13 Pro: Settings with its badge, grown under the pointer, changed a box 23% of the width across and
+  // 25% down, and the disc was gone into it.
+  const icon = screen()
+  for (let y = 400; y < 510; y++) for (let x = 180; x < 290; x++) icon.data[y * 480 + x] = 90
+  expect(litAround(screen(), icon, (235 / 480) * 1000, (455 / 1040) * 1000)).toBeDefined()
+  const page = screen([], 90)
+  expect(litAround(screen(), page, (235 / 480) * 1000, (455 / 1040) * 1000)).toBeUndefined()
 })
 
 test("the pointer is found anywhere below the top: one disc of its size, and nothing else moving much", () => {
@@ -149,8 +180,8 @@ async function aimed(
 const blank = png(480, 1040)
 
 test("the pointer's aim is corrected three times at most on a Mac, from one look each, and the stats count only what those looks saw", async () => {
-  // Off three times: three corrections, and given up; no fourth look (it would fail here), so what follows is done as before.
-  const off = await aimed([[275, 555], [262, 545], [250, 530]])
+  // The last correction needs a fourth look before the click.
+  const off = await aimed([[275, 555], [262, 545], [250, 530], [240, 520]])
   expect(off.aim).toEqual({ corrections: 3, notFound: 0, gaveUp: 1, nowhere: 0 })
   expect(off.sent.filter((line) => line.startsWith("move"))).toHaveLength(4)
   expect(off.sent.at(-1)).toBe("click")
@@ -159,8 +190,8 @@ test("the pointer's aim is corrected three times at most on a Mac, from one look
   // Right at once.
   expect((await aimed([[240, 520]])).aim).toEqual({ corrections: 0, notFound: 0, gaveUp: 0, nowhere: 0 })
   // Not seen at first, or after a correction: nothing more is corrected.
-  expect((await aimed([undefined])).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0, nowhere: 1 })
-  expect((await aimed([[275, 555], undefined])).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
+  expect((await aimed([undefined], true)).aim).toEqual({ corrections: 0, notFound: 1, gaveUp: 0, nowhere: 1 })
+  expect((await aimed([[275, 555], undefined], true)).aim).toEqual({ corrections: 1, notFound: 1, gaveUp: 0, nowhere: 1 })
 }, 10_000)
 
 test("on a Mac, a long move goes in reports of 40, its correction in reports of 10, and it clicks once on the place", async () => {
@@ -236,7 +267,7 @@ test("a tap that must land on its place clicks only once a look sees the pointer
   const frozen = await aimed([undefined], true, screen())
   expect(frozen.error).toBeInstanceOf(Error)
   expect(frozen.error?.message).toContain("nothing was tapped")
-  expect(frozen.error?.message).toContain("manina tap X Y")
+  expect(frozen.error?.message).toContain('manina find "WHAT" --tap')
   expect(frozen.sent).not.toContain("click")
   // Still off after all three corrections: a look is added for this, and it is off too.
   const off = await aimed([[275, 555], [262, 545], [262, 545], [262, 545], [262, 545]], true)

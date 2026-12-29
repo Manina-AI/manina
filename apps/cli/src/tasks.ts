@@ -6,8 +6,9 @@ import { installService, running, serve, serveCommand, stopServer, uninstallServ
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
-import { readLine, type Output } from "./output.ts"
+import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
+import { FIX } from "./start.ts"
 import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
 
 export function readSteps(spec?: string): string {
@@ -25,9 +26,9 @@ export interface Task {
   mode?: Mode
 }
 
-/** --mode's value, checked; --yes is "always". */
+/** --mode's value, checked; --yes and --no-safety are "always", --safety is "auto" (the safety stop on for this run). */
 function modeFlag(a: { value(name: string): string | undefined; flag(name: string): boolean }, usage: string): Mode | undefined {
-  const value = a.value("mode") ?? (a.flag("yes") ? "always" : undefined)
+  const value = a.value("mode") ?? (a.flag("yes") || a.flag("no-safety") ? "always" : a.flag("safety") ? "auto" : undefined)
   if (value !== undefined && !MODES.includes(value as Mode)) throw new UsageError(`--mode takes ask, auto or always, not "${value}"\n${usage}`)
   return value as Mode | undefined
 }
@@ -91,6 +92,10 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
   let interrupted = false
   const interrupt = () => ((interrupted = true), stop())
   process.once("SIGINT", interrupt)
+  // The terminal or the shell it was started from went away (SIGHUP): the run is stopped too, and does not keep the
+  // phone with nobody to follow it until `manina stop`. A run
+  // whose command is only cut off (a timeout: SIGTERM, SIGKILL) goes on, as before: `manina runs` finds it.
+  process.once("SIGHUP", interrupt)
   let started: RunStarted
   let answers = false
   try {
@@ -99,6 +104,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     started = await api.post<RunStarted>("/runs", { ...task, attended: io.attended })
   } catch (error) {
     process.off("SIGINT", interrupt)
+    process.off("SIGHUP", interrupt)
     throw error
   }
   const { phone, chosen } = started
@@ -240,6 +246,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     over = true
     clearInterval(alive)
     process.off("SIGINT", interrupt)
+    process.off("SIGHUP", interrupt)
     await sending
     while (told.size > 0) await Promise.allSettled([...told])
   }
@@ -329,12 +336,16 @@ export function onlyPerson(result: { failure?: string }): boolean {
 export type Followed = RunResult & { chosen?: string }
 
 /** Print how a run ended, and what to do next when it was not done; the exit code is 0 only for "done". */
-export function report(out: Output, result: Followed, screen?: Seen): number {
+export function report(out: Output, result: Followed, screen?: Seen, maxSteps?: number): number {
+  noteUnusable(result.failure)
   const [head, ...next] = endingText(result).split("\n")
   // A run that ended short is gone on through the model too, not with taps at places read off a picture.
   const onward = out.aside && result.failure !== "out_of_credit" && ["needs", "error", "max_steps"].includes(result.status) ? "\n" + (onlyPerson(result) ? PERSON_ONLY : GO_ON) : ""
-  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + onward + screenParagraph(screen)
-  if (screen) result = { ...result, ...screen } as Followed
+  const limit = result.status === "max_steps" && maxSteps
+    ? `\nThe requested limit of ${maxSteps} covers the whole run, including progress. Check the result before repeating any action. Allow room for verification if more work remains.`
+    : ""
+  const text = [head + (result.chosen ? " · on " + result.chosen : ""), ...next].join("\n") + (limit || onward) + screenParagraph(screen)
+  if (limit || screen) result = { ...result, ...screen, ...(limit && { maxSteps }) } as Followed
   if (result.status === "done" || !out.json) return out.print(result, text), result.status === "done" ? 0 : 1
   // With --json the outer status agrees with the exit code; the run's own ending stays in data.status, and what
   // ended it, as the server counted it, in code.
@@ -352,9 +363,25 @@ function goalFrom(words: string[]): string {
   return goal
 }
 
+/** Announce the server's choice before acting and use it again for the screen after the action. */
+export function announcePhone(list: DeviceList, say: (text: string) => void): string | undefined {
+  const chosen = list.defaultPhone
+  if (!chosen) return
+  const others = list.devices.filter((d) => d.platform !== "android" || d.state === "device")
+    .map((d) => d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`).filter((id) => id !== chosen)
+  say(printable(`Using ${chosen}. Other phones: ${others.join(", ")}. To choose one, pass --phone ${others[0]}.`))
+  return chosen
+}
+
+export async function modelPhone(api: Connection, out: Output, named?: string): Promise<string | undefined> {
+  if (named !== undefined || !out.aside) return named // MCP already checked its session and the device list.
+  const list = await api.get<DeviceList>("/devices").catch(() => undefined)
+  return list && announcePhone(list, (line) => out.need(line))
+}
+
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
-  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--mode ask|auto|always] [--max-steps N] [--save NAME]'
-  const a = parse(args, { steps: "value", phone: "value", yes: true, mode: "value", "max-steps": "value", save: "value" }, usage)
+  const usage = 'manina run "GOAL" [--steps FILE|-] [--phone P] [--no-safety | --safety | --mode ask|auto|always] [--max-steps N] [--save NAME]'
+  const a = parse(args, { steps: "value", phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", "max-steps": "value", save: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   // Digits only: an empty value is not 0, which would mean no limit; nor is one too long to be a number (Infinity).
   // Checked, as the goal, before anything is saved or sent.
@@ -374,9 +401,10 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
     // A save that fails does not keep the task from running.
     await save().catch((error) => out.need(`not saved as "${title}": ${(error as Error).message}; running it anyway`))
   }
-  const result = await follow(api, out, { goal, steps, phone: a.value("phone"), maxSteps, mode })
+  const phone = await modelPhone(api, out, a.value("phone"))
+  const result = await follow(api, out, { goal, steps, phone, maxSteps, mode })
   // How it ended comes with the screen's text: no `screen` is needed to check it.
-  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? a.value("phone")) : undefined)
+  return report(out, result, out.aside ? await screenNow(api, result.chosen ?? phone) : undefined, maxSteps)
 }
 
 export async function devices(api: Connection, out: Output): Promise<void> {
@@ -384,8 +412,18 @@ export async function devices(api: Connection, out: Output): Promise<void> {
   const idWidth = Math.max(20, ...found.devices.map((d) => d.id.length))
   const lines = found.devices.map((d) => `${d.platform.padEnd(9)} ${d.id.padEnd(idWidth)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
-  if (lines.length === 0) lines.push("No phones. Plug in an Android phone with USB debugging on (or start an emulator); for an iPhone, `manina iphone pair` on a Mac, or boot an iOS Simulator.")
+  if (!found.devices.length) lines.push(noPhone(found, process.platform))
   out.print(found, lines.join("\n"))
+}
+
+/** No phone listed: one command for each way to get one, adb first when it is missing. */
+export function noPhone(found: DeviceList, platform: string): string {
+  const noAdb = found.problems.some((p) => p.startsWith("android: adb not found"))
+  return [
+    "No phone yet. One command for each:",
+    `  Android: ${noAdb ? `${FIX.adb}, ` : ""}${FIX.android}`,
+    `  iPhone: ${platform === "linux" ? FIX.linuxIphone : FIX.iphone}`,
+  ].join("\n")
 }
 
 /** Where one thing is on the phone's screen now; --tap taps it. */
@@ -394,17 +432,23 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const a = parse(args, { tap: true, phone: "value" }, usage)
   if (a.rest.length === 0) throw new UsageError(usage)
   const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
-  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone: a.value("phone"), ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
+  const phone = await modelPhone(api, out, a.value("phone"))
+  const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone, ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
   phoneUsed(hit.tapped === true)
   const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.
   const after = tapped && out.aside
   if (tapped && settle && !settled) await Bun.sleep(800) // older server or a phone without a stream
-  const screen = after ? await screenNow(api, a.value("phone")) : undefined
+  const screen = after ? await screenNow(api, phone) : undefined
   // Not found: found again through the model, by other words, not tapped at a place read off a picture.
-  const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, a.value("phone")))}` : ""
-  out.print({ ...data, ...screen }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}`)
+  const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, phone))}` : ""
+  // Found and not tapped: the tap goes through find --tap too, not tap X Y at the place found here.
+  const next = !a.flag("tap") && hit.on_screen && out.aside ? FIND_TAP_HINT(a.rest.join(" ")) : undefined
+  out.print({ ...data, ...screen, ...(next && { next }) }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
 }
+
+/** What `find` without --tap says when it found the thing: tap it the same way. */
+export const FIND_TAP_HINT = (what: string) => `To tap it: manina find ${JSON.stringify(what)} --tap (Manina-4B-Lite aims at the screen as it is then; the x y here are for reading).`
 
 /** What `find --tap` says when the thing is not on the screen. */
 export const NOT_FOUND = 'Not tapped. Describe it again as it shows on the screen below (its text as read there, its kind and place: "the Timer tab at the top"), swipe or go back when it is further on, or `manina run "GOAL" --steps -` with the step. A tap at x y read off a picture misses more often.'
@@ -461,7 +505,7 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
 const INTENTS_USAGE = `manina intents [list]
 manina intents add NAME "GOAL" [--steps FILE] [--every 30m|--daily 08:30|--weekly mon,wed@09:00] [--platform any|android[:SERIAL]|iphone[:NAME]|iphone:any] [--off]
 manina intents add NAME --flow FILE
-manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--mode ask|auto|always]
+manina intents run NAME|ID [--phase P] [--set KEY=VALUE ...] [--phone P] [--no-safety | --safety | --mode ask|auto|always]
 manina intents approve NAME [--phone P]
 manina intents rm NAME|ID`
 
@@ -528,13 +572,13 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     approveFlow(flow, a.value("phone") ?? "")
     out.print({ approved: flow.id, phase: flow.flow.approval }, `Approved ${flow.title} ${flow.flow.approval}: the phases after it may run in the next 15 minutes.`)
   } else if (sub === "run") {
-    const a = parse(rest, { phone: "value", yes: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
+    const a = parse(rest, { phone: "value", yes: true, "no-safety": true, safety: true, mode: "value", phase: "value", set: "value" }, INTENTS_USAGE)
     if (a.rest.length !== 1) throw new UsageError(INTENTS_USAGE)
     const flow = findFlow(a.rest[0]!)
     if (flow) return await flowCommand(api, out, flow, rest, { phone: a.value("phone"), phase: a.value("phase"), mode: modeFlag(a, INTENTS_USAGE) })
     if (a.value("phase") || a.value("set")) throw new UsageError(`--phase and --set are for a flow (manina intents add NAME --flow FILE)\n${INTENTS_USAGE}`)
     const intent = findIntent((await listed()).intents, a.rest[0]!)
-    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: a.value("phone") || (intent.platform === "any" ? undefined : intent.platform), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
+    const result = await follow(api, out, { goal: intent.goal, steps: intent.steps ?? "", phone: await modelPhone(api, out, a.value("phone") || (intent.platform === "any" ? undefined : intent.platform)), intentId: intent.id, mode: modeFlag(a, INTENTS_USAGE) })
     return report(out, result)
   } else throw new UsageError(INTENTS_USAGE)
   return 0

@@ -2,10 +2,10 @@ import { afterAll, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { invalid } from "@manina/core"
+import { invalid, VERSION } from "@manina/core"
+import { doctorStat } from "../src/doctor.ts"
 import { checkBatch, makeStats, send } from "../src/telemetry.ts"
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 beforeEach(() => {
   process.env.MANINA_CONFIG_DIR = mkdtempSync(join(tmpdir(), "manina-stats-"))
@@ -32,6 +32,15 @@ const posted = (body: string) => {
   expect(epoch).toBe(state().epoch ?? "")
   return JSON.stringify(rest)
 }
+
+test("the doctor result carries both the CLI version and the outcome of the version check", () => {
+  const s = stats()
+  s.notice(() => {})
+  s.track("doctor_ended", doctorStat([{ name: "version", ok: false, saw: "unavailable" }], false))
+  s.flush()
+  const report = s.sent().find(e => e.event === "doctor_ended")
+  expect(report?.properties).toMatchObject({ version: VERSION, version_check: "fail", ready: false })
+})
 
 test("a build from source sends nothing, and says why", () => {
   const s = stats({ key: "" })
@@ -70,7 +79,7 @@ test("an install reports only its outcome and leaves first use to the first comm
   const s = stats()
   const notices: string[] = []
   const show = (text: string) => notices.push(text)
-  s.notice(show, "4")
+  s.notice(show, "6")
   s.track("install_ended", { kind: "new", script: "sh", result: "succeeded" })
   s.flush()
   expect(s.sent().map((e) => e.event)).toEqual(["install_ended"])
@@ -96,7 +105,7 @@ test("nothing is sent before the notice was shown in a terminal, and the notice 
   expect(said[0]).toContain("manina telemetry off")
   s.track("phone_used", { via: "web", agent: "none" })
   s.flush()
-  expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "phone_used"])
+  expect(s.sent().map((e) => e.event)).toEqual(["active_day", "funnel", "funnel", "phone_used"])
 })
 
 test("each step of the way in is sent once, the first event of a day says how long since the first run, and all of it is declared", () => {
@@ -104,6 +113,7 @@ test("each step of the way in is sent once, the first event of a day says how lo
   const s = stats({ now: () => now })
   s.notice(() => {})
   s.track("cli_command", { command: "iphone", subcommand: "pair", ok: true, agent: "none" })
+  s.track("cli_command", { command: "doctor", subcommand: "", ok: false, agent: "none", failure_code: "no_phone" })
   now += 3 * 60_000
   s.track("pairing_started", {})
   s.track("pairing_started", {})
@@ -115,10 +125,14 @@ test("each step of the way in is sent once, the first event of a day says how lo
     ["active_day", 0],
     ["funnel", "first_run"],
     ["cli_command", ""],
+    ["funnel", "doctor_run"],
+    ["funnel", "stuck_no_phone"],
+    ["cli_command", ""],
     ["funnel", "pairing_started"],
     ["pairing_started", ""],
     ["pairing_started", ""],
     ["active_day", 2],
+    ["funnel", "phone_found"],
     ["funnel", "first_action"],
     ["funnel", "first_done"],
     ["run_ended", ""],
@@ -131,7 +145,7 @@ test("each step of the way in is sent once, the first event of a day says how lo
   expect(Object.keys(body.batch[0]).sort()).toEqual(["distinct_id", "event", "properties", "timestamp"])
   expect(body.batch[0].distinct_id).toBe(state().id)
   // The time to the hour, never the minute or the millisecond; and PostHog makes no profile and looks up no place.
-  expect(sent.map((e) => e.timestamp)).toEqual([...Array(6).fill("2026-12-01T10:00:00.000Z"), ...Array(4).fill("2026-12-03T10:00:00.000Z")])
+  expect(sent.map((e) => e.timestamp)).toEqual([...Array(9).fill("2026-12-01T10:00:00.000Z"), ...Array(5).fill("2026-12-03T10:00:00.000Z")])
   for (const e of sent) expect(e.properties).toMatchObject({ $process_person_profile: false, $geoip_disable: true })
 })
 
@@ -149,7 +163,7 @@ test("turned off by another process (a command, while the server holds events), 
   const command = stats()
   server.notice(() => {})
   server.track("phone_used", { via: "web", agent: "none" })
-  expect(server.pending()).toBe(3)
+  expect(server.pending()).toBe(4)
   command.setOff(true)
   server.flush()
   expect(server.bodies).toEqual([])
@@ -183,4 +197,109 @@ test("the sender posts a batch it has checked, made again from what it checked, 
   expect(await send({ body, key: "test-key", env: {}, host: host() })).toBe(true)
   expect(received).toEqual([`POST /batch/ ${checkBatch(body, { key: "test-key", env: {} })}`])
   expect(received[0]!.slice("POST /batch/ ".length)).toBe(posted(body))
+})
+
+test("screen reads between Bluetooth failures change nothing; a pause of half an hour reports the failure again", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const server = stats({ now: () => now })
+  server.notice(() => {})
+  const tap = { ...command, command: "tap", ok: false, failure_stage: "phones.ready", failure_code: "bluetooth_not_connected" } as const
+  // An agent reading the screen (works without Bluetooth) and tapping (fails), one process per command.
+  const loop = (times: number) => {
+    const events: string[] = []
+    for (let i = 0; i < times; i++) {
+      for (const [event, props] of [["phone_used", { via: "phone", acted: false }], ["cli_command", tap]] as const) {
+        const cli = stats({ now: () => now })
+        cli.track(event, props)
+        cli.flush()
+        events.push(...cli.sent().map((e) => e.event))
+        now += 10_000
+      }
+    }
+    return events.filter((e) => e === "cli_command")
+  }
+  expect(loop(20)).toEqual(["cli_command"])
+  now += 30 * 60_000
+  const cli = stats({ now: () => now })
+  cli.track("cli_command", tap)
+  cli.flush()
+  expect(cli.sent().map((e) => [e.event, e.properties.commands, e.properties.lasted])).toEqual([["bluetooth_retries", 19, "5_15m"], ["cli_command", undefined, undefined]])
+  // A tap that reached the phone is a change: the next failure is said again.
+  expect(loop(3)).toEqual([])
+  const acted = stats({ now: () => now })
+  acted.track("phone_used", { via: "phone", acted: true })
+  acted.flush()
+  expect(acted.sent().filter((e) => e.event === "bluetooth_retries").map((e) => [e.event, e.properties.commands])).toEqual([["bluetooth_retries", 3]])
+  expect(loop(2)).toEqual(["cli_command"])
+})
+
+test("scripted status repeats are counted across processes, preserving changes, actions and recovery", () => {
+  let now = Date.now()
+  const fresh = () => stats({ now: () => now })
+  fresh().notice(() => {})
+  const android = { ...failed, via: "cli", command: "android", failure_code: "several_phones", adb_command: "devices" }
+  const doctor = { ready: false, iphone: "fail", phone: "ok" }
+  const check = (ok = false) => {
+    const s = fresh()
+    s.track("cli_command", ok ? { command: "android", ok, via: "cli" } : { ...android, ms: now % 100 }, "android")
+    s.flush()
+    now += 2001
+    return s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.repeats])
+  }
+  expect(check()).toEqual([["cli_command", undefined]])
+  expect(check()).toEqual([])
+  const s = fresh()
+  s.track("doctor_ended", doctor, "doctor")
+  s.track("doctor_ended", doctor, "doctor")
+  s.track("doctor_ended", { ...doctor, phone: "fail" }, "doctor")
+  s.track("cli_command", android)
+  s.track("cli_command", { ...android, command: "tap" })
+  s.flush()
+  expect(s.sent().map(e => e.event)).toEqual(["doctor_ended", "check_retries", "doctor_ended", "cli_command", "cli_command"])
+  expect(check()).toEqual([])
+  expect(check(true)).toEqual([["check_retries", 2], ["cli_command", undefined]])
+  expect(check()).toEqual([["cli_command", undefined]])
+  expect(check()).toEqual([])
+  now += 10_000
+  expect(check()).toEqual([["check_retries", 1], ["cli_command", undefined]])
+  fresh().setOff(true)
+  expect(state().checks).toBeUndefined()
+})
+
+test("continuous scripted doctor failures keep the first failure and report counts each minute", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const error = { ...failed, command: "doctor", via: "cli", failure_stage: "cli", failure_code: "bluetooth_not_connected" }
+  for (let i = 0; i <= 12; i++, now += 5000) s.track("cli_command", { ...error, ms: i }, "doctor")
+  s.track("cli_command", { ...error, failure_code: "not_mirroring" }, "doctor")
+  s.flush()
+  const events = s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event))
+  expect(events.map(e => [e.event, e.properties.failure_code, e.properties.repeats])).toEqual([
+    ["cli_command", "bluetooth_not_connected", undefined],
+    ["check_retries", "bluetooth_not_connected", 11],
+    ["check_retries", "bluetooth_not_connected", 1],
+    ["cli_command", "not_mirroring", undefined],
+  ])
+})
+
+test("a tap at x, y says whether the help, doctor or the model came before it, until half an hour's pause or stats are turned off", () => {
+  let now = Date.parse("2026-12-01T10:00:00.000Z")
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const signedIn = { signedIn: true, help: false }
+  const tap = { command: "tap", form: "tap_xy" } as const
+  expect(s.recall(tap, { signedIn: false, help: false })).toEqual({ help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "doctor" }, { ...signedIn, credit: "has" })).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  expect(s.recall({ command: "find", form: "find" }, signedIn)).toEqual({ credit: "has" })
+  now += 20 * 60_000
+  // Another process, from the file alone.
+  expect(stats({ now: () => now }).recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: true, model_before: true })
+  now += 31 * 60_000
+  expect(s.recall(tap, signedIn)).toEqual({ credit: "has", help_before: false, doctor_before: false, model_before: false })
+  expect(s.recall({ command: "login" }, signedIn)).toEqual({ credit: "unknown" })
+  s.setOff(true)
+  expect(s.recall(tap, signedIn)).toEqual({})
+  expect(state().session).toBeUndefined()
 })

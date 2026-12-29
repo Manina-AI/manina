@@ -9,6 +9,9 @@ It is fast and sees the phone, but knows only the goal you give it. The rest of 
   - Not "check the weather for my trip" but "Open Weather, add Lisbon, and show its 10-day forecast".
   - Not "alarm for tomorrow" but, with the time the person confirmed, "Open Clock and add an alarm for tomorrow at
     6:30 AM, ending on the Alarms list".
+- **Leave room to verify.** The step limit counts progress as well as checks. A tiny limit can stop a run
+  immediately after it opens the app. Keep the default unless the person requests a cap. For a single tap,
+  use `manina find "WHAT" --tap`. At the limit, check the returned screen before deciding what remains.
 - **One run per app or outcome.** Split a bigger task into milestone runs (each ends on a screen that shows one
   thing done: the item found, the cart filled, the checkout screen reached), and look at the screen after each
   before you start the next. Inside one app too: for an order in a shopping or delivery app, one run that finds and

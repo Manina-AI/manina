@@ -4,6 +4,7 @@ startCommand:
   type: stdio
   configSchema:
     type: object
+    description: Test apps and web pages on a real iPhone or Android phone. Read the screen, tap, type and swipe.
     properties: {}
   commandFunction: |-
     () => ({ command: 'npx', args: ['-y', 'manina', 'mcp'] })

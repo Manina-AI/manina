@@ -9,7 +9,24 @@ export interface Receiver {
   name: string
   deviceId?: string
   host?: string
+  /**
+   * False when its TXT record says it cannot show an iPhone's screen, so the phone leaves it out of Screen Mirroring:
+   * the "screen" bit (bit 7) of `features` clear, or an audio-only model (`AudioAccessory`, a HomePod; `AirPort`).
+   * Undefined when its record did not say.
+   */
+  screen?: boolean
 }
+
+/** Whether a receiver with these TXT entries can show an iPhone's screen; undefined when they do not say. */
+export function showsScreen(features?: string, model?: string): boolean | undefined {
+  if (model && /^(AudioAccessory|AirPort)/i.test(model)) return false
+  const low = features?.split(",")[0]?.trim()
+  if (!low || !/^0x[0-9a-f]+$/i.test(low)) return undefined
+  return (Number.parseInt(low, 16) & 0x80) !== 0
+}
+
+/** The receivers an iPhone can list under Screen Mirroring: one whose record did not say is counted. */
+export const screens = (receivers: Receiver[]) => receivers.filter((r) => r.screen !== false)
 
 /** What the network shows for one of this computer's receivers. */
 export interface Seen {
@@ -53,6 +70,8 @@ const key = (labels: string[]) => labels.join("\u0000").toLowerCase()
 export function parseReplies(packets: Uint8Array[]): Receiver[] {
   const found = new Map<string, Receiver>()
   const txt = new Map<string, string>()
+  const features = new Map<string, string>()
+  const models = new Map<string, string>()
   const srv = new Map<string, string>()
   for (const packet of packets) {
     const p = Buffer.from(packet)
@@ -73,13 +92,19 @@ export function parseReplies(packets: Uint8Array[]): Receiver[] {
         } else if (type === 16 && key(tail) === key(SERVICE)) {
           for (let i = data; i < data + size; i += 1 + p[i]!) {
             const entry = p.subarray(i + 1, i + 1 + p[i]!).toString("utf8")
-            if (entry.toLowerCase().startsWith("deviceid=")) txt.set(key(owner), entry.slice(9))
+            const lower = entry.toLowerCase()
+            if (lower.startsWith("deviceid=")) txt.set(key(owner), entry.slice(9))
+            else if (lower.startsWith("features=")) features.set(key(owner), entry.slice(9))
+            else if (lower.startsWith("model=")) models.set(key(owner), entry.slice(6))
           }
         } else if (type === 33 && key(tail) === key(SERVICE)) srv.set(key(owner), readName(p, data + 6)[0].join("."))
       }
     } catch {}
   }
-  return [...found].map(([k, r]) => ({ ...r, ...(txt.has(k) ? { deviceId: txt.get(k) } : {}), ...(srv.has(k) ? { host: srv.get(k) } : {}) }))
+  return [...found].map(([k, r]) => {
+    const screen = showsScreen(features.get(k), models.get(k))
+    return { ...r, ...(txt.has(k) ? { deviceId: txt.get(k) } : {}), ...(srv.has(k) ? { host: srv.get(k) } : {}), ...(screen !== undefined ? { screen } : {}) }
+  })
 }
 
 /** "Manina (2)" → "Manina": the name before Bonjour renamed it. */
@@ -101,16 +126,29 @@ export function seenAs(receivers: Receiver[], identity: string, name: string, ho
   return { ...(mine ? { name: mine.name } : {}), alike: [...new Set(alike)].sort(), ...(own ? { own: own.name } : {}) }
 }
 
+/**
+ * What one look at the network found: the receivers that answered, and whether macOS refused to send the question
+ * at all. From macOS 15, Local Network privacy keeps an app that was not allowed (System Settings → Privacy &
+ * Security → Local Network) and everything it started off the local network: a datagram to it fails at once with
+ * EHOSTUNREACH, and Bonjour does not announce what it registers (Apple's TN3179). Terminal is let through by itself.
+ */
+export interface Look {
+  receivers: Receiver[]
+  /** The question could not be sent, as macOS refuses it to a program kept off the local network. */
+  denied: boolean
+}
+
 /** Asks the local network for its AirPlay receivers and gathers the answers for `ms`; none on any failure. */
-export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
+export function lookAirPlay(ms = 1500, from?: string): Promise<Look> {
   return new Promise((resolve) => {
     const packets: Uint8Array[] = []
     let socket: ReturnType<typeof createSocket> | undefined
+    let denied = false
     const done = () => {
       try {
         socket?.close()
       } catch {}
-      resolve(parseReplies(packets))
+      resolve({ receivers: parseReplies(packets), denied })
     }
     try {
       socket = createSocket({ type: "udp4" })
@@ -120,7 +158,10 @@ export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
         try {
           if (from) socket!.setMulticastInterface(from)
         } catch {}
-        socket!.send(airplayQuery(), 5353, "224.0.0.251")
+        socket!.send(airplayQuery(), 5353, "224.0.0.251", (error) => {
+          // Only on a network this computer is on: with none, the question has nowhere to go either.
+          if ((error as NodeJS.ErrnoException | null)?.code === "EHOSTUNREACH" && from) denied = true
+        })
       })
       setTimeout(done, ms).unref?.()
     } catch {
@@ -128,3 +169,6 @@ export function browseAirPlay(ms = 1500, from?: string): Promise<Receiver[]> {
     }
   })
 }
+
+/** The AirPlay receivers the local network lists, gathered for `ms`; none on any failure. */
+export const browseAirPlay = (ms = 1500, from?: string): Promise<Receiver[]> => lookAirPlay(ms, from).then((look) => look.receivers)

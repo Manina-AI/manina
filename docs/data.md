@@ -3,9 +3,14 @@
 What Manina keeps on this computer, what it sends and to whom, and how its local server is reached. The commands
 themselves are in [cli.md](cli.md).
 
+- **Restoring iPhone mirroring** stores the positions of the Screen Mirroring control and receiver row, and
+  whether it was the only receiver, in `iphone.json` on this computer. Manina finds them locally. If you set
+  a WebDriverAgent port for a phone, Manina requests pictures from that local port to check the receiver row
+  during recovery. The local OCR helper uses temporary files. These pictures do not go to a model.
 - **Scripted connection checks** keep a marker in the config directory for `doctor` and one for `android status`.
-  A marker holds only a flag. If the same check finds a missing phone or Bluetooth link again within five
-  seconds, the CLI waits two seconds before exiting. A successful check returns immediately.
+  A marker holds only the failure code. If a check finds the same issue again within five seconds (no phone,
+  several phones or a missing Bluetooth link), the CLI waits two seconds before exiting. A successful check
+  or a change of failure returns immediately.
 - **`manina run` with the Manina account** sends the goal and pictures of the screen to Manina's service, which
   plans and picks actions. Signed-in intents belong to the account. An intent saved as steps (`--flow`) is kept
   on this computer only, in `flows.json` in the config dir, with when its approval phase was last done on each
@@ -29,12 +34,26 @@ themselves are in [cli.md](cli.md).
 - **The server** writes its log to `server.log` in the config dir; a line written during a run starts with the
   run's short id, and a run that ends in an error writes the error there. It says each step (op, what it was for,
   where it went; a typed text only by its length, except its Chinese on an iPhone: each part, the candidates read
-  for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. Past 5 MB the
+  for it, the one taken, and what the screen reads of it after) and each aim of an iPhone's pointer. It says why the
+  server ended (a signal, unused for a while, an error nothing caught, or a command that stopped it: that command's
+  pid and name and the program that started it), and the next server says when the one before ended without a
+  line, killed (SIGKILL) or crashed. Past 5 MB the
   file is turned over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
-  one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces.
+  one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces. For
+  `manina storyboard --runs N` it keeps the picture each step of a run was chosen on, in `replay/RUN_ID/` in the
+  config dir, readable by you only, for 3 days (`MANINA_NO_REPLAY=1` keeps none). They are never sent, but by
+  `manina share` below.
+- **`manina share`** sends nothing until you say yes: it lists the steps, writes the pictures it would send into a
+  folder on this computer for you to look at, and asks. What it publishes at manina.ai/runs/NAME is the run's title,
+  its goal, the app, the phone's kind (and that it was a simulator or an emulator), how it ended, how long it took, each
+  step's picture (at most 720 px wide, with the manina.ai mark; a serial number, IMEI, phone number or the phone's name
+  on it blurred, found by reading the screen on this computer) and what the step did; for a step that typed, only that
+  it typed, never the text. Not your account, your email, the phone's name or the run's id. A page is link-only (not
+  listed, not for search engines) unless you add `--index`. `manina share delete NAME` takes it down at once, and
+  deleting your account deletes all your pages.
 - **`manina feedback`** sends nothing until you send it: it shows what goes first. Feedback holds your words, the
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
-  record as kept here (without the name you gave the iPhone), the lines of `server.log` of that run, the picture of
+  record as kept here (without the name you gave the iPhone or the text each step typed), the lines of `server.log` of that run, the picture of
   its last screen when it is the one kept (not with `--no-screenshot`), the state of the phones while Manina's server runs (as `manina doctor --ask` sends it below: kind, state and an iPhone's links, no name, serial or address), and the usage stats' random id when the stats
   are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Until that service takes
   feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
@@ -64,11 +83,14 @@ themselves are in [cli.md](cli.md).
   step did, without the field of typed text and without the messages. The plan and a step's own words may still quote what was to be typed, and a plan
   written again for a message may reflect it.
 - Set `MANINA_DEBUG` to save a run's debug screenshots to a local directory.
-- **A newer release:** about once a day, after a command in a terminal or in `manina`, a release build asks
+- **A newer release:** about every four hours, after a command in a terminal or in `manina`, a release build asks
   github.com which release is the newest (where github.com/Manina-AI/manina/releases/latest leads), in the
-  background, and while one is out says so after each command (to an agent: once a day in `--json` output and in
-  an MCP tool's result, and in the server's `GET /devices`); `manina doctor` and `manina update` ask it too, and
-  `manina update` downloads from GitHub. The request carries nothing about you: no
+  background, and while one is out says so after each command (to an agent: at most once an hour in `--json` output or in
+  its shell, once in an MCP session, and in the server's `GET /devices`); a newer release that
+  Manina's API names with its answers (`X-Manina-CLI-Latest`) is taken as well, with nothing more sent; `manina doctor`
+  and `manina update` ask it too, and
+  `manina update` downloads from GitHub (the server runs it by itself after an hour unused, for an install made by
+  the installer, unless `manina update --auto off`). The request carries nothing about you: no
   account, device or use, and a user agent that says only `manina`. Off with `MANINA_NO_UPDATE_CHECK=1`, and in CI.
 - **`manina screen`** writes the picture where you say, or to one file in the temporary directory that the next
   `screen` writes over, readable by you only. It and the commands that act on the phone directly send nothing to
@@ -81,15 +103,18 @@ Release builds send anonymous usage stats to PostHog.
 | | |
 |---|---|
 | Sent | the command and recognized subcommand (such as `run`, `tap` or `skill install`; excludes automatically started servers), the form of a command that has several, by its options alone (`find` or `find --tap`, `run` with or without `--steps`, `tap` at a place or `--text`, `screen` with or without `--text`, `wait` with or without `--gone`, `doctor` with or without `--ask`), how long it took (ms), whether it was typed or a tool call of `manina mcp` (each call counted as the command it is), whether it worked and, when it did not, a code for why (for a task, the one the server counts; on an iPhone, such as its pointer travel not measured; on Android, such as adb missing, the computer not allowed, the phone offline, a screenshot that failed or input refused, and which adb command failed, such as `devices`, `input` or `screencap`, never its arguments; on this computer, such as the server not starting in time, the config folder that cannot be made or written, a full disk or another system error, never a path), where in Manina, the kind of error (one of a fixed list of class names) and the HTTP status; the coding agent it was run from (Claude Code, Codex, another, none), told by the names of the variables it sets, never their values |
+| | with each command: whether a Manina account is signed in, whether it had credit for a call when `doctor`, `auth` or a refused command last showed it (never the amount; nothing is asked for the stats), whether the skill in the coding agent's own skills folder is this version's, an older one, not Manina's or not there, and which of Manina's own hints the command's answer carried (that the skill is missing, that a newer release is out, that nobody is signed in, or none). With `tap X Y`: whether the help, `doctor`, or `find` or `run` came earlier in the same stretch of use (no half-hour pause), which `telemetry.json` keeps on this computer |
 | | each use of the phone and the way in: a task from `manina run`, the terminal interface, the page, a schedule, a direct phone command (whether it acted or only looked), or another program. Raw `iphone input` calls count only in command totals because setup scripts also use them |
 | | a task that could not start: the way in, the error class, where it failed, and a code for why (busy, no model, not paired, not mirroring, …) |
+| | for scripted `doctor` and `android status` without a phone selector, identical connection failures less than ten seconds apart count once. The first failure, changed results and successes are sent as usual. Extra checks count separately for each command and for the doctor report. Pending counts in the config directory go with the next change, after a pause, or once a minute during continuous checks. Turning stats off discards them |
+| | when Bluetooth blocks phone readiness, the first failed command and the first refused task start per config directory. Further attempts count separately as command and task retries. Those totals, with how long the failure lasted, go with the next Bluetooth connection, task start or action on a phone (reading its screen does not count), different readiness failure, or the next failure after half an hour without one. Turning stats off discards pending counts |
 | | how each task ends (status, seconds, Android or iPhone, planned or your own steps, the mode, whether someone could answer its questions, whether its goal is written in Chinese, English or other script, and whether what it typed was plain ASCII, Chinese, both or nothing, with the type steps the phone could not do, and for a stop whether a client asked or the server shut down and the last phase reached) and, when it is not done, a code for what ended it, where in Manina, the kind of error, the HTTP status a model answered with, the step it was at, its kind of action, retries, how often that step was tried, the model's own confidence, how long the step took and the steps done |
-| | counts and times for each task's steps: actions by kind, steps you did, whether you said the goal was done, how often the screen stayed the same, pointer corrections and times the pointer was not seen (and of them, times it was nowhere on the picture), on an iPhone whether its pointer travel was its own and how (measured by Manina, measured approximately, set by hand, measuring failed, never measured), new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, and the median time of a step, to 100 ms; how many calls went to the Manina account's model that looks at the screen (Manina-4B-Lite), retries included; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
+| | counts and times for each task's steps: actions by kind, steps you did, whether you said the goal was done, how often the screen stayed the same, how often Manina made the model's action another before doing it (an unsure tap made the opening of the app the step names, say), pointer corrections and times the pointer was not seen (and of them, times it was nowhere on the picture), on an iPhone whether its pointer travel was its own and how (measured by Manina, measured approximately, set by hand, measuring failed, never measured), new plans and planner failures, completion checks and how many found the goal unfinished, times the run intervened in repeated actions or back-and-forth navigation, your messages; time reading the screen, planning, waiting on the model and acting on the phone, and the median time of a step, to 100 ms; how many calls went to the Manina account's model that looks at the screen (Manina-4B-Lite), retries included; whether the model is the Manina account's or a provider of your own (the provider's name when it is built in, else "custom") |
 | | when you stop a task, change it or say no to a question, and at which step |
-| | on an iPhone: a task or a direct command that moves the pointer starting with its travel not measured (never measured, or measuring failed); and measuring it failing: when (before a task, by itself at a tap, or asked for), why (it took too long, the screen moved, the pointer was not seen at enough places, not on a line, no iPhone's travel, aims still off, another error), how many tries, and whether the phone had a travel before; a direct tap at a place that clicked without its pointer seen on the place: not seen, nowhere on the picture, or still off after the last correction, and whether the travel was the phone's own (never where it aimed) |
-| | pairing an iPhone and its connection: started, done or what was missing, and of why, as fixed words only: with no mirroring, whether this computer's own Bonjour look found the receiver, the firewall in front of it (allowed, blocked, no rule, blocking all, off, unknown) and whether any AirPlay sender reached the receiver in the window; with nothing paired, whether any Bluetooth device connected or asked to pair in the window; with Bluetooth not usable, what the helper said of it from a fixed list (such as no adapter, cannot act as a keyboard, helper stopped, other), never its text, a name, an address or a network's name; mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up; a link lost: what was missing then, whether the phone had been idle a minute, and how many short drops it came back from |
+| | on an iPhone: a task or a direct command that moves the pointer starting with its travel not measured (never measured, or measuring failed); and measuring it failing: when (before a task, by itself at a tap, asked for, or right after pairing), why (it took too long, the screen moved, the pointer was not seen at enough places, not on a line, no iPhone's travel, aims still off, another error), how many tries, and whether the phone had a travel before; a direct tap refused because the pointer could not be confirmed on the place: not seen, nowhere on the picture, or still off after the last correction, and whether the travel was the phone's own (never where it aimed) |
+| | pairing an iPhone and its connection: started, done or what was missing, and of why, as fixed words only: with no mirroring, whether this computer's own Bonjour look found the receiver, the firewall in front of it (allowed, blocked, no rule, blocking all, off, unknown) and whether any AirPlay sender reached the receiver in the window; with nothing paired, whether any Bluetooth device connected or asked to pair in the window; with Bluetooth not usable, what the helper said of it from a fixed list (such as no adapter, cannot act as a keyboard, helper stopped, other); paired but not connected, whether the iPhone held a link it did not use, this computer held a pairing the iPhone no longer had, or neither; never the helper's text, a name, an address or a network's name; whether `manina iphone pair` drew its QR code and whether the iPhone opened the page behind it (not shown, shown and not opened, opened); mirroring and Bluetooth coming and going, and how long they lasted (in spans: under a minute, 1–5 minutes, … over a week), told apart when the server stopped with them still up; a link lost: what was missing then, whether the phone had been idle a minute, and how many short drops it came back from; a link back: whether Manina chose the receiver again itself or it came back without Manina, whether Manina's try worked and, when not, the step it stopped at as a fixed word (not learned yet, receiver not listed, list changed, row unverified, phone held, not chosen, not let in, error), the seconds it took or the link was down, the try in a row and how often Bluetooth came back since the server started |
 | | `install_ended` from `install.sh` and `install.ps1`: new, update requested by Manina, or another install over an existing one, which script, success or a failure stage (download, checksum, unpack, startup or install). Both scripts announce this before downloading. Only a working CLI from 0.2.14 on can report it, with the same opt-outs below. A failed first download has no CLI to report it. Updates requested by older versions count as reinstalls. An install alone counts as neither a first run nor a day of use |
-| | the first time each step of getting started happens (the first run, signing in to the Manina account, pairing, mirroring, the first action, the first task done), and the first use of each day, with the time since the first run, whether this computer started on a version that counted it (a new install), and how this program came here (install.sh or install.ps1, npm, Homebrew, an archive unpacked by hand) |
+| | the first time each step of getting started happens (the first run, the first `manina help`, the first `manina doctor`, signing in to the Manina account, pairing, mirroring, the first phone reached, the first action, the first task done) and the first time a command or task was stopped by each of: no phone, adb not installed, the computer not allowed on the Android phone, nobody signed in, no paired iPhone, and the first use of each day, with the time since the first run, whether this computer started on a version that counted it (a new install), and how this program came here (install.sh or install.ps1, npm, Homebrew, an archive unpacked by hand) |
 | | each `manina doctor`: whether everything was ready, and each check's result (ok, a warning, failed, or not run) |
 | | `manina telemetry internal on` marks one of Manina's own test machines: its events then say so, to be left out of the counts |
 | | the version, the OS, the processor (arm64, x64) and the fixed library name (`$lib` is `manina-cli`) |
@@ -136,6 +161,9 @@ A local server holds the phones and does the runs. Commands that need it start i
   request still requires the bearer token. **Manina AI does not relay remote traffic, screenshots, or tokens**: all
   remote requests travel directly between your remote agent and this computer over your own Tailscale network
   (`*.ts.net`). The temporary `/onboard/<code>` link is served by your own computer and expires automatically.
+  Tailscale Serve forwards to the port the server had at setup, whoever listens there: a server that finds that
+  port held by another program does not start (stop the program, or `manina remote off` and `manina remote setup`
+  for another port and a new token), and `manina remote status` says when the server is on another port.
 
 `manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.

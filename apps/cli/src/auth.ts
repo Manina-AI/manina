@@ -1,6 +1,8 @@
 import { autocomplete, cancel, isCancel, password, select, text } from "@clack/prompts"
 import { credit, emailSignInUrl, type Connection } from "@manina/client"
 import type { Account, AuthProvider as Provider, AuthState, ModelInfo as Model, Removed, SignIn } from "@manina/contracts"
+import { onThisComputer } from "@manina/core"
+import { creditRead } from "./command-context.ts"
 import { preferEmail } from "./login-route.ts"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
@@ -50,6 +52,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
     // The Manina account's balance, when it is signed in and reachable.
     const manina = saved.some((p) => p.id === "manina")
     const account = manina ? await api.get<Account>("/account").catch(() => undefined) : undefined
+    creditRead(account)
     const balance = manina ? credit(account) : undefined
     const lines = saved.map((p) => {
       let detail = p.id === "manina" ? (p.detail ?? "connected") : describe(p.detail)
@@ -131,6 +134,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
           if (now.state === "done") {
             if (!manina) break
             const account = await api.get<Account>("/account", AbortSignal.timeout(10_000)).catch(() => undefined)
+            creditRead(account)
             const balance = credit(account)
             out.print({ provider: provider.id, email: now.email, account, creditStatus: balance.status }, `Signed in as ${now.email ?? "your account"} · ${balance.summary}`)
             return
@@ -148,16 +152,19 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       return answered(secret ? await password({ message, validate: required }) : await text({ message, validate: required })).trim()
     }
     let own: string | undefined
+    let root: string | undefined = state.config?.provider?.[provider?.id ?? ""]?.api
     if (!provider) {
       // Not in the catalogue: an API of your own, kept in manina.json.
       if (id === OWN) id = answered(await text({ message: "A short id for it (letters, digits, dashes)", validate: (v) => required(v) ?? (find(v!.trim()) ? "That id is taken" : undefined) })).trim().toLowerCase()
-      const root = await ask("api", a.flag("anthropic") ? "API root (the URL with /v1/messages under it)" : "API root (the URL with /chat/completions under it)")
+      root = await ask("api", a.flag("anthropic") ? "API root (the URL with /v1/messages under it)" : "API root (the URL with /chat/completions under it)")
       own = await ask("model", "Model")
       const vision = a.flag("vision") || (interactive() && !a.value("model") && answered(await select({ message: "Does it take pictures?", options: [{ value: "yes", label: "Yes: it can look at the screen" }, { value: "no", label: "No: it can only plan" }] })) === "yes")
       await api.put(`/providers/${encodeURIComponent(id)}`, { api: root, npm: a.flag("anthropic") ? "@ai-sdk/anthropic" : undefined, models: { [own]: { vision } } })
       provider = { id, name: id, method: "key", connected: false }
     }
-    if (provider.method !== "browser") await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name.replace(/ API key$/, "")} API key`, true) })
+    // An API on this computer (llama.cpp's llama-server and the like) is asked with no key unless one is given.
+    const keyless = !a.value("key") && root !== undefined && onThisComputer(root)
+    if (provider.method !== "browser" && !keyless) await api.put(`/auth/${encodeURIComponent(provider.id)}`, { key: await ask("key", `${provider.name.replace(/ API key$/, "")} API key`, true) })
     const lines = [`${provider.name} is connected.`]
     if (provider.id !== "typesafe") {
       const { models } = await api.get<{ models: Model[] }>(`/models?provider=${encodeURIComponent(provider.id)}`)

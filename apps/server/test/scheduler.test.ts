@@ -136,7 +136,7 @@ test("a server of another version that ran schedules is replaced by one that run
   while (!existsSync(join(dir, "server.json"))) await Bun.sleep(20)
   const cli = (...args: string[]) => Bun.spawn(["bun", join(import.meta.dir, "../../cli/src/index.ts"), ...args], { env: { ...process.env, MANINA_CONFIG_DIR: dir }, stdout: "ignore", stderr: "ignore" }).exited
   try {
-    expect(await cli("history")).toBe(0)
+    expect(await cli("intents")).toBe(0)
     expect(JSON.parse(readFileSync(join(dir, "server.json"), "utf8"))).toMatchObject({ version: VERSION, schedules: true })
     expect(await old.exited).toBe(0)
   } finally {

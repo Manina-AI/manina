@@ -29,8 +29,13 @@ sealed class Radio
     static readonly byte[] KeyboardMap = Hex("05 01 09 06 a1 01 85 02 05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02 95 01 75 08 81 01 95 05 75 01 05 08 19 01 29 05 91 02 95 01 75 03 91 01 95 06 75 08 15 00 26 ff 00 05 07 19 00 2a ff 00 81 00 c0");
     static readonly byte[] ConsumerMap = Hex("05 0c 09 01 a1 01 85 03 15 00 26 ff 03 19 00 2a ff 03 75 10 95 01 81 00 c0");
 
+    // Touch Screen. Push/Pop restores the 8-bit count fields after each Finger.
+    // Each slot holds Tip and Confidence, an ID, then absolute X and Y (0..10000).
+    static readonly byte[] Finger = Hex("09 22 a1 02 a4 09 42 09 47 25 01 75 01 95 02 81 02 75 06 95 01 81 03 09 51 25 02 75 08 81 02 05 01 09 30 09 31 26 10 27 75 10 95 02 81 02 b4 c0");
+    static readonly byte[] TouchMap = [.. Hex("05 0d 09 04 a1 01 85 04 15 00 25 02 75 08 95 01"), .. Finger, .. Finger, .. Hex("09 54 81 02 85 05 09 55 b1 02 c0")];
+
     /// The reports, by the server's numbers: the report's id on the wire and its length.
-    static readonly (int id, int wire, int length)[] ReportShapes = [(2, 1, 5), (1, 2, 8), (3, 3, 2)];
+    static readonly (int id, int wire, int length)[] ReportShapes = [(2, 1, 5), (1, 2, 8), (3, 3, 2), (4, 4, 13)];
 
     readonly object gate = new();
     string name = "Manina";
@@ -63,13 +68,33 @@ sealed class Radio
     /// subscribing, and Windows makes a new one at once: without counting, it says "reaching the iPhone" forever.
     readonly Dictionary<string, int> lost = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> listened = new(StringComparer.OrdinalIgnoreCase);
+    /// When the first of those links ended, and the owners whose pairing was already given up on this run of drops.
+    readonly Dictionary<string, DateTime> lostSince = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> givenUp = new(StringComparer.OrdinalIgnoreCase);
     const int LostLinks = 3;
-    /// When an owner whose last links ended before it listened is reached for again: 1 s after the first such link,
+    /// How long the links must go on dropping without listening before the bond counts as gone on the phone. An
+    /// iPhone that still has it can take and drop the link a few times while the helper starts: on our test PC,
+    /// three drops 1.3 s apart within 4 s of a server start, which removed a good pairing. One that lost it keeps
+    /// dropping for as long as it is near.
+    static readonly TimeSpan LostFor = TimeSpan.FromSeconds(60);
+
+    /// Whether `links` links in a row, the first ended `since` ago, all dropped without listening say that the
+    /// phone no longer has this PC's pairing: several of them, and over a minute, not only in a quick burst.
+    internal static bool BondGone(int links, TimeSpan since) => links >= LostLinks && since >= LostFor;
+    /// Next attempt for an owner. If a link ended before it listened, wait 1 s after the first such link,
     /// doubling to 30 s, until it listens. Reached for every second, an iPhone without this PC's bond took the link and
     /// dropped it about once a second for hours on our test PC. One that listened is reached for at once.
     readonly Dictionary<string, DateTime> reachAfter = new(StringComparer.OrdinalIgnoreCase);
     /// Phones whose classic Bluetooth pairing with this PC was looked for, once each while the helper runs.
     readonly HashSet<string> classicChecked = new(StringComparer.OrdinalIgnoreCase);
+    /// Since when each owner's link has been up without the phone listening; when the phone last asked anything
+    /// (read, wrote, subscribed); and the owners told about a link they hold but do not use (`Unused`).
+    readonly Dictionary<string, DateTime> upUnheard = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, DateTime> heard = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> unusedSaid = new(StringComparer.OrdinalIgnoreCase);
+    /// How long a phone may hold the link without asking anything before it is said to hold one it does not use. On
+    /// our test PC an iPhone that uses the link reads within a second of it coming up or of the helper publishing.
+    static readonly TimeSpan UnusedAfter = TimeSpan.FromSeconds(20);
     string? lastReady;
     /// Kept in a field: a radio object nobody holds stops telling when Bluetooth is turned on or off.
     Windows.Devices.Radios.Radio? radio;
@@ -79,9 +104,9 @@ sealed class Radio
     bool started;
     /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
     readonly SemaphoreSlim advertiseGate = new(1, 1);
-    /// First publishings that failed in a row, for the wait before the next; whether one is waiting to be tried.
+    /// Backoff shared by initial publication and resuming an interrupted advertisement.
     int publishFailures;
-    bool publishWaiting;
+    int publishWaiting;
 
     public async Task Run()
     {
@@ -113,6 +138,7 @@ sealed class Radio
         {
             sessions[id]?.Dispose();
             sessions.Remove(id);
+            reachAfter.Remove(id);
         }
         foreach (var id in devices.Keys.Where(id => !owners.Contains(id)).ToList())
         {
@@ -166,8 +192,9 @@ sealed class Radio
         var now = single
             ? (SinglePhone() is { } one ? [one] : new List<string>())
             : Subscribers().Where(Ready).OrderBy(x => x, StringComparer.Ordinal).ToList();
-        var key = string.Join("\n", now);
-        foreach (var id in now) { listened.Add(id); lost.Remove(id); reachAfter.Remove(id); }
+        var touch = now.Where(id => Subscriptions(id).Contains(4)).ToList();
+        var key = string.Join("\n", now) + "|" + string.Join("\n", touch);
+        foreach (var id in now) { listened.Add(id); lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id); }
         foreach (var id in now) if (classicChecked.Add(id)) _ = DropClassic(id);
         Explain(now);
         if (!always && lastReady == key) return;
@@ -179,7 +206,8 @@ sealed class Radio
                 ["detail"] = now.Count == 0 ? "waiting for the iPhone to connect and pair" : "the iPhone is listening to the keyboard and pointer",
             });
         else
-            Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()) });
+            Program.Emit(new JsonObject { ["event"] = "hid", ["ready"] = new JsonArray(now.Select(x => (JsonNode?)x).ToArray()),
+                ["touch"] = new JsonArray(touch.Select(x => (JsonNode?)x).ToArray()) });
     }
 
     string lastWhy = "";
@@ -255,13 +283,45 @@ sealed class Radio
     /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
     void LinkEnded(string id)
     {
-        if (!owners.Contains(id) || listened.Remove(id)) { lost.Remove(id); reachAfter.Remove(id); return; }
+        if (!owners.Contains(id) || listened.Remove(id) || State() != 5)
+        {
+            lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id);
+            return;
+        }
+        var now = DateTime.UtcNow;
         lost[id] = lost.GetValueOrDefault(id) + 1;
-        reachAfter[id] = DateTime.UtcNow.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
+        if (lost[id] == 1) lostSince[id] = now;
+        reachAfter[id] = now.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
+        if (!BondGone(lost[id], now - lostSince[id])) return;
         // Said for this phone alone: the PC's other phones may be fine.
-        if (lost[id] < LostLinks) return;
         Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
-        if (lost[id] == LostLinks) _ = Unpair(id, "unbonded");
+        if (givenUp.Add(id))
+        {
+            Program.Log($"{Short(id)} dropped {lost[id]} links without listening over {(now - lostSince[id]).TotalSeconds:0} s");
+            _ = Unpair(id, "unbonded");
+        }
+    }
+
+    /// An owner whose link has been up UnusedAfter, published to, without the phone asking anything on it: the iPhone
+    /// holds a link its keyboard host does not use. Reproduced on our test PC and iPhone 15: the iPhone was the link's
+    /// central, its log said the PC's "service changed" came "for an unknown device" and it ignored it, across helper
+    /// restarts, until Bluetooth was turned off and on on the iPhone. Nothing this side drops that link but removing
+    /// the pairing (the helper ending, the device disabled, a new advertisement do not), which would leave the iPhone
+    /// with a pairing Windows no longer has: the server is told (`unused`), once per link, and tells the person the one step that works.
+    void LookForUnused()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var id in owners)
+        {
+            var up = published && devices.TryGetValue(id, out var d) && d.ConnectionStatus == BluetoothConnectionStatus.Connected
+                && Subscriptions(id).Count == 0;
+            if (!up) { upUnheard.Remove(id); unusedSaid.Remove(id); continue; }
+            if (!upUnheard.TryGetValue(id, out var since)) { upUnheard[id] = now; continue; }
+            if (heard.TryGetValue(id, out var asked) && asked >= since) { upUnheard[id] = now; continue; }
+            if (now - since < UnusedAfter || !unusedSaid.Add(id)) continue;
+            Program.Log($"{Short(id)} holds the link {(int)(now - since).TotalSeconds} s without asking anything on it");
+            Program.Emit(new JsonObject { ["event"] = "unused", ["id"] = id });
+        }
     }
 
     /**
@@ -302,7 +362,9 @@ sealed class Radio
     /// What the person does when the iPhone dropped LostLinks links in a row without listening.
     static readonly string Unbonded =
         $"the iPhone takes the Bluetooth link and drops it without listening: most likely it no longer has {Environment.MachineName} as a paired device. " +
-        $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device. Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
+        $"On the iPhone: Settings > Bluetooth; if {Environment.MachineName} is under My Devices, tap (i) > Forget This Device; " +
+        $"if it is under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices, forget it there too. " +
+        $"Then run `manina iphone pair` and tap {Environment.MachineName} under Other Devices";
 
     const string Container = "System.Devices.ContainerId";
 
@@ -330,6 +392,7 @@ sealed class Radio
     /// A phone does not come back by itself to a keyboard that advertises: keep the link to each owner.
     void ReachPhones()
     {
+        if (State() != 5) return;
         foreach (var id in owners.ToList())
         {
             if (reachAfter.TryGetValue(id, out var after) && DateTime.UtcNow < after) continue;
@@ -342,6 +405,10 @@ sealed class Radio
                 sessions.Remove(id);
                 Program.Log($"reach {id}: the link Windows kept was closed, making a new one");
             }
+            // A new session can still say Closed while Windows reaches an absent phone.
+            // Give MaintainConnection time to work across state polls. ReportState clears
+            // this wait as soon as HID is ready, and LinkEnded handles actual link loss.
+            reachAfter[id] = DateTime.UtcNow.AddSeconds(10);
             sessions[id] = null!;
             _ = Task.Run(async () =>
             {
@@ -392,7 +459,10 @@ sealed class Radio
             if (read) Program.Log($"pairing {Short(id)} not asked again: asked {count} times");
             return Task.CompletedTask;
         }
-        asked[id] = (count + 1, DateTime.UtcNow);
+        // The spacing starts now; an attempt is counted only where `Pair` asks: a sweep over a phone seen before and no
+        // longer on a link (every second while the window is open) would else use up its ten tries in two minutes, and
+        // the phone tapped after that would be refused ("Connection Unsuccessful").
+        asked[id] = (count, DateTime.UtcNow);
         var task = Task.Run(async () =>
         {
             try { await Pair(id); }
@@ -424,6 +494,7 @@ sealed class Radio
             Program.Log($"not asked to pair: {Short(id)} is no phone (appearance 0x{appearance:X4})");
             return;
         }
+        lock (gate) asked[id] = (asked.GetValueOrDefault(id).count + 1, DateTime.UtcNow);
         Setup("requesting Bluetooth pairing");
         var custom = pairing.Custom;
         void accept(DeviceInformationCustomPairing _, DevicePairingRequestedEventArgs a)
@@ -501,6 +572,14 @@ sealed class Radio
         {
             Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
             if (State() == 5) _ = Task.Run(() => Advertise());
+            else lock (gate)
+            {
+                // Time with the adapter off is not evidence that a phone forgot its pairing.
+                lost.Clear();
+                lostSince.Clear();
+                givenUp.Clear();
+                reachAfter.Clear();
+            }
         };
         Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
         return State() == 5 && await Advertise();
@@ -549,28 +628,41 @@ sealed class Radio
                 // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
                 // tells the server, so this does.
                 if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
+                {
+                    publishFailures = 0;
+                    Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
                     Program.Emit(new JsonObject { ["event"] = "advertising" });
+                }
+                // StartAdvertising can throw or return without a status change after a power cycle.
+                // Keep the existing services and subscriptions, and check again after the delay.
+                else PublishLater();
             }
-            lock (gate) { ReachPhones(); ReportState(always: true); }
+            lock (gate)
+            {
+                // Bluetooth just came on. Retry now without shortening the backoff for a lost bond.
+                foreach (var id in owners) if (!lost.ContainsKey(id)) reachAfter.Remove(id);
+                ReachPhones();
+                ReportState(always: true);
+            }
             return true;
         }
         finally { advertiseGate.Release(); }
     }
 
-    /// A first publishing that failed with Bluetooth on is tried again by itself: right after the PC starts or signs in,
+    /// Retry while Bluetooth is on. Right after the PC starts, signs in or turns Bluetooth back on,
     /// Windows can take longer than the wait to start advertising (it said Aborted and nothing more), and with
     /// nothing advertised the iPhone connects but finds no keyboard (paired, not connected) until the server restarts.
     /// 5 s, then twice as long each time up to a minute, for as long as it fails.
     void PublishLater()
     {
-        if (State() != 5 || publishWaiting) return;
-        publishWaiting = true;
-        var wait = Math.Min(60, 5 << Math.Min(publishFailures++, 4));
+        if (State() != 5 || Interlocked.Exchange(ref publishWaiting, 1) != 0) return;
+        var wait = Math.Min(60, 5 << Math.Min(Interlocked.Increment(ref publishFailures) - 1, 4));
         Program.Log($"publishing again in {wait} s");
         _ = Task.Run(async () =>
         {
             await Task.Delay(wait * 1000);
-            publishWaiting = false;
+            Interlocked.Exchange(ref publishWaiting, 0);
+            lock (gate) if (hidProvider?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started) return;
             await Advertise();
         });
     }
@@ -602,7 +694,7 @@ sealed class Radio
         // says "Connection Unsuccessful"). The reports themselves and subscribing to them stay encrypted.
         var open = GattProtectionLevel.Plain;
         await Readable(service, 0x2A4A, [0x11, 1, 0, 3], open);
-        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap], open);
+        await Readable(service, 0x2A4B, [.. MouseMap, .. KeyboardMap, .. ConsumerMap, .. TouchMap], open);
         await Writable(service, 0x2A4C, GattCharacteristicProperties.WriteWithoutResponse, null, enc, (id, v) =>
         {
             if (v[0] == 0) suspended.Add(id); else suspended.Remove(id);
@@ -610,6 +702,13 @@ sealed class Radio
         await Writable(service, 0x2A4E, GattCharacteristicProperties.Read | GattCharacteristicProperties.WriteWithoutResponse, [1], enc, null);
         foreach (var shape in ReportShapes)
         {
+            // Keep the LED at its old position for peers with cached handles.
+            if (shape.id == 4)
+            {
+                var led = await Writable(service, 0x2A4D,
+                    GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
+                await Reference(led, 2, 2, open);
+            }
             var ch = await Characteristic(service, 0x2A4D, new GattLocalCharacteristicParameters
             {
                 CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Notify,
@@ -627,9 +726,8 @@ sealed class Radio
             var number = shape.id;
             ch.SubscribedClientsChanged += (c, _) => Subscribed(c, number);
         }
-        var led = await Writable(service, 0x2A4D,
-            GattCharacteristicProperties.Read | GattCharacteristicProperties.Write | GattCharacteristicProperties.WriteWithoutResponse, [0], enc, null);
-        await Reference(led, 2, 2, open);
+        var maximum = await Readable(service, 0x2A4D, [2], enc);
+        await Reference(maximum, 5, 3, open);
 
         // The phone reads these before the link is bonded: that is how this side learns who to ask for pairing.
         try
@@ -657,6 +755,7 @@ sealed class Radio
             // from it.
             if (a.Status == GattServiceProviderAdvertisementStatus.Started)
             {
+                publishFailures = 0;
                 everStarted = true;
                 started.TrySetResult(true);
                 if (State() == 5)
@@ -671,7 +770,7 @@ sealed class Radio
             else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
             {
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
-                _ = Task.Run(async () => { await Task.Delay(5000); await Advertise(); });
+                PublishLater();
             }
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
@@ -716,7 +815,7 @@ sealed class Radio
         if (result.Error != BluetoothError.Success) throw new InvalidOperationException($"report reference: {result.Error}");
     }
 
-    async Task Readable(GattLocalService s, int uuid, byte[] value, GattProtectionLevel level)
+    async Task<GattLocalCharacteristic> Readable(GattLocalService s, int uuid, byte[] value, GattProtectionLevel level)
     {
         var ch = await Characteristic(s, uuid, new GattLocalCharacteristicParameters
         {
@@ -724,6 +823,7 @@ sealed class Radio
             ReadProtectionLevel = level,
         });
         Serve(ch, value);
+        return ch;
     }
 
     /// A value served on request: it tells this side which phone is reading, and each phone reads its own.
@@ -736,6 +836,7 @@ sealed class Radio
             {
                 using var deferral = args.GetDeferral();
                 var id = args.Session.DeviceId.Id;
+                lock (gate) heard[id] = DateTime.UtcNow;
                 var request = await args.GetRequestAsync();
                 if (request == null) return;
                 // A phone not paired yet, while a window is open: this side asks it to pair now, and the answer waits
@@ -769,6 +870,7 @@ sealed class Radio
             {
                 using var deferral = args.GetDeferral();
                 var id = args.Session.DeviceId.Id;
+                lock (gate) heard[id] = DateTime.UtcNow;
                 var request = await args.GetRequestAsync();
                 if (request == null) return;
                 CryptographicBuffer.CopyToByteArray(request.Value, out byte[] v);
@@ -795,6 +897,7 @@ sealed class Radio
         {
             foreach (var id in ids)
             {
+                heard[id] = DateTime.UtcNow;
                 if (!subscribedAt.ContainsKey(id) || !seen.Contains(id)) subscribedAt[id] = DateTime.UtcNow;
                 RequestPairing(id);
             }
@@ -882,6 +985,7 @@ sealed class Radio
                     ReachPhones();
                     foreach (var id in seen.ToList()) RequestPairing(id);
                     ReportState(always: true);
+                    LookForUnused();
                 }
                 break;
             case "unpair":
@@ -911,7 +1015,8 @@ sealed class Radio
             try { data = Convert.FromBase64String((string?)m["data"] ?? ""); }
             catch (FormatException) { Ack(ticket.Value, false); return; }
             client = ch == null ? null : Live(ch).FirstOrDefault(c => to != null && Same(c.Session.DeviceId.Id, to));
-            if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length)
+            if (to == null || ch == null || client == null || !Ready(to) || sending.Contains(to) || reportLength[ch] != data.Length
+                || (ch == reports.GetValueOrDefault(4) && data[12] > 2))
             {
                 Ack(ticket.Value, false);
                 return;

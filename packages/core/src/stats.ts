@@ -7,9 +7,10 @@
 // Sending them is the program's (apps/cli/src/telemetry.ts): release builds only, and never once they are
 // turned off. Without a sink (a build from source, the tests) nothing goes anywhere.
 
-import { FIREWALL_STATES, MODES, RUN_STATUSES } from "@manina/contracts"
+import { FIREWALL_STATES, MODES, QR_STATES, RUN_STATUSES } from "@manina/contracts"
 import { logTime } from "./log.ts"
 import { VERSION } from "./version.ts"
+import { REMIRROR_STEPS } from "./device/iphone/remirror.ts"
 
 type Words = readonly string[]
 type Spec = { kind: "word"; words: Words } | { kind: "number" } | { kind: "boolean" }
@@ -43,6 +44,8 @@ export const COMMANDS = ["tui", "web", "help", "version", "serve", "schedule", "
   "android", "push", "feedback", "remote", "stop",
   // a task given to ChatGPT's Skydive
   "skydive",
+  // one replay picture of a task's steps, made on this computer
+  "storyboard",
   "unknown",
 ] as const
 /** The commands whose next word is a subcommand; for the others it is something typed (a goal, a question). */
@@ -232,8 +235,24 @@ export type RadioState = (typeof RADIO_STATES)[number]
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
 export type Span = (typeof SPANS)[number]
 
-/** The first time each of these happened on this computer. */
-export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+/**
+ * The first time each of these happened on this computer: the steps of getting started, and the first time each
+ * thing that stops a first task was met (`stuck_*`).
+ */
+export const FUNNEL = [
+  "first_run", "help_read", "doctor_run", "signed_in", "pairing_started", "paired", "mirroring", "phone_found", "first_action", "first_done",
+  "stuck_no_phone", "stuck_adb_missing", "stuck_adb_unauthorized", "stuck_signed_out", "stuck_iphone_unpaired",
+] as const
+
+/** The failure codes that stop a first task, by the funnel step that counts the first time each was met. */
+const STUCK: Partial<Record<FailureCode, FunnelStep>> = {
+  no_phone: "stuck_no_phone",
+  adb_not_found: "stuck_adb_missing",
+  unauthorized: "stuck_adb_unauthorized",
+  signed_out: "stuck_signed_out",
+  no_model: "stuck_signed_out",
+  not_paired: "stuck_iphone_unpaired",
+}
 export type FunnelStep = (typeof FUNNEL)[number]
 
 /** How this program came to the computer: install.sh or install.ps1, the npm package, Homebrew, an archive unpacked by hand, the source. */
@@ -259,7 +278,7 @@ export type CalibrationReason = (typeof CALIBRATION_REASONS)[number]
  * iPhone: when the travel was measured, or aimed with unmeasured: before a task's first step, by itself at a tap
  * (or a swipe, any move that aims), or asked for (`manina iphone pointer NAME measure`).
  */
-export const CALIBRATION_WHEN = ["run", "tap", "command"] as const
+export const CALIBRATION_WHEN = ["run", "tap", "command", "pair"] as const
 
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
@@ -277,8 +296,11 @@ export const EVENTS = {
   /**
    * `via`: typed on the command line, or a tool call of `manina mcp` (one event per call); `form`: which form of the
    * command (FORMS), for those that have more than one; `ms`: how long it took, start to end (whole ms).
+   * `signed_in`: whether a Manina account is signed in here; `credit`: whether it could pay for a call when last read
+   * ("unknown": not read since the sign-in); `skill`: the installed skill against this version's.
+   * For `tap X Y` alone, what came before it with no pause of half an hour: the help, `doctor`, a `find` or `run`.
    */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord },
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), hint: word(["skill", "update", "login", "none"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
@@ -348,6 +370,8 @@ export const EVENTS = {
     done_by_person: boolean,
     /** Steps the model was unsure of. */
     unsure: number,
+    /** Answers of the model whose op the run made another before doing it (each logged as `rewrote OP→OP (why)`). */
+    rewrites: number,
     /** Action Space V2 ops made as the model gave them, sent to the planner for want of a way to make them, and stops before a final step left to the person. */
     v2_native: number,
     v2_planner: number,
@@ -405,16 +429,18 @@ export const EVENTS = {
   },
   /**
    * iPhone: measuring the pointer's travel failed, and why: when it was tried (CALIBRATION_WHEN), how many tries it
-   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default.
+   * made, and whether the phone had a travel of its own before (`had_travel`: it is kept) or still the default. Of the
+   * last try: at how many of the places it looked at the pointer showed (`seen` of `looked`); how late the picture
+   * came after the pointer moved (`lag_ms`, 0 when that was not seen); whether Settings opened to measure in (a PC).
    */
-  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean },
+  calibration_failed: { when: word(CALIBRATION_WHEN), reason: word(CALIBRATION_REASONS), tries: number, had_travel: boolean, seen: number, looked: number, lag_ms: number, settings: boolean },
   /**
    * iPhone: a task, or a direct command that moves the pointer, starts with no travel of this phone's: still the
    * default, never measured or measuring failed (`calibration`). Once per task or command.
    */
   uncalibrated: { when: word(["run", "tap"]), calibration: word(["failed", "default"]) },
   /**
-   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) clicked without its pointer seen on the place:
+   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) refused because the pointer was not confirmed:
    * not seen, and whether it was nowhere on the picture; or still off after the last correction. Only taps that missed.
    * `calibration`: where the phone's travel came from, as in run_ended: measuring failed (`failed`) is told apart from
    * never measured (`default`).
@@ -430,20 +456,24 @@ export const EVENTS = {
     result: word(["succeeded", "failed"]), failure_code: word(["download", "checksum", "unpack", "probe", "install"]),
   },
   /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
-  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
+  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version_check: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
   /**
    * Whether pairing gets all the way, and what was missing when it did not; and what was seen of why. Not mirroring:
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
-   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
-   * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
-   * Bluetooth not usable: what the helper said of it (RADIO_STATES).
+   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first from `manina iphone
+   * pair`, "unknown" without it; the firewall from it too, else as the server found it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
+   * Bluetooth not usable: what the helper said of it (RADIO_STATES). Paired, not connected: whether the iPhone held a
+   * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
+   * neither was said ("other").
+   * Always: whether `manina iphone pair` drew its QR code, and whether the iPhone opened the page behind it (`qr`;
+   * "not_shown" without the command).
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
-    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]), qr: word(QR_STATES),
   },
   /**
    * A link to the iPhone came up: whether it is the first since the server started, and whether pairing was open.
@@ -451,12 +481,30 @@ export const EVENTS = {
    */
   iphone_connected: { link, first_since_start: boolean, while_pairing: boolean },
   /**
+   * Further commands and task starts blocked by the same Bluetooth readiness failure, and how long it lasted from the
+   * first, said once it changed (or after a pause).
+   */
+  bluetooth_retries: { commands: number, starts: number, lasted: word(SPANS) },
+  /** Duplicate failed status checks after the first. The doctor report and command are counted separately. */
+  check_retries: { check: word(["android", "doctor", "doctor_ended"]), repeats: number, failure_code: word(FAILURES), failure_stage: word(STAGES) },
+  /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
    * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
    * lost only once it has been down 45 s; shorter drops it came back from are `drops`. When lost: what was missing
    * then (`reason`), and whether no input had been sent for a minute before (`idle`: the phone may have slept).
    */
   iphone_disconnected: { link, lasted: word(SPANS), ended: word(["lost", "server_stopped"]), reason: word(MISSING), idle: boolean, drops: number },
+  /**
+   * A link to the iPhone came back after it dropped. `way`: Manina chose the receiver again on the phone itself
+   * ("manina", mirroring only), or it came back without Manina (the phone linked Bluetooth again, or the person chose
+   * the receiver: "itself"). `result` "failed": Manina tried and the link stayed down, `failed_step` says where.
+   * `seconds`: how long Manina's try took, or how long the link was down; `attempt`: Manina's tries in a row so far.
+   * `reconnects`: how often Bluetooth came back since the server started.
+   */
+  iphone_recovered: {
+    link, way: word(["manina", "itself"]), result: word(["succeeded", "failed"]), failed_step: word(["none", ...REMIRROR_STEPS]),
+    seconds: number, attempt: number, reconnects: number,
+  },
   /** Where people drop out on the way in: each step the first time it happens on this computer, and how long after the first run. */
   funnel: { step: word(FUNNEL), since_first: word(SPANS), new_install: boolean, installed_by: word(INSTALLS) },
   /** Who comes back: the first event of each day, with the days since the first run. */
@@ -622,13 +670,19 @@ export function span(ms: number): Span {
 /** The steps of the way in that an event marks, each sent once per computer. */
 export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
   const steps: FunnelStep[] = ["first_run"]
+  if (event === "cli_command" && props.command === "help") steps.push("help_read")
+  if (event === "cli_command" && props.command === "doctor") steps.push("doctor_run")
   if (event === "signed_in") steps.push("signed_in")
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
+  // A phone answered: a task reached one, or a direct command used it.
+  if (event === "phone_used" || event === "run_ended") steps.push("phone_found")
   // Something done on the phone: an action in a task, or a direct command that tapped or typed (not one that only looked).
   if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
+  const stuck = (event === "cli_command" || event === "run_not_started") && typeof props.failure_code === "string" ? STUCK[props.failure_code as FailureCode] : undefined
+  if (stuck) steps.push(stuck)
   return steps
 }
 

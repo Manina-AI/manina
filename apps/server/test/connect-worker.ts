@@ -4,7 +4,7 @@
 // since this file is the program. Otherwise: `connect`, then one request it refuses, said on stdout as JSON.
 import { writeFileSync } from "node:fs"
 import { VERSION } from "@manina/core"
-import { connect } from "../src/client.ts"
+import { connect, mayReplaceOlder } from "../src/client.ts"
 import { serverFile } from "../src/serve.ts"
 
 if (process.argv[2] === "serve") {
@@ -23,7 +23,10 @@ if (process.argv[2] === "serve") {
   writeFileSync(serverFile(), JSON.stringify({ port: server.port, token: "t", pid: process.pid, version, schedules: false }))
   setTimeout(() => process.exit(0), 30_000) // never left behind
 } else {
-  const api = await connect()
+  // A person's command at a terminal, unless the test says it is an agent's (no terminal is ever here).
+  mayReplaceOlder(!process.env.AS_AGENT)
+  const api = await connect(undefined, Boolean(process.env.NO_PHONE))
   const error = await api.get("/nothing").then(() => undefined, (error: Error) => error.message)
-  console.log(JSON.stringify({ error }))
+  const health = process.env.NO_PHONE ? await api.get<{ version: string; pid: number }>("/health") : undefined
+  console.log(JSON.stringify({ error, health }))
 }

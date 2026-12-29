@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { pollDelay } from "./poll.ts"
-import { stat } from "@manina/core"
+import { pollDelay, scriptedCheck } from "./poll.ts"
+import { noteCommand } from "./command-context.ts"
 import { commandStat, isServing } from "./command-stats.ts"
 import { commandArgs, json, main, ran } from "./main.ts"
 import { runFailure } from "./tasks.ts"
 import { flush, installEnded, notice, send, SEND, sendStats } from "./telemetry.ts"
-import { CHECK, checkInBackground, updateHint, updateNotice } from "./update.ts"
+import { agentHints, CHECK, checkInBackground, hintSaid, notices } from "./update.ts"
 import { hintWith } from "./output.ts"
 import { format } from "node:util"
 import { useSystemProxy } from "./proxy.ts"
@@ -37,18 +37,20 @@ const args = commandArgs(argv)
 const [command, sub] = args
 // Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
-sendStats()
+sendStats(scriptedCheck(args, Boolean(process.stdout.isTTY)))
 if (command !== "telemetry" && !isServing(args)) notice()
-// With --json, the answer says once a day that a newer release is out (the line after a command is for a terminal).
-hintWith(() => updateHint("json", args))
+// With --json, the answer itself says, at most once an hour, that a newer release is out and that nobody is signed in
+// (`notices` otherwise).
+hintWith(() => agentHints(args))
 const started = performance.now()
 const code = await main(argv)
 const ms = performance.now() - started
 if (command === "telemetry" && sub === "on") notice()
+// The hint is said before the command is counted, so that its stats say which one it was.
+notices(args, json(argv))
 const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(), interfaceRan: ran.interface })
-if (event) stat("cli_command", event)
+if (event) noteCommand(args, { ...event, hint: hintSaid() })
 flush()
-updateNotice(args, json(argv))
 await written
 const delay = event && !process.stdout.isTTY ? pollDelay(event, sub) : 0
 if (delay) await Bun.sleep(delay)

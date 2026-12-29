@@ -23,14 +23,6 @@ export interface Health {
   idle?: number
 }
 
-/** A refusal, with any status that is not 2xx. */
-export interface Refusal {
-  error: string
-  /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
-  code?: string
-  stage?: string
-}
-
 /**
  * The longest goal a run takes, once trimmed, counted as api.manina.ai counts it for /act and /plan: in UTF-16 code
  * units (JavaScript's `length`, so an emoji such as 😀 is 2). Its run records and intents count code points, which
@@ -262,8 +254,8 @@ export interface Account {
 
 export const CREDIT_HELP =
   "Before paying, check that the browser account matches `manina auth`. After payment, check the balance with `manina auth`, " +
-  "inspect the current phone screen and retry only the remaining steps. Top up ($5 minimum) at https://manina.ai/account/billing?amount=5"
-export const OUT_OF_CREDIT = "Insufficient Manina credit. " + CREDIT_HELP
+  "inspect the current phone screen and retry only the remaining steps. Top up ($10 minimum) at https://manina.ai/account/billing?amount=10"
+export const OUT_OF_CREDIT = "Manina credit is used up: Manina's model cannot be used until it is topped up. " + CREDIT_HELP
 
 /** GET /models */
 export interface ModelList {
@@ -272,13 +264,15 @@ export interface ModelList {
 
 /** GET /devices */
 export interface DeviceList {
+  /** The unambiguous default for a run or find among several phones. Omitted for a restricted remote. */
+  defaultPhone?: string
   devices: DeviceInfo[]
   /** Why a kind of phone could not be listed. */
   problems: string[]
   /** This computer can drive an iPhone (a Mac): what it has for that. Absent elsewhere, and from an older server. */
   mac?: MacState
   /**
-   * A newer Manina release than the server's, while one is out (from the check made about once a day). Absent when
+   * A newer Manina release than the server's, while one is out (from the check made about every four hours). Absent when
    * there is none, when release checks are off, and from an older server.
    */
   update?: UpdateHint
@@ -315,10 +309,16 @@ export interface MacState {
   windows?: { name: string; firewall?: "allowed" | "asking" | "not_allowed" }
   /** The name an iPhone lists this Mac under in Settings > Bluetooth: its computer name (System Settings > General > Sharing). */
   bluetoothName?: string
+  /**
+   * A Mac, once looked at (as an iPhone connects without mirroring): whether its firewall lets the iPhone's screen in
+   * to the receiver: it does (or is off), macOS's password prompt to let it in is up, that was turned down, or it
+   * blocks all incoming connections.
+   */
+  firewall?: "allowed" | "asking" | "not_allowed" | "block_all"
 }
 
 /** POST /mac/settings: open a pane of this Mac's System Settings, for the person to allow or turn on something there. */
-export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility"]) })
+export const settingsBody = z.object({ pane: z.enum(["bluetooth", "bluetooth-privacy", "accessibility", "local-network"]) })
 export type SettingsPane = z.infer<typeof settingsBody>["pane"]
 
 /** How to turn USB debugging on, on most Android phones. */
@@ -362,13 +362,15 @@ export interface AndroidStatus {
 export const phoneBody = z.object({ phone: z.string().optional() })
 /** What `manina iphone pair` found of the firewall in front of the receiver: Windows' rule for it, or the Mac's firewall. */
 export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "off", "unknown"] as const
+/** `manina iphone pair`'s page for the iPhone: its QR code not drawn, drawn and never opened, or opened on the phone. */
+export const QR_STATES = ["not_shown", "shown_not_opened", "opened"] as const
 /**
  * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to ten minutes
  * from when it opened), and closes soon after the asks stop. With what the command found on this computer while
  * the phone did not mirror, as words only (for the usage stats): whether its Bonjour look found the receiver, and
- * the firewall. The answer is `{ ok: true }`.
+ * the firewall; and whether its QR code was drawn and its page opened on the iPhone. The answer is `{ ok: true }`.
  */
-export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional() })
+export const pairHoldBody = z.object({ phone: z.string().optional(), announced: z.enum(["yes", "no", "unknown"]).optional(), firewall: z.enum(FIREWALL_STATES).optional(), qr: z.enum(QR_STATES).optional() })
 /**
  * POST /iphone/pair: the phone's status, its window open. `again`: it had been turned away (its pointer did not
  * show on its picture), so it was let in again first: forgotten, and the Bluetooth helper started again without
@@ -383,6 +385,8 @@ export type Pairing = import("./things.ts").IPhoneStatus & { again?: boolean; ad
  * Answered with its status: `receiver` is still the one it mirrors to.
  */
 export const renameBody = z.object({ phone: z.string().optional(), name: z.string() })
+/** POST /iphone/awake: minutes an iPhone is kept from locking after its last use (0: never). */
+export const awakeBody = z.object({ phone: z.string().optional(), minutes: z.number().int().min(0).max(240) })
 
 /**
  * POST /iphone/input: one keyboard or pointer command, sent as it is. It takes the iPhone like any other use of
@@ -398,7 +402,8 @@ export const inputBody = z.object({ line: z.string().min(1), phone: z.string().o
  */
 export const pointerBody = z.object({
   phone: z.string().optional(),
-  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure")]).nullable(),
+  // "settle": right after pairing, measured when still the default, and the way back to mirroring read when due.
+  travel: z.union([z.tuple([z.number().int(), z.number().int(), z.number().int()]), z.literal("measure"), z.literal("settle")]).nullable(),
 })
 
 /**
@@ -427,6 +432,16 @@ export interface Screen {
   picture: string
   /** With ?text=1: the text on the picture, top to bottom, each with its middle and its box in the picture's pixels. */
   text?: { text: string; x: number; y: number; left: number; top: number; right: number; bottom: number }[]
+  /**
+   * iPhone: ms since the phone last sent a new picture when this one was taken. A still screen sends none, so it
+   * grows while nothing moves; compare it with the time since your last action to tell whether the picture is from
+   * after it.
+   */
+  frameAgeMs?: number
+  /** iPhone: no new picture and no heartbeat from the phone for 8 s while it mirrors: this picture may be old. */
+  stale?: true
+  /** Said with `stale`: what may be wrong and what to do. */
+  warning?: string
 }
 
 /** POST /phones/act: one thing done on the phone, with nothing deciding it here. */
@@ -442,7 +457,7 @@ export const actBody = z.discriminatedUnion("op", [
     .object({ op: z.literal("tap"), x: z.number().int().optional(), y: z.number().int().optional(), text: z.string().trim().min(1).max(200).optional(), phone: z.string().optional() })
     .refine((b) => (b.x === undefined) === (b.y === undefined) && (b.x === undefined) !== (b.text === undefined), "a tap is a place (x and y) or a label (text)"),
   z.object({ op: z.literal("press"), x: z.number().int(), y: z.number().int(), ms: z.number().int().min(100).max(10_000).optional(), phone: z.string().optional() }),
-  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), slider: z.boolean().optional(), phone: z.string().optional() }),
+  z.object({ op: z.literal("drag"), x: z.number().int(), y: z.number().int(), toX: z.number().int(), toY: z.number().int(), hold: z.number().int().min(0).max(5_000).optional(), slider: z.boolean().optional(), scroll: z.boolean().optional(), phone: z.string().optional() }),
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
@@ -455,16 +470,25 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
-  /** Text not fully confirmed on screen, or a coordinate click sent without a confirmed pointer position. */
+  /** Text not fully confirmed on screen, or an unconfirmed coordinate click from an older server. */
   note?: string
+  /**
+   * iPhone, `tap X Y`: the click was sent (a tap that was not sent fails instead), and whether the pointer was seen
+   * on the place first. `pointerConfirmed: false` means the tap may well have landed: look before tapping again.
+   */
+  sent?: true
+  pointerConfirmed?: boolean
   /** A tap on a label: the text that was tapped, and its middle on the picture. */
   text?: string
   x?: number
   y?: number
 }
 
-/** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */
-export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
+/**
+ * POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. `text`: `what` is text that
+ * reads so on the screen (`tap --text`), and it is not there when no line of the screen's text has all its words.
+ */
+export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), text: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
 export interface Found {
   x: number
   y: number

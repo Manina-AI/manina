@@ -1,5 +1,7 @@
-// Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
+// Reads one Manina /act or /act-predict answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
+
+import { readPrediction, type PredictionEnvelope, type PredictType } from "./predict.ts"
 
 /**
  * Ops of Action Space V2 that the model gives only to a client that says "act-v2" (CAPABILITIES), each with its own
@@ -44,8 +46,10 @@ export interface ActResult {
   stepFromPlan?: boolean
   /** The model's op was a long press or a drag (GESTURE_OPS): `op` is TAP, and a plain tap must not be made for it. */
   gesture?: "press" | "drag"
+  /** The model's drag was a HOLD_DRAG: what is under the finger is picked up by a long press before it moves. */
+  held?: true
   /**
-   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG), given only to a client that says "act-v2": what is new is
+   * The op is one of Action Space V2 (V2_OPS, HOLD_DRAG, DRAG), given only to a client that says "act-v2": what is new is
    * done only for these, and an answer of the ops before them goes exactly as it went.
    */
   v2?: true
@@ -74,6 +78,48 @@ export interface ActResult {
   confirmReason?: string
   /** The beta model's one line of thinking before this answer, on the steps it thinks on (MANINA_ACT_MODEL=beta). */
   think?: string
+  /**
+   * Why the API changed or capped the model's answer, when it says (a word such as "target_offscreen_handback"), and
+   * whether the answer is another model's in place of it (`replaced`). Read to act on, never to go round the model.
+   */
+  guard?: string
+  replaced?: true
+  /** Where the next tap is likely, to move the pointer to while the screen settles (capability "preaim"). */
+  preaim?: Point
+  /** Up to two actions after this one on the same screen, each made only while its guard holds ("action-chunk-v1"). */
+  queued?: Queued[]
+  /** Optional target / destination labels named by /act-predict. */
+  target?: string
+  toTarget?: string
+  /** Trajectory prediction & single-finger chunk envelope from /api/playground/act-predict, when present. */
+  prediction?: PredictionEnvelope
+  /** Set when this ActResult was resolved locally from a verified prediction without another model call. */
+  fromPrediction?: PredictType
+}
+
+/** One action queued after an answer's own: made only while a new picture's `roi` is within `max` bits of the one sent. */
+export interface Queued {
+  op: "TAP" | "TYPE" | "KEY"
+  point?: Point
+  text?: string
+  key?: string
+  guard: { roi: "full" | "top45"; max: number }
+}
+
+/** The queued actions of an answer that are well formed, at most two; a malformed one ends them. */
+function queuedOf(list: unknown): Queued[] {
+  const out: Queued[] = []
+  for (const q of Array.isArray(list) ? list.slice(0, 2) : []) {
+    const point = q?.point && Number.isFinite(q.point.x) && Number.isFinite(q.point.y) ? { x: q.point.x, y: q.point.y } : undefined
+    const roi = q?.guard?.roi === "top45" ? "top45" : q?.guard?.roi === "full" ? "full" : undefined
+    const max = q?.guard?.max_dhash_hamming
+    if (!roi || !(Number.isInteger(max) && max >= 0 && max <= 64)) break
+    if (q.op === "TAP" && point) out.push({ op: "TAP", point, guard: { roi, max } })
+    else if (q.op === "TYPE" && typeof q.text === "string" && q.text) out.push({ op: "TYPE", text: q.text, guard: { roi, max } })
+    else if (q.op === "KEY" && typeof q.key === "string" && q.key) out.push({ op: "KEY", key: q.key, guard: { roi, max } })
+    else break
+  }
+  return out
 }
 
 export type ConfirmKind = "payment" | "send" | "delete" | "auth"
@@ -93,15 +139,35 @@ const prob = (p: unknown): p is number | null | undefined =>
 
 /** Parse and check one answer; anything malformed is an InvalidAnswerError. */
 export function readAct(body: string | object): ActResult {
-  let r: any
+  let raw: any
   try {
-    r = typeof body === "string" ? JSON.parse(body) : body
+    raw = typeof body === "string" ? JSON.parse(body) : body
   } catch {
     throw new InvalidAnswerError("not JSON")
   }
+  const prediction = readPrediction(raw)
+  let r: any =
+    raw && typeof raw === "object" && raw.now && typeof raw.now === "object" && !Array.isArray(raw.now)
+      ? {
+          ...raw,
+          ...raw.now,
+          plan: raw.plan ?? raw.now.plan,
+          latency_ms: raw.latency_ms ?? raw.now.latency_ms,
+          balanceMicroUsd: raw.balanceMicroUsd ?? raw.now.balanceMicroUsd,
+          freeCreditMicroUsd: raw.freeCreditMicroUsd ?? raw.now.freeCreditMicroUsd,
+        }
+      : raw
+  if (typeof r?.op === "string") {
+    const upper = r.op.trim().toUpperCase()
+    const flick = /^FLICK(?:_(UP|DOWN|LEFT|RIGHT))?$/.exec(upper)
+    if (flick?.[1]) r = { ...r, op: "SWIPE_" + flick[1] }
+    else if (upper !== r.op && (OPS.has(upper) || GESTURE_OPS[upper])) r = { ...r, op: upper }
+  }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
-  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG")
+  // A DRAG is read with its V2 fields too: its to_point is the model's own end of it, as a HOLD_DRAG's is.
+  const v2 = typeof r?.op === "string" && (V2_OPS.includes(r.op) || r.op === "HOLD_DRAG" || r.op === "DRAG")
+  const held = typeof r?.op === "string" && r.op.toUpperCase() === "HOLD_DRAG"
   if (gesture) r = { ...r, op: "TAP" }
   if (!r || !OPS.has(r.op)) throw new InvalidAnswerError(`op ${JSON.stringify(r?.op ?? null).slice(0, 40)}`)
   if (typeof r.op_prob !== "number" || !(r.op_prob >= 0 && r.op_prob <= 1)) throw new InvalidAnswerError("op_prob")
@@ -124,8 +190,16 @@ export function readAct(body: string | object): ActResult {
     freeCreditMicroUsd: r.freeCreditMicroUsd ?? null,
     ...(typeof r.done_verified_prob === "number" && r.done_verified_prob >= 0 && r.done_verified_prob <= 1 ? { doneVerifiedProb: r.done_verified_prob } : {}),
     ...(gesture ? { gesture } : {}),
+    ...(held ? { held } : {}),
     ...(v2 ? { v2 } : {}),
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
+    ...(typeof r.guard === "string" && r.guard ? { guard: r.guard } : {}),
+    ...(r.replaced === true ? { replaced: true as const } : {}),
+    ...(typeof r.target === "string" && r.target.trim() ? { target: r.target.trim() } : {}),
+    ...(typeof r.to_target === "string" && r.to_target.trim() ? { toTarget: r.to_target.trim() } : {}),
+    ...(prediction ? { prediction } : {}),
+    ...(r.preaim_point && Number.isFinite(r.preaim_point.x) && Number.isFinite(r.preaim_point.y) ? { preaim: { x: r.preaim_point.x, y: r.preaim_point.y } } : {}),
+    ...(queuedOf(r.queued_actions).length ? { queued: queuedOf(r.queued_actions) } : {}),
     ...v2Fields(r),
   }
 }
@@ -195,7 +269,7 @@ export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }
  */
 const CHANGES = /\b(?:add|create|make|new|write|type|enter|edit|rename|send|post|reply|comment|delete|remove|clear|turn|switch|enable|disable|set|change|toggle|calculate|compute|buy|order|pay|book|reserve|save|share|call|install|uninstall|upload|download|record|start|stop|play|pause|like|follow|subscribe|invite|join|accept|decline|submit|sign|log|move|copy|paste|archive|mark|pin|mute|block|update|reset|schedule|remind)\b|新建|新增|添加|创建|写|输入|编辑|改|发送|发布|回复|评论|删除|清空|清除|打开.{0,6}开关|开启|关闭|设置为|设为|切换|计算|算一下|购买|下单|支付|付款|预订|预约|保存|分享|拨打|打电话|安装|卸载|上传|下载|录|开始|停止|播放|暂停|点赞|关注|订阅|邀请|加入|接受|拒绝|提交|登录|退出|移动|复制|粘贴|归档|标记|置顶|静音|屏蔽|更新|重置|提醒/i
 /** A goal that asks to find something out: the planner reads what was found off the screen. */
-const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
+export const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
 
 /**
  * A DONE the model is sure of, for a goal that only goes somewhere: "done", the run's text when it ends on it with no
@@ -288,6 +362,7 @@ export const FINGER: Record<Direction, Direction> = { down: "up", up: "down", le
 
 /** An action as the model reads it in its history: taps in 0-1000 of the image. */
 export type Action =
+  | { action: "pinch"; x: number; y: number; scale: number }
   | { action: "tap"; x: number; y: number }
   | { action: "press"; x: number; y: number }
   | { action: "drag"; x: number; y: number; toX: number; toY: number }
@@ -305,6 +380,7 @@ export function tapAction(x: number, y: number, width: number, height: number): 
 /** One line of the model's history: the JSON action and what happened to the screen. */
 export function historyLine(a: Action, changed?: boolean): string {
   const parts = [`"action": ${JSON.stringify(a.action)}`]
+  if (a.action === "pinch") parts.push(`"x": ${a.x}`, `"y": ${a.y}`, `"scale": ${a.scale}`)
   if (a.action === "tap" || a.action === "press" || a.action === "drag") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
   if (a.action === "drag") parts.push(`"to_x": ${a.toX}`, `"to_y": ${a.toY}`)
   if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)

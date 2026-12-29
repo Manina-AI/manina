@@ -16,7 +16,7 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
-    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks and device checks, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
+    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.
@@ -43,7 +43,7 @@
         try {
             $current = Get-Content (Join-Path $home_ 'current-version') -ErrorAction Stop
             if ($current -match '^0\.2\.(\d|1[0-3])$') { return }
-            $env:MANINA_INSTALL_NOTICE = '4'
+            $env:MANINA_INSTALL_NOTICE = '6'
             & (Join-Path $home_ 'bin\manina.cmd') __install-ended $kind ps1 $reason | Out-Null
         } catch {} # An install must work even when stats do not.
         finally { $env:MANINA_INSTALL_NOTICE = $previousNotice }
@@ -143,6 +143,27 @@ set /p MANINA_V=<"%MANINA_MANAGED_INSTALL_ROOT%\current-version"
             $made = $p.ExitCode -eq 0
         } catch {}
         if (-not $made) { Write-Host 'No firewall rule was made: Windows asks again the first time the iPhone mirrors (choose Allow).' }
+    }
+
+    # An iPhone needs this PC's Bluetooth to act as a keyboard (an LE peripheral): the helper finds out only when it
+    # starts, after sign-in, so it is said here first. Read only; nothing is changed, and an Android phone needs none.
+    $bt = 'unknown'
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
+        $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+        $adapter = [Windows.Devices.Bluetooth.BluetoothAdapter, Windows.Devices.Bluetooth, ContentType = WindowsRuntime]
+        $task = $asTask.MakeGenericMethod($adapter).Invoke($null, @($adapter::GetDefaultAsync()))
+        if ($task.Wait(5000)) {
+            $a = $task.Result
+            $bt = if (-not $a) { 'none' } elseif (-not ($a.IsLowEnergySupported -and $a.IsPeripheralRoleSupported)) { 'no_peripheral' } else { 'ok' }
+        }
+    } catch {}
+    if ($bt -eq 'none' -or $bt -eq 'no_peripheral') {
+        Write-Host ''
+        $why = if ($bt -eq 'none') { 'this PC has no Bluetooth adapter (or it is turned off in Device Manager)' } else { 'its Bluetooth radio cannot act as a keyboard (no LE peripheral role)' }
+        Write-Host "!! An iPhone cannot be connected to this PC: $why." -ForegroundColor Yellow
+        Write-Host '!! An Android phone over USB works. For an iPhone, a USB Bluetooth adapter that supports the peripheral role, with the built-in one turned off in Device Manager, may work (not tried).' -ForegroundColor Yellow
+        Write-Host ''
     }
 
     Write-Host 'Update it later with: manina update'

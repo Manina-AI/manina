@@ -73,6 +73,18 @@ export const IOS_ENGLISH: Record<string, string> = {
   "QQ音乐": "QQ Music", "谷歌地图": "Google Maps", "谷歌浏览器": "Chrome",
 }
 
+/**
+ * The Chinese name of an app asked for by its English one ("Taobao" is 淘宝), from the apps known by name: on a phone in
+ * Chinese its icon is labelled so (an "Open Taobao" found the app in Spotlight under 淘宝, and was taken for not found).
+ */
+export function chineseName(app: string): string | undefined {
+  const wanted = clean(app)
+  // Apple's own apps have their own Chinese names (IOS_APPS): Notes is 备忘录 on an iPhone, not Android's 便签.
+  if (Object.values(IOS_APPS).some((name) => clean(name) === wanted)) return undefined
+  const row = wanted ? apps.find(([, ...names]) => names.some((name) => clean(name) === wanted)) : undefined
+  return row?.slice(1).find((name) => /\p{Script=Han}/u.test(name) && clean(name) !== wanted)
+}
+
 /** The name Spotlight is searched by for `app`: its English name when it has one above, else `app` as it is. */
 export function spotlightName(app: string): string {
   return IOS_ENGLISH[app.trim()] ?? app
@@ -137,11 +149,15 @@ export function appPackages(name: string): string[] {
  * is its own plan) names the app of its first clause.
  */
 export function appFromStep(step: string): string {
-  const first = step.trim().split(/[，,。;；!！\n]/)[0]!.trim()
+  // The first clause, also before "and" / "then" / 然后 / 再: "Open Settings and go to General, then Keyboard" (a
+  // goal sent back as the step) opens Settings, not an app called "Settings and go to General".
+  const first = step.trim().split(/[，,。;；!！\n>›»]|\s+(?:and|then)\s+|然后|再/i)[0]!.trim()
   const m = /^(?:\d+\.\s*)?(?:打开|启动|open|launch)\s*(?:the\s+)?[「"“]?(.+?)[」"”]?(?:\s*app)?[.!]?$/i.exec(first)
   const name = m?.[1]?.trim() ?? ""
   const own = Object.values(IOS_APPS).some((form) => clean(form) === clean(name))
-  return name && (name in IOS_APPS || name in IOS_ENGLISH || own || appPackages(name).length > 0) ? name : ""
+  // A name known in part only when it is short: a clause of several words that holds an app's name is no app.
+  const partly = name.split(/\s+/).length <= 3 && appPackages(name).length > 0
+  return name && (name in IOS_APPS || name in IOS_ENGLISH || own || partly) ? name : ""
 }
 
 /**
@@ -159,9 +175,31 @@ export function namedApp(step: string): string {
  * Not "Open About phone": a step may name an app in part, a goal must name it whole.
  */
 export function appFromGoal(goal: string): string {
-  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
+  const name = appFromStep(goal.trim().split(/[，,。.;；!！\n>›»]|\s+(?:and|then)\s+|然后|再/i)[0] ?? "")
   const forms = [...Object.keys(IOS_APPS), ...Object.values(IOS_APPS), ...apps.flatMap((row) => row.slice(1))].map(clean)
   return name && forms.includes(clean(name)) ? name : ""
+}
+
+/**
+ * The app a goal starts in, by its first words: the app it opens (`appFromGoal`), or the first place of a path
+ * ("Settings > General > Keyboard", "设置 › 通用") when that is an app's exact name; else "".
+ */
+export function goalApp(goal: string): string {
+  const path = /^\s*([^>›»]+?)\s*[>›»]/.exec(goal)?.[1] ?? ""
+  return appFromGoal(goal) || (path && appFromGoal("Open " + path))
+}
+
+/**
+ * A step of the person's own that pastes a text (`paste "TEXT"`, `paste: TEXT`, 粘贴"TEXT", 粘贴 TEXT; not `paste TEXT`): the same step
+ * as typing it (`type "TEXT"`), which is what the model is shown, or undefined for any other step. The run puts the
+ * text in through the phone's paste where it has one (an iPhone from a Mac), else types it.
+ */
+export function pastedStep(step: string): string | undefined {
+  const m = /^(?:\d+\.\s*)?(?:paste|粘贴)(\s*[:：]|\s+|(?=["“「]))(.*)$/iu.exec(step.trim())
+  // "Paste the link" pastes what the clipboard holds: only a quoted text, or one after a colon, is the text (粘贴 too).
+  if (!m || (/^paste/i.test(step.trim().replace(/^\d+\.\s*/, "")) && !m[1]!.trim() && !/^["“「]/.test(m[2]!))) return undefined
+  const text = typedText("type" + (m[1]!.trim() ? m[1]! : " ") + m[2]!)
+  return text ? `type "${text.replace(/["\\]/g, "\\$&")}"` : undefined
 }
 
 /**

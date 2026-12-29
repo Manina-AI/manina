@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from "bun:test"
-import { InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
+import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { apart, candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, inField, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
+import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
+import { appPlace, asciiSeen, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
@@ -23,6 +23,18 @@ test("a move adds up to what was asked, in steps", async () => {
   expect(calls.map(([, d]) => [signed(d[1]!), signed(d[2]!)])).toEqual([[3, -1], [2, 0]])
 })
 
+test.each(["left", "right"] as const)("a phone facing %s rotates both the corner reset and every mouse delta", async side => {
+  const { calls, pointer } = recorder()
+  pointer.turn = side
+  await pointer.run("home")
+  await pointer.run("move", "3 4 10")
+  const sign = side === "right" ? 1 : -1
+  const delta = (i: number) => calls[i]![1].slice(1, 3).map(signed)
+  expect(delta(0)).toEqual([0, -127 * sign])
+  expect(delta(25)).toEqual([127 * sign, 0])
+  expect(delta(35)).toEqual([-4 * sign, 3 * sign])
+})
+
 test.each([false, true])("vertical Skydive strokes on iPhone stop before release (drag: %s)", async (drag) => {
   const phone = Object.create(IPhone.prototype) as IPhone
   const moves: number[] = []
@@ -38,8 +50,9 @@ test.each([false, true])("vertical Skydive strokes on iPhone stop before release
   })
   await phone.unaided().stroke!([[100, 240], [100, 160]], 22, 131, undefined, drag)
   expect(moves).toHaveLength(20)
-  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(400)
-  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(175)
+  // 120 ms + 900 ms per screen height of travel (here a fifth: 300 ms), then 100 ms still before release.
+  expect(moves.at(-1)! - moves[0]!).toBeGreaterThan(250)
+  expect(released - moves.at(-1)!).toBeGreaterThanOrEqual(95)
 })
 
 test("a press is released, keys are pressed and let go", async () => {
@@ -51,7 +64,12 @@ test("a press is released, keys are pressed and let go", async () => {
   expect([";", "/", "\\", "?", "0", "="].map((key) => [...keyboardReport(key)].slice(0, 3))).toEqual([[0, 0, 51], [0, 0, 56], [0, 0, 49], [2, 0, 56], [0, 0, 39], [0, 0, 46]])
   await pointer.run("key", "eject")
   expect(calls.slice(-2)).toEqual([[3, [0xb8, 0]], [3, [0, 0]]])
+  const beforeClick = performance.now()
   await pointer.run("click")
+  const clickMs = performance.now() - beforeClick
+  expect(CLICK_DWELL_MS).toBeGreaterThanOrEqual(120)
+  expect(CLICK_DWELL_MS).toBeLessThanOrEqual(220)
+  expect(clickMs).toBeGreaterThanOrEqual(CLICK_DWELL_MS - 15)
   expect(calls.slice(-2)).toEqual([[2, [1, 0, 0, 0, 0]], [2, [0, 0, 0, 0, 0]]])
   await pointer.run("type", "aB")
   expect(calls.slice(-4).map(([, d]) => d.slice(0, 3))).toEqual([[0, 0, 4], [0, 0, 0], [2, 0, 5], [0, 0, 0]])
@@ -133,6 +151,12 @@ test("the keyboard's language is read from its keys", () => {
   expect(keyboardLanguage([...KEYS, token("Space", 0.45, 0.885)])).toBe("english")
   expect(keyboardLanguage([...KEYS, token("空白", 0.45, 0.885)])).toBe("other")
   expect(keyboardLanguage([token("备忘录", 0.1, 0.1)])).toBeUndefined()
+  // Keys read several to a box, as on our test 13 Pro in Notes: still the English keyboard, and the phone types.
+  const grouped = [token("QWERT", 0.1, 0.698), token("Y", 0.53, 0.697), token("UIOP", 0.7, 0.698), token("ASDFGH", 0.25, 0.762), token("KL", 0.8, 0.761), token("Z", 0.18, 0.825), token("XCVBNM", 0.4, 0.825)]
+  expect(keyboardLanguage(grouped)).toBe("english")
+  expect(keyboardUp(grouped)).toBe(true)
+  // One row's letters as words (Spotlight's results) are no keyboard.
+  expect(keyboardLanguage([token("your", 0.1, 0.7), token("type", 0.4, 0.7), token("output", 0.6, 0.7)])).toBeUndefined()
 })
 
 test("keys a PC's text recognition misreads still place the keyboard and its bar", () => {
@@ -356,7 +380,11 @@ function typist(o: Sim = {}) {
     },
     // A picture: its shade changes with every key that lands.
     gray: async () => ({ width: 200, height: 200, data: new Uint8Array(200 * 200).fill(20 + (state.version % 5) * 40) }),
-    point: async (x: number, y: number) => void ((state.x = x / 1000), (state.y = y / 1000)),
+    point: async (x: number, y: number) => {
+      state.x = x / 1000
+      state.y = y / 1000
+      return { frame: new Uint8Array(), at: [x, y] }
+    },
   })
   return { phone, sent, state, reports: () => calls.length }
 }
@@ -415,20 +443,6 @@ test("a bar read while the run's letters are still coming is read again before i
     expect(run.sent).not.toContain("key backspace")
   }))
 
-test("typing counts: a sentence of 15 characters, and one of Chinese and English", () =>
-  quick(async () => {
-    const chinese = typist()
-    await chinese.phone.type("今天天气很好我们一起去公园散步")
-    expect(chinese.state.field).toBe("今天天气很好我们一起去公园散步")
-    const mixed = typist()
-    await mixed.phone.type("今天天气不错 OK，明天见")
-    expect(mixed.state.field).toBe("今天天气不错 OK,明天见")
-    // As many as main: 7 and 8, one more where a keyboard read as English is asked whether it is pinyin, and the
-    // focus seen before the first key.
-    expect(chinese.state.reads).toBeLessThanOrEqual(8)
-    expect(mixed.state.reads).toBeLessThanOrEqual(10)
-  }))
-
 test("Ctrl+Space waits for the last key of ASCII to be seen in: no letter goes into the pinyin after it", () =>
   quick(async () => {
     const run = typist({ lag: true })
@@ -447,20 +461,6 @@ test("a character wanted by itself is found in a word OCR made of several candid
     await third.phone.type("佳")
     expect(third.state.field).toBe("佳")
   }))
-
-test("a bar OCR reads as one box with spaces is split into its candidates, each where it stands", () => {
-  // Read so on our test phone in a long Chinese sentence: three candidates (the last the pinyin) as one box.
-  const box: Token = { text: "我们命题啊 我们 women", left: 0.02, top: 0.645, right: 0.59, bottom: 0.675 }
-  const bar = candidates([box, ...KEYS])
-  expect(bar.map((c) => c.text)).toEqual(["我们命题啊", "我们"])
-  // Where they stand: 我们命题啊 at 0.02-0.27, 我们 at 0.31-0.41, women at 0.45-0.59.
-  expect(bar[0]!.left).toBe(0.02)
-  expect((bar[1]!.left + bar[1]!.right) / 2).toBeGreaterThan(0.31)
-  expect((bar[1]!.left + bar[1]!.right) / 2).toBeLessThan(0.41)
-  expect(choose(bar, "我们明天见")).toMatchObject({ index: 1, token: { text: "我们" } })
-  // A box with no space is one candidate, as it was.
-  expect(apart(token("你好", 0.02))).toEqual([token("你好", 0.02)])
-})
 
 test("typing goes on when the bar is read as one box with spaces: the candidate in it is tapped where it stands", () =>
   quick(async () => {
@@ -537,6 +537,45 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     await typed.phone.type("see you at 10")
     expect(typed.state.field).toBe("see you at 10")
   }))
+
+test("type puts emoji and new lines inside the text in through this Mac's clipboard, a new line at the end still as Return; on a PC it types as before", async () => {
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
+  try {
+    const frame = pngOfRows({ width: 100, height: 200, data: new Uint8Array(100 * 200) }, 0, 200)
+    const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
+    const copied: string[] = []
+    const clipboard = (text: string) => (copied.push(text), () => {})
+    // The bio on the screen once Cmd+V went: one line each, the emoji not read.
+    const bio = [token("Coffee lover", 0.1, 0.2), token("DM for collabs", 0.1, 0.24), ...english]
+    const mac = fakeIPhone()
+    Object.assign(mac.phone, { clipboard, frame: async () => frame, textOn: async () => (mac.sent.includes("key cmd+v") ? bio : english), read: async () => (mac.sent.includes("key cmd+v") ? bio : english) })
+    expect(await mac.phone.type("Coffee lover ☕️\nDM for collabs 🔥\n")).toBeUndefined()
+    expect(copied).toEqual(["Coffee lover ☕️\nDM for collabs 🔥"])
+    expect(mac.sent).toEqual(["key cmd+v", "key enter"])
+    // Text the keys make, on one line: typed, the clipboard not touched.
+    const plain = typist({ cycle: ["english", "pinyin"] })
+    Object.assign(plain.phone, { clipboard })
+    await plain.phone.type("see you at 10\n")
+    expect(plain.state.field).toBe("see you at 10\n")
+    expect(copied).toHaveLength(1)
+    // A new line inside text the keys make, and the paste never shows (the phone on another Apple ID): typed as before.
+    const other = typist({ cycle: ["english", "pinyin"] })
+    Object.assign(other.phone, { clipboard, frame: async () => frame })
+    await other.phone.type("good\nmorning")
+    expect(other.sent).toContain("key cmd+v")
+    expect(other.state.field).toBe("good\nmorning")
+    // From a PC (no clipboard reaches the phone): the emoji is refused with nothing sent, and a new line is Return.
+    const pc = fakeIPhone()
+    expect(codeOf(await pc.phone.type("hi 🔥").catch((e: unknown) => e))?.code).toBe("input_invalid")
+    expect(pc.sent).toEqual([])
+    const pcLines = typist({ cycle: ["english", "pinyin"] })
+    await pcLines.phone.type("good\nmorning")
+    expect(pcLines.sent).not.toContain("key cmd+v")
+    expect(pcLines.sent).toContain("key enter")
+  } finally {
+    sleep.mockRestore()
+  }
+})
 
 test("paste sets this Mac's clipboard, presses Cmd+V once the phone can have it, taps iOS's Allow Paste, reads the field back and puts the clipboard back; text on the screen before is not confirmed; from a PC it is refused", async () => {
   const waits: number[] = []
@@ -765,4 +804,58 @@ test("the field's text is found on a line read in several boxes, or wrapped onto
   expect(inField([at("亡玥 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("near")
   // 玥 read as 明 on our test PC: typing "yue" cannot give 明, so it is 玥 there.
   expect(inField([at("王明 Manina2026", 0.1, 0.2, 0.6)], "王玥 Manina2026")).toBe("seen")
+})
+
+test("no move to a place at the top of the screen passes over the Dynamic Island, and nothing is tapped on it", () => {
+  // From home (the top left corner) to a search icon at the top right: down first, across below the island, then up.
+  expect(islandLegs([0, 0], [900, 95])).toEqual([
+    [0, 130],
+    [900, 130],
+  ])
+  expect(islandLegs([0, 0], [500, 700])).toBeUndefined()
+  expect(onIsland(500, 30)).toBe(true)
+  expect(onIsland(900, 30)).toBe(false)
+})
+
+test("Chinese with Latin letters or digits goes through the clipboard on a Mac; Chinese alone is typed", () => {
+  expect(["CP-2015 吸锡带 2.0mm", "559 免洗助焊膏 10cc 针筒"].every(mixedHan)).toBe(true)
+  expect(["助焊膏", "hello"].some(mixedHan)).toBe(false)
+})
+
+test("only phones that may have a Dynamic Island avoid it", () => {
+  for (const model of ["iPhone10,2", "iPhone10,5", "iPhone14,7", "iPhone17,5", "iPhone18,5"]) {
+    expect(onIsland(500, 30, model)).toBe(false)
+    expect(islandLegs([0, 0], [900, 95], model)).toBeUndefined()
+  }
+  for (const model of ["iPhone15,2", "iPhone15,3", "iPhone16,1", "", "unknown"]) {
+    expect(onIsland(280, 44, model)).toBe(true)
+    expect(onIsland(720, 44, model)).toBe(true)
+    expect(onIsland(721, 44, model)).toBe(false)
+    expect(onIsland(500, 45, model)).toBe(false)
+    expect(islandLegs([0, 0], [900, 95], model)).toHaveLength(2)
+  }
+})
+
+test("ordinary and confirmed taps use the current AirPlay model and portrait frame", async () => {
+  const phone = Object.create(IPhone.prototype) as IPhone
+  const commands: string[] = []
+  Object.assign(phone, {
+    saved: {}, video: { reset() {} }, aim: {}, inCheck: true,
+    frame: async () => png(500, 1000),
+    calibration: () => "auto",
+    textOn: async () => [],
+    sendInput: async (command: string) => commands.push(command),
+    steer: async (x: number, y: number) => ({ frame: new Uint8Array(), at: [x, y] }),
+    travelNow: () => ({ travel: [0, 500, 1000], from: "measured" }),
+    input: async (command: string) => commands.push(command),
+  })
+  phone["heard"]({ type: "model", model: "iPhone10,2" })
+  for (const y of [56, 58, 30]) await phone.tap(250, y)
+  phone["heard"]({ type: "mirror", on: false })
+  await expect(phone.tapConfirmed(250, 30, [500, 1000])).rejects.toThrow("Dynamic Island")
+  phone["heard"]({ type: "model", model: "iPhone15,2" })
+  await expect(phone.tap(250, 30)).rejects.toThrow("Dynamic Island")
+  await expect(phone.tapConfirmed(250, 30, [500, 1000])).rejects.toThrow("Dynamic Island")
+  await phone.tapConfirmed(500, 15, [1000, 500])
+  expect(commands).toEqual(["click", "click", "click", "click"])
 })

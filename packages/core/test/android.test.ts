@@ -27,7 +27,6 @@ function link(lines: Record<number, string> = {}) {
   const fakeLink: Link = {
     log: [],
     alive: true,
-    ended: new Promise(() => {}),
     send: (bytes) => {
       sent.push(Buffer.from(bytes))
       const line = lines[bytes[0]!]
@@ -159,9 +158,10 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   const { run } = fake(one, { "/dev/uhid": "yes\n", "dumpsys input": TOUCHSCREEN_DUMP })
   const phone = await openAndroid("", run, undefined, connect)
   expect(pictureSize(await phone.frame())).toEqual([1080, 2400])
-  expect(types().slice(0, 2)).toEqual([12, 12])
-  sent.length = 0
+  // The picture is given while the touch screen is still being made; the first tap waits for it.
   await phone.tap(540, 1200)
+  expect(types().slice(0, 2)).toEqual([12, 12])
+  sent.splice(0, 2)
   expect(types()).toEqual([13, 13, 13])
   const down = sent[0]!.subarray(5)
   expect([down[0], down[1], Math.abs(down.readUInt16LE(3) - 16391) < 40, sent[2]!.subarray(5)[1]]).toEqual([1, 3, true, 0])
@@ -229,6 +229,10 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  unauthorized usb:2\n").run))).toBe("unauthorized@android.adb")
   expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  offline usb:2\n").run))).toBe("offline@android.adb")
   expect(await codeIn(openAndroid("", fake(one + "def456  device usb:2\n").run))).toBe("several_phones@android.adb")
+  // Each phone ready is named with its exact --phone; one offline or not allowed is not among them, and with one ready that one is used.
+  const both = openAndroid("", fake(one + "def456  device usb:2 model:Pixel_8\nzzz  offline usb:3\n").run)
+  await expect(both).rejects.toThrow("2 Android phones are ready, so this command needs to say which one: add --phone android:abc123 (Mi 14), --phone android:def456 (Pixel 8).")
+  expect(await codeIn(openAndroid("", fake(one + "zzz  offline usb:2\nyyy  unauthorized usb:3\n").run))).toBe("none")
   // What adb said when it failed; when it said nothing known, the code of what was asked of it.
   // A phone gone (unplugged) or none plugged in is no phone, not one that is offline.
   expect(["error: device offline", "adb: device 'R5CT' not found", "adb: no devices/emulators found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "no_phone", "no_phone", "unauthorized", undefined])
@@ -287,8 +291,7 @@ test("the stream is kept through a pause of minutes, and let go after half an ho
     await phone.frame()
     expect([starts, closed]).toEqual([1, 0])
     jest.advanceTimersByTime(IDLE_MS)
-    await Promise.resolve()
-    await Promise.resolve()
+    for (let i = 0; i < 100 && !closed; i++) await Promise.resolve()
     expect(closed).toBe(1)
     await phone.frame()
     expect(starts).toBe(2)
@@ -338,4 +341,34 @@ test("a still screen's picture from before the last action is not given: a keyfr
   await Bun.sleep(5)
   session.send(message.key(0, 4))
   expect(await session.fresh(0, 400)).toBe(false)
+})
+
+test("a phone asleep is woken, its PIN lock screen is locked, a swipe one is swiped away, and the camera over it is not locked", async () => {
+  const keyguard = (occluded: boolean, secure: boolean) => `    KeyguardServiceDelegate\n      showing=true\n      occluded=${occluded}\n      secure=${secure}\n`
+  const { run, calls } = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": keyguard(false, true) })
+  expect(await (await openAndroid("", run)).locked!()).toBe(true)
+  expect(calls).toContain("-s abc123 shell input keyevent KEYCODE_WAKEUP")
+  const swipe = fake(one, { "dumpsys power": "  mWakefulness=Asleep\n", "dumpsys window": keyguard(false, false), screencap: "\x89PNG\r\n\x1a\n" + "\0".repeat(16) })
+  expect(await (await openAndroid("", swipe.run)).locked!()).toBe("woke")
+  expect(swipe.calls.some((call) => call.includes("input swipe"))).toBe(true)
+  const occluded = fake(one, { "dumpsys power": "  mWakefulness=Awake\n", "dumpsys window": keyguard(true, true) })
+  expect(await (await openAndroid("", occluded.run)).locked!()).toBe(false)
+})
+
+test("a phone adb had ready a moment ago, and lists again a few seconds later, is waited for instead of being missing", async () => {
+  const calls: string[] = []
+  let listed = 0
+  const run: Adb = async (args) => {
+    calls.push(args.join(" "))
+    if (args[0] === "devices") return Buffer.from(listed++ === 1 ? "List of devices attached\n" : "List of devices attached\nback1   device usb:1 model:Mi_14\n")
+    return Buffer.from("")
+  }
+  await openAndroid("back1", run)
+  // Replugged: the next list has no phone, adb's wait sees it come back, and it is opened.
+  expect((await openAndroid("back1", run)).id).toBe("android-back1")
+  expect(calls).toContain("-s back1 wait-for-device")
+  // Not back: said to be lost, with what brings it back, not that there is no phone.
+  listed = 1
+  const lost = await openAndroid("back1", async (args) => (args[0] === "devices" ? Buffer.from("List of devices attached\n") : Promise.reject(new Error("timed out")))).catch((e: Error) => e.message)
+  expect(lost).toContain("unplug it and plug it in again")
 })

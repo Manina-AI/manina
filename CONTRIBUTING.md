@@ -10,7 +10,7 @@ bun run dev version            # run from source: bun run dev <command>
 bun run web                    # open the page from source (built on the first request for a page file)
 bun run demo                   # a new user's first run in the real interface, on a scripted server: nothing real behind it
 bun run build                  # or build the programs into dist/VERSION/
-bun test && bun run typecheck  # check everything
+bun run test && bun run typecheck  # check everything (`bun test` runs the same tests one file at a time)
 ```
 
 `bun run dev` is the command line from source, and takes any of its commands. `export MANINA_CONFIG_DIR=$(mktemp -d)`
@@ -73,9 +73,10 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 
 - One change per pull request, with a test for what it changes when the change can be tested without a phone.
 - `bun run typecheck` and `bun test` pass: CI runs them on every pull request, and not again when it is merged. A
-  pull request that touches `scripts/`, `native/`, `npm/`, `install.sh`, `third-party-licenses/` or the release workflow is also
-  built and started on Linux x64, and on an Apple Silicon Mac when it changes `native/` or `scripts/`. A tag builds
-  every platform. Run `gh workflow run release --ref BRANCH` to check all platforms before tagging.
+  pull request that touches `scripts/`, `native/`, `npm/bin/`, `install.sh`, `third-party-licenses/` or the release workflow
+  is also built and started on what it changes: an Apple Silicon Mac for `native/macos/`, Windows for `native/windows/`,
+  both and Linux x64 for the rest of `native/` and `scripts/`, Linux x64 for anything else. A tag builds every
+  platform. Run `gh workflow run release --ref BRANCH` to check all platforms before tagging.
 - Say what you ran and saw, and what you could not check: most of the iPhone path can only be checked on a phone.
 - A line in `CHANGELOG.md` under Unreleased when people who use Manina would notice the change.
 
@@ -90,7 +91,7 @@ every computer; an iPhone (`device/iphone/`) is too, except for what `host.ts` n
 
 [The release workflow](.github/workflows/release.yml) then:
 
-- builds each platform on its own runner (the two Mac archives carry the helpers in `native/`, with the receiver's
+- builds each platform on its own runner, the Intel Mac's on the Apple Silicon one after it (the two Mac archives carry the helpers in `native/`, with the receiver's
   licence, `SOURCE.receiver`, its source in `receiver-source/` and the notices of what is built into it), and runs
   the program it built there;
 - publishes the archives and `SHA256SUMS` as a GitHub release, with the receiver's source
@@ -108,9 +109,8 @@ that file), and fetches the newest release (or
 the one asked for): it has to keep installing every release from 0.2.1 on.
 
 CI and the release preflight check tracked source files and documentation for leftover merge markers
-(`sh scripts/check-merge-markers.sh`). CI runs typecheck and tests on pull requests. Merging to `main` does not run them again. A pull request that touches
-the release workflow, `scripts/`, `native/`, `npm/`, `install.sh` or `third-party-licenses/` also builds and runs the Linux x64
-program. Changes to `native/` or `scripts/` add the Apple Silicon build. Pull requests publish nothing.
+(`sh scripts/check-merge-markers.sh`). CI runs typecheck and tests on pull requests. Merging to `main` does not run them
+again. Which platforms a pull request also builds is said under "A pull request" above; pull requests publish nothing.
 
 `gh workflow run release --ref BRANCH` tests every platform without publishing. Selecting a version tag for a
 manual run follows the same publishing rules as a tag push. `bun run build [TARGET...]` builds the archives here.
