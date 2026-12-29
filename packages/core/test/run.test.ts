@@ -365,6 +365,9 @@ test("clearing what is typed in a field is no final step; clearing a history or 
   expect(['点搜索框右侧的清除按钮"×"', "Tap the clear button in the search field", "Tap the clear button on the right of the search field", "Clear the text field", "清空搜索框", "tap the clear (x) button in the address bar", "清空地址栏"].filter(isFinalStep)).toEqual([])
   expect(["Clear search history", "Tap the clear button on the right of the search field and clear history", "Clear History", "清除缓存", "点击清除按钮清除聊天记录", "Clear the search field and delete the note", "Tap Clear", "Clear all entries in the log"].filter((step) => !isFinalStep(step))).toEqual([])
   expect(isFinalStep("Tap the clear button next to the search field")).toBe(false)
+  expect(isFinalStep('Tap the clear button next to "Battery" in the search field')).toBe(false)
+  expect(isFinalStep('Tap the clear button next to "History" in the search field')).toBe(true)
+  expect(isFinalStep('Tap the clear button next to "keyboard" in the search field and delete the note')).toBe(true)
   expect(isFinalStep("Tap the clear button next to the search field and clear history")).toBe(true)
   // A field's clear button with its sign in brackets, and a calculator's entry, as plans on our test phones wrote them.
   expect(["Tap the clear (x) button in the search field", "Tap clear if there is any previous entry", 'Tap "AC" to clear the calculator', "Tap AC or C if needed to clear", "点 C 清除输入"].filter(isFinalStep)).toEqual([])

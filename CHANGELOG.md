@@ -9,8 +9,8 @@
   Back action after checking that the same page is still open.
 
 - Manina can replace a search query when the plan describes the clear button by its position
-  in the field or next to it. After clearing the query, it can refocus the field without repeating
-  the clear step. Clearing search history still requires confirmation.
+  in the field or by naming the current query. After clearing the query, it can refocus the field
+  without repeating the clear step. Clearing search history still requires confirmation.
 
 ## 0.2.60 · 2026-12-29
 
