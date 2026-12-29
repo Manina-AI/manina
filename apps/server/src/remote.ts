@@ -305,7 +305,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "  owner connected a chat model of their own (else 422): `GET /runs/:id` (`phase`, `steps`, `question`) is the progress",
     "- `POST /runs/:id/stop` — stop the run immediately",
     "- `GET /runs` — list currently running tasks",
-    ...(options.phones?.length ? [] : ["- `GET /history` — list recent completed runs"]),
+    ...(options.phones?.length ? [] : ["- `GET /history?limit=20` — list recent completed runs (newest first; without `limit`, all that are kept)"]),
     "",
     "When `POST /runs` answers 409 because the phone is busy, another run (maybe another agent's) has it: wait and poll",
     "`GET /runs` until it is gone, then start yours. Do not stop a run you did not start.",

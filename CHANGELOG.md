@@ -4,6 +4,16 @@
 
 - On iPhone, steps such as “Pinch out on the map to zoom in” now make a two-finger pinch, once per step.
   Before, Manina double-tapped instead or stopped without zooming.
+- iPhone: `manina push` of a photo or a video says how to put it in Photos too. It lands in Files, and an app that asks
+  for a picture (a profile photo, a post) shows only Photos: the answer now ends with the `manina run` that saves it
+  there (`next` in `--json`), and the phone skill says the same.
+- npm: the launcher no longer keeps every version it ever unpacked in `~/.manina/versions` (about 70 MB each).
+  Each run marks its own version as used, and removes the versions not run for 14 days, but never the one the
+  installer named current or the one Manina's server is running. Nothing changes with `MANINA_INSTALL_DIR`.
+- The record of runs (`runs.jsonl`) no longer grows for good: past 4 MB it keeps the last 1,000 runs. The page,
+  `manina history` and `history show latest` ask the server for the few runs they show, not the whole record;
+  `history --json` lists the last 30, and `history export` still writes all that are kept. docs/data.md says how
+  long runs are kept, where the file is to delete it, and where the program's versions and adb take room.
 - iPhone pointer calibration waits for a delayed first move and detects a phone resting sideways.
   Landscape touch can use the measured side, and Calculator checks the result above the scientific keys.
 

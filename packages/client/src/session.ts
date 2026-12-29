@@ -926,8 +926,8 @@ export class Session {
         return this.follow(hits[0]!)
       }
       case "history": {
-        const { runs } = await this.api.get<History>("/history")
-        return this.say("info", runs.slice(0, 10).map(historyLine).join("\n") || "No tasks yet.")
+        const { runs } = await this.api.get<History>("/history?limit=10")
+        return this.say("info", runs.map(historyLine).join("\n") || "No tasks yet.")
       }
       case "feedback": {
         // `/feedback send` sends what the last /feedback showed; else an id first, when one run's id starts with it,
