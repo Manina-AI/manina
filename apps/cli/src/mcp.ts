@@ -92,7 +92,7 @@ export const TOOLS: Tool[] = [
       goal: { type: "string", description: "The task in plain words with its end state, e.g. \"Turn on Wi-Fi and see it connected\" (at most 1000 characters)." },
       steps: { type: "string", description: "Your own steps, one action per line (e.g. \"Open Settings\", \"tap Wi-Fi\", type \"hello\"), done instead of Manina's plan. Omit to let Manina plan." },
       mode: { type: "string", enum: [...MODES], description: "How much it does without asking. auto (default, safety on): everything but paying, placing an order or deleting what the goal does not ask to delete; ask: also asks when unsure and before it sends, publishes or confirms; always (safety off): all of it." },
-      max_steps: { type: "integer", minimum: 0, description: "Stop a run that goes nowhere after this many steps (default 100; 0: no limit)." },
+      max_steps: { type: "integer", minimum: 0, description: "Total step limit, including progress and checks. Leave room to verify the result. Use find_tap for one tap. Defaults to 100. Zero removes the limit." },
     }, ["goal"]),
     annotations: acting,
     argv: (input) => ["run", ...option(input, "mode"), ...option(input, "max_steps", "max-steps", "integer"), ...phone(input), "--", get(input, "goal", "string", true)!],
@@ -388,7 +388,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     if (stop) return failed(lines + stop + after)
-    const onward = short && result ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
+    const onward = short && result && !(status === "max_steps" && given.max_steps) ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
     // An action at pixels says what would have gone through the model: agents otherwise keep tapping at x, y.
     const direct = ["press", "drag", "swipe"].includes(tool.name) || (tool.name === "tap" && given.text === undefined) ? `\n\n${DIRECT_HINT}` : tool.name === "find" && given.tap !== true && (out.data as { on_screen?: boolean } | undefined)?.on_screen ? `\n\n${FIND_HINT}` : ""
     // A phone not ready yet: the one call that waits for it, not a loop of retries.

@@ -73,7 +73,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
       --no-safety                    no safety stop for this run: it also pays, orders and deletes (--yes too)
       --safety                       the safety stop on for this run, when manina safety is off
       --mode ask|auto|always         how much it does without asking, for this run (always: --no-safety)
-      --max-steps N                  stop a run that goes nowhere (default 100; 0 = no limit)
+      --max-steps N                  cap total steps, including progress and checks (default 100, 0 = no limit)
+                                     for a single tap, use find --tap
       --save NAME                    also save it as an intent (the same name replaces it; --phone is its phone)
   send "MESSAGE" [--run ID]        change what a running task is doing: it takes the message up before its next step
                                    (in the terminal of \`manina run\`, type the message and press Enter)
