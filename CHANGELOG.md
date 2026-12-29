@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+## 0.2.61 · 2026-12-29
+
 - Manina can replace a search query when the plan describes the clear button by its position
-  in the field. Clearing search history still requires confirmation.
+  in the field. Clearing search history still requires confirmation (#798).
 
 ## 0.2.60 · 2026-12-29
 
