@@ -2,17 +2,19 @@
 
 ## Unreleased
 
-- The iPhone pairing guide on Mac now explains how to reconnect when iOS rejects a saved pairing
-  and how to retry if two entries have the same name.
-- Chat providers can now report a refusal or rate limit even when the error message contains only JSON.
-- Repeated scripted checks for an Android phone also slow down when several phones are connected.
-  The first check and a change of result still return immediately.
-- The CLI, MCP and phone skill now direct agents to locate tap targets with Manina and pause if the model is unavailable.
-- On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear and tells you when
-  an existing pairing can reconnect on its own.
-- The CLI and MCP explain when a requested step limit cuts a task short and how to check the result.
-- When Bluetooth comes back on in Windows, Manina retries a stalled keyboard advertisement and
-  starts a fresh connection attempt with the paired iPhone.
+## 0.2.60 · 2026-12-29
+
+- On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear. After Bluetooth
+  comes back on, Manina retries a stalled keyboard advertisement and reconnects to the paired iPhone
+  (#789, #791).
+- On Mac, the guide explains how to recover when iOS rejects a saved pairing and what to try when
+  two Bluetooth entries have the same name (#796).
+- The CLI, MCP and phone skill direct agents to locate tap targets with Manina and pause if the model
+  is unavailable. The CLI and MCP also explain when a step limit cuts a task short (#790, #792).
+- Chat providers can report a refusal or rate limit even when the error message contains only JSON (#794).
+- Repeated scripted Android status checks slow down when several phones are connected. Identical
+  connection failures in scripted checks are counted separately from the first failure. The version
+  check in a doctor report no longer conflicts with the CLI version (#793, #795).
 
 ## 0.2.59 · 2026-12-29
 
