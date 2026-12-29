@@ -78,7 +78,7 @@ for (const target of targets) {
   if (built) {
     const files = system === "windows"
       ? ["receiver.exe", "manina-helper.exe", "dotnet.LICENSE.txt", "dotnet.THIRD-PARTY-NOTICES.txt"]
-      : ["receiver", "Manina.app"]
+      : ["receiver", "Manina.app", "manina-receive-usb"]
     for (const file of files) cpSync(join(built.dir, file), join(dir, "native", file), { recursive: true })
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
     writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, built.libraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))

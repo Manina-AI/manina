@@ -35,6 +35,12 @@ if (argv[0] === CHECK) {
 // the command and its subcommand by name only: never the goal, a path or anything else typed
 const args = commandArgs(argv)
 const [command, sub] = args
+// A private transfer runs entirely here, without the account, stats or background update checks.
+if (command === "receive") {
+  const code = await main(argv)
+  await written
+  process.exit(code)
+}
 // Stats from this process go out, the server's too when this is the server. Before any is sent, a command run
 // by a person says so (the server, started by a command, never does: it sends nothing until one has).
 sendStats(scriptedCheck(args, Boolean(process.stdout.isTTY)))

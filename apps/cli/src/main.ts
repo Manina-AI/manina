@@ -12,6 +12,7 @@ import { iphone } from "./iphone.ts"
 import { Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
+import { receive } from "./receive.ts"
 import { remoteCommand } from "./remote.ts"
 import { skillCommand } from "./skill.ts"
 import { skydive } from "./skydive.ts"
@@ -121,6 +122,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    (all take --phone; with several, name one except for tap --text)
   push FILE                        a file from this computer onto the phone: Android, into Download (adb); iPhone, served
                                    once on the local Wi-Fi and saved by its browser in Files
+  receive NAME --usb UDID --app BUNDLE --into DIR [--bytes N] [--sha256 HEX]
+                                   copy one shared document from an unlocked iPhone already trusted by this Mac
+                                   use a private local folder (mkdir -m 700). Keeps the original and refuses overwrites.
   doctor [--phone P]               what is in the way of using the phone (server, Bluetooth, mirroring, reading text,
                                    account), with the next step for each
   doctor --ask ["WHAT IS WRONG"]   Manina's model runs those checks itself and says what is wrong and what to do
@@ -199,7 +203,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "receive", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -246,6 +250,9 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "--help":
         // In a terminal the end of the usage is what stays in sight: it ends with where to start.
         process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
+        return 0
+      case "receive":
+        await receive(out, args)
         return 0
       case "version":
       case "--version":

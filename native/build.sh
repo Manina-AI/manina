@@ -3,6 +3,7 @@
 #   receiver[.exe]                             the AirPlay receiver (GPL-3.0, its own program)
 #   receiver.libraries                         the libplist and OpenSSL versions linked into it, read from them
 #   Manina.app/Contents/MacOS/manina-helper    on a Mac: Bluetooth keyboard and pointer, video decoding, OCR
+#   manina-receive-usb                        on a Mac: read a shared document from an iPhone
 #   manina-helper.exe                          on Windows: the same
 # On a Mac: Xcode Command Line Tools, cmake and pkg-config, and OpenSSL and libplist from Homebrew. SIGN names the
 # signing identity (default "-": signed for this computer only). ARCH (arm64 or x86_64) builds them for that
@@ -109,3 +110,11 @@ swiftc -O ${swift_args[@]+"${swift_args[@]}"} native/macos/*.swift -o "$app/Cont
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker native/macos/Info.plist
 codesign --force --sign "${SIGN:--}" "$app"
 echo "built $app"
+
+# Keep MobileDevice in its own process. Only an explicit USB transfer loads the system framework.
+reader="$out/manina-receive-usb"
+clang -arch "$arch" -mmacosx-version-min="$minos" -fobjc-arc -framework Foundation \
+    -F/Library/Apple/System/Library/PrivateFrameworks -framework MobileDevice native/macos/receive-usb.m -o "$reader"
+codesign --force --sign "${SIGN:--}" "$reader"
+codesign --verify --strict "$reader"
+echo "built $reader"

@@ -23,8 +23,10 @@ still names `packages/cli/src/index.ts`: run `bun run dev schedule install` once
 
 ## The Mac helpers
 
-An iPhone needs two helper programs, on macOS only: the AirPlay receiver (`native/airplay`, C) and Manina.app
-(`native/macos`, Swift). `native/build.sh` builds both into `.build/native`; it needs Xcode Command Line Tools and
+The [USB document reader](docs/native-programs.md#usb-document-reader) ships with the Mac archives.
+It needs the system MobileDevice framework at build time. To control an iPhone, Manina needs two other helpers on a Mac,
+the AirPlay receiver (`native/airplay`, C) and Manina.app
+(`native/macos`, Swift). `native/build.sh` builds all three into `.build/native`; it needs Xcode Command Line Tools and
 `brew install cmake pkg-config openssl libplist`. Their tests (`airplay.test.ts`, `video.test.ts`) run only when the
 helpers are built, and the video decoding test also needs `ffmpeg` with libx264. On a Mac, `bun run build` builds
 them too, so it needs the same, and packages the receiver only when the OpenSSL linked into it is 3.0 or later

@@ -10,8 +10,9 @@ where they are, under the native directory (`MANINA_NATIVE`, else `native/` besi
 |---|---|---|---|---|
 | the helper | `Manina.app/Contents/MacOS/manina-helper` | `manina-helper.exe` | `native/macos/` (Swift), `native/windows/` (C#, .NET 8) | `radio.ts`, `video.ts`, `phone.ts`, `view.ts`, `android.ts` (its `video`), `simulator.ts` |
 | the receiver | `receiver` | `receiver.exe` | `native/airplay/` (C, GPL-3.0) | `airplay.ts` |
+| the [USB reader](#usb-document-reader) | `manina-receive-usb` | — | `native/macos/receive-usb.m` (Objective-C) | `receive.ts` |
 
-`./native/build.sh` builds both for the computer it runs on: on a Mac with the Xcode tools and Homebrew, on Windows in
+`./native/build.sh` builds the programs for the current computer: on a Mac with the Xcode tools and Homebrew, on Windows in
 an MSYS2 UCRT64 shell with the .NET 8 SDK (the script's header lists what to install).
 
 Both write diagnostics to stderr, which the server passes through. The receiver and the helper's long-running
@@ -304,3 +305,17 @@ its pointer was seen on its picture (`mirrors` in iphone.json), and a session fr
 picture of this one (`phone.ts`, `senderIs`). A phone's keyboard is turned away for its pointer not showing only
 when the session is surely its own (`surelyMine`). `packages/core/test/airplay.test.ts` tests the handshake and the admission against
 whatever receiver is built, on a Mac and on Windows.
+
+## USB document reader
+
+Mac archives include `native/manina-receive-usb`. Only `manina receive` starts it. The reader takes the full USB
+device identifier, app bundle identifier and one filename. It checks for a unique USB match and existing pairing,
+requests `VendDocuments` for that app, and opens just that regular file under `/Documents` for reading.
+It never requests a directory listing. It writes an unsigned 64-bit big-endian length followed by the file bytes
+to stdout. The CLI checks that length, the reader's exit status and the digest of the saved bytes.
+
+The reader links the system's private MobileDevice framework. No Apple framework ships in the archive.
+Its interfaces may change. A missing framework or unsupported device affects this command alone.
+To test the packaged command without a phone, set `MANINA_TEST_RECEIVE_CLI` to the absolute path of the
+unpacked Mac executable and run `bun test apps/cli/test/receive.test.ts`. The test copies only the executable
+and supplies a reader linked to a fixture in place of MobileDevice.

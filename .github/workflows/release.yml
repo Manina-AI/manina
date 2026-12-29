@@ -268,8 +268,13 @@ jobs:
           dir="$RUNNER_TEMP/minos-check"
           rm -rf "$dir" && mkdir -p "$dir"
           tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-${{ matrix.target }}.tar.gz" -C "$dir"
+          MANINA_TEST_RECEIVE_CLI="$dir/manina-${{ matrix.target }}/manina" bun test apps/cli/test/receive.test.ts
           cd "$dir/manina-${{ matrix.target }}"
-          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+          lipo native/manina-receive-usb -verify_arch arm64
+          test -x native/manina-receive-usb
+          codesign --verify --strict native/manina-receive-usb
+          ./manina receive --help
+          for program in manina native/receiver native/manina-receive-usb native/Manina.app/Contents/MacOS/manina-helper; do
             minos="$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }' | sort -u)"
             echo "$program: minos $minos"
             [[ "$minos" == "$MACOSX_DEPLOYMENT_TARGET" ]] || { echo "::error::$program is built for macOS $minos, not $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
@@ -377,7 +382,10 @@ jobs:
           codesign --verify --strict --verbose manina native/receiver native/Manina.app
           test -s THIRD_PARTY_LICENSES.txt
           test -s native/SOURCE.receiver && test -s native/receiver-source/receiver.c && test -s native/receiver-source/README.md
-          for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do
+          test -x native/manina-receive-usb
+          codesign --verify --strict native/manina-receive-usb
+          ./manina receive --help
+          for program in manina native/receiver native/manina-receive-usb native/Manina.app/Contents/MacOS/manina-helper; do
             file "$program" && lipo -info "$program"
             [[ "$(lipo -archs "$program")" == x86_64 ]] || { echo "::error::$program is $(lipo -archs "$program")"; exit 1; }
             minos="$(vtool -show-build "$program" | awk '$1 == "minos" { print $2 }' | sort -u)"
