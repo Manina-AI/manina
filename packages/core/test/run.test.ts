@@ -1503,6 +1503,22 @@ test("two places tapped in turn, or unsure taps in a row, make the planner look 
   expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
 })
 
+test("an unseen pointer at Back uses the iPhone back action only on the same page", async () => {
+  const attempt = async (line: string, changed = false) => {
+    const { device, did } = phone(false, "iphone")
+    device.tap = async () => {
+      if (changed) device.frame = async () => png(540, 1170, () => 255)
+      throw coded(new InputError("nothing was tapped"), "pointer_unseen", "iphone.input")
+    }
+    const actor: Actor = { id: "a", act: async () => answer({ step_text: line, point: { x: 50, y: 60 }, present_prob: 0.9 }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: line, steps: line, maxSteps: 1 })
+    return [did, result.steps[0]?.op, result.steps[0]?.at]
+  }
+  expect(await attempt("Tap the back button")).toEqual([["back"], "BACK", undefined])
+  expect((await attempt("Tap the back button", true))[0]).toEqual([])
+  expect((await attempt("Tap Backup"))[0]).toEqual([])
+})
+
 // On our test phone, Settings' search results have no back button at the top left: runs tapped there five to eight
 // times (the pointer's circle moving each time, so no tap looked unchanged), some labelled "Tap General".
 test("a tap at the back button that left the page as it was is not made again: the phone's way back, then another plan", async () => {
@@ -2029,6 +2045,27 @@ test("simulator: a tap on go right after typing presses Return; a phone that sho
     const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
     await run({ actor }, device, { goal: "g", steps: 'Type "example.com"\nTap "go"', mode: "auto", maxSteps: 10 })
     expect(did.at(-1)).toBe(noKeyboard ? "key enter" : "tap 450 930")
+  }
+})
+
+test("iPhone Date & Time needs a visible time zone value before accepting the planner's answer", async () => {
+  for (const [query, value, status] of [
+    ["Show the current time zone", "", "needs"],
+    ["Show the current time zone", "London", "done"],
+    ["Is Set Automatically on?", "", "done"],
+  ] as const) {
+    const { device } = phone(true, "iphone")
+    device.texts = async () => [
+      { text: "Date & Time", left: 0.35, right: 0.65, top: 0.05, bottom: 0.07 },
+      { text: "Time Zone", left: 0.1, right: 0.3, top: 0.32, bottom: 0.35 },
+      { text: "London", left: 0.55, right: 0.9, top: 0.38, bottom: 0.42 },
+      ...(value ? [{ text: value, left: 0.65, right: 0.9, top: 0.32, bottom: 0.35 }] : []),
+    ]
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE: London" : "1. Wait for the page" }
+    const result = await run({ actor, planner }, device, { goal: query + " on the Date & Time page in Settings", maxSteps: 2 })
+    expect(result.status).toBe(status)
+    if (status === "needs") expect(result.steps.at(-1)?.op).toBe("CHECK")
   }
 })
 

@@ -4,6 +4,10 @@
 
 ## 0.2.61 · 2026-12-29
 
+- On iPhone, a time zone query no longer finishes while the Date & Time row is still loading (#802).
+- An AirPlay & Handoff goal recognizes the AirPlay & Continuity page on newer iPhones (#803).
+- If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
+  Back action after checking that the same page is still open (#800).
 - Manina can replace a search query when the plan describes the clear button by its position
   in the field. Clearing search history still requires confirmation (#798).
 

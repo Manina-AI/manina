@@ -68,3 +68,12 @@ test("a plural keyboard heading also needs the settings controls", () => {
   expect(hasTitle([word("Keyboards")], "Keyboard")).toBe(false)
   expect(hasTitle([word("General"), word("Keyboards", 0.2), ...controls], "Keyboard")).toBe(false)
 })
+
+test("AirPlay & Handoff requires the renamed page title and Handoff control on newer iPhones", () => {
+  const page = word("AirPlay & Continuity")
+  const control = word("Handoff", 0.56, 0.08, 0.28)
+  expect(hasTitle([page, control], "AirPlay & Handoff")).toBe(true)
+  expect(hasTitle([page], "AirPlay & Handoff")).toBe(false)
+  expect(hasTitle([word("General"), word(page.text, 0.25), control], "AirPlay & Handoff")).toBe(false)
+  expect(hasTitle([word("AirPlay & Handoff")], "AirPlay & Handoff")).toBe(true)
+})

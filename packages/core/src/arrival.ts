@@ -29,6 +29,8 @@ function matches(words: Token[], target: string, normalize: (s: string) => strin
 
 /** A centered title or the first large heading, never a back link or a row below another title. */
 export function hasTitle(words: Token[], title: string): boolean {
+  if (label(title) === "airplayhandoff" && hasTitle(words, "AirPlay & Continuity") &&
+      matches(words.filter(w => mid(w) > 0.15), "Handoff", ocrLabel).length) return true
   // Settings can label the row "Keyboard" and the page "Keyboards". Require a control
   // unique to the settings page so a plural list or a link in its parent cannot count.
   if (label(title) === "keyboard" && hasTitle(words, "Keyboards") &&
@@ -48,6 +50,14 @@ export function hasTitle(words: Token[], title: string): boolean {
     if (t.left > 0.16 || t.bottom - t.top < 0.016) return false
     return !header.some(w => Math.abs(mid(w) - mid(t)) < 0.01 && w.left > t.right && w.left < 0.7)
   })
+}
+
+/** A loading indicator beside Time Zone is not evidence of a city, even if the title is right. */
+export function emptyTimeZone(words: Token[]): boolean {
+  if (!hasTitle(words, "Date & Time") && !hasTitle(words, "\u65e5\u671f\u4e0e\u65f6\u95f4")) return false
+  const rows = [...matches(words, "Time Zone", label), ...matches(words, "\u65f6\u533a", label)]
+  return rows.some(row => row.left < 0.3 && !words.some(w =>
+    w.left > row.right && Math.abs(mid(w) - mid(row)) < 0.012 && /\p{L}{2}/u.test(w.text)))
 }
 
 /** Only explicit destinations. A label in a parent list does not establish a visit. */

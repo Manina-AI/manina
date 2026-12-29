@@ -18,7 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { destination, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
+import { destination, emptyTimeZone, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -919,6 +919,7 @@ const OPENED_STILL = 2
 const BACK_SPOT = { x: 200, y: 120 }
 /** A plan step that goes back: the phone has its own way to (the edge swipe on an iPhone, the Back key on Android). */
 const BACK = /返回|后退|\bback\b|[<‹←]/i
+const BACK_BUTTON = /^(?:(?:tap|press|click) (?:the )?["']?back["']?(?: button)?|(?:点击|点按)?返回(?:按钮)?)[.!。]?$/i
 
 const WHY: Record<string, string> = {
   home: "go to the Home Screen",
@@ -1356,7 +1357,15 @@ class Loop {
         return this.end("needs", "Could not verify the requested page titles.", { code: "not_done", stage: "run.decide" })
       }
     }
-    const expected = this.device.source === "iphone" ? calculatorAnswer(this.said.at(-1) ?? this.o.goal) : undefined
+    const goal = this.said.at(-1) ?? this.o.goal
+    if (this.device.source === "iphone" && /\btime ?zone\b|\u65f6\u533a/i.test(goal) && guardSwitches(goal, goal) &&
+        this.current && emptyTimeZone(await this.screenTokens(this.current) ?? [])) {
+      step.op = "CHECK"
+      delete step.checked
+      this.counts.not_done++
+      return this.end("needs", "The time zone value is not visible yet.", { code: "not_done", stage: "run.decide" })
+    }
+    const expected = this.device.source === "iphone" ? calculatorAnswer(goal) : undefined
     if (expected === undefined) return this.end("done", answer ?? "done")
     const words = this.current && await this.screenTokens(this.current)
     const shown = words && calculatorDisplay(words)
@@ -4071,8 +4080,25 @@ class Loop {
         const words = child || answer.fromPrediction ? await this.screenTokens(shot) ?? [] : []
         const y = d.y / shot.height
         const row = (child && rowAt(words, child, y)) || (answer.fromPrediction && target.length > 1 && rowAt(words, target, y))
-        if (!row) await this.device.tap(...point, signal, allowRetry)
-        else {
+        if (!row) {
+          try {
+            await this.device.tap(...point, signal, allowRetry)
+          } catch (error) {
+            // The pointer was not seen, so no click was sent. A page that arrived while aiming must stay open.
+            const failure = codeOf(error)
+            if (!allowRetry || this.device.source !== "iphone" || failure?.code !== "pointer_unseen" || failure.stage !== "iphone.input" ||
+                at.x > BACK_SPOT.x || at.y > BACK_SPOT.y || !BACK_BUTTON.test((line || text).trim())) throw error
+            signal?.throwIfAborted()
+            const now = await makeShot(await this.device.frame(signal))
+            if (now.width !== shot.width || now.height !== shot.height || screenMoved(shot, now) > SAME_PAGE) throw error
+            this.nextPrediction = this.queue = undefined
+            step.op = "BACK"
+            delete step.at
+            await this.device.back(signal)
+            this.record({ action: "back" })
+            return true
+          }
+        } else {
           const shifted = new Error("The target row moved while aiming")
           const verify = async (frame: Uint8Array) => {
             const read = this.device.texts && (process.env.NODE_ENV === "test" || !textReader())
