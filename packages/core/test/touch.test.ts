@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { absolute, gesture, touchFrame } from "../src/device/iphone/touch.ts"
+import { absolute, gesture, orientation, touchFrame } from "../src/device/iphone/touch.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { Radio } from "../src/device/iphone/radio.ts"
 import { png } from "./png.ts"
@@ -58,6 +58,21 @@ test("neither the encoder nor the radio accepts a third contact", async () => {
   const data = new Uint8Array(13)
   data[12] = 3
   await expect((Object.create(Radio.prototype) as Radio).report("A", 4, data)).rejects.toThrow("invalid touch report")
+})
+
+test("landscape uses the measured side unless the server specifies one", () => {
+  const saved = process.env.MANINA_IPHONE_LANDSCAPE
+  try {
+    delete process.env.MANINA_IPHONE_LANDSCAPE
+    expect(orientation(720, 334)).toBe("landscape-left")
+    expect(orientation(720, 334, "right")).toBe("landscape-right")
+    expect(orientation(334, 720, "right")).toBe("portrait")
+    process.env.MANINA_IPHONE_LANDSCAPE = "left"
+    expect(orientation(720, 334, "right")).toBe("landscape-left")
+  } finally {
+    if (saved === undefined) delete process.env.MANINA_IPHONE_LANDSCAPE
+    else process.env.MANINA_IPHONE_LANDSCAPE = saved
+  }
 })
 
 test("the two landscape turns invert opposite axes", () => {

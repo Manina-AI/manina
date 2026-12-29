@@ -164,7 +164,11 @@ pointer for subsequent actions and retries the same target once with a confirmed
 such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
 The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
 Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
-In landscape keep the top of the phone on the left, or set `MANINA_IPHONE_LANDSCAPE=right` on the server.
+If a pointer measurement detects that the phone is resting on its side while the Home Screen is
+upright, Manina uses that side for landscape touch in this mirroring session. After moving the phone,
+run `manina iphone pointer NAME default` and measure again. Without a measurement the top of the
+phone should face left. Set `MANINA_IPHONE_LANDSCAPE=right` or `left` on the server to override
+the side for touch, including on a phone without AssistiveTouch.
 
 When pairing by pointer, if Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth

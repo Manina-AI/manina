@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- iPhone pointer calibration waits for a delayed first move and detects a phone resting sideways.
+  Landscape touch can use the measured side, and Calculator checks the result above the scientific keys.
+
 ## 0.2.62 · 2026-12-29
 
 - On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
