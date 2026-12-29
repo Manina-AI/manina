@@ -34,8 +34,12 @@ afterAll(() => server.stop(true))
 const client = new Client(Session.fake(`http://127.0.0.1:${server.port}`))
 
 test("the planner's lines come back numbered", async () => {
-  expect(await client.plan("goal", "img", "run1", { kind: "plan" })).toBe("1. Open Settings\n2. Tap WLAN")
-  expect(seen.at(-1)).toMatchObject({ method: "POST", auth: "Bearer test", body: { goal: "goal", kind: "plan", run_id: "run1" } })
+  const runId = "123e4567-e89b-42d3-a456-426614174000"
+  expect(await client.plan("goal", "img", runId, { kind: "plan" })).toBe("1. Open Settings\n2. Tap WLAN")
+  expect(seen.at(-1)).toMatchObject({ method: "POST", auth: "Bearer test", body: { goal: "goal", kind: "plan", run_id: runId } })
+  // A run id that is not a UUID is left out: the planner refuses it, the other calls drop it.
+  await client.plan("goal", "img", "run1", { kind: "plan" })
+  expect(seen.at(-1)!.body).not.toHaveProperty("run_id")
   expect(seen.at(-1)!.body).not.toHaveProperty("plan")
   expect(await client.plan("goal", "img", "run1", { kind: "type", plan: "1. x", step: "Type hi" })).toBe("hi")
   expect(seen.at(-1)!.body).toMatchObject({ plan: "1. x", history: null, step: "Type hi" })

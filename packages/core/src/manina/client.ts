@@ -10,6 +10,7 @@ import { configDir, writePrivate } from "../paths.ts"
 import { keep } from "../calls.ts"
 import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
+import { appName, clip, clipLines, fitImage, goalOf, PLAN_LIMITS, runIdOf } from "./plan-limits.ts"
 import { CAPABILITIES, clientCapabilities, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
 import { baseOf, directPath, endpointName, hostName, keepOnEdge, keepOnPassthrough, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
@@ -620,32 +621,41 @@ export class Client {
    */
   async plan(goal: string, image: string, runId: string, ask: Ask, signal?: AbortSignal, served?: (ms: number) => void): Promise<string> {
     const check = ask.kind === "check"
-    const body: Record<string, unknown> = { image, goal, kind: check ? "replan" : ask.kind, run_id: runId }
+    // Every field within what the planner takes (plan-limits.ts): a request beyond one is refused whole.
+    const runIdSent = runIdOf(runId)
+    const body: Record<string, unknown> = { image: await fitImage(image), goal: goalOf(goal), kind: check ? "replan" : ask.kind, ...(runIdSent ? { run_id: runIdSent } : {}) }
     const why = ask.why ?? "done"
     // The phone's own ways go after every check that may write steps in the app in front: not where the run only
     // goes back and forth, nor where it leaves the app.
-    const ways = why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? "")
+    const ways = why === "bouncing" || why === "leaving" ? "" : clip(ask.ways ?? "", PLAN_LIMITS.ways)
     // A replan can include three earlier plans. Keep whole recent lines and the final check
     // within the planner's 8,000 UTF-16 unit limit, including the instructions added above.
     const told = (text: string | undefined) => {
-      if (!text || text.length <= 8000) return text || null
-      const newline = text.indexOf("\n", text.length - 8000 - 1)
+      if (!text || text.length <= PLAN_LIMITS.history) return text || null
+      const newline = text.indexOf("\n", text.length - PLAN_LIMITS.history - 1)
       return newline < 0 ? null : text.slice(newline + 1)
     }
     const historyWith = (extra: string) => (check ? told([ask.history, CHECKS[why] + extra].filter(Boolean).join("\n")) : told(ask.history))
-    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: historyWith("") })
-    if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
-    // The phone's ways and the app in front go as their own fields. An API from before them (400) is asked again
-    // with the ways in the history, as before.
-    const fields = { ...(ways ? { ways } : {}), ...(ask.app ? { app: ask.app } : {}) }
+    if (ask.kind !== "plan") Object.assign(body, { plan: clipLines(ask.plan ?? "", PLAN_LIMITS.plan), history: historyWith("") })
+    if (ask.kind === "type" || ask.kind === "open") body.step = ask.step ? clip(ask.step, PLAN_LIMITS.step) : null
+    // The phone's ways and the app in front go as their own fields.
+    const app = appName(ask.app)
+    const fields = { ...(ways ? { ways } : {}), ...(app ? { app } : {}) }
     let out: any
     try {
       try {
         out = JSON.parse(await this.retried("/api/playground/plan", { ...body, ...fields }, PLAN_TRY_MS, signal, this.planFirstTryMs))
       } catch (error) {
-        if (!(Object.keys(fields).length && error instanceof ApiError && error.status === 400)) throw error
-        if (ask.kind !== "plan") body.history = historyWith(ways)
-        out = JSON.parse(await this.retried("/api/playground/plan", body, PLAN_TRY_MS, signal, this.planFirstTryMs))
+        if (!(error instanceof ApiError && error.status === 400)) throw error
+        // Refused as malformed. Ask once more with what can be the cause taken out: an API from before the ways
+        // and the app (they go in the history, as before), a frame still too large for it (sent smaller), a run id.
+        const smaller = await fitImage(body.image as string, Math.floor(PLAN_LIMITS.image / 3))
+        const retry: Record<string, unknown> = { ...body, image: smaller }
+        delete retry.run_id
+        if (Object.keys(fields).length && ask.kind !== "plan") retry.history = historyWith(ways)
+        if (!Object.keys(fields).length && smaller === body.image && !runIdSent) throw error
+        logLine(`planner: the request was refused (400); asking again without the ${Object.keys(fields).join("/") || "run id"} and with a smaller picture`)
+        out = JSON.parse(await this.retried("/api/playground/plan", retry, PLAN_TRY_MS, signal, this.planFirstTryMs))
       }
     } catch (error) {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
