@@ -200,7 +200,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     where: "iPhone",
     what: "Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     mark: seen ? "done" : s?.keyboard ? "warn" : "todo",
-    ...(seen ? {} : { aside: "hide Zoom Controller. Use AssistiveTouch for the pointer fallback" }),
+    ...(seen ? {} : { aside: "check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback" }),
   })
   const receiver = s?.receiver ?? "Manina"
   const why = s?.otherPicture ? `the picture on it now is iphone:${s.otherPicture}'s` : s?.mirroringLost === "catching_up" ? "its picture is coming back after the server started again: wait for it" : s?.mirroringLost === "no_picture" ? "no picture arrives: Stop Mirroring, then choose it again" : s?.mirroringLost === "restart" ? "the server restarted: choose it again" : s?.mirroringLost === "stopped" ? "mirroring stopped: choose it again" : undefined
