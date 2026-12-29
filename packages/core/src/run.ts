@@ -1890,7 +1890,7 @@ class Loop {
   private dueLines(shown: Tagged): string {
     const all = planLines(shown.plan)
     let end = Math.min(this.due.at + 1, all.length)
-    if (this.brain.actor.predicts && KEY.test(all[this.due.at] ?? "")) {
+    if (this.brain.actor.predicts && !(this.brain.actor.adaptive && this.keysTyped()) && KEY.test(all[this.due.at] ?? "")) {
       while (end < all.length && end - this.due.at < PREDICT_KEYS && KEY.test(all[end]!)) end++
     }
     return formatPlan(all.slice(this.due.at, end))
@@ -2185,11 +2185,10 @@ class Loop {
         },
       )
     let ver = verify()
-    // A prefetched target not in the screen's text: Manina's locate model finds it on the new screen (one call, far
-    // shorter than an act), and the verifier takes it only on the guard's bars.
+    // In adaptive mode a local miss goes straight to the actor. A locate miss would cost a second round trip.
     const next = pending.envelope.predictNext
     const query = (next?.targetQuery ?? next?.targetLabel ?? next?.target ?? "").trim()
-    if (ver.reason === "speculative_abort_semantic_target_offscreen" && query) {
+    if (!this.brain.actor.adaptive && ver.reason === "speculative_abort_semantic_target_offscreen" && query) {
       this.tally.lookup()
       const got = await this.brain.actor.locate({ shot, text: query, runId: this.result.id, signal: this.o.signal }).catch(() => undefined)
       if (got) {
@@ -2519,7 +2518,10 @@ class Loop {
     // One ask of the actor about this screenshot for the step `left`, counted as one.
     const askFor = (left: string, signal = this.o.signal, done: number[] = []) => {
       this.tally.count("act")
-      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal, ...(done.length ? { done } : {}) })
+      // The keyboard handles consecutive arithmetic keys until a batch fails. After typing,
+      // the next screen needs a fresh decision even if the plan still names the input field.
+      const single = this.brain.actor.adaptive && (this.previous === "type" || (ordered && this.keysTyped()))
+      return this.brain.actor.act({ goal: this.goal, shot, plan: left, history: historyText(this.history, this.actorFrom), runId: this.result.id, signal, ...(done.length ? { done } : {}), ...(single ? { single } : {}) })
     }
     // The actor asked while the planner checks the app just opened, with the plan as it stands: the check most often
     // gives it back as it was, and the answer is then the one this step would ask for after it (0.9-1.1 s sooner).
@@ -2573,7 +2575,8 @@ class Loop {
     // act-predict is told all the lines done, the last too: cut back to the line before it, it was
     // asked for a line a verified FOCUS_THEN_TYPE had typed already, and typed it again ("BatteryBattery").
     const ownLines = !ordered && this.ownPlan(shown) ? planLines(shown.plan).length : 0
-    const predicts = Boolean(this.brain.actor.predicts && this.brain.actor.takesDone)
+    const actor = this.brain.actor
+    const predicts = actor.predicts && actor.takesDone && (!actor.adaptive || this.previous === "type")
     const done = ownLines ? Math.min(this.ownAt, ownLines - (predicts ? 0 : 1)) : 0
     // Every one of the person's own lines done (a chunk or a typed field did the last): the screen is checked against
     // the goal, as at the end of a plan done in order, with no ask of the actor; once checked and found not done with

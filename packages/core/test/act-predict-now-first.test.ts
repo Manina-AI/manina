@@ -176,6 +176,29 @@ test("SEMANTIC_TARGET_PREFETCH: a target not in the screen's text is found by Ma
   expect(calls).toBe(2)
 })
 
+test("adaptive mode asks the actor directly when a prefetched target is absent", async () => {
+  let page = false
+  const events: string[] = []
+  const actor: Actor = {
+    id: "manina",
+    adaptive: true,
+    act: async () => {
+      events.push("act")
+      return page ? readAct({ op: "DONE", op_prob: 0.99, step: "done" }) : readAct({
+        now: { op: "TAP", op_prob: 0.97, step: "step 1", step_text: "Tap General", point: { x: 270, y: 600 }, present_prob: 0.99 },
+        predict_eligible: true,
+        predict_type: "SEMANTIC_TARGET_PREFETCH",
+        predict_next: { op: "SEMANTIC_LOCATE", kind: "SEMANTIC_TARGET_PREFETCH", next_op: "TAP", target_query: "About" },
+      })
+    },
+    locate: async () => (events.push("locate"), { point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
+  }
+  await run({ actor }, device({ frame: async () => page ? otherPage() : keypad(0), tap: async () => { events.push("tap"); page = true } }), {
+    goal: "About", steps: "1. Tap General\n2. Tap About", mode: "auto", maxSteps: 4,
+  })
+  expect(events).toEqual(["act", "tap", "act"])
+})
+
 test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refused there too, it says the key's spend limit, not the planner's day", async () => {
   const paths: string[] = []
   let actRefuses = false

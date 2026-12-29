@@ -28,11 +28,12 @@ export interface Actor {
   readonly takesDone?: boolean
   /** Its act answers with act-predict's chunks and follow-ups (Manina's /api/playground/act-predict) for now. */
   readonly predicts?: boolean
+  readonly adaptive?: boolean
   /**
    * `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. `done`: the
    * plan's lines done already, from 1, for an actor that `takesDone`.
    */
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean; done?: number[] }): Promise<ActResult>
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean; done?: number[]; single?: boolean }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
   /** Several targets found on one screen in one call, in their order; undefined where it cannot (then `locate` each). */
   locateMany?(input: { shot: Shot; texts: string[]; runId?: string; signal?: AbortSignal }): Promise<Located[] | undefined>

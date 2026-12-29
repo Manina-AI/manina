@@ -11,6 +11,8 @@ let refuseV1Code = "insufficient_balance"
 let refusePredictCode = ""
 let refusePassthrough = 0
 let stallEdge = false
+let balance = 0
+let actCredit = false
 
 function server(at: string, slowStatus: number) {
   return Bun.serve({
@@ -22,6 +24,7 @@ function server(at: string, slowStatus: number) {
         await Bun.sleep(slowStatus)
         return Response.json({ ok: true, region: at })
       }
+      if (path === "/api/account") return Response.json({ balance, freeCredit: { remainingMicroUsd: 100 } })
       const raw = new Uint8Array(await req.arrayBuffer())
       const gzip = req.headers.get("content-encoding") === "gzip"
       const body = JSON.parse(new TextDecoder().decode(gzip ? gunzipSync(raw) : raw))
@@ -39,7 +42,7 @@ function server(at: string, slowStatus: number) {
       }
       if (path.endsWith("/plan")) return Response.json({ plan: ["1. Back"], latencyMs: 11 })
       if (path.endsWith("/locate")) return Response.json({ point: { x: 1, y: 2 }, on_screen: true, present_prob: 1, latency_ms: 7 })
-      return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 9 })
+      return Response.json({ op: "BACK", op_prob: 0.9, step: "step 1", latency_ms: 9, ...(actCredit ? { balanceMicroUsd: balance, freeCreditMicroUsd: 100 } : {}) })
     },
   })
 }
@@ -60,6 +63,8 @@ afterEach(() => {
   refusePredictCode = ""
   refusePassthrough = 0
   stallEdge = false
+  actCredit = false
+  balance = 0
   delete process.env.MANINA_API_ROUTE
   delete process.env.MANINA_ACT_PREDICT
   edgeApi = `http://127.0.0.1:${edge.port}${++seq ? "" : ""}`
@@ -156,4 +161,60 @@ test("0 balance on /v1/locate + regional passthrough returns 402 fast without to
   expect(found.on_screen).toBe(true)
   expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /api/playground/locate", "edge /api/playground/locate"])
   expect(directPath("/api/playground/locate")).toBeUndefined()
+})
+
+test("adaptive prediction follows the first unfinished step and leaves navigation on act", async () => {
+  process.env.MANINA_ACT_PREDICT = "adaptive"
+  const c = client()
+  const plan = '1. Open Settings\n2. Tap the search field\n3. Type "Battery"\n4. Tap the Battery result'
+  for (const done of [[], [1], [1, 2, 3]]) {
+    await c.act('Search for "Battery" in Settings', "img", plan, "", "test", undefined, false, done)
+  }
+  expect(seen.map((s) => s.path)).toEqual(["/v1/act", "/v1/act-predict", "/v1/act"])
+  expect(seen[1]!.body.done_steps).toEqual([1])
+  expect(seen[2]!.body.done_steps).toEqual([1, 2, 3])
+})
+
+test("adaptive prediction covers same-screen actions and chains of dialogs", async () => {
+  process.env.MANINA_ACT_PREDICT = "adaptive"
+  const c = client()
+  for (const plan of ['Tap "7"\nTap "+"', "Tap the checkbox\nTap the next checkbox", "Dismiss the popup\nClose the dialog", "Open General\nTap About", "Open Keyboard", "Close the sheet"]) {
+    await c.act("Follow the steps", "img", plan, "", "test")
+  }
+  expect(seen.map((s) => s.path)).toEqual(["/v1/act-predict", "/v1/act-predict", "/v1/act-predict", "/v1/act", "/v1/act", "/v1/act"])
+})
+
+test("a known credit-only account skips the paid probe until a new balance arrives", async () => {
+  process.env.MANINA_ACT_PREDICT = "1"
+  const c = client()
+  balance = 0
+  await c.account()
+  await c.act("goal", "img", "1. Back", "", "run1")
+  await client().act("goal", "img", "1. Back", "", "run2")
+  balance = 100
+  await c.account()
+  await c.act("goal", "img", "1. Back", "", "run3")
+  expect(seen.map((s) => s.path)).toEqual(["/v1/act", "/v1/act-predict", "/v1/act-predict"])
+})
+
+test("adaptive skips an app launch, a final instruction and a keyboard batch", async () => {
+  process.env.MANINA_ACT_PREDICT = "adaptive"
+  const c = client()
+  await c.act("Open Settings and search for Battery", "img", "", "", "test")
+  await c.act("Find Battery", "img", "1. Open Settings\n2. Search for Battery", "", "test", undefined, false, [1])
+  await c.act("Compute 7+8", "img", 'Tap "7"\nTap "+"', "", "test", undefined, false, [], true)
+  await c.act("Compute 7+8", "img", "", "", "test")
+  expect(seen.map((s) => s.path)).toEqual(["/v1/act", "/v1/act", "/v1/act", "/v1/act-predict"])
+})
+
+test("adaptive uses a credit snapshot in an act response without an account request", async () => {
+  process.env.MANINA_ACT_PREDICT = "adaptive"
+  const c = client()
+  actCredit = true
+  await c.act("Open Settings", "img", "", "", "test")
+  await c.act("Search for Battery", "img", "", "", "test")
+  balance = 100
+  await c.act("Search for Battery", "img", "", "", "test")
+  await c.act("Search for Battery", "img", "", "", "test")
+  expect(seen.map((s) => s.path)).toEqual(["/v1/act", "/v1/act", "/v1/act", "/v1/act-predict"])
 })

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Start the server with `manina serve --act-predict adaptive` to let Manina predict follow-up actions
+  for text entry, consecutive keys, form controls and dialog dismissal. Prediction stays off by default.
+
 ## 0.2.58 · 2026-12-29
 
 - If Manina loses sight of the iPhone pointer, it moves the pointer back to its starting position and

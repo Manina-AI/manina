@@ -1,3 +1,4 @@
+import { adaptivePrediction } from "./adaptive.ts"
 import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
@@ -114,6 +115,7 @@ function heard(latest: unknown): void {
  */
 interface ApiFeatures {
   actPredict?: boolean
+  freeOnly?: { account: string | symbol; until: number }
   bodyTouchMode?: boolean
   gzip?: boolean
   gzipRefused?: boolean
@@ -576,7 +578,23 @@ export class Client {
 
   /** The part of GET /api/account that is shown. */
   async account(signal?: AbortSignal): Promise<Record<string, unknown>> {
-    return JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
+    const account = JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
+    this.noteCredit(account.balance, account.freeCredit?.remainingMicroUsd)
+    return account
+  }
+
+  private readonly anonymousAccount = Symbol()
+
+  /** A recent credit-only snapshot can save a paid-only probe. Never fetch it just for routing. */
+  private noteCredit(balance: unknown, free: unknown): void {
+    if (typeof balance !== "number") return
+    const features = apiFeatures(this.session.env.api)
+    const account = this.session.email ?? this.anonymousAccount
+    if (balance === 0 && typeof free === "number" && free > 0) {
+      features.freeOnly = { account, until: Date.now() + 60_000 }
+    } else if (features.freeOnly?.account === account) {
+      delete features.freeOnly
+    }
   }
 
   /**
@@ -645,8 +663,13 @@ export class Client {
   }
 
   /** Whether the selected model and API allow predictions and the server opted in. */
-  predicts(): boolean {
-    return !actModel() && process.env.MANINA_ACT_PREDICT === "1" && apiFeatures(this.session.env.api).actPredict !== false
+  predicts(goal?: string, plan = "", done: number[] = []): boolean {
+    const features = apiFeatures(this.session.env.api)
+    if (actModel() || features.actPredict === false) return false
+    const credit = features.freeOnly
+    if (credit && credit.until > Date.now() && credit.account === (this.session.email ?? this.anonymousAccount)) return false
+    const mode = process.env.MANINA_ACT_PREDICT
+    return mode === "1" || (mode === "adaptive" && (goal === undefined || adaptivePrediction(goal, plan, done)))
   }
 
   /**
@@ -655,7 +678,7 @@ export class Client {
    * session so 404 is never probed twice. What the answer says of itself (its id, the balance after it) is kept for the
    * very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = []): Promise<ActResult> {
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = [], single = false): Promise<ActResult> {
     const model = actModel()
     const features = apiFeatures(this.session.env.api)
     // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
@@ -675,7 +698,7 @@ export class Client {
         return await this.retried(path, { ...body, plan: formatPlan(lines.slice(skipped)) }, this.tryMs, signal)
       }
     }
-    const usePredict = !wantPlan && this.predicts()
+    const usePredict = !wantPlan && !single && this.predicts(goal, plan, doneSteps)
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
     let text = ""
     let usedPredict = false
@@ -764,6 +787,7 @@ export class Client {
       keep(error, said)
       throw error
     }
+    this.noteCredit(answer.balanceMicroUsd, answer.freeCreditMicroUsd)
     keep(answer, said)
     return answer
   }
