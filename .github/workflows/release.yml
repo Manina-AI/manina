@@ -374,6 +374,7 @@ jobs:
           rm -rf "$dir" && mkdir -p "$dir"
           tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-darwin-x64.tar.gz" -C "$dir"
           cd "$dir/manina-darwin-x64"
+          codesign --verify --strict --verbose manina native/receiver native/Manina.app
           test -s THIRD_PARTY_LICENSES.txt
           test -s native/SOURCE.receiver && test -s native/receiver-source/receiver.c && test -s native/receiver-source/README.md
           for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do

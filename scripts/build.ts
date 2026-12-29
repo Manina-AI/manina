@@ -84,6 +84,10 @@ for (const target of targets) {
     writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, built.libraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))
     for (const file of SOURCE_FILES) cpSync(join(root, "native", "airplay", file), join(dir, "native", "receiver-source", file))
   }
+  if (built && target === "darwin-x64") {
+    // Bun's signature covers its original runtime, and the Intel linker leaves the receiver unsigned.
+    for (const file of ["manina", "native/receiver"]) run(["codesign", "--force", "--sign", "-", join(dir, file)])
+  }
   const archive = name + (windows ? ".zip" : ".tar.gz")
   rmSync(join(out, archive), { force: true })
   // bsdtar (macOS, and Windows' own tar.exe) writes a zip by its name; GNU tar does not, so zip is used on Linux.
