@@ -65,7 +65,7 @@ export function unusableLine(now = Date.now()): string | undefined {
     const { code, at } = JSON.parse(readFileSync(unusableFile(), "utf8"))
     const minutes = Math.round((now - at) / 60_000)
     if (typeof code !== "string" || !(now - at < UNUSABLE_MS)) return undefined
-    return `Manina's model could not be used ${minutes ? `${minutes} min ago` : "just now"} (${code}): \`manina auth\` shows the account (\`manina login\` signs in; out of credit, it says how to top up). Then manina find "LABEL" --tap and manina run "GOAL" work again. Ask the person before acting on this screen without the model.`
+    return `Manina's model could not be used ${minutes ? `${minutes} min ago` : "just now"} (${code}): \`manina auth\` shows the account (\`manina login\` signs in; out of credit, it says how to top up). Then manina find "LABEL" --tap and manina run "GOAL" work again. Wait for the model before acting on this screen.`
   } catch {
     return undefined
   }

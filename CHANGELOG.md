@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The CLI, MCP and phone skill now direct agents to locate tap targets with Manina and pause if the model is unavailable.
+
 ## 0.2.59 · 2026-12-29
 
 - iPhone model actions use Bluetooth touch with Accessibility > Zoom at 1.0× and the controller hidden.

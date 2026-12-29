@@ -443,7 +443,7 @@ export const mirrorAgain = (s: IPhoneStatus) =>
     : `on the iPhone: Control Centre → Screen Mirroring → ${s.receiver ?? "Manina"} (needed again after a server restart other than manina serve --restart; if the phone is locked or asleep, wake and unlock it first)`
 
 async function accountCheck(api: Connection): Promise<Check> {
-  const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). An agent asks the person before continuing without the model."
+  const next = "sign in with `manina login` (eligible new accounts get $0.10 signup credit). Agents should wait for sign-in before acting."
   let state: AuthState
   try {
     state = await api.get<AuthState>("/auth")
