@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
+  Back action after checking that the same page is still open.
+
 - Manina can replace a search query when the plan describes the clear button by its position
   in the field. Clearing search history still requires confirmation.
 

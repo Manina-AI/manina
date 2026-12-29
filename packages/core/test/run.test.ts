@@ -1503,6 +1503,22 @@ test("two places tapped in turn, or unsure taps in a row, make the planner look 
   expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
 })
 
+test("an unseen pointer at Back uses the iPhone back action only on the same page", async () => {
+  const attempt = async (line: string, changed = false) => {
+    const { device, did } = phone(false, "iphone")
+    device.tap = async () => {
+      if (changed) device.frame = async () => png(540, 1170, () => 255)
+      throw coded(new InputError("nothing was tapped"), "pointer_unseen", "iphone.input")
+    }
+    const actor: Actor = { id: "a", act: async () => answer({ step_text: line, point: { x: 50, y: 60 }, present_prob: 0.9 }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: line, steps: line, maxSteps: 1 })
+    return [did, result.steps[0]?.op, result.steps[0]?.at]
+  }
+  expect(await attempt("Tap the back button")).toEqual([["back"], "BACK", undefined])
+  expect((await attempt("Tap the back button", true))[0]).toEqual([])
+  expect((await attempt("Tap Backup"))[0]).toEqual([])
+})
+
 // On our test phone, Settings' search results have no back button at the top left: runs tapped there five to eight
 // times (the pointer's circle moving each time, so no tap looked unchanged), some labelled "Tap General".
 test("a tap at the back button that left the page as it was is not made again: the phone's way back, then another plan", async () => {
