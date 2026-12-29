@@ -64,8 +64,17 @@ export const keyboardRadioNext = (bluetooth: string) =>
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
 
-/** The phone forgot this Mac (it was forgotten in its Bluetooth settings): it is to pair again on the phone. */
-const forgotMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone/.test(s.stage)
+/** A new pairing attempt failed or the Mac cleared the previous pairing. */
+const retryOnMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone|^Bluetooth pairing failed/.test(s.stage)
+
+/** A saved pairing can outlive the one on the phone. Only the iPhone shows the unsupported-device alert. */
+export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefined {
+  if (mac?.windows || !mac?.bluetoothName || s.keyboard || !s.advertising || s.bluetooth !== "powered on") return
+  const name = mac.bluetoothName
+  if (retryOnMac(s))
+    return `In Settings → Bluetooth, tap ${name} again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
+  if (s.paired) return `In Settings → Bluetooth, tap ${name} if it says Not Connected. Only if the iPhone says this Mac is not supported, choose Forget Device for this Mac, reopen Bluetooth settings and pair again.`
+}
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
 export function iphoneLabel(device: Pick<DeviceInfo, "id">): string {
@@ -145,12 +154,13 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     )
   }
   const away = s !== undefined && turnedAway(s)
+  const help = s && macPairingHelp(s, mac)
   const pair: ConnectStep = away
     ? { key: "pair", where: "iPhone", what: "its pointer did not show on the mirrored picture, so it was turned away", mark: "fail", aside: "turn AssistiveTouch on, then /connect" }
     : s?.keyboard
       ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
-      : s?.paired && !forgotMac(s)
-        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
+      : s?.paired && (pc || !retryOnMac(s))
+        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: help ?? `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
         : {
             key: "pair",
             where: "iPhone",
@@ -162,13 +172,13 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
             ].join("; "),
-            stuck: !s?.pairingSeconds
+            stuck: help ?? (!s?.pairingSeconds
               ? "The time to pair is over: /connect opens it again."
               : mac?.accessibility === false
                 ? "The Mac asks too: click Connect on its prompt."
                 : pc
                   ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an old entry for ${here} no longer works.`
-                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`,
+                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`),
           }
   steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)

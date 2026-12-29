@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The iPhone pairing guide on Mac now explains how to reconnect when iOS rejects a saved pairing
+  and how to retry if two entries have the same name.
 - Chat providers can now report a refusal or rate limit even when the error message contains only JSON.
 - Repeated scripted checks for an Android phone also slow down when several phones are connected.
   The first check and a change of result still return immediately.
