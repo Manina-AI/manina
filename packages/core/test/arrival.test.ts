@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { destination, fieldContains, hasTitle, PageVisits } from "../src/arrival.ts"
+import { destination, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
 import { clientCapabilities } from "../src/manina/socket.ts"
 import { makeShot } from "../src/shot.ts"
 import { png } from "./png.ts"
@@ -42,4 +42,17 @@ test("a visit is recorded once and a skipped page stays due", () => {
   expect(tour.remaining).toEqual(["AirDrop", "Picture in Picture"])
   expect(tour.history("")).toContain("About, Keyboard")
   expect(new PageVisits("Check the weather and tell me whether to walk.").pages).toEqual([])
+})
+
+test("a thin final letter can disappear from a large heading but an ordinary row is still a miss", () => {
+  const heading = { ...word("Genera", 0.285, 0.094, 0.28), bottom: 0.304 }
+  expect(hasTitle([heading], "General")).toBe(true)
+  expect(hasTitle([word("Settings"), heading], "General")).toBe(false)
+})
+
+test("a narrow l can read as a capital I and an icon above a heading is not a parent title", () => {
+  expect(rowAt([word("Battery", 0.55, 0.09, 0.23), word("HeaIth", 0.55, 0.24, 0.37)], "Battery Health", 0.56)).toBeDefined()
+  expect(hasTitle([word("AccessibiIity")], "Accessibility")).toBe(true)
+  expect(hasTitle([word("0", 0.26, 0.25, 0.29), word("General", 0.285, 0.09, 0.3)], "General")).toBe(true)
+  expect(hasTitle([word("Settings"), word("General", 0.285, 0.09, 0.3)], "General")).toBe(false)
 })

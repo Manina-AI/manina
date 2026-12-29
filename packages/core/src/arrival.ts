@@ -1,9 +1,10 @@
-import type { Token } from "./device/view.ts"
-import { grayFromPng } from "./pixels.ts"
+import { ocr, textReader, type Token } from "./device/view.ts"
+import { grayFromPng, pngOfRows } from "./pixels.ts"
 import type { Shot } from "./shot.ts"
 
 const clean = (s: string) => s.trim().replace(/^["'\u201c\u300c]|["'\u201d\u300d]$/g, "")
 const label = (s: string) => clean(s).toLowerCase().replace(/[\s&]+/g, "")
+const ocrLabel = (s: string) => label(s.replace(/(?<=[a-z])I(?=[a-z]|$)/g, "l"))
 const mid = (word: Token) => (word.top + word.bottom) / 2
 
 /** OCR can return either a line or individual words. Never join text from neighboring rows. */
@@ -29,12 +30,18 @@ function matches(words: Token[], target: string, normalize: (s: string) => strin
 /** A centered title or the first large heading, never a back link or a row below another title. */
 export function hasTitle(words: Token[], title: string): boolean {
   const header = words.filter(w => mid(w) >= 0.05 && mid(w) < 0.32)
-  return matches(header, title, label).some(t => {
+  // OCR can substitute a capital I after a lowercase letter for a lowercase l.
+  const headings = matches(header, title, ocrLabel)
+  // Some readers omit a thin final l. Only accept the isolated large heading, never a list row.
+  if (title.length >= 6 && title.endsWith("l")) {
+    headings.push(...matches(header, title.slice(0, -1), label).filter(t => t.left < 0.13 && t.top > 0.2))
+  }
+  return headings.some(t => {
     const centered = Math.abs((t.left + t.right) / 2 - 0.5) < 0.1
     // An isolated navigation arrow may be the only thing above a large heading.
-    if (header.some(w => mid(w) < t.top && w.right > 0.16)) return false
+    if (header.some(w => mid(w) < t.top && w.right > 0.16 && /\p{L}/u.test(w.text))) return false
     if (mid(t) < 0.15 && centered) return true
-    if (t.left > 0.16 || t.bottom - t.top < 0.021) return false
+    if (t.left > 0.16 || t.bottom - t.top < 0.016) return false
     return !header.some(w => Math.abs(mid(w) - mid(t)) < 0.01 && w.left > t.right && w.left < 0.7)
   })
 }
@@ -122,4 +129,32 @@ export async function fieldContains(shot: Shot, words: Token[], field: Field, te
     }
     return count > 0 && Math.min(dark, light) > count * 0.045
   })
+}
+
+/** Anchor a tap to the original row. A highlight may change the background while the label stays put. */
+export function rowAt(words: Token[], target: string, y: number): Token | undefined {
+  const row = words.filter(w => Math.abs(mid(w) - y) < 0.024)
+  const candidates = matches(row, target, ocrLabel)
+  return candidates.length === 1 ? candidates[0] : undefined
+}
+
+/** Read only the narrow strip under the pointer on the frame that confirmed the aim. */
+export async function rowUnchanged(frame: Uint8Array, row: Token, signal?: AbortSignal, read?: () => Promise<Token[]>): Promise<boolean> {
+  let words: Token[]
+  if (read) words = await read()
+  else {
+    const reader = textReader()
+    if (!reader) return false
+    const image = new Bun.Image(frame)
+    const { width, height } = await image.metadata()
+    if (width > 540) image.resize(540, Math.round(height * 540 / width), { fit: "fill" })
+    const gray = grayFromPng(await image.png({ compressionLevel: 0 }).bytes())
+    const start = Math.max(0, Math.floor((mid(row) - 0.036) * gray.height))
+    const end = Math.min(gray.height, Math.ceil((mid(row) + 0.036) * gray.height))
+    const strip = await ocr(reader, pngOfRows(gray, start, end), { signal, timeout: 1000 })
+    const scale = (y: number) => (start + y * (end - start)) / gray.height
+    words = strip.map(w => ({ ...w, top: scale(w.top), bottom: scale(w.bottom) }))
+  }
+  const now = rowAt(words, row.text, mid(row))
+  return !!now && Math.abs(mid(now) - mid(row)) < 0.012 && Math.abs(now.left - row.left) < 0.06
 }

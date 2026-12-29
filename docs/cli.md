@@ -701,6 +701,8 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - Before typing a predicted value, Manina checks for matching text in the focused field. After a predicted
   action reaches the target, the visual planner can check the result directly. On a tour of named pages,
   Manina tracks the titles it has seen. A link on a parent page does not verify a visit to the child page.
+  When Manina can read a predicted target row, it checks the row again just before tapping. If the row
+  moved while the page loaded, the model gets a fresh look at the screen.
 - A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
   before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
   Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client

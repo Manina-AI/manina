@@ -275,15 +275,23 @@ const title = (text: string, top = 0.08, left = 0.4, right = 0.6) => ({ text, to
 const noTarget = async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 })
 const complete = () => readAct({ op: "DONE", step: "done", op_prob: 1, done_verified_prob: 1 })
 
-async function searchRun(ink: number, verdict: string, extra = "") {
+async function searchRun(ink: number, verdict: string, extra = "", fallback: false | "fresh" | "wait" = false) {
   let focused = false, writes = 0, calls = 0, checks = 0
   const actor: Actor = {
     id: "manina", adaptive: true, predicts: true, takesDone: true, locate: noTarget,
-    act: async () => ++calls > 1 ? complete() : readAct({
-      now: { op: "TAP", op_prob: 1, step: "step 1", step_text: "Tap the search bar", point: { x: 270, y: 158 }, present_prob: 1 },
-      predict_eligible: true, predict_type: "FOCUS_THEN_TYPE",
-      predict_next: { op: "TYPE", kind: "FOCUS_THEN_TYPE", text: "NFC", guard: { prev_box: [28, 130, 512, 186] } },
-    }),
+    act: async () => {
+      calls++
+      if (calls === 1) return readAct({
+        now: { op: "TAP", op_prob: 1, step: "step 1", step_text: "Tap the search bar", point: { x: 270, y: 158 }, present_prob: 1 },
+        predict_eligible: !fallback, predict_type: "FOCUS_THEN_TYPE",
+        predict_next: { op: "TYPE", kind: "FOCUS_THEN_TYPE", text: "NFC", guard: { prev_box: [28, 130, 512, 186] } },
+      })
+      if (fallback === "wait" && calls === 2) return readAct({ op: "WAIT", step: "step 1", op_prob: 1 })
+      if (fallback && calls === (fallback === "wait" ? 3 : 2)) {
+        return readAct({ op: "TYPE", step: "step 1", step_text: 'Type "NFC"', text: "NFC", op_prob: 1 })
+      }
+      return complete()
+    },
   }
   const planner: Planner = {
     id: "manina", sees: true,
@@ -306,6 +314,14 @@ async function searchRun(ink: number, verdict: string, extra = "") {
 
 test("a predicted TYPE already in the field is checked without a second write", async () => {
   expect(await searchRun(20, "DONE")).toMatchObject({ writes: 0, calls: 1, checks: 1, status: "done", ops: ["TAP", "CHECK"] })
+})
+
+test("a fresh actor TYPE after tapping the search field also checks existing text", async () => {
+  expect(await searchRun(20, "DONE", "", "fresh")).toMatchObject({ writes: 0, calls: 2, checks: 1, status: "done" })
+})
+
+test("waiting for search results preserves the focus check", async () => {
+  expect(await searchRun(20, "DONE", "", "wait")).toMatchObject({ writes: 0, calls: 3, checks: 1, status: "done" })
 })
 
 test("a gray hint is typed over, then a visual model judges the result without another actor call", async () => {
@@ -354,4 +370,33 @@ test("a visual verdict cannot skip a requested visit, even on the correct last p
   const result = await run({ actor, planner }, device({ texts: async () => [title("Keyboard"), title("About", 0.4)] }),
     { goal: "In Settings, check About and AirDrop, then finish on the Keyboard page.", steps: "Tap Keyboard", mode: "auto", maxSteps: 3 })
   expect(result.status).toBe("needs")
+})
+
+test("a predicted row is rechecked on the aiming frame and never clicked after it moves", async () => {
+  for (const moved of [false, true]) {
+    let aiming = false, taps = 0, checks = 0, calls = 0
+    const actor: Actor = {
+      id: "manina", locate: noTarget,
+      act: async () => ++calls > 1 ? complete() : readAct({
+        now: { op: "TAP", op_prob: 1, step: "step 1", point: { x: 200, y: 410 }, present_prob: 1 },
+        predict_eligible: true, predict_type: "SAME_SCREEN_CHUNK",
+        chunk_actions: [{ op: "TAP", point: { x: 200, y: 655 }, target: "Battery Health", confidence: 0.99 }],
+      }),
+    }
+    const result = await run({ actor }, device({
+      frame: async () => keypad(taps),
+      texts: async () => [title("Battery Health", aiming && moved ? 0.83 : 0.55, 0.1, 0.53)],
+      tap: async () => { taps++ },
+      tapConfirmed: async (x, y, _size, _signal, verify) => {
+        aiming = true
+        checks++
+        await verify!(keypad(taps), [x, y])
+        taps++
+      },
+    }), { goal: "Show battery details", steps: "Tap Details\nTap Battery Health", mode: "auto", maxSteps: 4 })
+    expect(checks).toBe(1)
+    expect(taps).toBe(moved ? 1 : 2)
+    expect(result.steps[1]?.op).toBe(moved ? "CHECK" : "TAP")
+    expect(calls).toBe(2)
+  }
 })

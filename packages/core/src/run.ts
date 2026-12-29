@@ -18,7 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { destination, fieldContains, hasTitle, PageVisits, searchArrived, type Field } from "./arrival.ts"
+import { destination, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -220,7 +220,7 @@ function median(values: number[]): number {
 /** What the loop does to the phone; the time it takes is the run's time on the phone. */
 const ACTIONS = new Set(["tap", "swipe", "back", "home", "type", "open"])
 /** What else the phone does for a step: timed for the step's own record (`aim_ms`, `do_ms`), not counted in `phone_ms`. */
-const TIMED = new Set([...ACTIONS, "press", "drag", "pressKey", "paste"])
+const TIMED = new Set([...ACTIONS, "tapConfirmed", "press", "drag", "pressKey", "paste"])
 
 /** A step's times measured while it goes, and its settle after it: written into the step where each was measured. */
 type Timing = Pick<Step, "aim_ms" | "do_ms" | "settle_ms" | "check_ms" | "replan_ms" | "planner_server_ms">
@@ -1258,10 +1258,10 @@ class Loop {
         const value = Reflect.get(target, key, target)
         if (typeof value !== "function") return value
         if (!TIMED.has(String(key))) return value.bind(target)
-        const counted = ACTIONS.has(String(key))
+        const counted = key === "tapConfirmed" || ACTIONS.has(String(key))
         return async (...args: unknown[]) => {
           const started = Date.now()
-          if (counted) this.kind = String(key) as ActionKind
+          if (counted) this.kind = key === "tapConfirmed" ? "tap" : String(key) as ActionKind
           const aim = target.aim && { ...target.aim }
           const aimMs = target.aimMs
           try {
@@ -2979,7 +2979,7 @@ class Loop {
       if (stopSwitch) {
         step.op = "CHECK"
         more = this.end("needs", "The goal asks to read the screen. Changing a switch needs an explicit request.", { code: "final_step", stage: "run.decide" })
-      } else if (decision.kind === "type" && this.focus && answer.text && (answer.fromPrediction || this.typedTexts.has(answer.text)) &&
+      } else if (decision.kind === "type" && this.focus && answer.text && (answer.fromPrediction || this.typedTexts.has(answer.text) || /\bsearch for\b/i.test(this.goal)) &&
           (!this.own || typedText(line) === answer.text) &&
           await fieldContains(shot, await this.screenTokens(shot) ?? [], this.focus, answer.text).catch(() => false)) {
         // No phone action or synthetic TYPE receipt. Advance the matching line or ask the visual planner.
@@ -4053,7 +4053,38 @@ class Loop {
         }
         const before = this.device.aim?.corrections ?? 0
         if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
-        await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+        const point = toDevice(shot, d.x, d.y)
+        const target = answer.target || (line || text).replace(/^(?:tap|click|press|\u70b9\u51fb?)\s*(?:the )?/i, "")
+        // A named child may be below a chart that loads after the parent opens, even on an ordinary action.
+        const child = this.acted > 0 && /\bthen\b|>|\u7136\u540e/i.test(this.goal) ? destination(this.goal) : undefined
+        const words = child || answer.fromPrediction ? await this.screenTokens(shot) ?? [] : []
+        const y = d.y / shot.height
+        const row = (child && rowAt(words, child, y)) || (answer.fromPrediction && target.length > 1 && rowAt(words, target, y))
+        if (!row) await this.device.tap(...point, signal)
+        else {
+          const shifted = new Error("The target row moved while aiming")
+          const verify = async (frame: Uint8Array) => {
+            const read = this.device.texts && (process.env.NODE_ENV === "test" || !textReader())
+              ? () => this.device.texts!(signal) : undefined
+            const same = await rowUnchanged(frame, row, signal, read).catch(() => false)
+            signal?.throwIfAborted()
+            if (!same) throw shifted
+          }
+          try {
+            if (this.device.tapConfirmed) await this.device.tapConfirmed(...point, [shot.frameWidth, shot.frameHeight], signal, verify)
+            else {
+              await verify(await this.device.frame(signal))
+              await this.device.tap(...point, signal)
+            }
+          } catch (error) {
+            if (error !== shifted) throw error
+            this.note("The target row could not be confirmed before the tap. Reading the screen again.")
+            this.nextPrediction = this.queue = undefined
+            step.op = "CHECK"
+            this.stirred = true
+            return true
+          }
+        }
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
           this.counts.taps_corrected++
@@ -4062,6 +4093,11 @@ class Loop {
         if (final) this.finals.set(final.key, shot)
         this.adding = adding ? { key: adding, at, on: shot } : undefined
         this.record(tapAction(d.x, d.y, shot.width, shot.height))
+        // A focus prediction can fall back to a fresh actor request. Keep the tapped search row
+        // for that TYPE too, even if the actor returned only the tap and no prediction.
+        if (/\bsearch for\b/i.test(this.goal) && /\bsearch\b/i.test(line || text)) {
+          this.focus = { left: 0, top: y - 0.022, right: 1, bottom: y + 0.022 }
+        }
       } else if (d.kind === "swipe") {
         const nudge = this.nudging && d.direction === "up" && this.device.stroke
         this.nudging = false
