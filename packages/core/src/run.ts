@@ -338,7 +338,11 @@ const SIGN = /\(\s*[x×✕ⓧ]\s*\)/gi
 /** A final step by the words above: any of them, unless it only goes to a place, submits a search, or only clears a field's or a calculator's text. */
 function finalNow(step: string): boolean {
   // The search field's clear icon can be described as adjacent. Only accept this entire instruction.
-  if (/^tap the clear button next to the search field[.]?$/i.test(step.trim())) return false
+  const clear = /^tap the clear button next to (?:"([\p{L}\p{N} ]{1,60})" in )?the search field[.]?$/iu.exec(step.trim())
+  if (clear) {
+    const query = clear[1] ?? ""
+    if (!/\b(?:history|recents?|all)\b/i.test(query) && !FINAL.some(word => word.test(query))) return false
+  }
   const rest = step.replace(SIGN, "").replace(/ {2,}/g, " ").replace(FIELD_CLEAR, " ").replace(CALC_CLEAR, " ").replace(SEARCH_SUBMIT, " ")
   return !onlyGoes(rest) && FINAL.some((word) => word.test(rest))
 }
