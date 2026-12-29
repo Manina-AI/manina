@@ -79,6 +79,8 @@ keyboard and pointer without it.
 The Windows helper keeps a GATT session for each paired phone with `MaintainConnection` enabled. While it waits for
 the phone, a new session can report `Closed`. The helper gives it ten seconds before replacing it, even though
 `state` arrives every second. A phone that was listening and disconnects can be reached again immediately.
+Turning the adapter off resets the count of links dropped without listening. If advertising fails to resume,
+the helper retries after five seconds, doubling the delay up to a minute, keeping the published services.
 
 **Reports**, by the server's numbers (`hid.ts` builds the bytes):
 

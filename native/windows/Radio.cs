@@ -104,9 +104,9 @@ sealed class Radio
     bool started;
     /// One publishing or advertising again at a time: Bluetooth turned on calls it while a first one may still run.
     readonly SemaphoreSlim advertiseGate = new(1, 1);
-    /// First publishings that failed in a row, for the wait before the next; whether one is waiting to be tried.
+    /// Backoff shared by initial publication and resuming an interrupted advertisement.
     int publishFailures;
-    bool publishWaiting;
+    int publishWaiting;
 
     public async Task Run()
     {
@@ -283,7 +283,7 @@ sealed class Radio
     /// A link to an owner ended: one that never listened on it counts toward the bond being gone on the phone.
     void LinkEnded(string id)
     {
-        if (!owners.Contains(id) || listened.Remove(id))
+        if (!owners.Contains(id) || listened.Remove(id) || State() != 5)
         {
             lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id); reachAfter.Remove(id);
             return;
@@ -572,6 +572,14 @@ sealed class Radio
         {
             Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
             if (State() == 5) _ = Task.Run(() => Advertise());
+            else lock (gate)
+            {
+                // Time with the adapter off is not evidence that a phone forgot its pairing.
+                lost.Clear();
+                lostSince.Clear();
+                givenUp.Clear();
+                reachAfter.Clear();
+            }
         };
         Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
         return State() == 5 && await Advertise();
@@ -620,7 +628,14 @@ sealed class Radio
                 // Still advertising (Windows kept it through, or said so before the radio's state came): no new start
                 // tells the server, so this does.
                 if (hid?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started && State() == 5)
+                {
+                    publishFailures = 0;
+                    Program.Emit(new JsonObject { ["event"] = "radio", ["state"] = State() });
                     Program.Emit(new JsonObject { ["event"] = "advertising" });
+                }
+                // StartAdvertising can throw or return without a status change after a power cycle.
+                // Keep the existing services and subscriptions, and check again after the delay.
+                else PublishLater();
             }
             lock (gate)
             {
@@ -634,20 +649,20 @@ sealed class Radio
         finally { advertiseGate.Release(); }
     }
 
-    /// A first publishing that failed with Bluetooth on is tried again by itself: right after the PC starts or signs in,
+    /// Retry while Bluetooth is on. Right after the PC starts, signs in or turns Bluetooth back on,
     /// Windows can take longer than the wait to start advertising (it said Aborted and nothing more), and with
     /// nothing advertised the iPhone connects but finds no keyboard (paired, not connected) until the server restarts.
     /// 5 s, then twice as long each time up to a minute, for as long as it fails.
     void PublishLater()
     {
-        if (State() != 5 || publishWaiting) return;
-        publishWaiting = true;
-        var wait = Math.Min(60, 5 << Math.Min(publishFailures++, 4));
+        if (State() != 5 || Interlocked.Exchange(ref publishWaiting, 1) != 0) return;
+        var wait = Math.Min(60, 5 << Math.Min(Interlocked.Increment(ref publishFailures) - 1, 4));
         Program.Log($"publishing again in {wait} s");
         _ = Task.Run(async () =>
         {
             await Task.Delay(wait * 1000);
-            publishWaiting = false;
+            Interlocked.Exchange(ref publishWaiting, 0);
+            lock (gate) if (hidProvider?.AdvertisementStatus == GattServiceProviderAdvertisementStatus.Started) return;
             await Advertise();
         });
     }
@@ -740,6 +755,7 @@ sealed class Radio
             // from it.
             if (a.Status == GattServiceProviderAdvertisementStatus.Started)
             {
+                publishFailures = 0;
                 everStarted = true;
                 started.TrySetResult(true);
                 if (State() == 5)
@@ -754,7 +770,7 @@ sealed class Radio
             else if (a.Status == GattServiceProviderAdvertisementStatus.Aborted && everStarted && State() == 5)
             {
                 Program.Emit(new JsonObject { ["event"] = "error", ["message"] = $"advertising stopped: {a.Error}" });
-                _ = Task.Run(async () => { await Task.Delay(5000); await Advertise(); });
+                PublishLater();
             }
         };
         var parameters = new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true };
