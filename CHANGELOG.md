@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+## 0.2.59 · 2026-12-29
+
 - iPhone model actions use Bluetooth touch with Accessibility > Zoom at 1.0× and the controller hidden.
-  Manina keeps the AssistiveTouch pointer available for older pairings and phones that ignore touch.
+  Manina keeps the AssistiveTouch pointer available for older pairings and phones that ignore touch (#785).
 - Manina now predicts follow-up actions selectively by default. To disable prediction, start the server
   with `manina serve --act-predict off` or `MANINA_ACT_PREDICT=0`.
-- Manina checks the focused field before repeating text and verifies page titles on navigation tours.
+- Manina checks the focused field before repeating text and verifies page titles on navigation tours (#786).
 
 ## 0.2.58 · 2026-12-29
 
