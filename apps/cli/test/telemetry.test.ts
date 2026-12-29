@@ -233,6 +233,56 @@ test("screen reads between Bluetooth failures change nothing; a pause of half an
   expect(loop(2)).toEqual(["cli_command"])
 })
 
+test("scripted status repeats are counted across processes, preserving changes, actions and recovery", () => {
+  let now = Date.now()
+  const fresh = () => stats({ now: () => now })
+  fresh().notice(() => {})
+  const android = { ...failed, via: "cli", command: "android", failure_code: "several_phones", adb_command: "devices" }
+  const doctor = { ready: false, iphone: "fail", phone: "ok" }
+  const check = (ok = false) => {
+    const s = fresh()
+    s.track("cli_command", ok ? { command: "android", ok, via: "cli" } : { ...android, ms: now % 100 }, "android")
+    s.flush()
+    now += 2001
+    return s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.repeats])
+  }
+  expect(check()).toEqual([["cli_command", undefined]])
+  expect(check()).toEqual([])
+  const s = fresh()
+  s.track("doctor_ended", doctor, "doctor")
+  s.track("doctor_ended", doctor, "doctor")
+  s.track("doctor_ended", { ...doctor, phone: "fail" }, "doctor")
+  s.track("cli_command", android)
+  s.track("cli_command", { ...android, command: "tap" })
+  s.flush()
+  expect(s.sent().map(e => e.event)).toEqual(["doctor_ended", "check_retries", "doctor_ended", "cli_command", "cli_command"])
+  expect(check()).toEqual([])
+  expect(check(true)).toEqual([["check_retries", 2], ["cli_command", undefined]])
+  expect(check()).toEqual([["cli_command", undefined]])
+  expect(check()).toEqual([])
+  now += 10_000
+  expect(check()).toEqual([["check_retries", 1], ["cli_command", undefined]])
+  fresh().setOff(true)
+  expect(state().checks).toBeUndefined()
+})
+
+test("continuous scripted doctor failures keep the first failure and report counts each minute", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const error = { ...failed, command: "doctor", via: "cli", failure_stage: "cli", failure_code: "bluetooth_not_connected" }
+  for (let i = 0; i <= 12; i++, now += 5000) s.track("cli_command", { ...error, ms: i }, "doctor")
+  s.track("cli_command", { ...error, failure_code: "not_mirroring" }, "doctor")
+  s.flush()
+  const events = s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event))
+  expect(events.map(e => [e.event, e.properties.failure_code, e.properties.repeats])).toEqual([
+    ["cli_command", "bluetooth_not_connected", undefined],
+    ["check_retries", "bluetooth_not_connected", 11],
+    ["check_retries", "bluetooth_not_connected", 1],
+    ["cli_command", "not_mirroring", undefined],
+  ])
+})
+
 test("a tap at x, y says whether the help, doctor or the model came before it, until half an hour's pause or stats are turned off", () => {
   let now = Date.parse("2026-12-01T10:00:00.000Z")
   const s = stats({ now: () => now })

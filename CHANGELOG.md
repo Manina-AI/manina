@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Chat providers can now report a refusal or rate limit even when the error message contains only JSON.
+- Repeated scripted checks for an Android phone also slow down when several phones are connected.
+  The first check and a change of result still return immediately.
 - The CLI, MCP and phone skill now direct agents to locate tap targets with Manina and pause if the model is unavailable.
 - On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear and tells you when
   an existing pairing can reconnect on its own.

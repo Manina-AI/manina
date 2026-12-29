@@ -485,6 +485,8 @@ export const EVENTS = {
    * first, said once it changed (or after a pause).
    */
   bluetooth_retries: { commands: number, starts: number, lasted: word(SPANS) },
+  /** Duplicate failed status checks after the first. The doctor report and command are counted separately. */
+  check_retries: { check: word(["android", "doctor", "doctor_ended"]), repeats: number, failure_code: word(FAILURES), failure_stage: word(STAGES) },
   /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
    * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
