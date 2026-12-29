@@ -168,7 +168,9 @@ Account. Only a phone pairing now can be turned away: one paired before keeps it
 (a menu or sheet over the screen, a moving picture), and the command says what it saw and what to close.
 
 From Windows the PC is listed on the iPhone under its own name (the steps and `manina iphone status` say which),
-and Manina confirms the pairing on the PC by itself.
+and Manina confirms the pairing on the PC by itself. Wait for the keyboard to start advertising and keep
+Windows Settings closed, or the iPhone may list the PC twice. If the phone is already paired, unlock it nearby
+and wait for it to reconnect. If Screen Mirroring starts without a picture, stop mirroring and choose the receiver again.
 
 Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
 stays as it is for 10 to 60 s, longer when its picture comes late) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,

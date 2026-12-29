@@ -16,6 +16,8 @@ export interface ConnectStep {
   mark: Mark
   /** Said beside it, dimmed: what may help that cannot be seen from here. */
   aside?: string
+  /** A paired iPhone should reconnect without another tap on Pair. */
+  reconnect?: boolean
   /** The most common cause, said when the step has been waited on for a while. */
   stuck?: string
   /** The System Settings pane that is where this is done. */
@@ -108,7 +110,9 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
   const bt = s?.bluetooth ?? "starting"
   const btOn = bt === "powered on"
   steps.push(
-    btOn
+    pc && btOn && s && !s.paired && !s.keyboard && s.advertising === false
+      ? { key: "bluetooth", where, what: "wait for the Bluetooth keyboard to appear", mark: "now", aside: "keep Windows Settings closed", stuck: "Still waiting? Turn Bluetooth off and on in Quick Settings, then close Windows Settings." }
+      : btOn
       ? { key: "bluetooth", where, what: "Bluetooth on, permission given", mark: "done" }
       : bt === "powered off"
         ? pc
@@ -146,14 +150,14 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     : s?.keyboard
       ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
       : s?.paired && !forgotMac(s)
-        ? { key: "pair", where: "iPhone", what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
+        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
         : {
             key: "pair",
             where: "iPhone",
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
             aside: [
-              pc ? "this PC's name" : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              pc ? "Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone." : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
               // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
@@ -201,7 +205,7 @@ export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.m
 export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] {
   const now = currentStep(steps)
   if (now?.key === "pair" && now.mark === "now" && now.aside) {
-    if (mac?.windows) return [{ ...now, aside: "Tap Pair on the iPhone; nothing to click on the PC." }]
+    if (mac?.windows) return [now]
     if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
     if (mac?.accessibility) return [{ ...now, aside: "Manina clicks Connect on the Mac when it can; if its prompt stays, click Connect" }]
   }
