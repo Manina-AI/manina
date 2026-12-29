@@ -714,9 +714,10 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
   Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with
-  `MANINA_ACT_PLAN=0`). An answer of the older set is taken exactly as before. A pinch or a
-  hover, and anything else the phone cannot make (keys on Android), goes to the planner, which writes that step
-  another way.
+  `MANINA_ACT_PLAN=0`). An answer of the older set is taken exactly as before. On an
+  iPhone with touch, a step of the plan written as "Pinch out on X to zoom in" or "Pinch in on X to zoom out" is made
+  with two fingers around X, once per step. A hover, and anything else the phone cannot make (keys on Android), goes
+  to the planner, which writes that step another way.
 - Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
   step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
   else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.

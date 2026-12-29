@@ -26,6 +26,8 @@ function phone() {
     home: async () => act("home"),
     type: async (text) => act("type " + text),
     open: async (app) => act("open " + app),
+    pinch: async (x, y, scale) => act(`pinch ${x} ${y} ${scale}`),
+    doubleTap: async (x, y) => act(`double ${x} ${y}`),
   }
   return { device, did }
 }
@@ -45,6 +47,12 @@ test("a plan line that drags names where from and where to", () => {
   expect(gestureOf("3) Drag Telegram into the Messaging folder.")).toEqual({ kind: "drag", from: "Telegram", to: "the Messaging folder" })
   expect(gestureOf("Move the Signal icon on top of WhatsApp")).toEqual({ kind: "drag", from: "the Signal icon", to: "WhatsApp" })
   expect(gestureOf("把微信拖到信息上")).toEqual({ kind: "drag", from: "微信", to: "信息上" })
+})
+
+test("a plan line that pinches says which way and around what", () => {
+  expect(gestureOf("Pinch to zoom in")).toEqual({ kind: "pinch", scale: 2 })
+  expect(gestureOf("2. Pinch out on the Statue of Liberty to zoom in")).toEqual({ kind: "pinch", target: "the Statue of Liberty", scale: 2 })
+  expect(gestureOf("Pinch in on the map to zoom out.")).toEqual({ kind: "pinch", target: "the map", scale: 0.5 })
 })
 
 test("a plan line that only taps, swipes or moves on is no gesture", () => {
@@ -146,4 +154,13 @@ test("after a long press the actor is shown only the plan's lines after it", asy
   await run({ actor, planner }, device, { goal: "Group my messaging apps", maxSteps: 4 })
   expect(shown[0]).toContain("Long press")
   expect(shown[1]).toBe('1. Tap "Edit Home Screen"')
+})
+
+test("each pinch line is pinched once around what it names, and the model's double tap after it is not made", async () => {
+  const { device, did } = phone()
+  const double = () => answer({ op: "DOUBLE_TAP", step_text: "Pinch out on the duck to zoom in", point: { x: 100, y: 200 }, present_prob: 0.9 })
+  const script = [double(), double(), { ...double(), step: "other" }]
+  const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 270, y: 585 }, on_screen: true, present_prob: 0.9 }) }
+  await run({ actor }, device, { goal: "Zoom in on the duck", steps: "Pinch out on the duck to zoom in\nPinch out on the duck to zoom in", mode: "auto" })
+  expect(did).toEqual(["pinch 270 585 2", "pinch 270 585 2"])
 })
