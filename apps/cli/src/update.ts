@@ -5,31 +5,38 @@
 // leaves the version in use as it was. One update at a time (update.lock). No package manager is involved.
 //
 // And the line that says, after each command at a terminal while one is out, that there is a newer release; the
-// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well: once a day, an
-// `update` field in --json output and a line in an MCP tool's result (updateHint); and while one is out, an `update`
-// field in the server's GET /devices.
-// GitHub is asked about once a day (doctor asks each time).
+// interface (`manina`) and `manina doctor` say it too. An agent or a program hears it as well while one is out: at most
+// once an hour from commands (an `update` field in --json output, a line on stderr off a terminal: agentHints), once in
+// each MCP session (mcpHint), and each time in the server's GET /devices.
+// Old versions miss fixes for driving the phone, so the agent is told to tell the person. An install made by the
+// installer is also updated by its server once nothing was asked of it for an hour, no task runs and no agent's
+// `manina mcp` is open (autoUpdate); `manina update --auto off` or MANINA_AUTO_UPDATE=0 stops that. GitHub is
+// asked about every four hours, in the background (doctor asks each time).
 // What asks GitHub which release is the newest carries nothing but a user agent that says "manina": no account,
 // device or use. It is off with MANINA_NO_UPDATE_CHECK=1, in CI, and for a run from source.
 
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { compareVersions, configDir, VERSION, versionsRunning, writePrivate } from "@manina/core"
-import { compiled, readServerInfo } from "@manina/server"
+import { agentSessions, compareVersions, configDir, readConfig, VERSION, versionsRunning, writeConfig, writePrivate } from "@manina/core"
+import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
+import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
 import type { Output } from "./output.ts"
 
 export { compareVersions }
-import { AGENTS, MARK, SKILL } from "./skill.ts"
+import { AGENTS, MARK, SKILL, skillHint, type SkillHint } from "./skill.ts"
 
 const REPO = "https://github.com/Manina-AI/manina"
 const RELEASES = `${REPO}/releases`
 const INSTALLER = process.platform === "win32" ? "irm https://manina.ai/install.ps1 | iex" : "curl -fsSL https://manina.ai/install.sh | sh"
-const DAY_MS = 86_400_000
+/** How long what GitHub last said is trusted before it is asked again (in the background). */
+const CHECK_MS = 4 * 3_600_000
+/** How often commands say each hint to an agent (agentHints): each is a process of its own, so no "first" is known. */
+const HINT_MS = 3_600_000
 
 /** The hidden command that asks GitHub in the background and notes the answer, for the line after a command. */
 export const CHECK = "__check-update"
@@ -152,6 +159,8 @@ export interface UpdateDeps {
   now: () => number
   /** The versions something on this computer runs from now (a server, an agent's `manina mcp`): kept by an update. */
   running: () => Promise<string[]>
+  /** The server on this computer: none, one with no task (restarted as the new version), or one with a task going on. */
+  server?: () => Promise<"idle" | "busy" | undefined>
 }
 
 export const realDeps = (): UpdateDeps => ({
@@ -164,13 +173,14 @@ export const realDeps = (): UpdateDeps => ({
   installer: (version) =>
     new Promise((done) => {
       const argv = WINDOWS ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", INSTALLER] : ["sh", "-c", INSTALLER]
-      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", ...(version && { MANINA_VERSION: version }) } })
+      const child = spawn(argv[0]!, argv.slice(1), { stdio: "inherit", env: { ...process.env, MANINA_INSTALL_REASON: "update", MANINA_NO_START: "1", ...(version && { MANINA_VERSION: version }) } })
       child.once("error", () => done(127))
       child.once("close", (code) => done(code ?? 1))
     }),
   checkFile: join(configDir(), "update-check.json"),
   now: Date.now,
   running: async () => [...(await versionsRunning()), readServerInfo()?.version ?? ""],
+  server: async () => ((await idleServer()) ? "idle" : (await running()) ? "busy" : undefined),
 })
 
 /** Run a program and require that it says it is `version`; else why not: its exit status and what it said on stderr. */
@@ -185,38 +195,60 @@ async function tryIt(program: string, version: string): Promise<void> {
   }
 }
 
-async function download(url: string): Promise<Buffer> {
-  let res: Response
+/** No byte for this long: the download stalled. */
+const STALL_MS = 60_000
+
+/** A file of a release; with `say`, how much has come, each tenth of it (each 10 MB when its size is not known). */
+async function download(url: string, say?: (line: string) => void): Promise<Buffer> {
+  const stall = new AbortController()
+  let timer = setTimeout(() => stall.abort(), STALL_MS)
   try {
-    res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" } })
+    const res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" }, signal: stall.signal })
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    const size = Number(res.headers.get("content-length")) || 0
+    const step = size ? size / 10 : 10 * 2 ** 20
+    const chunks: Uint8Array[] = []
+    let got = 0
+    let next = step
+    for await (const chunk of res.body) {
+      clearTimeout(timer)
+      timer = setTimeout(() => stall.abort(), STALL_MS)
+      chunks.push(chunk)
+      got += chunk.length
+      if (got < next || (size && got >= size)) continue
+      say?.(size ? `  ${Math.floor((got * 100) / size)}% of ${Math.round(size / 2 ** 20)} MB` : `  ${Math.floor(got / 2 ** 20)} MB`)
+      while (next <= got) next += step
+    }
+    return Buffer.concat(chunks)
   } catch (error) {
-    throw new Error(`could not download ${url}: ${(error as Error).message}`)
+    throw new Error(`could not download ${url}: ${stall.signal.aborted ? "the connection stalled" : (error as Error).message}`)
+  } finally {
+    clearTimeout(timer)
   }
-  if (!res.ok) throw new Error(`could not download ${url}: HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
 }
 
 /**
- * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there is
- * only tried: one that is not whole is said, never filled in or written over. Its program.
+ * Version `version` in versions/, made whole in staging, tried, and moved in. A version folder already there gets
+ * the files it lacks (a helper removed since by security software, say), none of its own written over, and is tried.
+ * Its program.
  */
 async function put(root: string, version: string, env: Env, say: (line: string) => void): Promise<string> {
   const dir = join(root, "versions", version)
   const program = programOf(root, version)
-  if (existsSync(dir)) {
-    await tryIt(program, version).catch((error) => {
-      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
-    })
-    return program
-  }
   const release = releaseOf(version, env)
   say(`Downloading manina ${version}…`)
-  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`)])
+  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`, say)])
   const wanted = sums.toString().split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === ARCHIVE)?.[0]
   if (!wanted) throw new Error(`the release's SHA256SUMS (${release}) does not list ${ARCHIVE}`)
   if (createHash("sha256").update(bytes).digest("hex") !== wanted) throw new Error(`${ARCHIVE} does not match the release's SHA256SUMS`)
   mkdirSync(join(root, "staging"), { recursive: true })
   const stage = mkdtempSync(join(root, "staging", "update-"))
+  const fill = async () => {
+    cpSync(stage, dir, { recursive: true, force: false })
+    await tryIt(program, version).catch((error) => {
+      throw new Error(`${dir} is there, but ${error.message}: remove that folder and run \`manina update\` again`)
+    })
+  }
   try {
     writeFileSync(join(stage, ARCHIVE), bytes)
     const unpacked = await exec([TAR, WINDOWS ? "-xf" : "-xzf", join(stage, ARCHIVE), "-C", stage], { quiet: true })
@@ -224,14 +256,15 @@ async function put(root: string, version: string, env: Env, say: (line: string) 
     if (unpacked.code !== 0) throw new Error(`could not unpack ${ARCHIVE}: ${unpacked.stderr.trim()}`)
     await tryIt(join(stage, NAME, PROGRAM), version)
     mkdirSync(join(root, "versions"), { recursive: true })
-    // The installer may have put it there meanwhile: then Windows refuses the rename, and waiting does not help.
-    if (existsSync(dir)) await tryIt(program, version)
+    // There already (kept from before, or put there by the installer meanwhile, when Windows refuses the rename and
+    // waiting does not help): only what it lacks goes in.
+    if (existsSync(dir)) await fill()
     else
       try {
         rename(stage, dir)
       } catch (error) {
         if (!existsSync(dir)) throw error
-        await tryIt(program, version) // the installer put it there at the same moment
+        await fill() // the installer put it there at the same moment
       }
   } finally {
     rmSync(stage, { recursive: true, force: true })
@@ -260,7 +293,12 @@ export function lock(root: string): () => void {
       writeFileSync(join(at, "pid"), String(process.pid))
       return () => rmSync(at, { recursive: true, force: true })
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "EACCES" || code === "EPERM") {
+        const fix = WINDOWS ? `give your account Full control of it (its Properties → Security)` : `\`sudo chown -R "$(id -un)" "${root}"\``
+        throw new Error(`${root} is not yours to write (made with sudo, or by another user): ${fix}, then \`manina update\` again`)
+      }
+      if (code !== "EEXIST") throw error
       let pid = 0
       try {
         pid = Number(readFileSync(join(at, "pid"), "utf8"))
@@ -331,10 +369,20 @@ function prune(root: string, keep: string[]): string[] {
 }
 
 const USAGE =
-  "manina update [VERSION] [--check] [--install]   install the newest release, or VERSION (--check: only say which is the newest; --install: a manina unpacked by hand is installed the official way)"
+  "manina update [VERSION] [--check] [--install] [--auto on|off]   install the newest release, or VERSION (--check: only say which is the newest; --install: a manina unpacked by hand is installed the official way; --auto: whether the server updates by itself after an hour unused)"
 
 export async function update(out: Output, args: string[], deps: UpdateDeps = realDeps()): Promise<number> {
-  const a = parse(args, { check: true, install: true }, USAGE)
+  const a = parse(args, { check: true, install: true, auto: "value" }, USAGE)
+  const auto = a.value("auto")
+  if (auto !== undefined) {
+    if (auto !== "on" && auto !== "off") throw new UsageError(USAGE)
+    const config = readConfig()
+    if (auto === "off") config.autoUpdate = false
+    else delete config.autoUpdate
+    writeConfig(config)
+    out.print({ auto: auto === "on" }, auto === "on" ? "The server updates an install made by the installer by itself, once nothing was asked of it for an hour and no task or agent session is going on." : "The server no longer updates manina by itself: `manina update` does.")
+    return 0
+  }
   if (a.rest.length > 1 || (a.rest[0] !== undefined && !VERSION_NAME.test(a.rest[0].replace(/^v/, "")))) throw new UsageError(USAGE)
   const asked = a.rest[0]?.replace(/^v/, "")
   const install = howInstalled(deps.env, deps.compiled, deps.program, deps.home)
@@ -372,16 +420,28 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
 
   const notes: string[] = []
   if (WINDOWS) notes.push(...(await allowReceiver(deps, install.root, target, removed, (line) => out.say(line))))
-  // The skill text is in each version: where Manina installed it before, the new version installs its own, for
-  // each agent on its own, so that one changed by someone does not hold back another.
-  const skills: { agent: string; ok: boolean; said?: string }[] = []
-  for (const agent of Object.keys(AGENTS).filter((agent) => existsSync(join(AGENTS[agent]!.skills(), SKILL, MARK)))) {
-    const result = parsed((await deps.capture([program, "skill", "install", agent, "--json"])).stdout)
-    const ok = result?.status === "ok"
-    skills.push({ agent, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
-    notes.push(ok ? `The phone skill for ${AGENTS[agent]!.name} is now ${target}'s.` : `The phone skill for ${AGENTS[agent]!.name} was left as it is: ${result?.error ?? "manina skill install failed"}.`)
-  }
-  out.print({ current, newest: target, updated: true, removed, skills }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  // The skill text is in each version: in each folder where Manina installed it before (an agent's, a Claude Code
+  // profile's), and only there, the new version installs its own, each on its own, so that one changed by someone,
+  // or someone else's skill in another folder, does not hold back another.
+  const skills: { agent: string; dir: string; ok: boolean; said?: string }[] = []
+  for (const [agent, entry] of Object.entries(AGENTS))
+    for (const root of entry.allSkills?.() ?? [entry.skills()]) {
+      if (!existsSync(join(root, SKILL, MARK))) continue
+      const result = parsed((await deps.capture([program, "skill", "install", "--to", root, "--json"])).stdout)
+      const ok = result?.status === "ok"
+      const dir = join(root, SKILL)
+      skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
+      notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
+    }
+  // The server is the new version's from now, but not in the middle of a task: commands of agents and scripts no
+  // longer replace an older one (each replacement restarts Bluetooth), so the update does.
+  const server = await deps.server?.().catch(() => undefined)
+  let restarted: boolean | undefined
+  if (server === "idle") {
+    restarted = (await deps.capture([program, "serve", "--restart", "--json"])).code === 0
+    notes.push(restarted ? `The server was started again as ${target}: an iPhone links again over Bluetooth, and goes on mirroring.` : `The server is still ${current}: \`manina serve --restart\` starts ${target}.`)
+  } else if (server === "busy") notes.push(`The server goes on as ${current} while its task runs: \`manina serve --restart\` after it starts ${target}.`)
+  out.print({ current, newest: target, updated: true, removed, skills, ...(server ? { server: restarted ? "restarted" : server === "busy" ? "busy" : "kept" } : {}) }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
   return 0
 }
 
@@ -449,10 +509,11 @@ function parsed(text: string): any {
 }
 
 /**
- * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; and when the
- * hint (updateHint) was last given on each way that is not a terminal.
+ * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; when a command last
+ * gave an agent each hint (agentHints); and the release the server last started an update to by itself, and when
+ * (autoUpdate).
  */
-type Check = { checked?: number; latest?: string; hinted?: Partial<Record<HintWay, number>> }
+type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number; skill?: number }; autoTried?: { version: string; at: number } }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -480,16 +541,6 @@ export function updateCheckOn(env: Env, isCompiled: boolean): boolean {
   return !env.CI && !(off && off !== "0") && isCompiled
 }
 
-/**
- * Whether a command is followed by the line about a newer release: only for a person at a terminal, not with
- * --json or when releases are not looked for (updateCheckOn), and not after the commands that say the version
- * themselves, or the server.
- */
-export function noticeWanted(args: string[], o: { json: boolean; tty: boolean; env: Env; compiled: boolean }): boolean {
-  if (!o.tty || o.json || !updateCheckOn(o.env, o.compiled)) return false
-  return !SAYS_ITSELF.includes(args[0] ?? "")
-}
-
 /** The commands that say the version themselves, or the server: no line or hint after them. */
 const SAYS_ITSELF = ["update", "doctor", "serve", "version", "--version", "help", "-h", "--help", CHECK]
 
@@ -498,7 +549,7 @@ export type Newer = { latest: string; current: string; command: string; step: st
 
 /**
  * The newer release GitHub named when it was last asked, if there is one and releases are looked for. When it was
- * last asked over a day ago, it is asked again by a process of its own, so nothing waits for it or fails with it:
+ * last asked over four hours ago, it is asked again by a process of its own, so nothing waits for it or fails with it:
  * its answer is for the next time. When the time of asking cannot be noted, it is not asked: else every command would.
  */
 export function newerRelease(o: { env?: Env; compiled?: boolean; program?: string; now?: number; file?: string; ask?: () => void } = {}): Newer | undefined {
@@ -509,66 +560,123 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
     const file = o.file ?? checkFile()
     const now = o.now ?? Date.now()
     const state = readCheck(file)
-    const asked = typeof state.checked === "number" && state.checked <= now && now - state.checked < DAY_MS
+    const asked = typeof state.checked === "number" && state.checked <= now && now - state.checked < CHECK_MS
     if (!asked && noteCheck(file, { checked: now })) (o.ask ?? askInBackground)()
     const latest = typeof state.latest === "string" && VERSION_NAME.test(state.latest) ? state.latest : undefined
     if (!latest || !(compareVersions(latest, VERSION)! > 0)) return undefined
     const command = nextStep(howInstalled(env, isCompiled, o.program))
     const step = command === RELEASES ? `get it at ${RELEASES}` : `run \`${command}\``
-    return { latest, current: VERSION, command, step, line: `manina ${latest} is out (you have ${VERSION}): ${step}` }
+    return { latest, current: VERSION, command, step, line: `manina ${latest} is out (you have ${VERSION}, which lacks its fixes for driving the phone): ${step}` }
   } catch {
     return undefined
   }
 }
 
 /**
- * After a command, the line saying a newer release is out, on stderr: at a terminal each time while one is
- * (newerRelease); off a terminal without --json (a script, or an agent that runs commands and reads what they
- * write), once a day (updateHint's "plain" way), since nothing else would tell it.
+ * After a command, on stderr and while there is something to say: that a newer release is out (newerRelease), and
+ * that nobody is signed in to Manina (login-notice.ts). After every command at a terminal; off one (a script, or an
+ * agent that runs commands and reads what they write) at most once an hour, where each line also says what an agent is
+ * to do. Not with --json, whose answer has both (`agentHints`).
  */
-export function updateNotice(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void } = {}): void {
-  try {
-    const env = o.env ?? process.env
-    const tty = o.tty ?? Boolean(process.stderr.isTTY)
-    const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
-    if (!tty && !json) {
-      const hint = updateHint("plain", args, o)
-      if (hint) say(hint.message)
-      return
-    }
-    if (!noticeWanted(args, { json, env, tty, compiled: o.compiled ?? compiled })) return
-    const newer = newerRelease(o)
-    if (newer) say(newer.line)
-  } catch {}
+export function notices(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void; signedOut?: () => boolean } = {}): void {
+  if (json) return
+  const tty = o.tty ?? Boolean(process.stderr.isTTY)
+  const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
+  const { login, update, skill }: ReturnType<typeof agentHints> = tty ? hints(args, o) : agentHints(args, o)
+  said.push(...Object.keys({ ...(login && { login }), ...(update && { update }), ...(skill && { skill }) }))
+  if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
+  if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
+  if (skill) say(`${skill.message}.`)
 }
 
-/** The ways a command's answer reaches an agent or a program instead of a person at a terminal: plain is off a terminal without --json. */
-export type HintWay = "json" | "mcp" | "plain"
+let said: string[] = []
+
+/**
+ * The hint this process's command was given, for its usage stats: the skill's first, then the update's, then the
+ * sign-in's, when several were; else none.
+ */
+export function hintSaid(): "skill" | "update" | "login" | "none" {
+  return (["skill", "update", "login"] as const).find((kind) => said.includes(kind)) ?? "none"
+}
+
+/** What an agent is to do with the hint: the update is the person's to agree to, and it does not wait. */
+export const ASK = "Tell the person now, if you have not yet, and, with their OK, run that command"
 
 /** The hint `newer` is, as it is given in --json output, MCP results and the server's GET /devices. */
 export const hintOf = (newer: Newer): UpdateHint => ({ latest: newer.latest, current: newer.current, command: newer.command, message: newer.line })
 
 /**
- * The hint about a newer release for whoever reads a command's answer instead of a person at a terminal (--json,
- * MCP): at most once a day on each `way`, so an agent hears of it without it in every answer. It comes from what
- * newerRelease knows (the daily check): nothing is asked here, and nothing waits. Not after the commands that say
- * the version themselves (noticeWanted's), and not when releases are not looked for.
+ * The hint about a newer release for whoever reads a command's answer, each time while one is out. It comes from
+ * what newerRelease knows (the check made every four hours): nothing is asked here, and nothing waits. Not after the
+ * commands that say the version themselves, and not when releases are not looked for.
  */
-export function updateHint(way: HintWay, args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
-  try {
-    if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
-    const newer = newerRelease(o)
-    if (!newer) return undefined
-    const file = o.file ?? checkFile()
-    const now = o.now ?? Date.now()
-    const hinted = readCheck(file).hinted
-    const last = hinted && typeof hinted === "object" ? hinted[way] : undefined
-    if (typeof last === "number" && last <= now && now - last < DAY_MS) return undefined
-    // Given only when noted: else it would come with every answer.
-    return noteCheck(file, { hinted: { ...(hinted && typeof hinted === "object" ? hinted : {}), [way]: now } }) ? hintOf(newer) : undefined
-  } catch {
-    return undefined
-  }
+export function updateHint(args: string[] = [], o: Parameters<typeof newerRelease>[0] = {}): UpdateHint | undefined {
+  if ([...SAYS_ITSELF, "mcp"].includes(args[0] ?? "")) return undefined
+  const newer = newerRelease(o)
+  return newer && hintOf(newer)
+}
+
+/** What goes with a command's answer beside its result: a newer release, and the sign-in that is missing. */
+export function hints(args: string[] = [], o: Parameters<typeof newerRelease>[0] & { signedOut?: () => boolean } = {}): { update?: UpdateHint; login?: LoginHint } {
+  const update = updateHint(args, o)
+  const login = loginHint(args, o.signedOut)
+  return { ...(update ? { update } : {}), ...(login ? { login } : {}) }
+}
+
+/**
+ * `hints` for an agent that runs commands, or a program: each at most once an hour, from --json and plain output
+ * together, so not every answer is longer. Given only when noted: else it would come with every answer.
+ */
+export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] & { skill?: () => SkillHint | undefined } = {}): ReturnType<typeof hints> & { skill?: SkillHint } {
+  const now = o.now ?? Date.now()
+  const file = o.file ?? checkFile()
+  const last = readCheck(file).hinted ?? {}
+  const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < HINT_MS)
+  const { update, login } = hints(args, o)
+  // No phone skill where this agent reads skills: said to an agent only, on its own hour, beside the others.
+  const skill = due(last.skill) ? (o.skill ?? (() => skillHint(args)))() : undefined
+  const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}), ...(skill ? { skill } : {}) }
+  const kinds = Object.keys(give)
+  if (!kinds.length) return {}
+  if (!noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } })) return {}
+  said.push(...kinds)
+  return give
+}
+
+/** How long nothing was asked of the server before it updates the install by itself (autoUpdate): an hour. */
+export const AUTO_IDLE_MS = 3_600_000
+/** An update the server started by itself for a release is not started again for it sooner than this: one that failed is not retried every few minutes. */
+const AUTO_AGAIN_MS = 6 * 3_600_000
+
+/**
+ * Asked by the server every few minutes while no task runs, with how long nothing was asked of it: once that is an
+ * hour, an install made by the installer, with a newer release out, is updated in a process of its own (`manina
+ * update`, which then starts the server again as the new version); not while an agent's `manina mcp` is open (nor,
+ * the server sees to it, while an iPhone mirrors on it), and not with `manina update --auto off` or MANINA_AUTO_UPDATE=0. The release it updates to, when it started one.
+ */
+export async function autoUpdate(idleMs: number, o: Parameters<typeof newerRelease>[0] & { sessions?: () => Promise<number>; start?: (argv: string[]) => void; auto?: boolean } = {}): Promise<string | undefined> {
+  const env = o.env ?? process.env
+  const off = env.MANINA_AUTO_UPDATE
+  if (idleMs < AUTO_IDLE_MS || (off !== undefined && /^(0|off|false|no)$/i.test(off)) || (o.auto ?? readConfig().autoUpdate) === false) return undefined
+  const program = o.program ?? process.execPath
+  if (howInstalled(env, o.compiled ?? compiled, program).kind !== "managed") return undefined
+  const newer = newerRelease(o)
+  if (!newer) return undefined
+  const file = o.file ?? checkFile()
+  const now = o.now ?? Date.now()
+  const tried = readCheck(file).autoTried
+  if (tried?.version === newer.latest && tried.at <= now && now - tried.at < AUTO_AGAIN_MS) return undefined
+  if ((await (o.sessions ?? agentSessions)()) > 0) return undefined
+  noteCheck(file, { autoTried: { version: newer.latest, at: now } })
+  ;(o.start ?? startApart)([program, "update", "--json"])
+  return newer.latest
+}
+
+/** A program started in a process of its own, which goes on after this one ends. */
+function startApart(argv: string[]): void {
+  const child = spawn(argv[0]!, argv.slice(1), { stdio: "ignore", detached: true, windowsHide: true })
+  child.on("error", () => {})
+  child.unref()
 }
 
 /** For the server's GET /devices: the newer release, each time while one is out (a program reads it, not a person). */

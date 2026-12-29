@@ -5,7 +5,6 @@ import { Output } from "../src/output.ts"
 import { follow, GO_ON, PERSON_ONLY, report } from "../src/tasks.ts"
 
 const result: RunResult = { id: "run", at: "", goal: "g", phone: "p", planner: "own", plan: "", status: "done", seconds: 1, steps: [] }
-const step: ServerEvent = { type: "step", step: { n: 1, op: "TAP", capture_ms: 1, act_ms: 1 } }
 
 /** A server and a terminal, both scripted: what the run says and when, and what is typed and when. */
 function scene(script: (say: (event: ServerEvent) => void, type: (line: string | undefined) => void, posted: [string, any][], later: (ms: number) => Promise<void>) => Promise<void>, refuse?: (path: string, body: any) => ServerError | undefined, slow?: (path: string, body: any) => number) {
@@ -139,6 +138,19 @@ test("? and a question is asked beside the run at any time, also while the run a
 test("only a run that ends as done exits 0: needs (a goal the planner did not confirm done) exits 1", () => {
   expect(report(new Output(true), result)).toBe(0)
   expect(report(new Output(true), { ...result, status: "needs", text: "the planner could not check the screen against the goal, so Manina can't say it is done" })).toBe(1)
+})
+
+test("a requested step limit returns the cap and the last screen without prompting a replay", () => {
+  const log = console.log
+  let reply = ""
+  console.log = (line: string) => void (reply = line)
+  try {
+    expect(report(new Output(true), { ...result, status: "max_steps", failure: "max_steps" }, { screen: ["Settings"], picture: "screen.jpg" }, 1)).toBe(1)
+  } finally {
+    console.log = log
+  }
+  expect(JSON.parse(reply).data).toMatchObject({ status: "max_steps", maxSteps: 1, screen: ["Settings"], picture: "screen.jpg" })
+  expect(reply).not.toContain(GO_ON)
 })
 
 test("a run that ends on a locked iPhone tells the agent to wait for the person, not to start another run", () => {

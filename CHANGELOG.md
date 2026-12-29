@@ -6,6 +6,568 @@
   `manina history` and `history show latest` ask the server for the few runs they show, not the whole record;
   `history --json` lists the last 30, and `history export` still writes all that are kept. docs/data.md says how
   long runs are kept, where the file is to delete it, and where the program's versions and adb take room.
+- iPhone pointer calibration waits for a delayed first move and detects a phone resting sideways.
+  Landscape touch can use the measured side, and Calculator checks the result above the scientific keys.
+
+## 0.2.62 · 2026-12-29
+
+- On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
+  shows magnification, Manina asks iOS to zoom out instead of toggling magnification (#811).
+
+## 0.2.61 · 2026-12-29
+
+- On iPhone, a time zone query no longer finishes while the Date & Time row is still loading (#802).
+- An AirPlay & Handoff goal recognizes the AirPlay & Continuity page on newer iPhones (#803).
+- On Intel Macs, the CLI and AirPlay receiver now pass `codesign --verify` with ad hoc signatures.
+  These signatures do not establish developer identity or grant Gatekeeper approval (#801).
+- If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
+  Back action after checking that the same page is still open. If the pointer is still missing
+  over the located arrow, Back checks the screen again before trying the keyboard shortcut (#800, #807).
+- Manina can replace a search query when the plan describes the clear button by its position
+  in the field or by naming the current query. After clearing the query, it can refocus the field
+  without repeating the clear step. Clearing search history still requires confirmation (#798, #804, #805, #806).
+
+## 0.2.60 · 2026-12-29
+
+- On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear. After Bluetooth
+  comes back on, Manina retries a stalled keyboard advertisement and reconnects to the paired iPhone
+  (#789, #791).
+- On Mac, the guide explains how to recover when iOS rejects a saved pairing and what to try when
+  two Bluetooth entries have the same name (#796).
+- The CLI, MCP and phone skill direct agents to locate tap targets with Manina and pause if the model
+  is unavailable. The CLI and MCP also explain when a step limit cuts a task short (#790, #792).
+- Chat providers can report a refusal or rate limit even when the error message contains only JSON (#794).
+- Repeated scripted Android status checks slow down when several phones are connected. Identical
+  connection failures in scripted checks are counted separately from the first failure. The version
+  check in a doctor report no longer conflicts with the CLI version (#793, #795).
+
+## 0.2.59 · 2026-12-29
+
+- iPhone model actions use Bluetooth touch with Accessibility > Zoom at 1.0× and the controller hidden.
+  Manina keeps the AssistiveTouch pointer available for older pairings and phones that ignore touch (#785).
+- Manina now predicts follow-up actions selectively by default. To disable prediction, start the server
+  with `manina serve --act-predict off` or `MANINA_ACT_PREDICT=0`.
+- Manina checks the focused field before repeating text and verifies page titles on navigation tours (#786).
+
+## 0.2.58 · 2026-12-29
+
+- If Manina loses sight of the iPhone pointer, it moves the pointer back to its starting position and
+  aims again at normal speed. It clicks only after confirming where the pointer landed (#779).
+- On a dark key, the iPhone pointer can match the background. Manina now checks which part of the digit
+  the pointer dims to confirm where it landed (#783).
+- For simple integer calculations on iPhone, Manina checks the Calculator display against the expected
+  answer before reporting success. If the number is missing, unreadable or wrong, the run stops for help (#780).
+- In iPhone Calculator, Manina tries the keyboard for consecutive digits and operators. If the screen
+  stays unchanged, it taps the first key in the same step and continues with taps (#781).
+- On macOS 27 and later, if Vision fails to read a screen, `screen --text` tries another accurate reader
+  that understands Chinese and English before falling back to Latin text only (#768).
+- On Windows, the iPhone pointer check now ignores small changes away from the pointer, such as the Clock
+  icon’s moving second hand. On our test PC, median Home Screen tap time fell from 12.7 to 1.85 seconds (#763).
+- On Windows, if two attempts to aim leave the iPhone pointer still, status stops reporting that the phone
+  is listening. The next command checks the connection, restarts the Bluetooth helper once if necessary,
+  and suggests how to reconnect if input still fails (#764).
+
+## 0.2.57 · 2026-12-28
+
+- Runs use `/act` by default again. To try single-finger action prediction, set `MANINA_ACT_PREDICT=1` when starting
+  the server (#769).
+- Read-only goals stop before a switch change. On portrait iPhones, Manina also checks for a switch at the
+  tap point on the right side of the screen (#771, #774, #776).
+- On iPhones without a Dynamic Island, the pointer can reach controls at the top of the screen (#771).
+- On Windows, iPhone taps on the dock and tab bars aim from the pointer's home position. If lifting the pointer
+  fails to reveal it, Manina moves it back down before clicking (#759, #761).
+- iPhone pointer calibration now accepts measurements from screens with square corners (#760). Pairing an iPhone
+  also works while the server is driving an Android phone (#758).
+- On Mac, text recognition retries in fast mode if the accurate pass fails. If an iOS permission dialog blocks
+  the Home action, Manina identifies the dialog (#762).
+- Model connections over WebSocket now follow `HTTPS_PROXY` and honor `NO_PROXY` (#766). Runs reuse text already
+  read from a screenshot when checking for repeated taps (#767).
+- For a single swipe or bookmark, Manina checks the result after the first action and stops if it cannot confirm
+  the change (#772).
+
+## 0.2.56 · 2026-12-28
+
+- Step actions use `/api/playground/act-predict` (`/v1/act-predict` on the regional gateways, single-finger) with a
+  `< 2 ms` local screen check (`36×64` grayscale dHash, center-alert and commit-safety guards): same-screen keypad or
+  tap bursts (`SAME_SCREEN_CHUNK`) and tap-to-focus followed by typing (`FOCUS_THEN_TYPE`) run without another round
+  trip to the model, and drop the remaining predicted steps with zero side effects whenever the screen diverges.
+  Older servers, free-credit-only accounts (`402 paid_account_required`) and keys at their spend limit (`409`) fall
+  back automatically to `/api/playground/act` (`MANINA_ACT_PREDICT=0` turns predictions off). Home Screen icon jiggle
+  settles without waiting out the full settle timer.
+- The model's calls (find, act, plan) go straight to the nearer of Manina's regional gateways, `sg.llm.manina.ai` or
+  `us.llm.manina.ai`, picked at start by asking both for `/v1/status` and kept for the run; `api.manina.ai` when
+  neither answers, or with `MANINA_API_ROUTE=edge`. From our test PC on a home line in China, `/v1/status` of the
+  Singapore gateway answered in 0.27-0.35 s, while `api.manina.ai` took 3.5-3.7 s or did not connect in 20 s (3 of 5).
+  A screenshot is sent gzipped; a find or act unanswered after 4.5 s is sent to the other region with the same
+  Idempotency-Key, billed once. A `402` on `/v1/locate` or `/v1/act` switches to that regional gateway's
+  `/api/playground` passthrough so a new account's free credit pays it without falling back to `api.manina.ai`, while
+  a `402` from the passthrough itself (`plan` included) is returned at once.
+
+## 0.2.55 · 2026-12-28
+
+- Out of credit, `find --tap`, `run` and a `tap --text` that also misses by the screen's text now say that the
+  Manina credit is used up and how to top up, instead of a not-found error. Through MCP they say it without the
+  purchase link, and point to `manina auth`.
+- An agent with no phone skill hears of `manina skill install` once an hour even while it is also told to sign in
+  or that a newer release is out: before, either of those left the skill hint out every time.
+- A command's usage stats (when they are on) say which of Manina's own hints its answer carried: that the phone
+  skill is missing, that a newer release is out, that nobody is signed in, or none. Nothing else is added
+  (docs/data.md).
+- On a slow network a step no longer ends "Manina did not answer in time" after 15 s: each try of a call to Manina's
+  model (a step's act, a find) may take 25 s, and one with no answer in that time, or whose connection was lost, is
+  sent once more with the same Idempotency-Key, so the API gives the answer it made for the first try and bills it
+  once. Only the question is asked again, before anything is done on the phone. An act waits at most 50 s in all, a
+  find 33 s (a find still unanswered after 8 s is sent again alongside the first, which is no longer cut off), a plan
+  30 s as before. On our test simulator, with 10 to 16 s added before each request reached the API, "Open Settings
+  and go to General" was done 5 times in 5 (0 in 5 before: each run ended at its first step after 15 s).
+- A run that swipes one way on a page that no longer moves stops looking there: after two such swipes the planner is
+  told the page ends there and what it looks for is not on it, and the second time the run ends as needs with "Manina
+  scrolled to the end of the page again and did not find what it looks for", no longer at the step limit. A swipe that
+  only shows the list's scroll bar counts as moving nothing. On our test iPhone Simulator, "turn on 24-Hour Time" (no
+  Date & Time page there) ended after 10 steps, not 100; looking for iPhone Storage, after 12.
+- iPhone Simulator: text with lowercase letters is pasted, no longer typed key by key, so the simulator's hardware
+  keyboard no longer capitalizes or corrects it ("tomsmith" came out "Tomsmith" in a login form, and the sign-in
+  failed). A step that taps the keyboard's go, search or return key right after typing presses Return: the simulator
+  shows no keyboard while its hardware keyboard types, and the tap landed on the page instead (on our test simulator,
+  Safari went round the address bar for 40-50 steps; now the page opens on the first go).
+- A run no longer stops right after "+", Add, Save or Create opened a form: such a button counts as tapped again only
+  at the same place on the page where it took (the list it added to), and a step the model names by the goal ("add a
+  contact ...") takes its button from its plan line, not from the goal's words. On our test iPhone Simulator, adding
+  a contact, a reminder, a photo album, a Files folder or a Safari bookmark ended as needs at the first tap on the new
+  form or menu: 9 of 21 runs before, none after.
+
+- `manina share` publishes a run as a replay page at manina.ai/runs: each step's screen, its tap and what it did (the
+  last run, one by id, or the last N as one). It lists the steps, writes the pictures to a folder here to look at
+  first, and asks before sending anything; a step that typed says only that it typed. Pages are link-only unless
+  `--index`; `share list`, `share delete` and `share index` manage them. Each picture is read on this computer before
+  it is published, and the serial number, IMEI, phone number, Model Number and the phone's name are blurred. A tap is
+  named by the words where it went ("Location Services", "Display & Text Size"), and called a switch only at the right
+  end of a settings row.
+- The smallest one-off top-up on manina.ai is now $10, and the docs say so.
+- `manina help` in a terminal ends with two lines on where to start; piped or with `--json` it is unchanged. `manina
+  devices` with no phone and `manina doctor`'s failed checks (no phone, adb missing, Android phone not allowed) each
+  name the one command that gets past it. Usage stats (when they are on) count the first `help`, the first `doctor`,
+  the first phone reached and the first time each of those stopped a command (docs/data.md).
+- iOS Simulator: input works with Xcode 27, whose SimulatorKit moved to `Contents/SharedFrameworks`.
+- When the computer's text reader started failing every picture (on our test Mac, after a long-running Simulator
+  server), each later step that needed the screen's text failed until the server restarted. Now a failed picture is
+  read again by a fresh reader, and the next picture starts a new one; the error carries the reader's own message.
+- `manina iphone pair` on a Mac running other Manina servers (separate config dirs) that only drive simulators or
+  Android phones no longer refuses to start. Only another Manina's Bluetooth radio, video helper or receiver blocks it,
+  each named with the server that started it, and the stop command ends that server.
+
+## 0.2.54 · 2026-12-27
+
+- While nobody is signed in to Manina and no model of your own is set, commands say so, with `manina login`: after every
+  command at a terminal, at most once an hour to an agent or a script (on stderr, or `login` in `--json`), and once in
+  each MCP session. A newer release is said to an agent as often: once an hour by commands in all, no longer once for
+  `--json` and once for plain output, and once in an MCP session, no longer every hour.
+
+- A model of your own on this computer (`localhost`, `127.x`, `::1`, such as llama.cpp's `llama-server`) needs no key:
+  `manina login ID --api URL --model MODEL --vision` connects it without `--key` from a script too, and one written into
+  `manina.json` by hand counts as connected. Before, `manina doctor` said "local is not connected" until a made-up key
+  was saved, and a login without a terminal stopped at "Pass --key".
+- The npm package's first run says how far the download of its archive has come, tries again when nothing comes for
+  30 s or the download fails (three tries in all), and its last error names the address and `MANINA_RELEASE_URL` for a
+  mirror (`{version}` in it is now replaced, as by the installer). Before, it said one "fetching" line and could wait
+  with nothing said on a stalled network.
+- `manina iphone pair` with an iPhone already paired but not mirroring says, under the Bluetooth step, that there is
+  nothing to tap in Bluetooth: it links again by itself, and tapping the computer under Other Devices only says
+  "Pairing took too long". The README says the same for later days, and that Manina's receiver is listed only once
+  `manina iphone pair` has started or while Manina's server runs.
+- iPhone: `manina tap X Y --json` says `sent: true` and `pointerConfirmed` (whether the pointer was seen on the place
+  before the click). When it was not, the note now says the tap may have landed and to look before tapping again.
+- iPhone: a tap on a Home Screen icon is confirmed. The pointer melts into the icon it hovers and the icon grows, a
+  box larger than a lit control could be: on our test 13 Pro, every tap on the Settings icon opened Settings and said
+  "not confirmed" (4 of 4); now 6 of 6 are confirmed.
+- `manina screen --text`, `manina doctor` and every look with text: when the computer's text reader fails on one
+  picture, it reads a new picture again (three tries, 0.5 s and 1 s apart). Its error now says the picture was taken
+  and only its text could not be read, so it is not taken for a mirroring problem.
+- iPhone: `manina screen --json` has `frameAgeMs`, the ms since the phone last sent a new picture, so a script can
+  tell a picture from before its last action. When the phone has sent neither a picture nor its heartbeat for 8 s
+  while mirroring, `screen` warns that the picture may be old (`stale` and `warning` in `--json`).
+- Opening an app no longer fails at once when Spotlight is not read as up. Spotlight counts as up from its headings
+  when its keyboard is not read as one, and when it is up on every look while its suggestions still come in. When it
+  never comes up, the app's icon on the Home Screen page shown is tapped above its label, read there, before the run
+  fails with `spotlight_failed` (no icon is guessed).
+- `manina tap --text` on text that is nowhere on the screen taps nothing and says it was not found. Before, the model
+  could still find a place for it: on our test 13 Pro, a made-up label on the Home Screen was tapped between two
+  folders.
+- iPhone: `manina screen` without `--text`, `manina iphone shot` and `manina iphone input` end with the way through
+  Manina's model (`find --tap` and `run`, `next` in `--json`), and so do the refusals of a tap or a back (a back that
+  changed nothing, text not found or found twice, a tap the pointer missed): `find --tap` first, `tap X Y` only
+  without it.
+- An agent that uses the phone with no phone skill installed where it reads skills hears, at most once an hour, that
+  `manina skill install` adds the guide and that `manina run` and `manina find --tap` do the phone's steps. Only off a
+  terminal (or with `--json`), only when no newer-release or sign-in hint is said, and not in CI.
+- Server: every way it ends is written in `server.log` with its cause (a signal, unused for a while, or the command
+  that stopped it, with its pid and version), and the next server says when the one before was killed or crashed.
+- Android: with several phones ready and none named, commands and `manina doctor` give each one's exact `--phone`.
+
+## 0.2.53 · 2026-12-27
+
+- iPhone: a still screen is no longer taken for a dead picture. Before a command, a picture with no video for 8 s
+  was probed with a pointer move and the receiver restarted when nothing followed in 2 s, which ended the mirroring
+  until the receiver was chosen again. The receiver now passes on the phone's heartbeat (every 2 s while it mirrors),
+  and the picture is checked only once that has stopped too. On our test Mac and 13 Pro the old check ended a healthy
+  mirroring three times in four days; on this build a 2-hour run on that pair and one on our test PC and iPhone 15
+  had no mirroring drop (501 looks, 59 of 59 commands done), and a receiver made silent was still found and
+  restarted. The receiver program changed: this update starts a new one, so the iPhone has to be mirrored again
+  once.
+- Pairing: a pairing opened from the page or by an agent says, in the usage stats, what the server found of the
+  firewall when it ends not mirroring (`manina iphone pair` already did).
+
+## 0.2.52 · 2026-12-26
+
+- The safety stop is lighter and on by default: a run stops only before it pays, places an order (立即购买, 结算,
+  提交订单, Buy now, Checkout, Pay) or deletes what the goal does not ask to delete. Sending, posting, a form's
+  Submit or 确认, adding to a cart, choosing a spec or a quantity and searching never stop. This is the `auto` mode,
+  now the default (before, `ask`, which also asks when unsure and before sending). `manina safety off` turns the stop
+  off for every run (`manina safety on` back on), `--no-safety` for one run. When a run stops for it, it says it was
+  a safety stop and how to turn it off. `manina mode ask` keeps the careful mode.
+- `--steps`: the lines already done are no longer shown to the model, so it does not choose one of them again
+  (it tapped a field again after its text was in). The last line is always shown.
+
+## 0.2.51 · 2026-12-26
+
+- Shopping runs: adding to a cart, favourites or a wish list is no longer a step the run stops to ask about in
+  `--mode auto` (a price or 确认 on the spec sheet made it one). Checking out, buying now, submitting an order,
+  paying, sending and deleting still ask. After the shop says the item went in (加购成功, Added to cart), the run
+  does not add it again from the same page. A sort, filter or switch step is not tapped a second time once its tap
+  changed the screen. Reproduced on our test 13 Pro with a test shop page: added once with the chosen spec, done in
+  22 steps; 立即购买 still stopped as `needs you`; 点销量排序 tapped once.
+- iPhone from a Mac: Chinese mixed with Latin letters or digits (`CP-2015 吸锡带 2.0mm`) goes in through the
+  clipboard, and a paste checks the Mac's clipboard still holds the text right before Cmd+V (set again twice at
+  most). On our test 13 Pro the mixed text went in exactly, and a clipboard overwritten mid-paste was set again and
+  the right text pasted.
+- `--steps`: `paste "TEXT"` and `粘贴 TEXT` lines are done, through the phone's paste. A run no longer goes back and
+  forth between tapping a field and its clear button without typing (on our test 13 Pro, 14 steps before; 6 after).
+- iPhone: the pointer goes around the Dynamic Island instead of under it, nothing is tapped on the island, and a
+  tap near the top is not made while Screen Mirroring's capsule shows Stop Mirroring.
+- iPhone: `Open Taobao` also looks for the icon under 淘宝.
+- `manina run` stops its run when its terminal hangs up, as on Ctrl-C.
+- `manina storyboard --runs N`: one replay picture of the last N runs, from step pictures kept on this computer for
+  3 days (`MANINA_NO_REPLAY=1` keeps none). Typed text is not shown.
+
+## 0.2.50 · 2026-12-26
+
+- iPhone: a run taps an iOS permission alert (Allow / Don't Allow) as it would any button, and the phone skill
+  and the MCP instructions say that a permission the task needs (photo access to upload an avatar, the camera to
+  scan a code) is no reason to stop or to warn the person first. Only when the tap leaves the same alert on the
+  same page (iOS did not take the pointer's click) does the run stop as `needs you`, failure code `needs_person`,
+  without planning again. A permission the task does not need is still the person's to give.
+- iPhone: a click holds 140 ms (before 60 ms), short of the hold that opens a preview, so photo thumbnails and the
+  buttons of a sheet at the bottom open on the first tap. Reproduced on our test 13 Pro: Photos thumbnails opened
+  7 times in 10 before and 10 in 10 after, with no preview menu. A tap on Save, Done or Submit waits up to 2.2 s for
+  the screen to settle (others 0.7 s). The phone is kept awake while a run or `wait` waits for the person. Pairing
+  and `doctor` say how to hide the AssistiveTouch button, and how to add a second iPhone.
+- A task stopped while its planner is writing no longer says "planner unavailable, carrying on", and the task is
+  no longer marked as one whose planning failed: the stop cut the request off, the planner did not fail.
+  Reproduced on our test Android phone with a planner of one's own, on 0.2.47 and 0.2.49 alike; after, the same
+  stop ended as stopped with no planning failure, 2 times in 2.
+- iPhone from a Mac: `type` (and a run's typing) puts in text with emoji, accented letters or line breaks inside it
+  through the Mac's clipboard, as `manina paste` does. Before, an emoji was refused with nothing typed, and each
+  line break pressed Return (in a web page's text box the two lines ran together). A line break at the end is still
+  Return. Text the keys can make is typed as before when the paste does not show (the phone on another Apple ID).
+  From Windows nothing changes: no clipboard of a PC reaches an iPhone. Reproduced on our test 13 Pro: "Coffee ☕️"
+  in a web page's text box was refused before and went in after (13 s); two lines with emoji and a Return at the end
+  went into a note 3 times in 3, line breaks and emoji kept (13 to 16 s).
+- iPhone on Windows: a tap waits for a picture that comes late, as a measurement does since 0.2.49. A phone whose
+  pointer travel was measured before does not measure again, so its taps went on assuming the 250 ms the PC's
+  picture usually comes in: their first look, about 0.3 s after the move, saw the picture from before it, with the
+  pointer nowhere or where the last tap left it, and the click went unconfirmed or a correction moved it off. The
+  first look now waits for the picture to change, which also says how late it comes, and once it is late the look
+  after each correction waits so too. Reproduced on our test PC and iPhone 15 with the picture made to come later
+  on purpose, 12 taps each: 600 ms later, 5 confirmed before and 10 after; 1200 ms later, 0 before and 11 after
+  (3.2 s a tap); unmade, 12 and 12 (1.6 and 1.2 s a tap). Every tap after the change opened the row it aimed at.
+- iPhone: an update keeps the iPhone mirroring when it did not change the AirPlay receiver. Each release built the
+  receiver anew, with its link time in it on Windows and its build folder on a Mac, so every update found another
+  build, ended it and stopped the mirroring, and the receiver had to be chosen again on the iPhone. Reproduced on our
+  test PC and iPhone 15: two builds of the same source are now the same bytes, and a server started from the other
+  build took the receiver over (picture back in 6.4 s) where before the mirroring stopped.
+
+## 0.2.49 · 2026-12-25
+
+- iPhone on Windows: measuring the pointer waits for a picture that comes late. A measurement now sees how late the
+  mirrored picture comes after the pointer moves, and when it is clearly later than the 250 ms it assumed, its looks
+  (and every wait for the picture after) wait that long; a round that saw the pointer nowhere is made once more with
+  every wait doubled. The pointer check before it waits for the picture too. On our test PC and iPhone 15 with the
+  picture made to come 1200 ms later, 0 of 4 measurements worked before and 4 of 4 after (22 to 66 s); 600 ms
+  later, 42 to 54 s before (most only approximate) and 18 to 39 s after; unmade, no slower (12.1 to 12.7 s).
+- iPhone: a measurement that fails says what to look at (`manina iphone shot` shows whether the picture is this
+  phone's screen now) and that AssistiveTouch is on when the pointer showed at the check, says on a PC that it
+  measures in Settings, and no longer offers numbers to set by hand. `manina iphone pointer NAME measure` and a run
+  that measures first say that they are measuring. The server log of a failed measurement says at how many places
+  the pointer showed, how late the picture came, and whether Settings opened.
+- Windows: a scheduled task that starts the server with the installed `manina.cmd serve` is found as the server's
+  task. `manina serve --restart` over ssh said no server was running (on our test PC), and a command at a terminal
+  would have started a second server next to the task's.
+
+## 0.2.48 · 2026-12-25
+
+- Windows: three of 0.2.46's Mac-first changes come to Windows, after a run on our test PC and iPhone 15: keeping
+  the iPhone from locking for 10 minutes after its last use (`manina iphone awake` changes it), the update by
+  itself after an hour unused, and the step said when the iPhone holds the Bluetooth link but does not use it
+  (turn Bluetooth off and on on the iPhone), which until now was "reaching the iPhone" with no end. The QR code during
+  pairing stays Mac only: Windows Firewall lets in only the AirPlay receiver, so the iPhone could not open the page.
+- Windows: the iPhone keeps its keyboard and pointer when the Bluetooth helper ends by itself (it crashed, or was
+  ended from Task Manager). Started again within a second, the new helper found the iPhone still on the old link,
+  never using it, until Bluetooth was turned off and on in the iPhone's Settings. It now waits 15 s, so the link
+  drops first and the iPhone connects again by itself: on our test PC and iPhone 15, 2 such ends of 2 left it so
+  before, and 3 of 3 came back by themselves after (17 to 26 s).
+- iPhone: measuring the pointer no longer fails with "the pointer showed at 1 of 12 places" when the picture comes
+  late. Two looks that both missed the pointer were taken as the pointer having stopped there; now it is looked at
+  again (up to four more looks). On our test PC 2 measurements in 6 failed that way, and 5 in 5 measured after the
+  change.
+- Android: a phone that was ready a moment ago and is gone from adb's list is waited for up to 8 s, as an iPhone's
+  dropped link is, instead of the command failing at once with "no Android phone". Not back by then, it is said to
+  be lost, with what brings it back: on our Mi Note, `adb reconnect` left it out of adb's list while it stayed
+  plugged in, and "no Android phone" told the person to turn on USB debugging, which was on.
+
+## 0.2.47 · 2026-12-24
+
+- `manina wait --ready --phone iphone:NAME` against an older server (one still running from before an update) finds
+  that iPhone. It waited the whole timeout and said the phone was not ready, though it mirrored and listened: on our
+  test Mac, after `manina update` from 0.2.45, whose update leaves the 0.2.45 server running (#692).
+- Updating from 0.2.45: its `manina update` leaves the 0.2.45 server running. Run `manina serve --restart` once
+  after it, then on the iPhone choose “Manina” again under Control Centre → Screen Mirroring (this release's AirPlay
+  receiver is new). From 0.2.46 on, `manina update` restarts an idle server itself.
+
+## 0.2.46 · 2026-12-24
+
+- Windows: four of this release's changes are Mac first, and come to Windows once they have been run there on a
+  phone: keeping the iPhone from locking (`manina iphone awake` sets it), the update by itself after an hour unused
+  (`MANINA_AUTO_UPDATE=1` turns it on), the QR code during pairing, and the step said when the iPhone holds the
+  Bluetooth link but does not use it (`MANINA_WIN_UNUSED=1`). On Windows each works as in 0.2.45 until then.
+- iPhone: `manina serve --restart` brings the picture back by itself after any length of mirroring. The receiver
+  kept for the new server the video since mirroring started (an iPhone sends a picture to start from only then) in
+  at most 24 MB of memory, which on our test 13 Pro was gone after about eight minutes of runs: every restart after
+  that left the phone mirroring with no picture until someone chose the receiver again on it. It is now kept in a
+  temporary file, up to 2 GB. While the new server catches up with it the phone is said to be catching up, and
+  `manina wait --ready` waits for it (47-60 s after nine minutes of runs, 5 restarts of 5).
+- iPhone: an app is opened when Spotlight comes up with the last search still in its field. Spotlight was taken as
+  up only with its suggestions on the screen, and with that search's results in their place every open failed with
+  "Spotlight did not come up" (on our test 13 Pro). Now a keyboard up after Cmd+Space on the Home Screen is
+  Spotlight's; the field is cleared and the name typed.
+- `screen --text` after a command found Manina's model could not be used (signed out, out of credit) leads with the
+  account and `manina auth` for 30 minutes, instead of with `find --tap`, which would fail the same way.
+- A command that needs no phone (`history`, `runs`, `auth`, `login`, `model`, `mode`) never starts or replaces a
+  server: it uses the one running, whatever its version, and with none it is answered inside the command, with no
+  Bluetooth or receiver. Before, on our test Mac, `manina history` from an install whose config dir did not name the
+  running server started a second server beside it, and the iPhone stopped mirroring.
+- Windows: a PC with no Bluetooth is told to look in Device Manager first (turned off, or without its driver, it is
+  not found), and one whose Bluetooth cannot be a keyboard is told what works instead: an Android phone over USB, or
+  the iPhone on another computer through `manina remote`. Of USB adapters, it names one a public compatibility
+  table lists as working and the kind it lists as not. Before, both were told only that some adapter may work.
+- On a Mac in a language other than English or Chinese, Manina now clicks Connect on the Mac's Bluetooth pairing
+  prompt too: the button's name in each language (接続, Verbinden, Connecter, 連線, …) is read from macOS's own
+  strings. Before, it knew only the English and Simplified Chinese names, and the prompt was left for the person.
+- An install made by the installer updates itself: once a newer release is out and nothing was asked of the server
+  for an hour, with no task going on, no agent's `manina mcp` open and no iPhone mirroring on it, the server runs
+  `manina update`, which starts it again as the new version (whose receiver the phone would have to choose again).
+  A server run by hand in a terminal does not. `manina update --auto off` or `MANINA_AUTO_UPDATE=0` turns it off.
+- iPhone: measuring the pointer at a tap, on a screen that was still moving (an app opening), is tried once more 2 s
+  later instead of 10 minutes later.
+- An Android phone that went to sleep is woken where a run is stuck or checks the screen, and goes on from a fresh
+  picture; a locked one ends the run as `needs` with "the phone is locked: unlock it, then give the task again", as an
+  iPhone does. A lock screen with no PIN, pattern or password is swiped away, and the camera opened from the lock
+  screen, or a call, is not taken for locked (#617).
+- iPhone: while a phone is in use, Manina keeps it from locking by itself, which stopped the mirroring: for 10
+  minutes after the last command, look or run, while it mirrors, the pointer moves one unit and back every 20 s. Left
+  alone longer, it locks as set on the iPhone. `manina iphone awake [NAME] MINUTES|off` changes or turns it off.
+- iPhone pairing: once the phone mirrors, `manina iphone pair` measures its pointer when it is new to this computer and
+  reads where Screen Mirroring is in Control Centre, while the person is still at the phone. Before, both waited for
+  the first command that moved the pointer, so a mirroring lost before it could not be chosen again by Manina.
+- iPhone: a dropped mirroring is chosen again by Manina where the phone's own list showed its receiver alone and the
+  network still lists the same receivers that can show a screen (speakers that only play sound are not counted).
+  Before, any other AirPlay device on the network, also one the phone never listed, stopped it. With several rows on
+  the phone it is still never chosen blind: their order changes.
+- iPhone: a phone that mirrors with no picture coming is said to be off ("the iPhone mirrors here, but no picture
+  arrives"), with Stop Mirroring and the receiver again as the step, instead of "on" (#495, status part).
+- iPhone pairing: `manina iphone pair` draws a QR code above its steps. Scanned with the iPhone's Camera, it opens the
+  same steps in Safari on the phone (the Bluetooth name and the Screen Mirroring name in bold), each ticked as it is
+  done, so there is no looking back and forth between the terminal and the phone. The page is served by this computer
+  on the local network, only while the command waits, at an address no one can guess; nothing goes through Manina's
+  servers. When it opens, the terminal says the iPhone reached this computer over Wi-Fi; when Bluetooth has connected
+  and the page was never opened in a minute, it says the iPhone is likely not on this computer's Wi-Fi. With `--json`,
+  piped, NO_COLOR or TERM=dumb, or in a window too short for the code, the page's address is printed as one line
+  instead (#420).
+- iPhone pairing: when this computer was paired with an iPhone before, the step to tap it under Settings > Bluetooth
+  says from the start to forget it first under Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices if
+  it is not listed (before, only after 20 s of waiting).
+- Windows: a phone seen and gone while the pairing window is open no longer uses up its pairing tries, so a tap on
+  the PC's name after two minutes still pairs (#620).
+- Windows: an iPhone that holds the Bluetooth link to the PC without listening to the keyboard is said so after 20 s,
+  with the one step that brings it back (Settings > Bluetooth off and on, on the iPhone), instead of "reaching the
+  iPhone" for as long as it lasts. On our test PC with an iPhone 15, the iPhone held such a link across six server
+  restarts; nothing on the PC drops it short of removing the pairing (#440).
+- Windows: `install.ps1` says at the end of the install when this PC's Bluetooth cannot act as a keyboard (no adapter,
+  or no LE peripheral role), so an iPhone cannot be connected, and that an Android phone over USB works.
+- iPhone from a Mac: connected over Bluetooth with no picture, the steps say when the Mac itself keeps the picture away.
+  macOS 15 and later keep an app not allowed under Privacy & Security > Local Network off the Wi-Fi, so started from
+  iTerm, an editor or a coding agent's app the receiver is not listed on the iPhone: the step names that app and opens
+  Local Network. With the Mac's firewall on and the receiver denied on macOS's prompt, Manina asks for your password
+  once to let it in, and `manina iphone pair` and `manina doctor` say so (#410).
+- `manina wait --ready [--timeout S]` (and the MCP `wait` tool with `ready: true`) waits until the phone can be used:
+  paired, linked over Bluetooth and mirroring, making it ready as any command does and saying once what it still
+  lacks. A command refused because the phone is not ready names it as `next` in `--json`, and an MCP answer ends
+  with it, so an agent has one call to make instead of retries to write. The skill says to use it.
+- An older server with no task going on is replaced only by a command typed at a terminal. An agent's command, an
+  MCP call, a script, or a command that needs no phone (`auth`, `login`, `model`, `history`, `mode`, `runs`) uses it
+  as it is and says once that `manina serve --restart` starts the newer version: each replacement restarts
+  Bluetooth, and the iPhone dropped off in the middle of the agent's work. `manina update` now starts an idle
+  server again as the new version itself.
+- A server that does not start says the last lines of its log for a Windows scheduled task too, and a server
+  started on Windows has 20 s to answer (10 s elsewhere).
+- Experiments, off by default: `MANINA_SETTLE_DHASH=1` (a still screen told by two pictures' hashes, 350 ms at
+  most), `MANINA_PREAIM=1` and `MANINA_ACTION_CHUNK=1` (the capabilities `preaim` and `action-chunk-v1`: the
+  pointer moved ahead, and up to two actions queued with an answer, each guarded by a hash of the screen),
+  `MANINA_SLIDER_ENDS=1` (a slide to a percent straight to its place on the track). docs/cli.md lists them.
+- iPhone pairing: `manina doctor` (not paired) and the Windows helper's "drops the link without listening" stage now
+  also say to forget this computer under Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth
+  Devices, as `manina iphone pair` already did after a while and docs/cli.md now does. On our test iPhone, an old
+  entry there kept a Windows PC out of Settings > Bluetooth even with nothing under My Devices; once it was
+  forgotten there, the PC was listed at once and paired.
+- On a Mac with an iPhone paired, Manina clicks Connect on the Mac's Bluetooth pairing prompt only while a pairing
+  window is open and its phone has not paired or linked again yet, or once just after the paired iPhone asks to pair
+  again. Before, it clicked it every 1.5 s whenever an iPhone was paired, whatever device asked: a nearby keyboard
+  asking to pair with the Mac was let in without a word (#618).
+- `find` and `tap --text`: a request to Manina's model that finds with no answer after 8 s is sent once more,
+  within the same 30 s, and both tries are in the server's log. On our test PC one `find` in six had its answer
+  lost, and waited the whole 30 s; such an answer normally comes in about 1.5 s. A run's step (act, 15 s) keeps its
+  single try: there an answer often came after more than 8 s.
+- The first look at an Android phone with the video stream (`manina screen`, a run's first step) no longer waits
+  for the phone's own touch screen to be made and for the phone to be asked whether it refuses input: the picture
+  comes as soon as the stream is connected, and only the first tap, key or text waits for both, which now run
+  together. The server is also copied to the phone while its port is forwarded. About 0.5 to 1.5 s sooner on
+  older phones (#637).
+- A run's plan with no answer after 10 s is sent once more within its 30 s. Every try of one call to Manina's model
+  (act, plan, find) now carries one Idempotency-Key, so an API that answered the first try can answer the second with
+  the same answer, billed once. A newer release Manina's API names with its answers (`X-Manina-CLI-Latest`) is
+  announced as one GitHub names is.
+- A run whose step names an app it opened already no longer goes back through the phone's search for it: on our test
+  phone, the goal "Open Settings and go to General, then Keyboard", named back as the step on General's page, turned
+  two swipes into opening Settings again, back at its first page. A step naming an app is still opened as before
+  when the app was not opened yet, or the Home Screen shows. A step text that is the goal itself is no longer read
+  for an app to open.
+- On the Home Screen, an unsure step of a goal that starts in an app ("Settings > General > Keyboard") opens that
+  app, where the run ended unsure before. The same unsure WAIT twice, on a screen that did not change, is handed back
+  at once instead of after five. Each change the run makes to the model's op is a `rewrote OP→OP (why)` line in
+  `server.log`, and counted in the anonymous run stats as a number.
+- A slide to a percent or a time read back short of it is slid again up to three times, each while the one before
+  brought it closer; before, once. On our test phone a slide to 37% had ended at 36.
+- Keypad keys found ahead on one screen are found three at a time, in the plan's order, or in one call where the API
+  takes several targets (it says when it does not, and they go one by one).
+
+## 0.2.45 · 2026-12-23
+
+- The command line leads an agent to Manina's model as the MCP server does: `tap X Y`, `press`, `drag` and `swipe`
+  end with a line naming `run` and `find --tap` for the next step, and `screen --text` leads with that line and lists
+  the text without places (`--places` adds them; `--json` keeps them as before). The line is in `--json` as `next`
+  too (before, only a terminal's stderr had it). The phone skill puts a slider's value in the run's goal, keeps
+  `drag` as the fallback, and builds the step storyboard from the pictures `run` and `find --tap` already give,
+  instead of a `screen` before each action. `tap X Y` and every other command work as before (#670).
+
+- Windows: a server restart no longer removes a good Bluetooth pairing with the iPhone. The helper took three
+  links dropped without listening as a sign that the iPhone had lost the pairing and removed Windows' half, but
+  an iPhone that still has it can drop the link a few times right after a start: on our test PC, three drops
+  1.3 s apart within 4 s of a restart removed it, and the iPhone stayed "not connected" until it forgot the PC
+  and paired again. The drops must now go on for a minute (three at least) before the pairing is removed and
+  `manina iphone status` says to forget the PC; an iPhone that really lost it keeps dropping, so that case works
+  as before (#667).
+
+- `find` without `--tap` that found the thing ends with the same `find` with `--tap` as the way to tap it (`next` in
+  `--json`), and the MCP `find` tool without `tap` names `find_tap`: on our test iPhone, agents tapped the place
+  found at x y instead (#671).
+
+- A newer release is said to an agent once an hour off a terminal and in `--json`, and in an MCP session's first
+  result and then hourly, with what to do: tell the person, update with their OK, restart the MCP server. GitHub is
+  asked every four hours, in the background (#668).
+
+- Anonymous usage stats: a Bluetooth readiness failure is sent once until it changes. Reading the screen between
+  failed taps no longer starts it over; a tap that reaches the phone, Bluetooth linking again, another readiness
+  failure or half an hour without attempts does. The retry count now says how long the failure lasted (#669).
+
+## 0.2.44 · 2026-12-23
+
+- In a run, a drag the model gives with both ends is now made as it asked: before, its end point was dropped and a
+  drag to a time or a percent usually ended stuck. A slide (slider, progress bar) is let go quickly, and a row moved
+  among others is held and carried; a drop onto another thing keeps its long hold (#659).
+
+- After a slide to a value the goal names (a progress bar to 1:17, a slider to 37%), the run reads the value reached
+  and, if it stopped short, slides once more by the rest. A done after such a drag is always checked (#660).
+
+- Tapping one button again and again to flip through cards (Next on a quiz or a photo viewer) is no longer taken for
+  taps that change nothing: on our test 13 Pro, “tap Next until the card shows Kai” now finishes, about 1.5–1.8 s a
+  step (#661).
+
+- The MCP server leads an agent to Manina's model: its instructions and tool descriptions put `run` first for a goal
+  and `find_tap` for one control, and `tap` at x, y, `press`, `drag` and `swipe` end with a line naming them for the
+  next step. `screen` with places says the x y are for reading, and a `run` that stopped short says how to go on with
+  the model. No tool or argument changed (#664).
+
+- Typing on iPhone no longer says no keyboard is up when the screen's text reads its keys several to a box
+  (`QWERT`, `ASDFGH`, `XCVBNM`): on our test 13 Pro in Notes, `type` and a run's typed step failed that way (#665).
+
+- MCP tool descriptions explain which actions can change data, including the optional tap in `find` (#658).
+
+## 0.2.43 · 2026-12-23
+
+- `manina drag … --scroll` (MCP `drag` with `scroll: true`) scrolls a picker wheel or a list that scrolls inside the
+  page on iPhone: a vertical drag paced to its distance and slowed at its end, with no snap-back and no retry.
+  `--slider` and `--scroll` go one at a time (#655).
+
+- `manina storyboard` puts a task's step screenshots side by side in one replay picture (PNG with `rsvg-convert`,
+  else SVG), with each tap and drag drawn on and English or Chinese labels. The phone skill now ends a task of two
+  steps or more with one; say “no storyboard” to skip it (#655, #657).
+
+- Settled vertical scrolls on iPhone (in runs and Skydive) are quicker: about 120 ms plus 900 ms per screen height
+  of travel, and 100 ms still before letting go, down from 200 ms plus 1,750 ms and 180 ms (#655).
+
+- The phone skill says submitting an order is not paying: when asked to place an order, the agent goes on to submit
+  it and stops at the payment, checkout confirmation or prescription screen (#655).
+
+## 0.2.42 · 2026-12-22
+
+- Manina no longer asks for confirmation just to submit a search. A bare “Tap Submit” still asks (#652).
+
+- Anonymous usage stats now say with each command whether an account is signed in, whether it had credit when last
+  read, and whether the installed skill is this version's; and with `tap X Y`, whether the help, `doctor`, `find` or
+  `run` came before it. Yes, no and fixed words only. The notice is shown once more, and `manina telemetry off` or
+  `DO_NOT_TRACK=1` turns stats off as before (#653).
+
+- On Windows, the Bluetooth helper and the screen mirroring receiver now start without opening console windows (#650).
+
+- Windows gives a paired iPhone time to connect before replacing a closed Bluetooth session. While the phone
+  is away, Manina now retries at most once every ten seconds. A working link that drops is retried immediately (#651).
+
+- Repeated attempts while the iPhone is waiting for Bluetooth now count as retries in anonymous usage stats.
+  They no longer start a separate stats sender for each identical failure (#649).
+
+## 0.2.41 · 2026-12-22
+
+- If the iPhone receiver exits, Manina starts it again. When Bluetooth still works but the picture stops, the
+  next command checks for a fresh frame and can reconnect through Control Centre. If several receivers are
+  listed, Manina needs a live view to check which row to select or asks you to choose it yourself (#639).
+
+## 0.2.40 · 2026-12-22
+
+- Saving an intent to the account (`manina run … --save NAME`, `manina intents add`) now waits 15 s and, when no
+  answer comes or the connection is lost, tries once more with the same id. Before, a save that timed out after 30 s
+  and was tried again could leave two intents of that name, which `manina intents run NAME` then refused.
+
+- `manina feedback` no longer sends the text each step of the run typed, which its summary did not show; the
+  account's History already left it out. A run synced to the account's History no longer sends this computer's name.
+  On an iPhone, a typed text not read back in order is logged in `server.log` by its length, and a Latin word not
+  seen by its length, as `docs/data.md` says, where they were logged as they were.
+- With remote access on, a server that finds the port remote requests go to held by another program no longer moves
+  to another port, which left those requests and their token going to that program: it does not start, and says to
+  stop that program, or to run `manina remote off` and `manina remote setup` for another port and a new token.
+  `manina remote status` says when the server is on another port than the one remote requests go to.
+
+- `manina push` to an Android phone: a file whose name has a space, brackets, an apostrophe or a `;` (`IMG_1234
+  (1).jpg`, say) now shows in the gallery and file apps at once. Before, the name went to the phone's shell as it
+  was, so such a file was not indexed, and a name made for it could run a command on the phone.
 
 - `manina remote setup --phone …`: a token limited to some phones now reaches only those phones. Typing on, looking
   at or listing another iPhone, the Android routes for another phone, and a run on another phone get a 403, and
@@ -14,27 +576,22 @@
   or change the saved intents and their schedule, or change this computer's sign-ins, providers or settings. A
   token with no list, and the local token, work as before (#583, #594).
 
-- With more than one phone here (an Android phone and an iPhone, say), `manina run` and `manina find "…" --tap` (or
-  `tap --text`) without `--phone` are now refused with `several_phones` and the list of phones, as `tap`, `screen`
-  and the other direct commands already were. Before, they went to the Android phone without a word. A paired iPhone
-  away from this computer (no Bluetooth) is not counted beside a phone that can be used, so an Android phone plugged
-  in, or a booted iOS Simulator, is the one used; an iPhone that locked a moment ago still counts, since a command
-  waits for it to come back. With one phone here, a run without `--phone` goes to it, as `screen` and `tap` already
-  did: before, a run with a booted simulator and an iPhone away went to the iPhone. `/phone auto` in the page or the
-  session, and a schedule for any phone, still take the Android phone first (#591, #616, #625).
+- With several phones connected, `run`, `find`, `tap --text` and their MCP tools now say which phone they use,
+  list the others and show how to choose one. Existing scripts keep the default order of Android, iPhone, then
+  booted simulator. A tie in the preferred kind needs `--phone`. A paired iPhone away from this computer does
+  not count beside a phone that can be used. One that just locked still counts (#591, #616, #625).
 
 - `manina run "GOAL" --save NAME` under a name already saved now replaces that intent, keeping its schedule and
   whether it is on. Before, it made a second intent of that name (after which `manina intents run NAME` was
   refused). `--phone` is saved as the intent's phone, where it was dropped; signed in to a Manina account, the
   account keeps only the phone's kind (`--phone iphone:NAME` is saved as `iphone`). A save that fails now says so and
-  the task runs anyway, where nothing ran. `manina intents run NAME` for an intent saved for any phone is refused with
-  several phones connected (`several phones: say which with --phone`) instead of taking the Android phone (#601,
-  #624).
+  the task runs anyway, where nothing ran. `manina intents run NAME` for an intent saved for any phone
+  uses the same default as `run` (#601, #624).
 
 - `manina mcp --phone P` (or `MANINA_PHONE=P`) holds an agent's MCP session to one phone: every call without a phone
   goes to it, a call naming another phone is refused, and its `stop` stops only a run on that phone. Without it, a
   session no longer holds itself to the phone that was the only one connected at its first call (it could be another
-  agent's): once a second phone is connected, a call without a phone is asked which (#628).
+  agent's): a later call can use the current default (#628).
 
 - iOS Simulator: with `xcode-select` pointing at the Command Line Tools, the Xcode in /Applications is used, so a
   booted simulator is listed; when simctl still does not run, `manina devices`, `--phone simulator` and `manina
@@ -42,6 +599,12 @@
   Search or Return on the keyboard presses it, where it was handed back. Skydive on a simulator is told it drives an
   iPhone (Spotlight, Back from the left edge), not an Android phone (#625).
 
+- Installing again (install.sh, install.ps1) or `manina update` to a version already there puts back the files missing
+  from it, such as a helper removed by security software; before, it said "Installed" and left them missing. The
+  update refreshes the phone skill only in the skill folders where Manina installed it, so someone else's `phone`
+  skill in another Claude Code profile no longer holds it back. An install folder this account cannot write says
+  the command that fixes it; `manina update --install` no longer asks to start Manina in the middle; the download
+  shows how far it has come and stops with "the connection stalled" after a minute with nothing received (#631).
 - iOS Simulator: `manina push` of a photo or a video puts it in the simulator's Photos (`simctl addmedia`), where it
   was refused (#626).
 

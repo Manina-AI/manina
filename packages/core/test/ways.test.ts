@@ -6,7 +6,7 @@ import { Pointer } from "../src/device/iphone/hid.ts"
 import { RadioView } from "../src/device/iphone/radio.ts"
 import { backButton, guessed, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
-import { codeOf } from "../src/stats.ts"
+import { coded, codeOf } from "../src/stats.ts"
 import type { Token } from "../src/device/view.ts"
 import type { Gray } from "../src/pixels.ts"
 import { fastClockInTests } from "./clock.ts"
@@ -27,8 +27,8 @@ afterAll(() => {
 const file = () => join(process.env.MANINA_CONFIG_DIR!, "iphone.json")
 const ways = () => JSON.parse(readFileSync(file(), "utf8")).ways
 
-type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet" | "root" | "form" | "icon"
-const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240, root: 30, form: 40, icon: 50 }
+type Screen = "app" | "spotlight" | "home" | "general" | "settings" | "sheet" | "root" | "form" | "icon" | "alert"
+const SHADE: Record<Screen, number> = { app: 10, spotlight: 60, home: 100, general: 150, settings: 200, sheet: 240, root: 30, form: 40, icon: 50, alert: 70 }
 const token = (text: string, left: number, top: number, right: number, bottom: number): Token => ({ text, left, top, right, bottom })
 const TEXT: Partial<Record<Screen, Token[]>> = {
   home: [token("FaceTime", 0.08, 0.17, 0.22, 0.19), token("Search", 0.45, 0.82, 0.56, 0.85)],
@@ -40,6 +40,8 @@ const TEXT: Partial<Record<Screen, Token[]>> = {
   root: [token("New", 0.06, 0.077, 0.13, 0.09), token("Notes", 0.4, 0.077, 0.6, 0.09)],
   // A page whose back button is an icon alone: nothing to read.
   icon: [token("Details", 0.4, 0.077, 0.6, 0.09)],
+  // An app's first-run question over it: neither the key nor the flick gets out of it.
+  alert: [token("\u201cMaps\u201d would like to", 0.2, 0.4, 0.8, 0.42), token("use your location.", 0.3, 0.42, 0.7, 0.44), token("Allow Once", 0.3, 0.55, 0.7, 0.57), token("Don\u2019t Allow", 0.3, 0.65, 0.7, 0.67)],
 }
 
 /**
@@ -117,6 +119,15 @@ test("home on the Home Screen already: nothing changes, the Search button is rea
   expect([p.screen(), p.log.input, p.log.reads, ways()]).toEqual(["home", ["consumer 64"], 1, undefined])
 })
 
+test("home held by an iOS permission alert says the question and that a finger answers it, with no flick after", async () => {
+  const p = phone("alert", { key: true, flick: true })
+  const error = await p.fake.home().catch((e: Error) => e)
+  expect(error).toBeInstanceOf(NoEffectError)
+  expect((error as Error).message).toContain("\u201cMaps\u201d would like to use your location.")
+  expect((error as Error).message).toContain("with a finger")
+  expect([p.screen(), p.log.input]).toEqual(["alert", ["consumer 64"]])
+})
+
 test("home on a phone where the flick was kept goes with the key where the key works, and keeps the key", async () => {
   writeFileSync(file(), JSON.stringify({ ...JSON.parse(readFileSync(file(), "utf8")), ways: { home: "flick" } }))
   const p = phone("app", { key: true, flick: true })
@@ -158,6 +169,21 @@ test("back on a phone that takes no edge swipe, as on iOS 16: the back button re
   await next.fake.back()
   expect([next.screen(), next.log.input.some((line) => line.startsWith("flick")), next.log.taps.length]).toEqual(["settings", false, 1])
 }, 10_000)
+
+test("Back tries the keyboard after an unseen pointer only while the same page is open", async () => {
+  for (const changed of [false, true]) {
+    const p = phone("general", { arrow: true })
+    p.fake.locate = async () => [45, 81]
+    const tap = p.fake["tapAt"].bind(p.fake)
+    p.fake["tapAt"] = async () => {
+      if (changed) await tap(45, 81)
+      throw coded(new Error("pointer missing"), "pointer_unseen", "iphone.input")
+    }
+    await p.fake.back()
+    expect(p.screen()).toBe("settings")
+    expect(p.log.input).toEqual(changed ? [] : ["key cmd+["])
+  }
+})
 
 test("back where neither the swipe nor the arrow does anything tries Cmd+[, and with nothing to go back to it says so", async () => {
   const keys = phone("general", {})
@@ -228,6 +254,40 @@ test("open types the name only once Spotlight's focus is seen on a screen that h
   expect(codeOf(error)?.code).toBe("spotlight_failed")
   expect(blind.log.input.filter((line) => line.startsWith("type "))).toEqual([])
 }, 30_000)
+
+// Spotlight_failed on phones whose Spotlight was up: its keyboard not read as one, its results still coming in, or
+// no Spotlight at all where the app's icon is on the Home Screen.
+test("open takes Spotlight by its headings with no keyboard read, and by every look while its results move", async () => {
+  const nokeys = phone("app", { key: true })
+  nokeys.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Siri建议", 0.04, 0.08, 0.3, 0.1)] : TEXT.home!)
+  await nokeys.fake.open("Notes")
+  expect(nokeys.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Notes"])
+  const moving = phone("app", { key: true })
+  const look = IPhone.prototype["look"] as (this: IPhone) => Promise<{ frame: Uint8Array; thumb: Gray }>
+  let flip = 0
+  moving.fake["look"] = async function (this: IPhone) {
+    const seen = await look.call(this)
+    return moving.screen() === "spotlight" && flip++ % 2 === 1 ? { ...seen, thumb: await moving.fake["gray"](Uint8Array.of(SHADE.sheet), true) } : seen
+  }
+  await moving.fake.open("Notes")
+  expect(moving.log.input.filter((line) => line.startsWith("type "))).toEqual(["type Notes"])
+}, 30_000)
+
+test("open with no Spotlight taps the app's icon above its label on the Home Screen, and nothing it does not read there", async () => {
+  const p = phone("app", { key: true })
+  const home = [...TEXT.home!, token("Notes", 0.3, 0.3, 0.4, 0.32)]
+  p.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Search", 0.7, 0.85, 0.82, 0.9)] : home)
+  await p.fake.open("Notes")
+  expect([p.log.taps.at(-1), p.log.input.filter((line) => line.startsWith("type "))]).toEqual([[350, 265], []])
+}, 40_000)
+
+test("open from the Home Screen types into Spotlight that came back with the last search kept, its results and no suggestions", async () => {
+  const p = phone("app", { key: true })
+  const keys = [..."qwertyuiop"].map((k, i) => token(k, 0.05 + i * 0.09, 0.7, 0.1 + i * 0.09, 0.73))
+  p.fake["textOn"] = async (frame: Uint8Array) => (frame[0] === SHADE.spotlight ? [token("Settings", 0.1, 0.06, 0.3, 0.08), token("Settings", 0.04, 0.12, 0.2, 0.14), ...keys] : TEXT.home!)
+  await p.fake.open("Notes")
+  expect(p.log.input.filter((line) => line === "key cmd+space" || line.startsWith("type ") || line === "key cmd+a")).toEqual(["key cmd+space", "key cmd+a", "type Notes"])
+}, 20_000)
 
 test("open clears what Spotlight kept from the last search before it types the name", async () => {
   const p = phone("app", { key: true })

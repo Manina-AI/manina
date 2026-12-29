@@ -3,26 +3,29 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import { NoEffectError, type Box, type Device, type DirectDevice, type Settled } from "../types.ts"
+import { swipePath, UnsupportedError, NoEffectError, type Box, type Device, type DirectDevice, type Settled } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
-import { IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
+import { chineseName, IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
 import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
+import { isMacroJiggle } from "../../shot.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
-import { browseAirPlay, seenAs, type Seen } from "./bonjour.ts"
+import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
+import { aimAtReceiver, listedNow, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
+import { absolute, gesture, magnified, orientation } from "./touch.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
-import { changedNear, changedShare, chevronLeft, clearOf, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
-import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { changedNear, changedShare, chevronLeft, clearOf, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
+import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, pointerTurn, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
-import { CALIBRATION_REASONS, coded, codeOf, stat, type CalibrationReason } from "../../stats.ts"
+import { CALIBRATION_REASONS, CALIBRATION_WHEN, coded, codeOf, stat, type CalibrationReason } from "../../stats.ts"
 
 /**
  * One phone in iphone.json in the config dir: its name, this computer's identity towards it, and the phone it is
@@ -43,6 +46,8 @@ interface Saved {
   identity: string
   /** The Bluetooth identity of the phone that paired, and whose pointer was seen on its picture (or set before that). */
   owner?: string
+  /** A subscribed digitizer whose first tap had no visible effect. Reset on a new pairing. */
+  pointerOnly?: boolean
   /**
    * A device that paired as this phone since, not yet seen to be the one that mirrors: the reports go to it while it
    * listens, to check it. Seen, it becomes `owner`; not seen, it is turned away and `owner` stays as it was, also
@@ -62,10 +67,30 @@ interface Saved {
   pointer?: [number, number, number]
   /** The pointer's travel on this phone as Manina measured it on the picture (`measure`). */
   measured?: [number, number, number]
+  /** A sideways setup must be checked again after reconnecting. */
+  measuredSideways?: boolean
   /** That travel was measured only approximately: taps correct the rest (`measureOnce`). */
   approximate?: boolean
   /** The ways `home` and `back` were last seen to work on this phone (`home`, `goBack`). */
   ways?: { home?: HomeWay; back?: BackWay }
+  /** Where Screen Mirroring and this phone's receiver are in Control Centre, read while it mirrored (`learnWayBack`). */
+  wayBack?: WayBack
+  /** Minutes the phone is kept from locking after it was last used (`manina iphone awake`); 0: never. Absent: AWAKE_MINUTES. */
+  awake?: number
+}
+
+/** Minutes after its last use that a phone mirroring is kept from locking by itself, unless `manina iphone awake` says otherwise. */
+export const AWAKE_MINUTES = 10
+/** How often the pointer is nudged then, in ms: under iOS's shortest Auto-Lock (30 s). */
+const AWAKE_EVERY_MS = 20_000
+
+/**
+ * Whether the pointer is nudged now to keep the phone from locking: it mirrors and listens, it was used (a command, a
+ * look, a run) within `minutes`, and nothing was sent to it for AWAKE_EVERY_MS (a phone being driven stays awake by
+ * itself). A phone left alone longer than that locks as it always did.
+ */
+export function awakeDue(o: { now: number; usedAt: number; lastInput: number; minutes: number; mirroring: boolean; listening: boolean }): boolean {
+  return o.minutes > 0 && o.mirroring && o.listening && o.usedAt > 0 && o.now - o.usedAt < o.minutes * 60_000 && o.now - o.lastInput >= AWAKE_EVERY_MS - 1000
 }
 
 /**
@@ -84,7 +109,7 @@ const HOME_WAYS: readonly HomeWay[] = ["key", "flick"]
 /** The consumer key Menu (usage 0x40) in the report map's consumer keys. */
 const MENU_KEY = 0x40
 /** The commands of `Pointer.run` that leave the pointer where it is. */
-const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "type", "consumer"])
+const STAYS = new Set(["click", "press", "release", "press_for", "scroll", "key", "consumer"])
 /** How long a way is given to change the screen before it is taken to have done nothing, in ms. */
 const CHANGE_MS = 1200
 /** The same for the Home key, whose animation starts as soon as it is pressed (`home`), in ms. */
@@ -157,6 +182,16 @@ const MIRROR_AFTER_PAIR_MS = 120_000
  */
 const LOOK_MS = 5_000
 /**
+ * How long a mirroring session may go before its first picture a decoder can start at: the phone sends one at the
+ * session's start; after this long without one, no picture is coming.
+ */
+const PICTURE_WAIT_MS = 5_000
+/** Whether an H.264 access unit (Annex B) carries a sequence parameter set: a decoder can start there. */
+function hasParameterSets(unit: Uint8Array): boolean {
+  for (let i = 0; i + 3 < unit.length; i++) if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && (unit[i + 3]! & 0x1f) === 7) return true
+  return false
+}
+/**
  * Pointer travel for the whole screen after `home` (which leaves the pointer 13% in from the left), in `move`
  * units, measured on an iPhone 15 Pro Max at the default tracking speed. Each phone's own is measured on its
  * picture (`measure`); until then, and when that fails, this one: see `pointerTravel`.
@@ -189,6 +224,20 @@ const MEASURE_BUDGET = 30_000
 const MEASURE_BUDGET_PC = 60_000
 /** After a measurement made by itself failed, the next is not tried before this long, in ms (a later command). */
 const MEASURE_AGAIN = 10 * 60_000
+/**
+ * How long a measurement waits at most for the picture to show the pointer going home (ms), while it does not know
+ * how late the picture comes (`pictureChanged`): a picture made to come 1200 ms late on our test PC came within it.
+ * The wait ends when the picture changes; one that does not change (the pointer hidden where it was) goes on.
+ */
+const LAG_WAIT_MS = 3000
+/** How often the picture is looked at meanwhile (ms). */
+const LAG_LOOK_MS = 40
+/** How long nothing may come from the phone (no video and, where the receiver passes it on, no heartbeat) before its picture is checked, in ms. */
+const PICTURE_QUIET_MS = 8000
+/** Looks a measurement made by itself may take at most, each waiting the more a late picture makes it (`measureOnce`). */
+const LATE_LOOKS = 40
+/** How long after a measurement at a tap failed on a moving screen it is tried once more, in ms. */
+const MOVING_AGAIN_MS = 2_000
 /** Measurements `manina iphone pointer NAME measure` makes at most: the Home Screen each time (on a PC, Settings). */
 const CALIBRATE_TRIES = 3
 /** How far (units) the looks may lie from their line for it to be kept as an approximate travel (`measureOnce`). */
@@ -208,6 +257,43 @@ const FAR_IN_A_ROW = 3
  * and 3.4 measured on our test 13 Pro, 2.9 to 3.1 learned over its keypad's taps).
  */
 const FAST_FROM = 250
+/** The capsule's button that ends the mirroring, in the phone's English or Chinese. */
+const STOP_MIRRORING = /stop\s*mirroring|停止(?:屏幕)?镜像/i
+/**
+ * The top middle of the screen, in thousandths, where the Dynamic Island is on a portrait screen: the pointer
+ * over it opens Screen Mirroring's capsule, with a big Stop Mirroring button (aiming at a search icon at the top
+ * right went over it). Nothing is tapped there (`onIsland`), and no move passes over it from below `below` up.
+ */
+const ISLAND = { left: 280, right: 720, bottom: 45, below: 130 }
+const ON_ISLAND =
+  "nothing was tapped: the place is on the Dynamic Island at the top of the screen, where a click can stop the screen mirroring. Tap something below it"
+// AirPlay reports product identifiers. The first Islands were on iPhone15,2 and iPhone15,3.
+// The 16e and 17e have notches. Keep protecting the screen when the identifier is missing or unknown.
+function mayHaveIsland(model: string): boolean {
+  return !/^iPhone(?:[1-9]|1[0-4]),\d+$|^iPhone1[78],5$/.test(model)
+}
+
+export function onIsland(x: number, y: number, model = ""): boolean {
+  return y < ISLAND.bottom && x >= ISLAND.left && x <= ISLAND.right && mayHaveIsland(model)
+}
+/**
+ * Where a move from `start` to `end` (thousandths) stops on its way so that it passes below the island: undefined
+ * when its straight line does not come over it. Down to `below` first, across, then up.
+ */
+export function islandLegs(start: readonly [number, number], end: readonly [number, number], model = ""): [number, number][] | undefined {
+  if (!mayHaveIsland(model)) return undefined
+  const over = (t: number) => {
+    const [px, py] = [start[0] + (end[0] - start[0]) * t, start[1] + (end[1] - start[1]) * t]
+    return py < ISLAND.below && px > ISLAND.left - 40 && px < ISLAND.right + 40
+  }
+  let crosses = false
+  for (let t = 0; t <= 1 && !crosses; t += 0.02) crosses = over(t)
+  if (!crosses) return undefined
+  return [
+    [start[0], Math.max(start[1], ISLAND.below)],
+    [end[0], Math.max(end[1], ISLAND.below)],
+  ]
+}
 const FAST_RATIO = 3.2
 /**
  * A place this low (thousandths of the height) is at the bottom edge, and the pointer, not seen after the move to it,
@@ -240,10 +326,24 @@ export function pointerTravel(name: string, saved?: readonly number[], measured?
  * For the usage stats: measuring the travel failed, when (CALIBRATION_WHEN), why (the reason `measureOnce` gave, else
  * "error"), after how many tries, and whether the phone had a travel of its own before.
  */
-function calibrationFailed(when: "run" | "tap" | "command", error: unknown, tries: number, hadTravel: boolean): void {
-  const reason = (error as { reason?: unknown } | undefined)?.reason
-  stat("calibration_failed", { when, reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error", tries, had_travel: hadTravel })
+function calibrationFailed(when: (typeof CALIBRATION_WHEN)[number], error: unknown, tries: number, hadTravel: boolean, context: { lag: number; settings: boolean }): void {
+  const { reason, seen: places, looked } = (error ?? {}) as Partial<MeasureFailure>
+  stat("calibration_failed", {
+    when,
+    reason: (CALIBRATION_REASONS as readonly unknown[]).includes(reason) ? (reason as CalibrationReason) : "error",
+    tries,
+    had_travel: hadTravel,
+    seen: places ?? 0,
+    looked: looked ?? 0,
+    lag_ms: context.lag,
+    settings: context.settings,
+  })
 }
+/**
+ * What a failed measurement says besides its text: why (CALIBRATION_REASONS), and of the places looked at in it, at
+ * how many the pointer showed.
+ */
+type MeasureFailure = { reason: CalibrationReason; seen: number; looked: number }
 /**
  * A drag's first part, made slowly (thousandths of the screen); a drag farther than DRAG_CHECKED is let go where it
  * pressed when nothing came along; pointer units off the place that are corrected; how long it waits for a picture,
@@ -257,11 +357,11 @@ const DRAG_AGAIN_MS = 500
 /** The swipes, in `move` units on the phone POINTER was measured on: another phone's travel scales them. */
 const FLICKS: Record<Direction, [number, number]> = { up: [0, -450], down: [0, 450], left: [-350, 0], right: [350, 0] }
 const POINTER_UNSEEN =
-  "nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Look with `manina screen FILE`, then tap the place yourself with `manina tap X Y`"
+  'nothing was tapped: the pointer could not be seen on the label (the AssistiveTouch button or a moving screen may hide it). Tap it with `manina find "WHAT" --tap` (Manina\'s model aims at it as the screen is then). If the model is unavailable, stop and check `manina auth`'
 const NO_HOME =
-  "the screen did not change and the Home Screen was not seen (its Search button above the Dock): look with `manina screen FILE`; close what is in the way (tap an empty place), then `manina home` again"
+  "the screen did not change and the Home Screen was not seen (its Search button above the Dock): look with `manina screen FILE`; close what is in the way (tap an empty place), then `manina home` again. An app's first-run question (location, contacts, wireless data) holds Home too, and the mirrored picture may not show it: look at the phone and answer it with a finger"
 const NO_BACK =
-  "nothing went back: the screen did not change (swipe from the left edge, back button read at the top left, Cmd+[). Look with `manina screen FILE` and tap the way back you see (an arrow, Cancel, Close)"
+  'nothing went back: the screen did not change (swipe from the left edge, back button read at the top left, Cmd+[). Tap the way back with `manina find "the back arrow at the top left" --tap` (or Cancel, Close, Done: the words on the screen)'
 const SCREEN_TURNED = "nothing was tapped: the screen turned while the pointer was on its way. Look with `manina screen FILE --text` and try again"
 const NO_PICTURE = `no picture from the iPhone: in Control Centre, choose Screen Mirroring > ${NAME}`
 const NOT_ENGLISH =
@@ -529,13 +629,28 @@ export class IPhone implements Device {
   private air: Pick<AirPlay, "admit" | "close" | "stop"> & { pid?: number }
   /** What became of a receiver the server before this one kept (`keptReceiver`). */
   private receiverKept?: "taken" | "replaced"
+  /**
+   * A receiver taken over is still giving the video it kept since the phone began mirroring, and the decoder going
+   * through it: the picture decoded meanwhile is an old one, not the screen now.
+   */
+  private catchingUp = false
+  /** The receiver taken over has sent all it kept: a mirroring that starts or ends after that is the phone's own. */
+  private replayed = false
   /** The receiver program as it was when the receiver running now started (`keepReceiver`). */
   private airStamp?: Stamp
   private video: Video
   private pointer: Pointer
+  private measuredSide?: "left" | "right"
   /** When input was last sent to the phone (ms since the epoch): whether it was idle when a link dropped. */
   lastInput?: number
   private mirroring = false
+  private lastVideoAt = 0
+  /** When the sender's heartbeat last came, and the mirroring session it came in: a receiver that passes it on. */
+  private lastHeartbeatAt = 0
+  private heartbeatSession = -1
+  /** When the mirroring session began, and whether a picture a decoder can start at (parameter sets) came in it. */
+  private mirrorSince = 0
+  private decodable = false
   private model = ""
   private pairingUntil = 0
   /** When the window opened, and until when the command that opened it keeps it open (`holdPairing`). */
@@ -559,9 +674,17 @@ export class IPhone implements Device {
   /** The device and mirroring session the pointer was checked for ahead of any command (`checkAhead`): once each. */
   private ahead?: string
   private checkNote = ""
+  /** Aims in a row on a PC whose pictures changed nothing at all (`noteSilent`), and the session whose check they undid. */
+  private silentAims = 0
+  private silentKey?: string
+  private inputLost = false
   /** What the network lists for this receiver (its name there, others named alike), and when it was last asked. */
   private seen: Seen = { alike: [] }
   private seenAt = 0
+  /** macOS refused the last look at the network: the server, and the receiver it started, are kept off it. */
+  private offNetwork = false
+  /** This computer was paired with an iPhone before (iphone.json names a forgotten one, or another phone): read at each window. */
+  private pairedHere?: boolean
   private lanAddress?: string
   /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
   private arriving?: string
@@ -605,14 +728,27 @@ export class IPhone implements Device {
   private inCheck = false
   /** How long a measurement waits after a move before it looks, in ms (a test's stand-in waits less). */
   private settleMs?: number
-  /** How much later than the phone the mirrored picture shows a change, at most, in ms (the host's `pictureLag`). */
+  /**
+   * How much later than the phone the mirrored picture shows a change, at most, in ms: the host's (`hostLag`), or
+   * what a measurement saw, when the picture came clearly later than that (`noteLag`).
+   */
   private pictureLag = 100
+  /** The host's own `pictureLag`. */
+  private hostLag = 100
+  /** How late the picture came after the moves a measurement made in this mirroring session (ms): `noteLag`. */
+  private lags: number[] = []
+  /** The mirroring session `lags` are of. */
+  private lagSession = -1
+  /** When the first `move` sent since this was cleared began to go (ms): how late the picture is, is told from it. */
+  private moveStarted?: number
   /** Pictures a second the phone is asked to mirror at, at most (MANINA_AIRPLAY's third number). */
   private fps = 5
   /** Driven from a Windows PC (the host's `pc`): the ways made for its picture and pointer are taken. */
   private pc = false
   /** This computer's clipboard, where Universal Clipboard carries it to the phone (the host's `clipboard`: a Mac). */
   private clipboard?: (text: string) => () => void
+  /** Whether that clipboard still holds a text (the host's `clipboardHolds`). */
+  private clipboardHolds?: (text: string) => boolean
   /** Characters of the text being typed that the model found among the candidates, where the PC cannot read them. */
   private placed = new Set<string>()
   /** Of those, the ones taken by a guess: the text is said to be typed but not confirmed. */
@@ -627,9 +763,10 @@ export class IPhone implements Device {
     if (!host) throw coded(new Error("an iPhone is driven from a Mac or a Windows PC: this computer can drive Android phones"), "no_phone", "iphone.host")
     // Both programs are there, or nothing is started.
     this.helper = nativePath(host.helper)
-    this.pictureLag = host.pictureLag
+    this.pictureLag = this.hostLag = host.pictureLag
     this.pc = Boolean(host.pc)
     this.clipboard = host.clipboard
+    this.clipboardHolds = host.clipboardHolds
     readByPc(this.pc)
     const receiver = nativePath(host.receiver)
     this.saved = loadIphone(name)
@@ -650,6 +787,7 @@ export class IPhone implements Device {
       denied: phones.flatMap((p) => p.denied ?? []),
     }).view({
       owner: () => this.target(),
+      verified: () => this.saved.owner,
       has: (id) => id === this.saved.owner || id === this.saved.pending,
       paired: (id, fresh) => this.offered(id, fresh),
     })
@@ -667,6 +805,43 @@ export class IPhone implements Device {
     }
     // A phone that is not paired has no receiver until its window opens: nothing to choose it under Screen Mirroring.
     this.air = this.saved.owner || this.saved.pending ? this.startAir() : AIR_OFF
+    this.awakeTimer = setInterval(() => void this.keepAwake(), AWAKE_EVERY_MS)
+    this.awakeTimer.unref?.()
+  }
+
+  /** When a command, a look or a run last used this phone (`used`), and the timer that keeps it awake meanwhile. */
+  private usedAt = 0
+  private awakeTimer?: ReturnType<typeof setInterval>
+
+  /** This phone was used now: a command took it or looked at it, or a run sent it something. */
+  used(): void {
+    this.usedAt = Date.now()
+  }
+
+  /** The minutes this phone is kept awake after its last use (`manina iphone awake`). */
+  get awakeMinutes(): number {
+    return this.saved.awake ?? AWAKE_MINUTES
+  }
+
+  /** Set how long the phone is kept awake after its last use; 0 turns it off. */
+  setAwake(minutes: number): void {
+    this.save({ awake: minutes === AWAKE_MINUTES ? undefined : minutes })
+  }
+
+  /**
+   * While the phone is in use, the pointer moved one unit and back, so that it does not lock by itself between
+   * commands and take the mirroring with it. Sent after whatever is being sent, so it never comes inside a gesture;
+   * not counted as a use.
+   */
+  private async keepAwake(): Promise<void> {
+    const due = awakeDue({ now: Date.now(), usedAt: this.usedAt, lastInput: this.lastInput ?? 0, minutes: this.awakeMinutes, mirroring: this.mirroring, listening: this.radio.status.ready })
+    if (!due || this.calibrating || this.pairingUntil) return
+    const next = this.busy.then(async () => {
+      await this.pointer.run("move", "1 0 1")
+      await this.pointer.run("move", "-1 0 1")
+    })
+    this.busy = next.catch(() => {})
+    await next.catch(() => {})
   }
 
   /** What the receiver is started with. */
@@ -677,14 +852,55 @@ export class IPhone implements Device {
    * first: two of them would make Bonjour rename this one "Manina (2)", which the phone then has to find.
    */
   private startAir(): AirPlay {
-    const identity = this.saved.identity
-    const options = { ...this.airOptions!, name: this.receiver, identity }
+    this.airStartedAt = Date.now()
+    // The end of a receiver that is no longer this phone's (stopped, or replaced since) is not this one's to mend.
+    const onEvent = (event: AirPlayEvent) => {
+      if (this.air === air) this.heard(event)
+    }
+    const air = this.newAir({ ...this.airOptions!, name: this.receiver, identity: this.saved.identity, onEvent })
+    return air
+  }
+
+  /** When the receiver running now was started, and how often in a row one ended soon after it started. */
+  private airStartedAt = 0
+  private airRestarts = 0
+  private airTimer?: ReturnType<typeof setTimeout>
+  /** The phone was stopped with the server: a receiver that ends then is not started again. */
+  private airStopped = false
+
+  /**
+   * The receiver ended by itself (it crashed, or was killed): started again, else the phone could never mirror here
+   * until the server started again. 1 s after, twice as long each time it ends within a minute of starting, 30 s at most.
+   */
+  private airEnded() {
+    if (this.airStopped || !this.airOptions || this.air === AIR_OFF) return
+    if (Date.now() - this.airStartedAt > 60_000) this.airRestarts = 0
+    const wait = Math.min(30_000, 1000 * 2 ** this.airRestarts++)
+    logLine(`iphone:${this.saved.name}: the receiver ended; started again in ${wait / 1000} s`)
+    clearTimeout(this.airTimer)
+    const ended = this.air
+    this.airTimer = setTimeout(() => {
+      if (this.airStopped || this.air !== ended) return
+      try {
+        this.air = this.startAir()
+      } catch {
+        this.airEnded()
+      }
+    }, wait)
+    this.airTimer.unref?.()
+  }
+
+  /** A receiver started with `options`, or the one the server before this one kept, taken over. */
+  private newAir(options: AirPlayOptions): AirPlay {
+    const identity = options.identity
     // One the server before this one kept running for this one (`stop(true)`): taken over, so the phone mirrors on.
     const { kept, replaced } = canKeep() && process.env.NODE_ENV !== "test" ? keptReceiver(identity, options.program) : {}
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
+    this.catchingUp = Boolean(kept)
+    this.replayed = false
     if (kept) {
       this.airStamp = { sha256: kept.sha256 }
-      const fallback = () => ((this.receiverKept = undefined), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
+      const fallback = () => ((this.receiverKept = undefined), (this.catchingUp = false), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
       return new AirPlay({ ...options, adopt: { socket: kept.socket, pid: kept.pid, fallback } })
     }
     // On Windows a receiver ends when its server goes, unless kept: one is left only when kept for another build
@@ -795,7 +1011,8 @@ export class IPhone implements Device {
 
   /** The pointer's travel on this phone, and where it comes from (`pointerTravel`). */
   private travelNow(): ReturnType<typeof pointerTravel> {
-    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer, this.saved?.measured, this.pc)
+    const measured = this.saved?.measuredSideways && !this.measuredSide ? undefined : this.saved?.measured
+    return pointerTravel(this.saved?.name ?? MAIN_IPHONE, this.saved?.pointer, measured, this.pc)
   }
 
   private travel(): readonly [number, number, number] {
@@ -836,7 +1053,8 @@ export class IPhone implements Device {
   setPointer(travel: [number, number, number] | undefined): void {
     if (travel && !travelOk(travel)) throw coded(new InputError("a pointer travel is three whole numbers, X0 WIDTH HEIGHT: WIDTH 100 to 4000, HEIGHT 100 to 8000, X0 less than WIDTH either way"), "input_invalid", "iphone.input")
     if (travel) return this.save({ pointer: travel })
-    this.save({ pointer: undefined, measured: undefined, approximate: undefined })
+    this.measuredSide = this.pointer.turn = undefined
+    this.save({ pointer: undefined, measured: undefined, measuredSideways: undefined, approximate: undefined })
     this.measureTries = this.farAims = 0
     this.measureAgainAt = 0
     this.drifted = false
@@ -846,14 +1064,17 @@ export class IPhone implements Device {
 
   /**
    * Asks the network what it lists for this receiver, at most every ten seconds while the phone does not mirror:
-   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first).
+   * the name to choose is the one listed ("Manina (2)" when another computer had "Manina" first). It also tells
+   * whether macOS keeps this server off the local network (Local Network privacy): the receiver it started is then
+   * not announced, and the iPhone does not list it.
    */
   private lookAround(now = false) {
     // Not under `bun test`: a test's receiver is no receiver on the network.
     if (process.env.NODE_ENV === "test") return
     if (!now && (this.mirroring || Date.now() - this.seenAt < 10_000)) return
     this.seenAt = Date.now()
-    void browseAirPlay(1500, this.lanAddress).then((receivers) => {
+    void lookAirPlay(1500, this.lanAddress).then(({ receivers, denied }) => {
+      this.offNetwork = denied && process.platform === "darwin"
       const seen = seenAs(receivers, this.saved.identity, this.receiver)
       // Not found (the answer was lost): the name it had stays, with what else was seen.
       this.seen = { ...seen, name: seen.name ?? this.seen?.name }
@@ -873,21 +1094,45 @@ export class IPhone implements Device {
       receiver: this.listed,
       ...(this.seen?.alike.length ? { receiversAlike: this.seen.alike } : {}),
       ...(this.seen?.own ? { computerReceiver: this.seen.own } : {}),
+      ...(this.offNetwork && !this.mirroring ? { localNetwork: "denied" as const } : {}),
+      ...(!this.saved.owner && !this.saved.pending && this.pairedBefore() ? { pairedBefore: true } : {}),
       bluetooth: radio.radio,
       advertising: radio.advertising,
       paired: Boolean(this.saved.owner || this.saved.pending),
-      keyboard: radio.ready,
+      touch: !radio.ready ? undefined : !radio.touch ? "unavailable" : this.saved.pointerOnly ? "fallback" : "available",
+      // Taps that moved nothing on a PC (`noteSilent`): not said to listen until a check sees the pointer again.
+      keyboard: radio.ready && !this.inputLost,
+      ...(radio.ready && this.inputLost ? { inputLost: true } : {}),
       stage: this.checkNote || radio.stage,
-      mirroring: this.mirroring,
+      mirroring: this.showing(),
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
-      // A mirroring session began and ended in this server; else one before it started (its address is known).
-      ...(this.mirroring ? {} : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
+      // else one before it started (its address is known).
+      ...(this.showing() ? {} : this.mirroring && this.catchingUp ? { mirroringLost: "catching_up" as const } : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
       pairingSeconds: this.secondsLeft(),
       pointer: { ...this.travelNow(), ...(this.measureNote ? { note: this.measureNote } : {}) },
+      awake: this.awakeMinutes,
     }
+  }
+
+  /** Whether this computer was paired with an iPhone before, read once per pairing window (`pair` clears it). */
+  private pairedBefore(): boolean {
+    if (this.pairedHere === undefined) {
+      const stored = readFile()
+      this.pairedHere = Object.keys(stored.former).length > 0 || stored.phones.some((p) => p.name !== this.saved.name && (p.owner || p.pending))
+    }
+    return this.pairedHere
+  }
+
+  /**
+   * Whether the phone's picture arrives: it mirrors, and a picture a decoder can start at came (or the session only
+   * just began). A session whose picture never comes (a receiver taken over with no keyframe kept) is not mirroring.
+   */
+  private showing(): boolean {
+    return this.mirroring && !this.catchingUp && (this.decodable || Date.now() - this.mirrorSince < PICTURE_WAIT_MS)
   }
 
   /** The window's time left: while the command that opened it holds it, until PAIRING_HELD_MS from its opening. */
@@ -907,12 +1152,16 @@ export class IPhone implements Device {
    * at a device that is new in this window; and a phone mirroring from its own address keeps that address.
    */
   pair(): void {
+    // Zoom can change while the same phone keeps mirroring.
+    this.touchChecked = undefined
+    if (this.saved.pointerOnly) this.save({ pointerOnly: undefined })
     // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     this.pairingUntil = Date.now() + PAIRING_MS
     this.pairingOpened = Date.now()
+    this.pairedHere = undefined
     this.heldUntil = 0
     this.contacted = false
     this.candidates = []
@@ -1028,7 +1277,7 @@ export class IPhone implements Device {
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
     // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
     this.radio.unpair(devices, "forget")
-    this.save({ owner: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined }, others && !this.first)
+    this.save({ owner: undefined, pointerOnly: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()
       for (const device of devices) stored.former[device] = this.saved.name
@@ -1046,6 +1295,9 @@ export class IPhone implements Device {
    * running for the next server to take over (`startAir`), and the mirroring goes on.
    */
   async stop(keep = false): Promise<void> {
+    this.airStopped = true
+    clearInterval(this.awakeTimer)
+    clearTimeout(this.airTimer)
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
     clearInterval(this.pairingCheck)
@@ -1079,14 +1331,185 @@ export class IPhone implements Device {
     const rest = space < 0 ? "" : start.slice(space + 1)
     if (!STAYS.has(command)) this.moves++
     const moves = this.moves
+    this.usedAt = Date.now()
     const next = this.busy.then(() => {
       guard?.()
+      if (command === "move") this.moveStarted ??= Date.now()
       return this.pointer.run(command, command === "type" ? rest : rest.trim(), guard)
     })
     this.busy = next.catch(() => {})
     if (command === "home") void next.then(() => void (this.homedAt = { moves, time: Date.now() }), () => {})
     if (command !== "move") this.sent++
     return next
+  }
+
+  /** When an AirPlay sender last reached the receiver (ms since the epoch). */
+  private heardAt = 0
+  /** The mirroring session the way back was last read in, or tried (`learnWayBack`): once a session. */
+  private wayBackTried = -1
+
+  /**
+   * The hands `mirrorBack` uses: input, and an aim made from the pointer's corner with its travel alone, as `steer`
+   * makes its first move, with nothing looked at (there is no picture).
+   */
+  private hands(): Hands {
+    return {
+      input: (line) => this.input(line),
+      aim: async (x, y) => {
+        const [x0, width, height] = this.travel()
+        await this.input("home")
+        await Bun.sleep(150)
+        await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
+        await Bun.sleep(150)
+      },
+      mirroring: () => this.mirroring,
+      contactedSince: (since) => this.heardAt >= since,
+      receivers: () => receiversNow(() => browseAirPlay(1500, this.lanAddress)),
+      sleep: (ms) => Bun.sleep(ms),
+      now: () => Date.now(),
+    }
+  }
+
+  /**
+   * Wi-Fi can be gone for a minute before the receiver notices its socket has died. A still screen brings no video
+   * either: where the receiver passes the sender's heartbeat on (every two seconds), the picture is taken for
+   * possibly dead only once that has stopped too, so a phone showing a still page is neither probed nor dropped.
+   */
+  pictureIdle(): boolean {
+    const quiet = (at: number) => Date.now() - at > PICTURE_QUIET_MS
+    if (!this.mirroring || !this.lastVideoAt || !quiet(this.lastVideoAt) || !this.measurable()) return false
+    return this.heartbeatSession !== this.session || quiet(this.lastHeartbeatAt)
+  }
+
+  /** How long ago the phone sent its last new picture, and whether it has gone quiet (`pictureIdle`). */
+  pictureAge(): { ms: number; quiet: boolean } | undefined {
+    return this.mirroring && this.lastVideoAt ? { ms: Date.now() - this.lastVideoAt, quiet: this.pictureIdle() } : undefined
+  }
+
+  /** A still page can be quiet, too. Moving the pointer should bring a fresh frame without changing pages. */
+  private async checkPicture(): Promise<void> {
+    const at = this.lastVideoAt
+    await this.input("home")
+    await this.input("move 35 35 10")
+    for (let i = 0; i < 20 && this.mirroring && at === this.lastVideoAt; i++) await Bun.sleep(100)
+    if (!this.mirroring || at !== this.lastVideoAt) return
+    logLine(`iphone:${this.saved.name}: no video after moving the pointer, restarting the receiver`)
+    const air = this.air
+    this.air = AIR_OFF
+    this.mirroring = false
+    this.sender = undefined
+    this.session++
+    this.video.reset()
+    await air.stop()
+    if (!this.airStopped && this.air === AIR_OFF && this.saved.owner) {
+      this.air = this.startAir()
+      await Bun.sleep(1500)
+    }
+  }
+
+  /**
+   * Choose this phone's receiver again on the phone, where mirroring stopped and Bluetooth is connected (`mirrorBack`).
+   * Mirroring again, what Control Centre left open is closed. Whoever calls this holds the phone.
+   */
+  async mirrorBack(): Promise<Remirrored> {
+    if (this.pictureIdle()) await this.checkPicture()
+    if (this.mirroring) return { ok: true, ms: 0 }
+    const hands = this.hands()
+    const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
+    if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
+    const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
+    const done = await mirrorBack(way, this.saved.identity, hands)
+    // The list stays open over the screen once mirroring started: closed, looking at the picture now.
+    if (done.ok && done.ms) await this.closeList().catch(() => {})
+    return done
+  }
+
+  /** An optional, local WebDriverAgent screenshot on a wired test phone. No input goes through it. */
+  private async aimReceiver(name: string, port: string, hands: Hands): Promise<boolean> {
+    if (!/^\d{1,5}$/.test(port)) return false
+    const look = async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/screenshot`, { signal: AbortSignal.timeout(3000), redirect: "error" })
+      const { value } = await response.json() as { value: string }
+      const frame = Buffer.from(value, "base64")
+      return { gray: await this.gray(frame), row: rowOf(await this.textOn(frame), name) }
+    }
+    return aimAtReceiver(hands, look)
+  }
+
+  /**
+   * The way back kept may no longer be right (the list changed, or its taps chose nothing): it is still tried, and
+   * read again the next time the phone mirrors.
+   */
+  doubtWayBack(): void {
+    this.wayBackDoubted = true
+  }
+
+  private wayBackDoubted = false
+
+  /**
+   * Whether the way back is still to be read: none kept or doubted, mirroring with the pointer checked and its travel
+   * not the default, once a session.
+   */
+  wayBackDue(): boolean {
+    return !this.touching && (!this.saved.wayBack || this.wayBackDoubted) && !this.pairingUntil && this.measurable() &&
+      this.lastVideoAt > 0 && !this.pictureIdle() && this.travelNow().from !== "default" && this.wayBackTried !== this.session
+  }
+
+  /**
+   * Read where Screen Mirroring and this phone's receiver are, while it mirrors: Control Centre opened as `mirrorBack`
+   * opens it, Screen Mirroring found by its icon or label, tapped, and the receiver's row read
+   * in its list. Remember whether it was the only receiver. Its own row is never tapped here (that
+   * would stop the mirroring), and what was opened is closed. Once a mirroring session, whatever it found.
+   */
+  async learnWayBack(signal?: AbortSignal): Promise<boolean> {
+    this.wayBackTried = this.session
+    const session = this.session
+    const before = await this.look()
+    const hands = this.hands()
+    try {
+      await openControlCentre(hands)
+      this.checkSession(session, signal)
+      const opened = await this.frame()
+      const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened, signal))
+      if (!tile) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: Screen Mirroring not found in Control Centre`), false
+      this.checkSession(session, signal)
+      await hands.aim(...tile)
+      this.checkSession(session, signal)
+      await this.input("click")
+      await Bun.sleep(1500)
+      this.checkSession(session, signal)
+      const labels = await this.textOn(await this.frame(), signal)
+      const row = rowOf(labels, this.listed)
+      if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
+      const receivers = await hands.receivers()
+      const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
+      // The phone's own list showed this row alone; what the network listed beside it is kept to compare with later.
+      const listed = listedNow(receivers)
+      const alone = !another && listed.includes(this.saved.identity.toLowerCase())
+      this.checkSession(session, signal)
+      this.save({ wayBack: { tile, row, alone, listed } })
+      this.wayBackDoubted = false
+      logLine(`iphone:${this.saved.name}: way back to mirroring learned: Screen Mirroring at ${tile.join(",")}, "${this.listed}" at ${row.join(",")}, ${alone ? "alone in the phone's list" : "not alone in the phone's list"}, ${listed.length} screen receivers on the network`)
+      return true
+    } finally {
+      if (this.session === session) await this.closeOver(before.thumb).catch(() => {})
+    }
+  }
+
+  /** Control Centre closed over what was on the screen (`before`): Menu, twice at most, while the screen still differs. */
+  private async closeOver(before: Gray): Promise<void> {
+    for (let i = 0; i < 2; i++) {
+      await Bun.sleep(400)
+      if (changedShare(before, await this.gray(await this.frame(), true)) < 0.15) return
+      await this.input("consumer 64")
+    }
+    await Bun.sleep(500)
+  }
+
+  /** The Screen Mirroring list closed once mirroring started: Menu once, when the list is still read on the screen. */
+  private async closeList(): Promise<void> {
+    await Bun.sleep(800)
+    if (rowOf(await this.textOn(await this.frame()), this.listed)) await this.input("consumer 64")
   }
 
   /** Keyboard and pointer commands sent since the phone was started, pointer moves aside (they change no page). */
@@ -1096,8 +1519,15 @@ export class IPhone implements Device {
 
   /** What the receiver reports. */
   private heard(event: AirPlayEvent) {
+    if (event.type === "connected" || event.type === "owner" || event.type === "sender") this.heardAt = Date.now()
     if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
+      // Taken over: caught up once the decoder has gone through all the video the receiver kept (a picture asked for
+      // now comes after it), not when the receiver has only sent it (on our test Mac, 30 s later for 35 MB).
+      if (this.catchingUp) {
+        this.replayed = true
+        void this.video.frame().catch(() => {}).finally(() => (this.catchingUp = false))
+      }
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()
       if (this.pairingUntil) this.air.admit("any")
@@ -1126,18 +1556,38 @@ export class IPhone implements Device {
     } else if (event.type === "sender") this.senderIs(event.id)
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
+      if (this.replayed) this.catchingUp = false
       this.mirroring = event.on
+      if (this.measuredSide) this.measuredSide = this.pointer.turn = undefined
+      this.pictureLag = this.hostLag
+      this.lags = []
+      this.lastVideoAt = Date.now()
+      this.mirrorSince = Date.now()
+      this.decodable = false
       this.session++
       this.video.reset()
       if (!event.on) {
+        this.model = ""
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()
       }
-    } else if (event.type === "video") this.video.push(event.data)
-    else if (event.type === "exit") {
+    } else if (event.type === "heartbeat") {
+      this.lastHeartbeatAt = Date.now()
+      // Once a session, for whoever reads the log after a picture was taken for dead: what it was judged by.
+      if (this.heartbeatSession !== this.session && this.mirroring) logLine(`iphone:${this.saved.name}: the phone's heartbeat is heard: a still screen is not checked while it goes on`)
+      this.heartbeatSession = this.session
+    } else if (event.type === "video") {
+      this.lastVideoAt = Date.now()
+      if (!this.decodable) this.decodable = hasParameterSets(event.data)
+      this.video.push(event.data)
+    } else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
+      this.session++
+      this.model = ""
+      this.sender = undefined
       this.video.reset()
+      this.airEnded()
     }
   }
 
@@ -1168,7 +1618,7 @@ export class IPhone implements Device {
       if (arriving !== this.saved.phoneIp) this.save({ phoneIp: arriving })
       this.checkNote = ""
     } else if (!loadAll().some((p) => p.mirrors?.includes(id))) {
-      this.checkNote = `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again`
+      this.checkNote = `an iPhone at ${arriving} chose "${this.listed}" and was not let in: it is not known as "${this.saved.name}". If it is that iPhone, \`manina iphone pair ${this.saved.name}\`, then choose Screen Mirroring > ${this.listed} again; to add another iPhone without replacing "${this.saved.name}", run \`manina iphone pair <name>\` and use \`--phone iphone:<name>\``
       this.air.close()
       this.air.admit("any")
     }
@@ -1181,6 +1631,10 @@ export class IPhone implements Device {
   async frame(): Promise<Uint8Array> {
     const picture = this.mirroring ? await this.video.frame() : undefined
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
+    if (this.measuredSide) {
+      const { width, height } = await new Bun.Image(picture).metadata()
+      this.pointer.turn = width > height ? undefined : this.measuredSide
+    }
     return picture
   }
 
@@ -1242,7 +1696,10 @@ export class IPhone implements Device {
       let moved = false
       // The picture when the screen last moved: what it is still is measured from.
       let calm = seen
-      const ended = (now: number): Settled => (now - changed >= Math.max(quiet, STILL_MS) && movedShare(calm, seen) <= SETTLING ? "still" : "limit")
+      const ended = (now: number): Settled =>
+        now - changed >= Math.max(quiet, STILL_MS) && (movedShare(calm, seen) <= SETTLING || isMacroJiggle(calm, seen))
+          ? "still"
+          : "limit"
       for (;;) {
         const now = Date.now()
         if (now - start >= most || (now - start >= least && now - changed >= quiet)) return ended(now)
@@ -1266,7 +1723,7 @@ export class IPhone implements Device {
           lit = visible
           responded = visible && response <= 0.02
         }
-        if (movedShare(seen, look) > SETTLING) [changed, moved, calm] = [Date.now(), true, look]
+        if (movedShare(seen, look) > SETTLING && !isMacroJiggle(seen, look)) [changed, moved, calm] = [Date.now(), true, look]
         ;[last, seen] = [next, look]
       }
     } catch {
@@ -1331,10 +1788,8 @@ export class IPhone implements Device {
   private homedAt?: { moves: number; time: number }
   /** Where the last aim saw the pointer, in thousandths. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
-  /** An icon can hide the pointer. Its target is a starting estimate for one more tap, never a confirmed position. */
-  private unseenTap?: { at: [number, number]; moves: number; session: number; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
-  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number]; estimate?: Gray }
+  private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
 
   /**
    * The pointer home, and long enough there for a picture to show it there (`homeRest`): no command when it got
@@ -1351,6 +1806,15 @@ export class IPhone implements Device {
 
   private async goHome(guard?: () => void): Promise<void> {
     if (!this.homedAt || this.homedAt.moves !== this.moves) {
+      // Home goes left first, then up: from the top right it would go left across the Dynamic Island (ISLAND). Down
+      // below it first.
+      const seen = this.lastSeen()
+      if (seen && mayHaveIsland(this.model) && seen[1] < ISLAND.below && seen[0] > ISLAND.left) {
+        const [, , height] = this.travel()
+        const down = `move 0 ${Math.ceil(((ISLAND.below - seen[1]) * height) / 1000)} 10`
+        if (guard) await this.enqueue(down, guard)
+        else await this.input(down)
+      }
       if (guard) await this.enqueue("home", guard)
       else await this.input("home")
     }
@@ -1402,7 +1866,13 @@ export class IPhone implements Device {
    * be that many pixels across and down: otherwise the screen turned, and it stops there. `signal` stops it
    * between two steps.
    */
-  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+  private async point(x: number, y: number, options: { correct?: boolean; confirm?: boolean; slow?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {}): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
+    // Check before aiming, including a confirmed tap or a hover followed by a click.
+    // Match locate's portrait bounds. Only a candidate inside the strip needs the frame size.
+    if (onIsland(x, y, this.model)) {
+      const { width, height } = options.size ? { width: options.size[0], height: options.size[1] } : await new Bun.Image(await this.frame()).metadata()
+      if (height >= 1.6 * width) throw coded(new InputError(ON_ISLAND), "input_invalid", "iphone.input")
+    }
     const started = Date.now()
     try {
       if (options.correct === false) return await this.steer(x, y, options)
@@ -1431,11 +1901,12 @@ export class IPhone implements Device {
     {
       correct = true,
       confirm = false,
+      slow = false,
       signal,
       guard,
       size,
       inside,
-    }: { correct?: boolean; confirm?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {},
+    }: { correct?: boolean; confirm?: boolean; slow?: boolean; signal?: AbortSignal; guard?: () => void; size?: readonly [number, number]; inside?: Box } = {},
   ): Promise<{ frame: Uint8Array; at: [number, number] } | undefined> {
     // Before the first move that aims with it, the travel is measured when it is due; never for the check itself.
     // Not measured, the aim is made with the default travel and corrected on the picture, as it always was.
@@ -1459,17 +1930,20 @@ export class IPhone implements Device {
       return near(dx, (11 * width) / 1000) && near(dy, (5 * height) / 1000)
     }
     // Made ready just before (`homeFrame`), with nothing sent since: that picture is where aiming starts, at home or
-    // where the last tap left the pointer. Already on the place from there: that picture shows it on it. Left so
+    // where the last tap left the pointer. Even a repeat tap needs a new sighting. Left so
     // close that the pointer there would be taken for the one sought (`clearOf`), it goes home first.
     let ready = this.atHome && this.atHome.moves === this.moves ? this.atHome : undefined
     this.atHome = undefined
     // A run's taps come with no picture made ready: where the last aim saw the pointer, with nothing moved since, is
     // where this one starts too, instead of home (on our test 13 Pro, home took 1.1 s of a 2.7 s aim).
-    const lastSeen = this.lastSeen()
+    // On a PC, not at the bottom edge (`homeFirst`): there, on our test iPhone 15, an aim from where the last one left the
+    // pointer was confirmed 0 times in 30 (the pointer melted into a tab, and was looked for leaving out where it came
+    // from), and the tap took a second aim from home after it; from home, 16 in 16, in one aim.
+    const homeFirst = this.pc && y >= LIFT_FROM
+    const lastSeen = homeFirst ? undefined : this.lastSeen()
     if (!ready && correct && lastSeen) ready = { frame: await this.frame(), moves: this.moves, from: lastSeen }
-    const readyGray = correct && ready ? (ready.estimate ?? (await look(ready.frame))) : undefined
-    if (readyGray && ready?.from && !ready.estimate && arrived(ready.from)) return { frame: ready!.frame, at: ready.from }
-    const from = readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
+    const readyGray = correct && ready ? await look(ready.frame) : undefined
+    const from = !homeFirst && readyGray && ready?.from && clearOf(readyGray, ready.from, x, y) ? ready.from : undefined
     const homed = ready && (!ready.from || from) ? ready.frame : undefined
     if (!homed) await this.bringHome(guard)
     const home = correct ? (homed ?? (await this.frame())) : undefined
@@ -1481,10 +1955,26 @@ export class IPhone implements Device {
     // what the look shows is corrected in reports of 10 as before, from which the travel is known. Never for the
     // check that the pointer reaches the phone, nor while it is measured.
     const ratios = (this.fastRatio ??= [FAST_RATIO, FAST_RATIO])
-    const fast = before && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
-    const line = fast ? `move ${fast.join(" ")} 40` : `move ${move.join(" ")} 10`
-    if (guard) await this.enqueue(line, guard)
-    else await this.input(line)
+    const fast = before && !slow && !this.pc && !this.inCheck && !this.calibrating && Math.hypot(move[0]!, move[1]!) >= FAST_FROM ? ([0, 1].map((i) => Math.round(move[i]! / ratios[i]!)) as [number, number]) : undefined
+    // Not across the top of the screen: there the pointer over the Dynamic Island opens Screen Mirroring's capsule,
+    // whose Stop Mirroring button a click would end the mirroring with. A move that would pass over it goes down
+    // first, across below it, and up to the place (`islandLegs`).
+    const start: [number, number] = from ?? [0, 0]
+    const unitsAt = (p: readonly [number, number]) => [(from ? 0 : x0) + Math.floor(((p[0] - start[0]) * width) / 1000), Math.floor(((p[1] - start[1]) * height) / 1000)]
+    const stops = [...(islandLegs(start, [x, y], this.model) ?? []).map(unitsAt), move]
+    this.moveStarted = undefined
+    let movedAt = Date.now()
+    let at: readonly number[] = [0, 0]
+    for (const [i, stop] of stops.entries()) {
+      const leg = [stop[0]! - at[0]!, stop[1]! - at[1]!]
+      at = stop
+      // Only a move in one go is made fast: its ratio was learnt on those.
+      const quick = fast && stops.length === 1 ? fast : undefined
+      const line = quick ? `move ${quick.join(" ")} 40` : `move ${leg.join(" ")} 10`
+      if (guard) await this.enqueue(line, guard)
+      else await this.input(line)
+      if (i === 0) movedAt = this.moveStarted ?? movedAt
+    }
     if (!before) return undefined
     // Two corrections at most, each from one look at the screen. The usage stats count from what these looks
     // show and nothing else (no look is added for them, and nothing they count changes what is done). The look
@@ -1536,14 +2026,40 @@ export class IPhone implements Device {
     const last = this.pc ? 2 : 3
     let sent: [number, number] | undefined
     let lifted = false
+    // On a PC, a lift that showed nothing new is taken back before the click: on our test iPhone 15 over a PC, the
+    // pointer melted into a tab at the bottom was not seen there, nor after the lift (over a grid of files), or a late
+    // picture still showed it on the tab from before the lift; the click went where the lift had left it, 7% of the
+    // screen above the tab (about 140 pixels), on a file's name. Not once a correction was sent after the lift.
+    const unlift = async () => {
+      if (!this.pc || !lifted || sent) return false
+      const down = Math.round((LIFT * height) / 1000)
+      logLine(`aim ${x},${y}: the lift showed nothing new, the pointer is taken back down`)
+      await this.input(`move 0 ${down} 10`)
+      sent = [0, down]
+      return true
+    }
     let was: [number, number] | undefined
     // Waits for the next picture are as long as one takes to come (`frameMs`): 300 and 100 ms at 5 a second.
     const frameMs = this.frameMs()
+    // The picture before the move sent since the last look, if one was, and when that move began to go.
+    let lastFrame: Uint8Array | undefined = home
+    // Where the pointer was on `lastFrame`, in thousandths: home is at the top, as far left as `x0` units from the edge.
+    let leftFrom: [number, number] | undefined = from ?? [(-x0 * 1000) / width, 0]
     for (let round = 0; ; round++) {
       this.aimTimes?.rounds.push(Date.now())
+      // On a PC, the first look is made once the picture changed from home (`pictureChanged`), which says how late it
+      // comes here (`noteLag`) without a measurement: with the picture made to come 1200 ms late on our test PC, the
+      // looks 0.3 s after the move saw the picture from before it, the pointer nowhere or where it was, and the click
+      // went unconfirmed. A correction's look, where the picture comes later than the host's, waits so too: from the
+      // picture before it, the pointer was corrected again and left off.
       // After a fast move, 0.15 s more: the keys it passed over lit up under it and were still fading (on our test 13
       // Pro, the keypad's), and the pointer among them was not seen 5 times in 37.
-      await Bun.sleep(100 + frameMs + (fast && round === 0 ? 150 : 0))
+      const wait = 100 + frameMs + (fast && round === 0 ? 150 : 0)
+      if (this.pc && lastFrame && (round === 0 || this.lateBy() > 0)) {
+        await this.pictureChanged(lastFrame, movedAt, () => signal?.throwIfAborted(), leftFrom)
+        await Bun.sleep(Math.max(0, movedAt + wait - Date.now()))
+      } else await Bun.sleep(wait)
+      lastFrame = undefined
       signal?.throwIfAborted()
       let frame = await this.frame()
       let after = await look(frame)
@@ -1590,6 +2106,10 @@ export class IPhone implements Device {
         }
       }
       if (!settled) [seen, anywhere] = [undefined, undefined]
+      // Only on the tap retry from home, after the picture settled and no disc was seen anywhere.
+      else if (slow && !from && !seen && !anywhere && !elsewhere) {
+        seen = dimmedStroke(before, after, x, y)
+      }
       if (round === 0 && settled) {
         // The first aim far off tap after tap (seen anywhere, when not near): the travel is not this phone's (its
         // tracking speed changed, say), and it is measured again at the next command (`measureIfDue`). Far is a tenth of
@@ -1613,6 +2133,7 @@ export class IPhone implements Device {
         this.farAims = far && (!fast || strange) ? (this.farAims ?? 0) + 1 : 0
         if (this.farAims >= FAR_IN_A_ROW) this.drifted = true
       }
+      if (round === 0 && settled && this.pc && leftFrom) this.noteSilent(!seen && !anywhere && !elsewhere && changedNear(before, after, ...leftFrom) < disc)
       // Not settled (a late picture, the pointer still on its way): looked at again in the next round, nothing
       // corrected from these.
       if (!settled && round < last) continue
@@ -1623,10 +2144,12 @@ export class IPhone implements Device {
         if (!lifted && y >= LIFT_FROM && round < last) {
           lifted = true
           logLine(`aim ${x},${y}: pointer not seen at the bottom edge, lifted to look again`)
+          ;[lastFrame, movedAt] = [frame, Date.now()]
           await this.input(`move 0 ${-Math.round((LIFT * height) / 1000)} 10`)
-          ;[sent, was] = [undefined, undefined]
+          ;[sent, was, leftFrom] = [undefined, undefined, undefined]
           continue
         }
+        await unlift()
         if (round < last) {
           this.aim.notFound++
           if (!elsewhere) this.aim.nowhere++
@@ -1634,6 +2157,8 @@ export class IPhone implements Device {
         missed(home!, frame, round)
         return undefined
       }
+      // This picture predates the move back down. A tap needs a new sighting from home.
+      if (arrived(seen) && (await unlift())) return undefined
       if (round === 0 && this.pc) learn(seen ?? anywhere!)
       const now = seen ?? anywhere!
       if (!this.pc && sent && was) {
@@ -1652,8 +2177,9 @@ export class IPhone implements Device {
         return undefined
       }
       signal?.throwIfAborted()
+      ;[lastFrame, movedAt] = [frame, Date.now()]
       await this.input(`move ${dx} ${dy} 10`)
-      ;[sent, was] = [[dx!, dy!], now]
+      ;[sent, was, leftFrom] = [[dx!, dy!], now, now]
       this.aim.corrections++
       // The last correction: those before left the pointer off, and no more are made after this one.
       if (round === last - 1) {
@@ -1680,8 +2206,12 @@ export class IPhone implements Device {
    * Nothing is measured here: a command that only looks (`screen`, `wait`) is as quick as before. The pointer's
    * travel is measured, when due, before the first move that aims with it (`point`).
    */
-  verify(timed = false): Promise<boolean> {
-    return this.confirmed(timed)
+  async verify(timed = false): Promise<boolean> {
+    const ok = await this.confirmed(timed)
+    // The first command of a mirroring session that may use the phone, held for it: the way back to mirroring is read
+    // now when it is due (once per phone, a few seconds), so that a later drop of the mirroring is mended without the person.
+    if (ok && !timed && this.wayBackDue()) await this.learnWayBack().catch((error) => logLine(`iphone:${this.saved.name}: way back to mirroring not learned: ${(error as Error).message}`))
+    return ok
   }
 
   /**
@@ -1709,9 +2239,39 @@ export class IPhone implements Device {
   private async check(timed = false): Promise<boolean> {
     this.inCheck = true
     try {
-      return await this.checkNow(timed)
+      const previous = this.checked
+      const ok = await this.checkNow(timed)
+      if (ok && this.checked && this.checked !== previous && this.radio.status.touch && !this.saved.pointerOnly) {
+        const key = this.checked
+        try {
+          await this.checkZoom(key)
+        } catch (error) {
+          // A failed background check must not let the next command skip the Zoom check.
+          if (this.checked === key) this.checked = undefined
+          throw error
+        }
+      }
+      return ok
     } finally {
       this.inCheck = false
+    }
+  }
+
+  private async checkZoom(key: string): Promise<void> {
+    const visible = async () => magnified(await this.read().catch(() => []))
+    if (!(await visible())) return
+    await Bun.sleep(120)
+    if (!(await visible())) return
+    const guard = () => {
+      if (!this.mirroring || !this.radio.status.ready || this.checked !== key || key !== `${this.radio.status.phone}|${this.session}`) {
+        throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
+      }
+    }
+    await this.enqueue("key cmd+alt+-", guard)
+    await Bun.sleep(400)
+    guard()
+    if (await visible()) {
+      throw coded(new InputError("the iPhone is magnified. Choose Zoom Out on the iPhone and hide Zoom Controller before continuing"), "input_invalid", "phones.ready")
     }
   }
 
@@ -1726,6 +2286,40 @@ export class IPhone implements Device {
       this.tried = { key, n }
     }
     const sender = this.sender
+    const accept = () => {
+      this.checked = key
+      this.checkNote = ""
+      this.inputLost = false
+      this.tried = undefined
+      // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
+      if (device === this.saved.pending) this.save({ owner: device, pending: undefined, pointerOnly: undefined, wayBack: undefined })
+      // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
+      if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
+        this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
+        dropMirror(sender, this.saved.name)
+      }
+    }
+    if (this.radio.status.touch && (device === this.saved.pending || !this.saved.pointerOnly)) {
+      // A known sender and its verified Bluetooth owner can reconnect without moving a cursor.
+      // For a new pair, open and dismiss Spotlight. Never probe an unknown screen with a tap.
+      if (device === this.saved.owner && sender && this.saved.mirrors?.includes(sender)) {
+        accept()
+        return true
+      }
+      const before = (await this.look()).thumb
+      await this.input("key cmd+space")
+      const opened = await this.changes(before, undefined, 1000)
+      const search = opened.changed && spotlightHeads(await this.textOn(opened.frame))
+      if (opened.changed && this.radio.status.phone === device && key === `${device}|${this.session}`) {
+        await this.input("key esc")
+        const closed = await this.changes(await this.gray(opened.frame, true), undefined, 1000)
+        if (search && closed.changed && this.sender === sender && this.radio.status.phone === device &&
+            key === `${device}|${this.session}` && movedShare(before, await this.gray(closed.frame, true)) < CHANGED) {
+          accept()
+          return true
+        }
+      }
+    }
     let moving = false
     // Whether the picture stayed the same each time the pointer moved (no AssistiveTouch button lit up).
     let still = true
@@ -1734,14 +2328,25 @@ export class IPhone implements Device {
     const places = [[500, 450], [300, 700]] as const
     for (const [i, [x, y]] of (timed ? places : [...places, ...places]).entries()) {
       if (i === places.length) await Bun.sleep(1000)
+      // Each picture is taken once the last move shows on it: 500 ms after, or the lag the picture comes with here
+      // and a picture's time. The first move is waited for on the picture until it changes (`pictureChanged`), which
+      // says how late it comes: one made to come 1200 ms late on our test PC showed no pointer by 500 ms.
+      const wait = () => Math.max(500, (this.pictureLag ?? 0) + this.frameMs())
       await this.input("home")
-      await Bun.sleep(500)
-      const away = await this.gray(await this.frame())
+      await Bun.sleep(wait())
+      const before = await this.frame()
+      const away = await this.gray(before)
+      // From when the move began to be sent: the picture starts to change a lag after the pointer starts to move,
+      // however long the move takes to send, and whatever `point` waited for before it.
+      this.moveStarted = undefined
+      const sent = Date.now()
       await this.point(x, y, { correct: false })
-      await Bun.sleep(500)
+      const [x0, travelWidth] = this.travel()
+      if (i === 0) await this.pictureChanged(before, this.moveStarted ?? sent, () => {}, [(-x0 * 1000) / travelWidth, 0])
+      else await Bun.sleep(wait())
       const there = await this.gray(await this.frame())
       await this.input("home")
-      await Bun.sleep(500)
+      await Bun.sleep(wait())
       const back = await this.gray(await this.frame())
       const { width } = away
       const disc = (width * 0.02) ** 2
@@ -1750,16 +2355,7 @@ export class IPhone implements Device {
       moving ||= movedShare(away, back) > 0.02
       still &&= movedShare(away, there) < STILL && movedShare(there, back) < STILL
       if ((changedNear(away, there, x, y) >= disc && changedNear(there, back, x, y) >= disc) || (found && changedNear(there, back, ...found) >= disc)) {
-        this.checked = key
-        this.checkNote = ""
-        this.tried = undefined
-        // A new device seen to be the phone that mirrors: it is this phone's from now on, in place of the one before.
-        if (device === this.saved.pending) this.save({ owner: device, pending: undefined })
-        // The phone that mirrors here is this one: its AirPlay id says so from now on, on any receiver.
-        if (sender && this.sender === sender && this.saved.mirrors?.[0] !== sender) {
-          this.save({ mirrors: [sender, ...(this.saved.mirrors ?? []).filter((id) => id !== sender)].slice(0, 4) })
-          dropMirror(sender, this.saved.name)
-        }
+        accept()
         return true
       }
     }
@@ -1770,6 +2366,12 @@ export class IPhone implements Device {
       throw coded(new InputError(this.checkNote), "other_device", "phones.ready")
     }
     if (this.radio.status.phone === device && device !== this.saved.pending) {
+      // Taps that moved nothing undid the check: the Bluetooth helper is started again once, and the check made again.
+      if (await this.restartedRadio(key)) {
+        if (await this.checkNow(timed).catch(() => false)) return true
+        this.checkNote = `nothing sent from this computer reached iphone:${this.saved.name}, though it is connected over Bluetooth, and starting the Bluetooth helper again did not help: on the iPhone, turn Bluetooth off and on (Settings > Bluetooth), or restart the server with \`manina serve --restart\``
+        throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
+      }
       // The device it has (paired before the server started, say): its pairing is kept.
       this.checkNote = pointerHidden(this.saved.name, moving, still && !moving)
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
@@ -1785,6 +2387,40 @@ export class IPhone implements Device {
       this.checkNote = `turned away Bluetooth device ${deviceShown(device)}: its pointer did not move the mirrored picture`
     }
     return false
+  }
+
+  /**
+   * On a PC, whether an aim's pictures changed nothing at all: the pointer did not leave where it was, and showed
+   * nowhere. Two in a row undo the check that the keyboard and pointer reach the phone, and say so: on our test PC,
+   * the server said the iPhone was "listening to the keyboard and pointer" while nothing it sent reached the phone,
+   * every tap clicked nothing, and only a new Bluetooth helper (a server restart) brought the input back. The next
+   * command checks again (`checkNow`), and starts the helper again when that check fails.
+   */
+  private noteSilent(silent: boolean): void {
+    this.silentAims = silent ? this.silentAims + 1 : 0
+    const device = this.radio?.status.phone
+    if (this.silentAims < 2 || !device || this.checked !== `${device}|${this.session}`) return
+    this.silentAims = 0
+    this.checked = undefined
+    this.silentKey = `${device}|${this.session}`
+    this.inputLost = true
+    this.checkNote = "the last taps did not move the pointer on the picture: checking again that the keyboard and pointer reach the iPhone"
+    logLine(`iphone:${this.saved.name}: ${this.checkNote}`)
+  }
+
+  /**
+   * After `noteSilent` undid the check and the check failed again: the Bluetooth helper is started again once, and the
+   * check made again once the phone listens (20 s at most). Whether it was.
+   */
+  private async restartedRadio(key: string): Promise<boolean> {
+    if (this.silentKey !== key) return false
+    this.silentKey = undefined
+    logLine(`iphone:${this.saved.name}: nothing sent reached the iPhone: starting the Bluetooth helper again`)
+    await restartRadio()
+    const start = Date.now()
+    await Bun.sleep(1000)
+    while (Date.now() - start < 20_000 && !(this.radio.status.ready && this.radio.status.phone)) await Bun.sleep(500)
+    return true
   }
 
   /** The keyboard was seen to reach the phone that mirrors, in this session: only then is the travel measured. */
@@ -1825,11 +2461,18 @@ export class IPhone implements Device {
     this.drifted = false
     this.farAims = 0
     try {
-      await this.measure(this.measureBudget, signal)
+      try {
+        await this.measure(this.measureBudget, signal)
+      } catch (error) {
+        // A screen that was moving (an app still opening) is often still a moment later: once more, after 2 s.
+        if ((error as { reason?: string })?.reason !== "screen_moving" || signal?.aborted) throw error
+        await Bun.sleep(MOVING_AGAIN_MS)
+        await this.measure(this.measureBudget, signal)
+      }
     } catch (error) {
       signal?.throwIfAborted()
       if (codeOf(error)?.code === "mirroring_lost") throw error
-      calibrationFailed("tap", error, 1, from !== "default")
+      calibrationFailed("tap", error, 1, from !== "default", { lag: this.measuredLag(), settings: false })
       const left = MEASURE_TRIES - this.measureTries
       this.measureFailed = true
       this.measureAgainAt = Date.now() + MEASURE_AGAIN
@@ -1845,6 +2488,7 @@ export class IPhone implements Device {
    * worked, which says what to do: the run ends there, before its first step.
    */
   async calibrate(signal?: AbortSignal): Promise<void> {
+    if (this.touching) return
     // For the usage stats: the task starts with no travel of this phone's (whether it is measured now, `calibration_failed` and `run_ended` say).
     const calibration = this.calibration()
     if (calibration === "failed" || calibration === "default") stat("uncalibrated", { when: "run", calibration })
@@ -1859,7 +2503,7 @@ export class IPhone implements Device {
   }
 
   /** Whether the screen now is the Home Screen (its Search button read); false when it cannot be read. */
-  private async onHomeScreen(): Promise<boolean> {
+  async onHomeScreen(): Promise<boolean> {
     try {
       return homeScreen(await this.read())
     } catch {
@@ -1888,13 +2532,16 @@ export class IPhone implements Device {
    * first try; on a PC, Settings in its place (`toSettings`), and the Home Screen after. What came of it (`home`: the
    * screen was left), or an InputError (`calibration_failed`) that gives the command to measure it again.
    */
-  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: "run" | "command" }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
+  private async calibrated({ still, tries = CALIBRATE_TRIES, budget, signal, when }: { still: boolean; tries?: number; budget?: number; signal?: AbortSignal; when: (typeof CALIBRATION_WHEN)[number] }): Promise<Awaited<ReturnType<IPhone["measure"]>> & { home: boolean }> {
     const session = this.session
     const had = this.travelNow().from !== "default"
     this.calibrating = true
     let homed = false
     let opened = false
     const why: string[] = []
+    // The last try's failure, and whether any try saw the pointer at all.
+    let last: Partial<MeasureFailure> | undefined
+    let seenAny = false
     try {
       if (this.pc && !still) still = await this.onHomeScreen()
       for (let attempt = 0; attempt < tries; attempt++) {
@@ -1916,10 +2563,12 @@ export class IPhone implements Device {
           return { ...(await this.measure(budget, signal)), home: homed }
         } catch (error) {
           if (!(error instanceof InputError)) {
-            if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had)
+            if (!signal?.aborted) calibrationFailed(when, error, attempt + 1, had, { lag: this.measuredLag(), settings: opened })
             throw error
           }
-          if (attempt === tries - 1) calibrationFailed(when, error, tries, had)
+          last = error as Partial<MeasureFailure>
+          if (attempt === tries - 1) calibrationFailed(when, error, tries, had, { lag: this.measuredLag(), settings: opened })
+          seenAny ||= Boolean(last.seen)
           why.push((error as Error).message.replace(/^the pointer travel was not measured: /, ""))
         }
       }
@@ -1927,17 +2576,33 @@ export class IPhone implements Device {
       this.calibrating = false
       if (opened && !signal?.aborted && this.session === session && this.measurable()) await this.home(signal).catch(() => {})
     }
+    const lag = this.measuredLag()
+    logLine(
+      `pointer travel not measured in ${tries} ${tries === 1 ? "try" : "tries"}: the last saw the pointer at ${last?.seen ?? 0} of ${last?.looked ?? 0} places; ` +
+        `the picture came ${lag ? `about ${lag} ms` : "an unknown time"} after the phone (${this.pictureLag} ms waited for); ${this.pc ? `Settings ${opened ? "opened" : "did not open"}` : homed ? "on the Home Screen" : "on the screen as it was"}`,
+    )
     this.measureFailed = true
     this.measureNote = `not measured in ${tries} ${tries === 1 ? "try" : "tries"} (${why.join("; ")}): measure it again with \`${this.measureCommand}\``
+    const name = this.saved.name
+    // Only a phone whose pointer the check saw move its picture is measured (`measurable`): AssistiveTouch is on, so
+    // not said (the check says it when it fails); the picture is what to look at.
+    const late = this.lateBy() > 0 ? `The picture comes about ${this.pictureLag} ms after the phone here, and the looks waited that long: a weak Wi-Fi or a busy computer makes it late. ` : ""
     throw coded(
       new InputError(
-        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${this.saved.name} is not measured: measuring it` : `the pointer travel of iphone:${this.saved.name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
-          `On the iPhone, close what is over the Home Screen and check that AssistiveTouch is on (Settings > Accessibility > Touch), then run \`${this.measureCommand}\`; ` +
-          `or set it by hand: \`manina iphone pointer ${this.saved.name} X0 WIDTH HEIGHT\``,
+        `${this.travelNow().from === "default" ? `the pointer travel of iphone:${name} is not measured: measuring it` : `the pointer travel of iphone:${name} was not measured again (the one it had is kept): measuring`} failed${tries === 1 ? "" : ` ${tries} times`}${homed ? (opened ? ", in Settings too" : ", on the Home Screen too") : ""} (${why.at(-1)}). ` +
+          (seenAny ? "" : "Its pointer did show on the picture when it was checked, so AssistiveTouch is on. ") +
+          late +
+          `Look with \`manina iphone shot FILE --phone iphone:${name}\`: it should be this iPhone's screen as it is now. ` +
+          `Then close what is over ${this.pc ? "the screen (Manina opens Settings to measure in)" : "the Home Screen"} and run \`${this.measureCommand}\` again`,
       ),
       "calibration_failed",
       "iphone.input",
     )
+  }
+
+  /** How late the picture came after the last moves a measurement made, the longest of them (ms): 0 when none was seen. */
+  private measuredLag(): number {
+    return this.lags?.length ? Math.round(Math.max(...this.lags)) : 0
   }
 
   /**
@@ -1949,6 +2614,29 @@ export class IPhone implements Device {
     if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
     const { home: _, ...measured } = await this.calibrated({ still: true, when: "command" })
     return measured
+  }
+
+  /**
+   * Right after pairing, while the person is still at the phone and nothing else is on it (`manina iphone pair`): the
+   * pointer's travel measured when it is still the default, and the way back to mirroring read when it is due, so a
+   * later drop of the mirroring can be mended by Manina even when no command took the phone before it. A failure of
+   * either is said and left for the next command, as before.
+   */
+  async settleAfterPairing(): Promise<{ measured?: { travel: Travel; seconds: number }; measureFailed?: string; wayBack: boolean }> {
+    if (!(await this.confirmed())) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
+    if (this.touching) return { wayBack: false }
+    let measured: { travel: Travel; seconds: number } | undefined
+    let measureFailed: string | undefined
+    if (this.travelNow().from === "default")
+      try {
+        const { travel, seconds } = await this.calibrated({ still: true, when: "pair" })
+        measured = { travel, seconds }
+      } catch (error) {
+        if (codeOf(error)?.code === "mirroring_lost") throw error
+        measureFailed = (error as Error).message
+      }
+    const wayBack = this.wayBackDue() ? await this.learnWayBack().catch(() => false) : Boolean(this.saved.wayBack)
+    return { ...(measured ? { measured } : {}), ...(measureFailed ? { measureFailed } : {}), wayBack }
   }
 
   /**
@@ -1973,6 +2661,7 @@ export class IPhone implements Device {
       logLine((error as Error).message)
       throw error
     } finally {
+      if (!this.measuredSide) this.pointer.turn = undefined
       this.calibrateMs += Date.now() - started
     }
   }
@@ -1981,13 +2670,23 @@ export class IPhone implements Device {
   private async measureOnce(budget = Infinity, signal?: AbortSignal): Promise<{ travel: Travel; seconds: number; off: number[]; before: { travel: Travel; off: number[] } }> {
     const started = Date.now()
     let before: { travel: Travel; off: number[] } | undefined
-    const fail = (why: string, reason: CalibrationReason) => Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason })
+    // Every place looked at in this measurement, and where the pointer showed, said with a failure (`MeasureFailure`).
+    let looked = 0
+    let showed = 0
+    // Every wait of the looks this many times as long: 2 once a round saw the pointer nowhere.
+    let slow = 1
+    const fail = (why: string, reason: CalibrationReason) =>
+      Object.assign(coded(new InputError(`the pointer travel was not measured: ${why}`), "pointer_unseen", "iphone.input"), { reason, seen: showed, looked })
     const session = this.session
-    const timeout = () => fail(`it took over ${Math.round(budget / 1000)} s`, "timeout")
+    // A picture that comes late makes every look wait longer (`lateBy`), and a round made again waits twice as long:
+    // the time the measurement may take grows with them, so it does not stop for want of the time it waited.
+    let turned = false
+    const limit = () => budget * (slow + Number(turned)) + LATE_LOOKS * this.lateBy()
+    const timeout = () => fail(`it took over ${Math.round(limit() / 1000)} s`, "timeout")
     // A stillness check can exhaust the budget before the first aim. Later rounds can keep a fit already made.
     const guard = (beforeFirstMove = false) => {
       this.checkSession(session, signal, true)
-      if (beforeFirstMove && Date.now() - started >= budget) throw timeout()
+      if (beforeFirstMove && Date.now() - started >= limit()) throw timeout()
     }
     let travel = [...this.travel()] as Travel
     const first = travel
@@ -1998,10 +2697,14 @@ export class IPhone implements Device {
     // the next), the aims of the last round can miss by more than AIM_UNITS: that line is then kept as the travel,
     // said to be approximate, and each tap corrects the rest on the picture, as it does from the default travel.
     let best: Travel | undefined
+    const saveTravel = (travel: Travel, approximate?: true) => {
+      guard()
+      this.measuredSide = this.pointer.turn
+      this.save({ measured: travel, approximate, measuredSideways: this.measuredSide ? true : undefined })
+    }
     const approximate = (travel: Travel, why: string) => {
       const seconds = Math.round((Date.now() - started) / 100) / 10
-      guard()
-      this.save({ measured: travel, approximate: true })
+      saveTravel(travel, true)
       this.farAims = 0
       this.drifted = false
       this.measureFailed = false
@@ -2019,21 +2722,35 @@ export class IPhone implements Device {
     const slack = this.pc ? 2 : 1
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (`measureBudget`).
-      if (Date.now() - started > budget) {
-        if (best) return approximate(best, `stopped after ${Math.round(budget / 1000)} s`)
+      if (Date.now() - started > limit()) {
+        if (best) return approximate(best, `stopped after ${Math.round(limit() / 1000)} s`)
         throw timeout()
       }
-      let aimed = await this.sweep(guard, places.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0)
-      if (aimed.moving) throw fail(aimed.moving, "screen_moving")
-      // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
-      // more places are looked at, between the icons, and the ones it shows at are measured with.
-      if (round === 0 && places.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
-        const more = AIM_MORE.map((_, i) => AIM.length + i)
-        const extra = await this.sweep(guard, more.map((i) => unitsTo(travel, SPOTS[i]!)))
-        if (extra.moving) throw fail(extra.moving, "screen_moving")
-        places = [...places, ...more]
-        aimed = { samples: [...aimed.samples, ...extra.samples] }
+      const aimAt = async (at: number[]) => {
+        let aimed = await this.sweep(guard, at.map((i) => unitsTo(travel, SPOTS[i]!)), round === 0, slow)
+        if (aimed.moving) throw fail(aimed.moving, "screen_moving")
+        // Over an icon or a row the pointer is no disc, and a full Home Screen hides it at most of the four places:
+        // more places are looked at, between the icons, and the ones it shows at are measured with.
+        let more: number[] = []
+        if (round === 0 && at.length === AIM.length && aimed.samples.filter(Boolean).length < 3) {
+          more = AIM_MORE.map((_, i) => AIM.length + i)
+          const extra = await this.sweep(guard, more.map((i) => unitsTo(travel, SPOTS[i]!)), false, slow)
+          if (extra.moving) throw fail(extra.moving, "screen_moving")
+          aimed = { samples: [...aimed.samples, ...extra.samples] }
+        }
+        return { aimed, at: [...at, ...more] }
       }
+      let { aimed, at } = await aimAt(places)
+      // Seen nowhere: the picture may come later than the looks waited for (one that came 1200 ms late on our test PC
+      // was not caught by them). Once, every wait twice as long, for the rest of this measurement.
+      if (slow === 1 && !aimed.samples.some(Boolean)) {
+        slow = 2
+        logLine(`measuring: the pointer showed at none of ${at.length} places; looking again, waiting twice as long`)
+        ;({ aimed, at } = await aimAt(places))
+      }
+      places = at
+      looked += places.length
+      showed += aimed.samples.filter(Boolean).length
       aimedAt += places.length
       const off = aimed.samples.map((s, k) => (s ? aimOff(travel, SPOTS[places[k]!]!, s.seen) : Infinity))
       const byPlace: (number | undefined)[] = []
@@ -2052,8 +2769,7 @@ export class IPhone implements Device {
       })()
       if (round > 0 && (landed(off, AIM_UNITS * slack) || agreeing)) {
         const seconds = Math.round((Date.now() - started) / 100) / 10
-        guard()
-        this.save({ measured: travel, approximate: undefined })
+        saveTravel(travel)
         this.farAims = 0
         this.drifted = false
         this.measureFailed = false
@@ -2063,6 +2779,22 @@ export class IPhone implements Device {
       before ??= { travel: first, off: offs(byPlace) }
       samples.push(...aimed.samples.filter((s): s is Sample => Boolean(s)))
       const fit = fitAmong(samples)
+      // A sideways mouse cannot be calibrated by shortening the same moves. Start over once
+      // in the picture's axes. Only a new, independently checked portrait fit can be saved.
+      if (round === 0 && !turned && !this.measuredSide && (!fit || !plausible(fit.travel))) {
+        const side = pointerTurn(samples)
+        if (side) {
+          guard()
+          this.pointer.turn = side
+          turned = true
+          before = undefined
+          travel = first
+          places = AIM.map((_, i) => i)
+          samples.length = aimedAt = 0
+          round--
+          continue
+        }
+      }
       // A fast pointer can hit the edges even at half the starting travel. Take fresh looks closer to home.
       if (round === 0 && travel[1] >= 2 * MIN_TRAVEL_WIDTH && (!fit || !plausible(fit.travel))) {
         travel = travel.map((v) => Math.round(v / 2)) as Travel
@@ -2106,19 +2838,29 @@ export class IPhone implements Device {
    * The pointer sent from home to each of `stops` (units from home) in one move, and a look after each that finds it
    * anywhere: what was seen at each, or undefined where it was not or was at an edge (where it stops while the units
    * go on). `still`: the screen is first looked at twice with the pointer at home, and must not change between.
-   * `moving` says why nothing seen is to be trusted.
+   * `moving` says why nothing seen is to be trusted. `slow`: every wait that many times as long (a round that saw the
+   * pointer nowhere is made once more so).
+   * The picture comes late, and on some PCs much later than on ours (`pictureLag`): the pointer sent home is waited for
+   * on the picture before home is pictured, which says how late it comes (`noteLag`); the looks after each move wait
+   * that much longer, and a picture that still shows the pointer where the last move left it is no look at this one.
    */
-  private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
-    const settle = this.settleMs ?? 300
+  private async sweep(guard: (beforeFirstMove?: boolean) => void, stops: [number, number][], still = false, slow = 1): Promise<{ samples: (Sample | undefined)[]; moving?: string }> {
+    const settle = (this.settleMs ?? 300) * slow
     guard()
+    // Where the pointer is on the picture before it goes home: the picture shows it leaving from there.
+    const away = this.homedAt?.moves === this.moves ? undefined : await this.frame()
+    const leftFrom = this.lastSeen()
+    const sent = Date.now()
     await this.enqueue("home", guard)
-    const look = async () => {
-      await Bun.sleep(settle)
+    const changed = away && (await this.pictureChanged(away, sent, guard, leftFrom))
+    const look = async (wait = settle) => {
+      await Bun.sleep(wait)
       const frame = await this.gray(await this.frame())
       guard(still)
       return frame
     }
-    let base = await look()
+    // Home is pictured as long after the move as before, and once the picture showed it there.
+    let base = await look(Math.max(0, Math.max(sent + settle, changed ?? 0) - Date.now()))
     if (base.width > base.height) return { samples: [], moving: "the screen is turned sideways" }
     if (still) {
       const sameSize = (frame: Gray) => frame.width === base.width && frame.height === base.height
@@ -2132,29 +2874,53 @@ export class IPhone implements Device {
       }
     }
     // The picture comes a little after the pointer moved (at five frames a second, and late): a look is taken when
-    // it shows the pointer where the look before did, four more at most.
-    const settled = async () => {
-      let last = pointerAnywhere(base, await this.gray(await this.frame()))
-      for (let more = 0; more < 4 && !last.moving; more++) {
+    // it shows the pointer where the look before did, four more at most. A disc where the stop before saw it (`last`)
+    // is that stop's picture still, when it comes late: not seen yet.
+    const settled = async (last?: [number, number], probeSince?: number) => {
+      const lookAt = async () => {
+        const found = pointerAnywhere(base, await this.gray(await this.frame()))
+        return found.at && last && Math.abs(found.at[0] - last[0]) < 2 && Math.abs(found.at[1] - last[1]) < 2 ? { moving: false } : found
+      }
+      let seen = await lookAt()
+      // Home may already have been at the corner, so its picture could not reveal a slow
+      // mirror. Wait for the first disc before sending another move over the one in flight.
+      if (probeSince !== undefined && !seen.at && !seen.moving) {
+        while (Date.now() - probeSince < LAG_WAIT_MS) {
+          await Bun.sleep(LAG_LOOK_MS)
+          guard()
+          seen = await lookAt()
+          if (seen.moving) break
+          if (seen.at) {
+            this.noteLag(Date.now() - probeSince)
+            break
+          }
+        }
+      }
+      for (let more = 0; more < 4 && !seen.moving; more++) {
         await Bun.sleep(settle / 2)
-        const now = pointerAnywhere(base, await this.gray(await this.frame()))
-        const same = now.at && last.at ? Math.abs(now.at[0] - last.at[0]) < 2 && Math.abs(now.at[1] - last.at[1]) < 2 : !now.at && !last.at
-        last = now
+        const now = await lookAt()
+        // Not seen twice is no answer: the picture may still be from before the move (on our test PC it came later
+        // than two looks, and the pointer was not seen at 11 of 12 places), so it is looked at again.
+        const same = Boolean(now.at && seen.at && Math.abs(now.at[0] - seen.at[0]) < 2 && Math.abs(now.at[1] - seen.at[1]) < 2)
+        seen = now
         if (same) break
       }
-      return last
+      return seen
     }
     const samples: (Sample | undefined)[] = []
     let movingStops = 0
+    let last: [number, number] | undefined
     for (const [i, units] of stops.entries()) {
       // Home again between places: the picture of home is `base`, so the pointer left there is not taken for it.
       if (i) await this.enqueue("home", guard)
-      await Bun.sleep(this.homeRest())
+      await Bun.sleep(Math.max(100, this.hostLag ?? this.pictureLag) * slow)
       guard(still && i === 0)
       await this.enqueue(`move ${units[0]} ${units[1]} 10`, guard)
-      // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before.
-      await Bun.sleep((settle * 7) / 6)
-      const found = await settled()
+      const probeSince = still && i === 0 && this.lateBy() === 0 ? Date.now() : undefined
+      // The picture has caught up 370 ms after the move at most (seen on both phones): looked at a little before;
+      // where it comes later, that much later.
+      await Bun.sleep((settle * 7) / 6 + this.lateBy())
+      const found = await settled(last, probeSince)
       guard()
       // Hovering a large Home Screen widget (Weather, Calendar) highlights >2% of the screen even when the screen
       // itself is still: skip that single stop instead of aborting the whole sweep, and only report MOVING when
@@ -2164,11 +2930,88 @@ export class IPhone implements Device {
         samples.push(undefined)
         continue
       }
+      if (found.at) last = found.at
       const edge = found.at && (found.at[0] < 15 || found.at[0] > 985 || found.at[1] > 985)
       samples.push(found.at && !edge ? { units, seen: found.at } : undefined)
     }
     if (stops.length > 0 && movingStops === stops.length) return { samples, moving: MOVING }
     return { samples }
+  }
+
+  /** How much later than the host's own lag the picture comes here (ms): 0 unless a measurement saw it so. */
+  private lateBy(): number {
+    return Math.max(0, this.pictureLag - (this.hostLag ?? this.pictureLag))
+  }
+
+  /**
+   * Until the mirrored picture differs from `before` (taken before a move sent at `sent`), for as long as the picture
+   * may come late (LAG_WAIT_MS, more when it was seen later still): how late it came is noted (`noteLag`), and the
+   * picture is waited on until it stops changing (the pointer got there). It stays the same when the pointer was
+   * hidden there; the wait then ends, and nothing is noted. When it stopped changing, or undefined.
+   * Given where the pointer was on `before` (`from`, thousandths), only a change there (it left) or one
+   * pointer-sized disc (it came) is the pointer: on our test iPhone 15, the Home Screen's Clock icon moves its second
+   * hand every second, that change was taken for the pointer up to 1.3 s after the move, and every wait after it in
+   * the mirroring session was made that long (a tap there took 8 to 11 s).
+   */
+  private async pictureChanged(before: Uint8Array, sent: number, guard: () => void, from?: readonly [number, number]): Promise<number | undefined> {
+    const bytes = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength)
+    let was: Gray | undefined
+    const most = Math.max(LAG_WAIT_MS, 3 * (this.pictureLag ?? 0))
+    let last = before
+    while (Date.now() - sent < most) {
+      await Bun.sleep(LAG_LOOK_MS)
+      guard()
+      const now = await this.frame()
+      if (bytes(now).equals(bytes(last))) continue
+      last = now
+      was ??= await this.gray(before, true)
+      if (changedShare(was, await this.gray(now, true)) > 0 && (await this.pointerChanged(before, now, from))) {
+        // A late picture must settle for a little over one frame. On a PC the encoded frames can keep
+        // changing after the pointer stops. Only enough changed pixels to show motion restart that wait.
+        if (!this.noteLag(Date.now() - sent)) return Date.now()
+        let since = Date.now()
+        let previous: Gray | undefined
+        while (Date.now() - since <= this.frameMs() + LAG_LOOK_MS && Date.now() - sent < 2 * most) {
+          await Bun.sleep(LAG_LOOK_MS)
+          guard()
+          const next = await this.frame()
+          if (bytes(next).equals(bytes(last))) continue
+          previous ??= await this.gray(last)
+          last = next
+          const current = await this.gray(next)
+          if (changedShare(previous, current) * previous.data.length < (previous.width * 0.02) ** 2) continue
+          previous = current
+          since = Date.now()
+        }
+        return Date.now()
+      }
+    }
+  }
+
+  /** Ignore a ticking icon even when we do not know where the pointer started. */
+  private async pointerChanged(before: Uint8Array, now: Uint8Array, from?: readonly [number, number]): Promise<boolean> {
+    const [a, b] = [await this.gray(before), await this.gray(now)]
+    return Boolean((from && changedNear(a, b, ...from) >= (a.width * 0.02) ** 2) || pointerAnywhere(a, b).at)
+  }
+
+  /**
+   * How late the picture came after a move was sent (ms), and whether it comes later than the host's. The longest seen in this mirroring session is the lag from
+   * now on when it is clearly later than the host's own (by two pictures' time and more): the looks wait that much
+   * longer, as every wait for the picture does (`pictureLag`). The longest, as a late picture can change sooner, with
+   * an earlier move still arriving (on our test PC, with the picture made to come 1200 ms later, 640 to 1530 ms
+   * after); the samples of a new session start afresh. Unmade there, it changed about 450 ms after (the host's
+   * 250, and the time the move takes to send); made to come 600 or 1200 ms later, measuring the travel saw the
+   * pointer at few places or none.
+   */
+  private noteLag(ms: number): boolean {
+    if (this.lagSession !== this.session) [this.lags, this.lagSession] = [[], this.session]
+    this.lags.push(ms)
+    const longest = Math.max(...this.lags)
+    const host = this.hostLag ?? this.pictureLag
+    const lag = longest > host + 2 * this.frameMs() ? Math.round(longest) : host
+    if (lag !== this.pictureLag) logLine(`the picture changed ${ms} ms after the pointer was sent: waiting ${lag} ms for it (was ${this.pictureLag})`)
+    this.pictureLag = lag
+    return lag !== host
   }
 
   /**
@@ -2184,50 +3027,132 @@ export class IPhone implements Device {
     return this.pairingUntil > Date.now() && !this.saved.mirrors?.length && others.every((p) => p.mirrors?.length && !p.mirrors.includes(sender))
   }
 
+  get touching(): boolean {
+    return Boolean(this.radio?.status?.touch && !this.saved.pointerOnly && !this.inCheck && !this.calibrating)
+  }
+
+  private touchChecked?: string
+
+  /** Only model actions use this path. The direct device and raw input grammar have no touch command. */
+  private async touch(path: readonly (readonly [number, number])[], options: {
+    hold?: number; duration?: number; dwell?: number; signal?: AbortSignal
+    normalized?: boolean; probe?: boolean; allowRetry?: boolean; second?: readonly (readonly [number, number])[]
+  }): Promise<void> {
+    const { hold = 0, duration = 0, dwell = 0, signal, normalized, probe, second } = options
+    const session = this.session
+    const owner = this.saved.owner
+    const guard = () => {
+      this.checkSession(session, signal)
+      if (!owner || this.radio.status.phone !== owner || this.checked !== `${owner}|${session}`) throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
+    }
+    guard()
+    const frame = await this.frame()
+    const { width, height } = await new Bun.Image(frame).metadata()
+    const turn = orientation(width, height, this.measuredSide)
+    const paths = (second ? [path, second] : [path]).map(p => p.map(point => absolute(point, normalized ? [1001, 1001] : [width, height], turn)))
+    for (const points of paths) {
+      const [x, y] = points[0]!
+      if (height >= 1.6 * width && onIsland(x / 10, y / 10, this.model)) throw coded(new InputError(ON_ISLAND), "input_invalid", "iphone.input")
+    }
+    if (probe) await this.islandShut(paths[0]![0]![1] / 10, frame)
+    const key = this.checked
+    const before = probe && this.touchChecked !== key ? await this.gray(frame, true) : undefined
+    const next = this.busy.then(async () => {
+      guard()
+      this.moves++
+      this.sent++
+      this.usedAt = Date.now()
+      await gesture((bytes, check) => {
+        this.lastInput = Date.now()
+        return this.radio.report(4, bytes, () => {
+          if (this.radio.status.phone !== owner) throw new InputError("the iPhone changed during a gesture")
+          check?.()
+        })
+      }, paths, hold, duration, dwell, guard)
+    })
+    this.busy = next.catch(() => {})
+    await next
+    guard()
+    if (!before) return
+    const until = Date.now() + 1000
+    do {
+      await Bun.sleep(50)
+      guard()
+      if (movedShare(before, (await this.look()).thumb) > 0.001) {
+        this.touchChecked = key
+        return
+      }
+    } while (Date.now() < until)
+    guard()
+    this.save({ pointerOnly: true })
+    if (options.allowRetry === false) {
+      throw coded(new NoEffectError("no visible response to touch. This action was not repeated. Check the screen before continuing with the pointer"), "no_effect", "iphone.input")
+    }
+    // Keep the model's original target. A slow page may have arrived while the pointer was aiming.
+    const [x, y] = path[0]!
+    await this.tapConfirmed(normalized ? x * width / 1000 : x, normalized ? y * height / 1000 : y,
+      [width, height], signal, async shown => {
+        guard()
+        if (movedShare(before, await this.gray(shown, true)) > CHANGED) {
+          throw coded(new NoEffectError("the screen changed before the pointer retry. Check the screen before continuing"), "no_effect", "iphone.input")
+        }
+        await this.islandShut(normalized ? y : y * 1000 / height, shown)
+        guard()
+      })
+  }
+
   /** Tap at a place given in thousandths of the screen. */
   private async tapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, normalized: true, probe: true })
+    return this.pointerTapAt(x, y, signal)
+  }
+
+  private async pointerTapAt(x: number, y: number, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
-    const last = this.unseenTap
-    this.unseenTap = undefined
-    // Approximate measurements work too. Only a confirmed aim can use the shortcut.
-    const measured = !this.calibrating && !this.drifted && this.travelNow().from === "measured"
-    if (measured && last && last.moves === this.moves && last.session === this.session && Date.now() - last.time < 10_000) {
-      // A relative move can save the trip home after opening an app. Only try it when the old
-      // position is clear of the new one: even a repeat tap must never click on an estimate.
-      const frame = await this.frame()
-      const gray = await this.gray(frame)
-      if (clearOf(gray, last.at, x, y)) {
-        this.atHome = { frame, estimate: gray, moves: last.moves, from: last.at }
-        if (await this.point(x, y, { confirm: true, signal })) return this.sendInput("click", signal)
-      }
+    let there = await this.point(x, y, { confirm: true, signal })
+    if (!there) {
+      // A relative move can miss by a whole key. Start again at home and check the final correction too.
+      signal?.throwIfAborted()
+      this.lastAt = undefined
+      this.atHome = undefined
+      there = await this.point(x, y, { confirm: true, slow: true, signal })
     }
-    const there = await this.point(x, y, { signal })
+    if (!there) throw coded(new InputError("nothing was tapped: the pointer could not be seen on the target after aiming again"), "pointer_unseen", "iphone.input")
+    await this.islandShut(y, there.frame)
     await this.sendInput("click", signal)
-    if (!there && measured && !this.drifted) {
-      this.unseenTap = { at: [x, y], moves: this.moves, session: this.session, time: Date.now() }
-    }
   }
 
   /**
-   * A tap at (x, y) on the picture, for a task's step or a coordinate `tap`: measured first when due. Clicked where the
-   * aim ends, the pointer seen or not (over an icon it may not show); but once measuring was tried and failed, with
-   * the default travel still, another iPhone's travel lands the pointer far off where the picture cannot correct it:
-   * clicked only once a look shows the pointer on the place, on a Mac and a PC alike. A task does not get here (it
-   * does not start unmeasured, `calibrate`); a `tap` command does.
+   * Before a click near the top (`y` in thousandths): Screen Mirroring's capsule open over the screen (its Stop
+   * Mirroring button read on it) is shut by taking the pointer away from the top, and nothing is clicked: a click on
+   * it ends the mirroring, and one beside it may land on what the capsule covers.
    */
-  async tap(x: number, y: number): Promise<void> {
+  private async islandShut(y: number, frame?: Uint8Array): Promise<void> {
+    if (y > 250) return
+    const tokens = await this.textOn(frame ?? (await this.frame())).catch(() => [] as Token[])
+    if (!tokens.some((t) => t.top < 0.5 && STOP_MIRRORING.test(t.text))) return
+    logLine("Screen Mirroring's capsule is open: the pointer is taken away from the top, and nothing is clicked")
+    const [, , height] = this.travel()
+    await this.input(`move 0 ${Math.ceil((400 * height) / 1000)} 10`)
+    this.lastAt = undefined
+    throw coded(new InputError("nothing was tapped: Screen Mirroring's capsule opened at the top of the screen, and was closed by moving the pointer away. Look again with `manina screen`, then tap again"), "input_invalid", "iphone.input")
+  }
+
+  /** A tap for a task or a coordinate command. A previous aim can guide the move, never confirm the click. */
+  async tap(x: number, y: number, signal?: AbortSignal, allowRetry = true): Promise<void> {
+    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, probe: true, allowRetry })
+    return this.pointerTap(x, y, signal)
+  }
+
+  private async pointerTap(x: number, y: number, signal?: AbortSignal): Promise<void> {
     const at = await this.thousandths(x, y)
-    // Taken there by `hover` just before, with nothing moved since: where its aim ended is where this one would end.
-    const hovered = this.hovered
-    this.hovered = undefined
-    if (hovered && hovered.moves === this.moves && Date.now() - hovered.time < 10_000 && Math.abs(hovered.at[0] - at[0]) <= 2 && Math.abs(hovered.at[1] - at[1]) <= 2 && this.calibration() !== "failed") return this.input("click")
-    if (!this.inCheck && !this.calibrating) await this.measureIfDue()
-    if (this.calibrating || this.calibration() !== "failed") return this.tapAt(...at)
+    if (!this.inCheck && !this.calibrating) await this.measureIfDue(signal)
+    if (this.calibrating || this.calibration() !== "failed") return this.pointerTapAt(...at, signal)
     // Another input can move the pointer without this server knowing. Even a repeat tap needs a new sighting.
     this.lastAt = undefined
     this.atHome = undefined
-    if (!(await this.point(...at, { confirm: true }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
-    await this.input("click")
+    if (!(await this.point(...at, { confirm: true, signal }))) throw coded(new InputError(this.unmeasuredTap), "pointer_unseen", "iphone.input")
+    await this.sendInput("click", signal)
   }
 
   /** Why a tap with the default travel clicked nothing, and the command that measures it. */
@@ -2268,43 +3193,56 @@ export class IPhone implements Device {
       source: this.source,
       aim: this.aim,
       verify: () => this.verify(),
+      used: () => this.used(),
       calibration: () => this.calibration(),
+      pictureAge: () => this.pictureAge(),
       frame: () => this.frame(),
-      tap: (x, y) => this.tap(x, y),
+      tap: (x, y, signal) => this.pointerTap(x, y, signal),
       tapConfirmed: (x, y, size, signal, check, box) => this.tapConfirmed(x, y, size, signal, check, box),
       homeFrame: (signal) => this.homeFrame(signal),
-      press: (x, y, ms) => this.press(x, y, ms),
-      drag: (x, y, toX, toY, hold, signal, dwell, slider) => this.drag(x, y, toX, toY, hold, signal, dwell, slider),
-      swipe: (direction) => this.swipe(direction),
+      press: (x, y, ms) => this.pointerPress(x, y, ms),
+      drag: (x, y, toX, toY, hold, signal, dwell, slider) => this.pointerDrag(x, y, toX, toY, hold, signal, dwell, slider),
+      swipe: (direction) => this.pointerSwipe(direction),
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
       type: (text) => this.type(text),
       paste: (text) => this.paste(text),
       pressKey: (key) => this.pressKey(key),
-      doubleTap: (x, y) => this.doubleTap(x, y),
-      hover: (x, y, signal) => this.hover(x, y, signal),
+      doubleTap: (x, y) => this.pointerDoubleTap(x, y),
+      hover: (x, y, signal) => this.pointerHover(x, y, signal),
       chord: (combo) => this.chord(combo),
-      stroke: (path, hold, duration, signal, carry) => this.stroke(path, hold, duration, signal, carry, true),
+      stroke: (path, hold, duration, signal, carry) => this.pointerStroke(path, hold, duration, signal, carry, true),
       switcher: () => this.switcher(),
     }
   }
 
-  /** Where `hover` was asked to take the pointer (thousandths), with the moves made then. */
-  private hovered?: { at: [number, number]; moves: number; time: number }
-
-  /**
-   * The pointer taken to (x, y) and left there: a tap at the same place after it clicks at once, the pointer seen
-   * there or not (over an icon it may not show), as a tap clicks where its own aim ends.
-   */
-  async hover(x: number, y: number, signal?: AbortSignal): Promise<void> {
-    const at = await this.thousandths(x, y)
-    this.hovered = undefined
-    await this.point(...at, { signal })
-    this.hovered = { at, moves: this.moves, time: Date.now() }
+  async pinch(x: number, y: number, scale: number, signal?: AbortSignal): Promise<void> {
+    if (!this.touching || !(scale > 0) || !Number.isFinite(scale) || scale === 1) throw new UnsupportedError()
+    const { width } = await new Bun.Image(await this.frame()).metadata()
+    const span = Math.min(width * 0.28, x, width - 1 - x)
+    if (span < 20) throw new UnsupportedError()
+    const start = scale > 1 ? span / scale : span
+    const end = scale > 1 ? span : span * scale
+    await this.touch([[x - start, y], [x - end, y]], { hold: 20, duration: 300, signal, second: [[x + start, y], [x + end, y]] })
   }
 
-  async doubleTap(x: number, y: number): Promise<void> {
-    await this.tapAt(...(await this.thousandths(x, y)))
+  async hover(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    if (!this.touching) await this.pointerHover(x, y, signal)
+  }
+
+  private async pointerHover(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    await this.point(...(await this.thousandths(x, y)), { signal })
+  }
+
+  async doubleTap(x: number, y: number, signal?: AbortSignal): Promise<void> {
+    if (!this.touching) return this.pointerDoubleTap(x, y)
+    await this.touch([[x, y]], { hold: 50, signal })
+    await Bun.sleep(58)
+    await this.touch([[x, y]], { hold: 50, signal })
+  }
+
+  private async pointerDoubleTap(x: number, y: number): Promise<void> {
+    await this.pointerTapAt(...(await this.thousandths(x, y)))
     await Bun.sleep(58)
     await this.input("click")
   }
@@ -2327,6 +3265,11 @@ export class IPhone implements Device {
    * start checked against the picture. A swipe moves the page wherever it starts.
    */
   async stroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false, settle = false): Promise<void> {
+    if (this.touching && path.length >= 2) return this.touch(path, { hold, duration, signal })
+    return this.pointerStroke(path, hold, duration, signal, carry, settle)
+  }
+
+  private async pointerStroke(path: readonly (readonly [number, number])[], hold: number, duration: number, signal?: AbortSignal, carry = false, settle = false): Promise<void> {
     const [start] = path
     if (!start || path.length < 2) throw new InputError("a stroke goes through two places or more")
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
@@ -2337,7 +3280,7 @@ export class IPhone implements Device {
     const end = path.at(-1)!
     const dy = Math.abs(end[1] - start[1])
     const scroll = settle && dy > Math.abs(end[0] - start[0])
-    if (scroll) duration = Math.max(duration, 200 + (1750 * dy) / height)
+    if (scroll) duration = Math.max(duration, 120 + (900 * dy) / height)
     const nodes = path.map(([x, y]) => [Math.round(((x - start[0]) * across) / width), Math.round(((y - start[1]) * down) / height)] as const)
     let length = 0
     for (let i = 1; i < nodes.length; i++) length += Math.hypot(nodes[i]![0] - nodes[i - 1]![0], nodes[i]![1] - nodes[i - 1]![1])
@@ -2367,14 +3310,19 @@ export class IPhone implements Device {
         }
         gone += dist
       }
-      if (scroll) await Bun.sleep(180)
+      if (scroll) await Bun.sleep(100)
       else if (carry) await Bun.sleep(90)
     } finally {
       await this.input("release")
     }
   }
 
-  async press(x: number, y: number, ms: number): Promise<void> {
+  async press(x: number, y: number, ms: number, signal?: AbortSignal): Promise<void> {
+    if (this.touching) return this.touch([[x, y]], { hold: ms, signal })
+    return this.pointerPress(x, y, ms)
+  }
+
+  private async pointerPress(x: number, y: number, ms: number): Promise<void> {
     await this.point(...(await this.thousandths(x, y)))
     await this.input(`press_for ${ms}`)
     await Bun.sleep(ms + 150) // the button is let go by a timer: the next command waits for it
@@ -2388,6 +3336,11 @@ export class IPhone implements Device {
    * long-press menu was open closes the menu, and the icon stays), the drag is made once more from the start.
    */
   async drag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell = 150, slider = false): Promise<void> {
+    if (this.touching) return this.touch([[x, y], [toX, toY]], { hold, duration: 300, dwell, signal })
+    return this.pointerDrag(x, y, toX, toY, hold, signal, dwell, slider)
+  }
+
+  private async pointerDrag(x: number, y: number, toX: number, toY: number, hold: number, signal?: AbortSignal, dwell = 150, slider = false): Promise<void> {
     const { width, height } = await new Bun.Image(await this.frame()).metadata()
     const from: [number, number] = [Math.round((x * 1000) / width), Math.round((y * 1000) / height)]
     const to: [number, number] = [Math.round((toX * 1000) / width), Math.round((toY * 1000) / height)]
@@ -2466,7 +3419,15 @@ export class IPhone implements Device {
     return last
   }
 
-  async swipe(direction: Direction): Promise<void> {
+  async swipe(direction: Direction, _width?: number, _height?: number, signal?: AbortSignal): Promise<void> {
+    if (this.touching) {
+      const [x, y, tx, ty] = swipePath(direction, 1000, 1000)
+      return this.touch([[x, y], [tx, ty]], { duration: 240, signal, normalized: true })
+    }
+    return this.pointerSwipe(direction)
+  }
+
+  private async pointerSwipe(direction: Direction): Promise<void> {
     const [dx, dy] = FLICKS[direction]
     await this.point(500 - Math.floor(dx / 2), 500 - Math.floor(dy / 4), { correct: false })
     await this.input(`flick ${this.scaled(dx, dy).join(" ")} 10`)
@@ -2528,6 +3489,7 @@ export class IPhone implements Device {
       if (way === "flick" && known === "key") return
       guard()
       if (way === "key") await this.enqueue(`consumer ${MENU_KEY}`, guard)
+      else if (this.touching) await this.touch([[500, 1000], [500, 300]], { duration: 180, signal, normalized: true })
       else {
         await this.point(500, 1000, { correct: false, signal, guard })
         guard()
@@ -2550,6 +3512,9 @@ export class IPhone implements Device {
       const words = await this.textOn(seen.frame, signal)
       guard()
       if (homeScreen(words)) return void (this.homeSent = this.sent)
+      // An app's first-run question (location, contacts, wireless data) holds Home, and only a finger answers it.
+      const asks = permissionAlert(words)
+      if (asks) throw coded(new NoEffectError(`iOS asks "${asks}" and holds Home until it is answered: tap your answer on the phone with a finger, then \`manina home\` again`), "no_effect", "iphone.input")
       before = await this.gray(seen.frame, true)
     }
     throw coded(new NoEffectError(NO_HOME), "no_effect", "iphone.input")
@@ -2584,14 +3549,30 @@ export class IPhone implements Device {
   private async goBack(locate?: Locator, signal?: AbortSignal): Promise<void> {
     const first = await this.look()
     const spot = await locate?.(first.frame, "the back arrow or close button at the top left corner")
-    if (spot) return this.tapAt(...spot)
+    if (spot) {
+      try {
+        return await this.tapAt(...spot, signal)
+      } catch (error) {
+        // No click went out. Avoid an edge swipe here, which can change the item in a pager.
+        const failure = codeOf(error)
+        if (failure?.code !== "pointer_unseen" || failure.stage !== "iphone.input" || this.touching) throw error
+        if ((await this.changes(first.thumb, signal)).changed) return
+        signal?.throwIfAborted()
+        await this.input("key cmd+[")
+        if ((await this.changes(first.thumb, signal)).changed) return
+        throw error
+      }
+    }
     const known = this.saved.ways?.back
     let { frame, thumb: before } = first
     let swiped = false
     // The way that worked here before goes first; the edge swipe is still tried when it does nothing (another app).
-    for (const way of known === "arrow" ? (["arrow", "edge", "keys"] as const) : (["edge", "arrow", "keys"] as const)) {
+    for (const way of !this.touching && known === "arrow" ? (["arrow", "edge", "keys"] as const) : (["edge", "arrow", "keys"] as const)) {
       signal?.throwIfAborted()
-      if (way === "edge") {
+      if (way === "edge" && this.touching) {
+        await this.touch([[0, 500], [750, 500]], { duration: 240, signal, normalized: true })
+        swiped = true
+      } else if (way === "edge") {
         await this.point(0, 500, { correct: false })
         await this.input(`flick ${this.scaled(400, 0).join(" ")} 20`) // the edge swipe that goes back
         // Home while the page goes: the next tap starts from there with no wait (`homeFrame`).
@@ -2652,7 +3633,7 @@ export class IPhone implements Device {
   private async launch(app: string, signal?: AbortSignal, go?: () => Promise<boolean>): Promise<void> {
     const english = spotlightName(app)
     // Asked by the English name already: its icon on a phone in Chinese may carry the Chinese one.
-    const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase())
+    const chinese = Object.keys(IOS_ENGLISH).find((name) => IOS_ENGLISH[name]!.toLowerCase() === app.trim().toLowerCase()) ?? chineseName(app)
     if (english === app) return this.openAs(app, chinese ?? app, signal, go)
     try {
       return await this.openAs(english, app, signal, go)
@@ -2665,9 +3646,11 @@ export class IPhone implements Device {
   /**
    * The focus seen right before typing: `seen` holds on a picture of the screen, and one taken just after it shows the
    * same screen; one that changed (more than CHANGED) is read again. A keyboard still coming up is waited for, up to
-   * FOCUS_LOOKS reads. Not seen: undefined, and nothing is to be typed.
+   * FOCUS_LOOKS reads. Not seen: undefined, and nothing is to be typed. `moving`: Spotlight, whose suggestions go on
+   * coming in under its field while its keyboard stands: seen up on every look, it is taken on the last one.
    */
-  private async focusSeen(seen: (tokens: Token[]) => boolean, signal?: AbortSignal): Promise<Token[] | undefined> {
+  private async focusSeen(seen: (tokens: Token[]) => boolean, signal?: AbortSignal, moving = false): Promise<Token[] | undefined> {
+    let held = 0
     for (let look = 0; look < FOCUS_LOOKS; look++) {
       if (look > 0) await Bun.sleep(FOCUS_WAIT_MS)
       signal?.throwIfAborted()
@@ -2675,6 +3658,11 @@ export class IPhone implements Device {
       const tokens = await this.read(signal)
       if (!seen(tokens)) continue
       if (changedShare(before, (await this.look()).thumb) <= CHANGED) return tokens
+      held++
+      if (moving && held === FOCUS_LOOKS) {
+        logLine("Spotlight up on every look while its results still came in: taken as it is")
+        return tokens
+      }
       logLine("the screen changed while the focus was read: read again")
     }
     logLine("no focus seen: nothing typed")
@@ -2694,7 +3682,11 @@ export class IPhone implements Device {
     let focus: Token[] | undefined
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted()
-      if (attempt === 3) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+      if (attempt === 3) {
+        // Spotlight never taken as up: the app's icon on the Home Screen, by its label read there, before giving up.
+        if (await this.openFromHome([app, label], signal, goOn)) return
+        throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+      }
       // Gone Home just before with nothing sent since (a run that opens an app starts from the Home Screen): not Home
       // again, which cost 1.5-2 s on our test 13 Pro before every app a run opened. Where it is read, the Home Screen
       // is used as it is. Or it is Spotlight, which iOS 26 brings back on the way Home after an app opened from it:
@@ -2717,7 +3709,7 @@ export class IPhone implements Device {
           found = homeScreen(read) ? "the Home Screen" : spotlightUp(read) ? "Spotlight" : undefined
         }
         logLine(`open ${app}: ${found ? `${found} read after the run's Home, not Home again` : "neither the Home Screen nor Spotlight read, Home"}`)
-        if (found === "Spotlight" && (focus = await this.focusSeen(spotlightUp, signal))) {
+        if (found === "Spotlight" && (focus = await this.focusSeen(spotlightUp, signal, true))) {
           app = await this.named(app, shown, signal)
           break
         }
@@ -2742,6 +3734,7 @@ export class IPhone implements Device {
       // (on the real phone, six runs of nineteen ended there), so it is never the first thing tried.
       if (!homeScreen(read) && keyboardLanguage(read) !== undefined && cleared < 3) {
         if (cleared++ % 2 === 0) await this.sendInput("key esc", signal)
+        else if (this.touching) await this.touch([[500, 1000], [500, 300]], { duration: 180, signal, normalized: true })
         else {
           await this.point(500, 1000, { correct: false, signal })
           await this.sendInput("move 0 120 10", signal)
@@ -2753,6 +3746,14 @@ export class IPhone implements Device {
       }
       if (!named) app = await this.named(app, shown, signal)
       named = true
+      // From the Home Screen, Cmd+Space (or its Search button) brings up Spotlight and nothing else: a keyboard up
+      // after it is Spotlight's, also when it came back with the last search kept in its field, selected, and that
+      // search's results under it, no heading of suggestions to read (on our test 13 Pro every open then failed with
+      // "Spotlight did not come up"). What is in the field is cleared before the name is typed, as always.
+      const fromHome = homeScreen(read)
+      // Its headings alone are enough from there: a keyboard of another app's (or one iOS hides while a hardware
+      // keyboard is linked) is not read as one, and Spotlight was then never taken as up.
+      const up = (tokens: Token[]) => spotlightUp(tokens) || (fromHome && !homeScreen(tokens) && (keyboardUp(tokens) || spotlightHeads(tokens)))
       const before = await this.gray(shown, true)
       await this.sendInput("key cmd+space", signal)
       // Spotlight is taken as up as soon as the screen changed and stands still (on our test 13 Pro it came in
@@ -2765,14 +3766,14 @@ export class IPhone implements Device {
         seen = await this.changes(before, signal, SPOTLIGHT_MS + this.pictureLag)
       }
       // Up, and the focus seen in its field; changed to something else (no Spotlight there), Home and again.
-      if (seen.changed && (focus = await this.focusSeen(spotlightUp, signal))) break
+      if (seen.changed && (focus = await this.focusSeen(up, signal, true))) break
       if (seen.changed) continue
       const after = seen.frame
       // Cmd+Space at times does nothing (iOS 26): the Home Screen's Search button, read on the picture after it.
       const button = searchButton(await this.textOn(after, signal))
       if (!button) continue
       await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)), signal)
-      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(spotlightUp, signal))) break
+      if ((await this.changes(before, signal)).changed && (focus = await this.focusSeen(up, signal, true))) break
     }
     // iOS 16 keeps what was last searched for a while: typed after it, the name was no app's, and Return searched
     // the web. What is in the field goes first (nothing happens in an empty one).
@@ -2860,6 +3861,24 @@ export class IPhone implements Device {
     await this.home(signal).catch(() => {})
     signal?.throwIfAborted()
     throw coded(new InputError(`the phone's search shows no app named "${app}": it may not be installed on this iPhone`), "app_not_found", "iphone.open")
+  }
+
+  /**
+   * The last way to open an app when Spotlight would not come up: its icon on the Home Screen page shown, tapped just
+   * above its label as read there (the label itself does not open it). Only by the label read: no icon is guessed.
+   */
+  private async openFromHome(names: string[], signal?: AbortSignal, goOn: () => Promise<boolean> = async () => true): Promise<boolean> {
+    await this.home(signal).catch((error) => {
+      if (!(error instanceof NoEffectError)) throw error
+    })
+    await this.stillPicture()
+    const read = await this.textOn(await this.frame(), signal)
+    if (!homeScreen(read)) return false
+    const label = read.find((t) => names.some((name) => t.text.trim().toLowerCase() === name.trim().toLowerCase()) && t.top < 0.9)
+    logLine(`open ${names[0]}: Spotlight did not come up; ${label ? "its icon on the Home Screen tapped" : "no icon of it read on the Home Screen"}`)
+    if (!label || !(await goOn())) return false
+    await this.tapAt(Math.round(500 * (label.left + label.right)), Math.max(0, Math.round(1000 * label.top - 35)), signal)
+    return true
   }
 
   /**
@@ -3085,9 +4104,20 @@ export class IPhone implements Device {
 
 
   /** ASCII through the keyboard as it is, a space, a tab and a new line as their keys. */
-  private async keys(text: string): Promise<void> {
+  private async keys(text: string, signal?: AbortSignal): Promise<void> {
     for (const part of text.match(/[ \t\n]|[^ \t\n]{1,40}/g) ?? []) {
-      await this.input(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part)
+      await this.sendInput(part === " " ? "key space" : part === "\t" ? "key tab" : part === "\n" ? "key enter" : "type " + part, signal)
+    }
+  }
+
+  async keypad(keys: string, signal?: AbortSignal): Promise<void> {
+    if (!/^[0-9+\-*/=.]+$/.test(keys)) throw coded(new InputError(`only a keypad's digits and + - * / = . are pressed this way, not "${keys}"`), "input_invalid", "iphone.type")
+    this.typing = true
+    logLine(`keypad keys on the keyboard: ${keys.length}`)
+    try {
+      await this.keys(keys, signal)
+    } finally {
+      this.typing = false
     }
   }
 
@@ -3141,17 +4171,29 @@ export class IPhone implements Device {
     logLine(`pasting ${[...text].length} characters`)
     const before = await this.read()
     const up = keyboardUp(before)
-    const seen = (tokens: Token[]) => inField(tokens, text) === "seen" || (/^[\x00-\x7f]*$/.test(text) && asciiSeen(tokens, text))
+    const seen = (tokens: Token[]) => pastedSeen(tokens, text)
     // Text the screen showed before the paste (a chat with the same address) says nothing of what Cmd+V put in.
     const already = seen(before)
-    const putBack = this.clipboard!(text)
+    let putBack = this.clipboard!(text)
     let tokens: Token[] = []
     try {
       await Bun.sleep(PASTE_WAIT)
+      // Something else on this Mac may have put its own text on the clipboard meanwhile (a dictation app does: the dictated
+      // words would be pasted, and searched for). The text is set again, and with it still not there
+      // nothing is pasted: Cmd+V would put in whatever the clipboard holds now.
+      for (let again = 0; this.clipboardHolds && !this.clipboardHolds(text); again++) {
+        if (again === PASTE_RESETS) throw coded(new InputError(`nothing was pasted: something else on this Mac kept replacing the clipboard (a dictation or clipboard app). Stop it for a moment and paste again`), "typed_not_seen", "iphone.type")
+        logLine("pasting: this Mac's clipboard was changed meanwhile, set again")
+        putBack()
+        putBack = this.clipboard!(text)
+        await Bun.sleep(PASTE_WAIT)
+      }
       await this.input("key cmd+v")
       // Answered while the text is still on the Mac's clipboard: allowed after it was put back, the old one went in.
-      await this.allowPaste((tokens) => !already && seen(tokens))
-      for (let look = 0; look < 2; look++) {
+      const asked = await this.allowPaste((tokens) => !already && seen(tokens))
+      // After iOS's Allow Paste, the text can take more than a second to show (on our test 13 Pro, read back on the
+      // third look): looked at longer, so the text is not typed over it.
+      for (let look = 0; look < (asked ? 4 : 2); look++) {
         await Bun.sleep(600)
         tokens = await this.read()
         if (!already && seen(tokens)) return undefined
@@ -3170,8 +4212,14 @@ export class IPhone implements Device {
     if (already) return `pasted "${text}", not confirmed: the screen showed it before the paste too. Look at the field with \`manina screen\`, and correct it if it is not the text`
     if (!some && !up) throw coded(new InputError(NO_FOCUS.replace("type again", "paste again")), "no_focus", "iphone.type")
     const reads = fieldReads(tokens, text)?.text
+    // The field reads something with none of the text in it: another clipboard went in. Said as a failure, so nothing
+    // goes on with the wrong text (a search sent for it).
+    if (reads && !some && readable(text).length > 0) {
+      throw coded(new InputError(`pasted, but the field reads "${reads}", not the text: the iPhone pasted another clipboard. Clear the field and paste again`), "input_invalid", "iphone.type")
+    }
     const note = `pasted "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
-    if (some) return note
+    // Nothing in it OCR reads (emoji alone): it cannot be confirmed either way, and saying it failed would paste it twice.
+    if (some || (up && !readable(text))) return note
     throw coded(new InputError(`pasted, but the text did not show on the screen afterwards. If the field shows something else, the iPhone had not got this Mac's clipboard: it needs the same Apple ID as this Mac, and now and then more time (paste again). If iOS's paste alert is still on the screen, tap Don't Allow Paste. Look with \`manina screen\` and take out what is wrong`), "typed_not_seen", "iphone.type")
   }
 
@@ -3184,13 +4232,13 @@ export class IPhone implements Device {
    * so with the pointer's travel measured it is clicked there all the same: the read-back says whether the text went
    * in, and a click beside it is never said to be ok. With the default travel it is not clicked, and says so.
    */
-  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<void> {
+  private async allowPaste(pasted: (tokens: Token[]) => boolean): Promise<boolean> {
     for (let look = 0; look < PASTE_ALERT_LOOKS; look++) {
       const frame = await this.frame()
       const tokens = await this.textOn(frame)
       const button = allowPasteButton(tokens)
       if (!button) {
-        if (pasted(tokens)) return
+        if (pasted(tokens)) return false
         await Bun.sleep(500)
         continue
       }
@@ -3214,13 +4262,29 @@ export class IPhone implements Device {
         }
         await this.tapAt(Math.round(500 * (button.left + button.right)), Math.round(500 * (button.top + button.bottom)))
       }
-      return
+      return true
     }
+    return false
   }
 
   private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
+    if (this.clipboard && (pastedInstead(text) || mixedHan(text))) {
+      // A new line at the end is still the Return key (a search sent, a message posted), as when typed.
+      const body = text.replace(/\n$/, "")
+      logLine(`typing through the clipboard: ${dropped.length ? "characters no key makes" : mixedHan(text) ? "Chinese with other characters" : "a new line inside the text"}`)
+      try {
+        const said = await this.pasteText(body)
+        if (body !== text) await this.keys("\n")
+        return said
+      } catch (error) {
+        // Text the keys can make is typed as before when the paste did not show (another Apple ID on the phone); with
+        // characters no key makes, the paste's own error says what to do.
+        if (dropped.length || codeOf(error)?.code !== "typed_not_seen") throw error
+        logLine("typing: the paste did not show, typing the text instead")
+      }
+    }
     if (dropped.length) throw coded(new InputError(untypeable(dropped)), "input_invalid", "iphone.type")
     this.keyboardNow = undefined // anyone may have changed the keyboard since the last text
     this.placed = new Set()
@@ -3493,7 +4557,7 @@ export class IPhone implements Device {
     // The Chinese read, and its pinyin left as letters, where they are: a run whose candidate was not taken shows here.
     const keyedAs = pieces.filter(([kind]) => kind === "han").map(([, piece]) => letters(piece))
     const ours = (t: Token) => /[㐀-䶿一-鿿]/.test(t.text) || keyedAs.some((keys) => t.text.toLowerCase().replace(/\s+/g, "").includes(keys))
-    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.join(", ")}` : ""}`)
+    logLine(`typing: read back ${unbarred(after).filter(ours).map((t) => `${t.text}@${t.top.toFixed(2)}`).join(" | ") || "nothing"}${missing.length ? `; missing ${missing.map(logged).join(", ")}` : ""}`)
     // The Space that took the last candidate was once lost (on our test iPhone 15): its letters still composing, it is
     // pressed again.
     const composed = (tokens: Token[]) => tokens.map((token) => token.text).join("").toLowerCase().replace(/\s+/g, "")
@@ -3540,7 +4604,7 @@ export class IPhone implements Device {
     }
     if (missing.length) throw coded(new InputError(`typed, but not seen on the screen afterwards: ${missing.join(", ")}. Look with \`manina screen FILE --text\`: if the field had no focus, tap it, see the keyboard, and type again. ${this.unpasted()}`), "typed_not_seen", "iphone.type")
     if (!held) {
-      logLine(`typing: "${text}" not read in order on one line${reads === undefined ? "" : `; the field reads "${reads}"`}`)
+      logLine(`typing: ${[...text].length} characters not read in order on one line${reads === undefined ? "" : `; the field reads ${[...reads].length}`}`)
       return `typed "${text}", not confirmed on screen${reads === undefined ? "" : `: the field reads "${reads}"`}. Look with \`manina screen\`, and correct the field if it is not the text`
     }
     if (held === "near" && !unsure.size) unsure.add(text)
@@ -3736,6 +4800,9 @@ const MISREAD: Record<string, string> = { 王: "亡" }
  * yue): typing said it was not confirmed, or failed, and the text was typed twice.
  */
 const SEEN_AS: Record<string, string> = { 玥: "明圳" }
+/** A part of typed text as server.log has it: its Chinese as it is, any other only by its length. */
+const logged = (piece: string) => (/[㐀-䶿一-鿿]/.test(piece) ? piece : `${[...piece].length} letters`)
+
 /** `text` as it may be read back, each character of SEEN_AS as itself or as what it is read as. */
 function readAs(text: string): RegExp {
   return new RegExp([...text].map((c) => (SEEN_AS[c] ? `[${escape(c)}${[...SEEN_AS[c]!].map(escape).join("")}]` : escape(c))).join(""), "u")
@@ -3815,6 +4882,44 @@ export function fieldReads(tokens: Token[], text: string): { text: string; top: 
   return { text: line.map((t) => t.text.trim()).join(" "), top: Math.min(...line.map((t) => t.top)), bottom: Math.max(...line.map((t) => t.bottom)) }
 }
 
+/**
+ * Chinese with Latin letters or digits in one text ("CP-2015 吸锡带 2.0mm"): on a Mac it goes through the clipboard.
+ * Typed, every change between the English and pinyin keyboards could fail, and a product name's Chinese is often no
+ * candidate of its pinyin (助焊膏, a product's word, is not among the first candidates for its pinyin).
+ */
+export function mixedHan(text: string): boolean {
+  return /\p{Script=Han}/u.test(text) && /[A-Za-z0-9]/.test(text)
+}
+
+/**
+ * Whether `type` puts `text` in through the clipboard where it can (a Mac's, as `paste` does): text with what no key
+ * here makes (an emoji, an accented letter), or a new line inside it, which the Return key would turn into a send or
+ * a field left (a profile's bio saved half written). A new line only at its end is the Return key, as it always was.
+ */
+export function pastedInstead(text: string): boolean {
+  return runs(text).dropped.length > 0 || text.replace(/\n$/, "").includes("\n")
+}
+
+/**
+ * Pasted text read back: each of its lines on the screen, read as typing is, without what OCR does not read (an
+ * emoji). A line of nothing else is not looked for. Not seen when no line has anything to read.
+ */
+export function pastedSeen(tokens: Token[], text: string): boolean {
+  const lines = readable(text)
+  return lines.length > 0 && lines.every((line) => inField(tokens, line) === "seen" || (/^[\x00-\x7f]*$/.test(line) && asciiSeen(tokens, line)))
+}
+
+/** The lines of `text` OCR can read back: what no key makes taken out (an emoji), and lines with no letter or digit left out. */
+function readable(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => {
+      const skip = new Set(runs(line).dropped)
+      return [...line].filter((c) => !skip.has(c)).join("").trim()
+    })
+    .filter((line) => /[\p{L}\p{N}]/u.test(line))
+}
+
 /** How many times, half a second apart, the screen is looked at for iOS's Allow Paste alert after Cmd+V: about 3 s. */
 const PASTE_ALERT_LOOKS = 6
 
@@ -3846,6 +4951,8 @@ export function allowPasteButton(tokens: Token[]): Token | undefined {
 
 /** How long after this Mac's clipboard is set the phone is given before Cmd+V, in ms: it has the Mac's clipboard by then. */
 const PASTE_WAIT = 6500
+/** Times the clipboard is set again when something else replaced it before the paste. */
+const PASTE_RESETS = 2
 
 /** Said with a failed text: typing failed, and what is on the clipboard is not known, so tapping Paste is no way round it. */
 const UNPASTED = "The clipboard's content is unknown: do not paste instead"
@@ -3933,8 +5040,12 @@ export function topHit(tokens: Token[], app: string): [x: number, y: number] | u
  * Suggestions) at the left, over the keys.
  */
 export function spotlightUp(tokens: Token[]): boolean {
-  const head = tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri 建议)$/.test(t.text.trim()))
-  return head && keyboardUp(tokens)
+  return spotlightHeads(tokens) && keyboardUp(tokens)
+}
+
+/** Spotlight's headings at the left of its results (Top Hit, Suggestions; 建议, Siri建议 with or without the space). */
+export function spotlightHeads(tokens: Token[]): boolean {
+  return tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri\s*建议)$/.test(t.text.trim()))
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */

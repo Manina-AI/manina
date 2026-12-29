@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { ApiError, CAPABILITIES, Client, needsReason, plannerNeeds, Session } from "../src/index.ts"
+import { ApiError, Client, needsReason, plannerNeeds, Session } from "../src/index.ts"
 
 const headers: (string | null)[] = []
 let answer: () => Response = () => Response.json({ plan: ["Tap Wi-Fi"] })
@@ -12,12 +12,6 @@ const server = Bun.serve({
 })
 afterAll(() => server.stop(true))
 const client = new Client(Session.fake(`http://127.0.0.1:${server.port}`))
-
-test("every call says the client can make long presses and drags, and takes the model's V2 ops", async () => {
-  await client.plan("goal", "img", "run1", { kind: "plan" })
-  expect(CAPABILITIES).toBe("gestures, act-v2")
-  expect(headers.at(-1)).toBe("gestures, act-v2")
-})
 
 test("a 422 planner_needs is the planner's NEEDS line, for a check and a plan written again", async () => {
   answer = () => Response.json({ error: { code: "planner_needs", message: "Only a person can do this" } }, { status: 422 })

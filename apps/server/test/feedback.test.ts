@@ -42,7 +42,7 @@ const run: RunResult = {
   plan: "1. Open WeChat",
   status: "done",
   seconds: 30,
-  steps: [{ n: 1, op: "TAP", text: "Open WeChat", confidence: 0.8, at: { x: 500, y: 120 }, capture_ms: 10, act_ms: 20 }],
+  steps: [{ n: 1, op: "TAP", text: "Open WeChat", value: "see you at six", confidence: 0.8, at: { x: 500, y: 120 }, capture_ms: 10, act_ms: 20 }],
   notes: [{ step: 1, text: "the planner wrote no new plan: carrying on with this one" }],
 }
 
@@ -57,6 +57,7 @@ test("feedback goes with the run, its log lines and its last screen; until the e
   expect(sent.body).toMatchObject({ source: "cli", comment: "it said done but nothing was sent", run_id: run.id, status: "done", log: "3f2a9c1e run started (cli)\n3f2a9c1e run ended: done", image: "/9j/picture" })
   expect(JSON.parse(sent.body.details as string)).toMatchObject({ steps: [{ at: { x: 500, y: 120 } }], notes: run.notes })
   expect(sent.body.details).not.toContain("annas-phone")
+  expect(sent.body.details).not.toContain("see you at six")
 
   deployed = false
   expect(await sendFeedback(body, run)).toEqual({ via: "github", why: expect.any(String) })

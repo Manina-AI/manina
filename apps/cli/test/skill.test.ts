@@ -54,6 +54,8 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
   if (refused) throw new Error(refused)
   const asked: { method: string; path: string; body?: unknown }[] = []
   const request = (method: string) => async (path: string, body?: unknown) => {
+    // Supply the preliminary phone list so the command reaches its action on the stand-in server.
+    if (path === "/devices" && /^manina (run |find |tap --text )/.test(line)) return { devices: [], problems: [] }
     asked.push({ method, path, body })
     throw new Error("stand-in server")
   }
@@ -87,7 +89,7 @@ async function dryRun(line: string): Promise<{ code: number; asked: { method: st
  * on this computer before or without a server (`serve --stop` ends the real one, `skill` writes files), so it is not run.
  * `feedback` without --yes, out of a terminal, only says what it would send.
  */
-const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "doctor"])
+const STAND_IN = new Set(["help", "feedback", "screens", "open", "login", "logout", "auth", "model", "devices", "run", "send", "ask", "stop", "runs", "find", "push", ...PHONE_COMMANDS, "intents", "intent", "iphone", "android", "history", "mode", "safety", "doctor"])
 const STEPS = "Open Settings\nTap General\nTap About\n"
 
 function notForStandIn(line: string): string | undefined {
@@ -111,7 +113,8 @@ test("every manina command line the skill shows is taken as written by the progr
   // Steps the skill pipes in (`--steps - <<'EOF'`) are read from steps.txt here: reading stdin would wait for ever
   // when the tests run with an open pipe there (an agent's shell), not a terminal or /dev/null.
   const lines = shown.map((example) => example.replace("/tmp/phone.jpg", "phone.jpg").replace("FILE", "steps.txt").replace("X Y", "100 200").replace("TO_X TO_Y", "300 400").replace(/ --steps -( |$)/, " --steps steps.txt$1").replace(/\s*<<'?EOF'?$/, ""))
-  for (const { line, ...ran } of await dryRunAll(lines)) {
+  // `storyboard` only reads pictures and writes one on this computer: storyboard.test.ts runs the skill's example.
+  for (const { line, ...ran } of await dryRunAll(lines.filter((line) => !line.startsWith("manina storyboard")))) {
     // `manina help` answers by itself, and `doctor` asks for each thing it checks and says what failed; every
     // other one gets as far as asking the server, once.
     if (line === "manina help") expect([ran.code, ran.asked]).toEqual([0, []])
@@ -127,7 +130,7 @@ test("every manina command line the skill shows is taken as written by the progr
   expect((await dryRun("manina screen phone.jpg --text --phone iphone")).asked[0]!.path).toBe("/phones/screen?phone=iphone&text=1")
   expect((await dryRun("manina drag 100 200 300 400 --hold 800")).asked[0]!.body).toEqual({ op: "drag", x: 100, y: 200, toX: 300, toY: 400, hold: 800, phone: undefined })
   expect((await dryRun('manina run "Show the iOS version in Settings" --steps steps.txt')).asked[0]).toMatchObject({ path: "/runs", body: { steps: STEPS } })
-  expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/find", body: { what: "Done", tap: true, phone: undefined } }])
+  expect((await dryRun('manina tap --text "Done"')).asked).toEqual([{ method: "post", path: "/find", body: { what: "Done", tap: true, text: true, phone: undefined } }])
   // And a line the program would not take is caught: a flag of the wrong command, a word too many, a misspelling.
   // `open` is not a command (yet): the skill must not lead the agent to it.
   for (const wrong of ["manina press 100 200 --hold 800", "manina tap 100 200 --for 800", "manina drag 100 200 --for 800", "manina wait", "manina back now", "manina swipe upward", "manina screens", "manina open 设置"]) {

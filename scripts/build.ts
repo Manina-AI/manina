@@ -12,7 +12,7 @@
 // MANINA_MAC_DEPS names a prefix with OpenSSL and libplist built for the target Mac's architecture (native/deps.sh): the
 // receiver links those instead of Homebrew's, and with it a Mac builds the other Mac's helpers too. The release
 // workflow builds both Macs that way, for its oldest macOS (MACOSX_DEPLOYMENT_TARGET), darwin-x64 on Apple Silicon.
-// The release workflow runs this once per platform, on that platform (darwin-x64 on an Apple Silicon Mac).
+// The release workflow runs this once per platform, on that platform (darwin-x64 on the darwin-arm64 runner, after it).
 
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -83,6 +83,10 @@ for (const target of targets) {
     cpSync(join(root, "native", "airplay", "LICENSE"), join(dir, "native", "LICENSE.receiver"))
     writeFileSync(join(dir, "native", "SOURCE.receiver"), sourceNotice(version, built.libraries, findOrigin(process.env.MANINA_RELEASE === "true"), undefined, system))
     for (const file of SOURCE_FILES) cpSync(join(root, "native", "airplay", file), join(dir, "native", "receiver-source", file))
+  }
+  if (built && target === "darwin-x64") {
+    // Bun's signature covers its original runtime, and the Intel linker leaves the receiver unsigned.
+    for (const file of ["manina", "native/receiver"]) run(["codesign", "--force", "--sign", "-", join(dir, file)])
   }
   const archive = name + (windows ? ".zip" : ".tar.gz")
   rmSync(join(out, archive), { force: true })

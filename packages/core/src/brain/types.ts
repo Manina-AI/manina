@@ -24,9 +24,19 @@ export interface Actor {
   readonly id: string
   /** It writes the plan from the screen with its first action, when asked (`wantPlan`). */
   readonly plans?: boolean
-  /** `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. */
-  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean }): Promise<ActResult>
+  /** It is told which lines of the plan are done (`done`) and chooses among the others: else it is sent only those. */
+  readonly takesDone?: boolean
+  /** Its act answers with act-predict's chunks and follow-ups (Manina's /api/playground/act-predict) for now. */
+  readonly predicts?: boolean
+  readonly adaptive?: boolean
+  /**
+   * `wantPlan`: the model writes the numbered plan too, with no plan given (ActResult.plan), when it can. `done`: the
+   * plan's lines done already, from 1, for an actor that `takesDone`.
+   */
+  act(input: { goal: string; shot: Shot; plan: string; history: string; runId: string; signal?: AbortSignal; wantPlan?: boolean; done?: number[]; single?: boolean }): Promise<ActResult>
   locate(input: { shot: Shot; text: string; runId?: string; signal?: AbortSignal }): Promise<Located>
+  /** Several targets found on one screen in one call, in their order; undefined where it cannot (then `locate` each). */
+  locateMany?(input: { shot: Shot; texts: string[]; runId?: string; signal?: AbortSignal }): Promise<Located[] | undefined>
   /** Get ready for a call that comes next (sign-in and connection), while the screen is read: nothing waits on it. */
   warm?(): void
   /** The sign-in made ready now, before a run starts: throws what the run's first call would (a network error too). */

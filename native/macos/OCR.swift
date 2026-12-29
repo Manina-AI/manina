@@ -7,17 +7,42 @@ private enum OCRFailure: Error {
   case unreadable
 }
 
-private func words(_ path: String) throws -> [[String: Any]] {
+func readText(serving: Bool, _ perform: (VNRecognizeTextRequest) throws -> Void) throws -> [VNRecognizedTextObservation] {
+  func recognize(_ level: VNRequestTextRecognitionLevel, revision: Int? = nil) throws -> [VNRecognizedTextObservation] {
+    let request = VNRecognizeTextRequest()
+    if let revision { request.revision = revision }
+    request.recognitionLevel = level
+    request.recognitionLanguages = level == .accurate ? ["zh-Hans", "en-US"] : ["en-US"]
+    request.usesLanguageCorrection = false
+    try perform(request)
+    return request.results ?? []
+  }
+
+  do {
+    return try recognize(.accurate)
+  } catch {
+    // On macOS 27 the Neural Engine can lose a cached model (CRImageReaderError 1).
+    // Revision 2 still reads Chinese and English. The fast reader only reads Latin text.
+    if #available(macOS 27, *) {
+      if VNRecognizeTextRequest.supportedRevisions.contains(2),
+        let text = try? recognize(.accurate, revision: 2) {
+        return text
+      }
+      // Both models can go stale. Let the server retry this picture in a fresh process first.
+      if serving { throw error }
+    }
+    guard let fast = try? recognize(.fast) else { throw error }
+    return fast
+  }
+}
+
+private func words(_ path: String, serving: Bool) throws -> [[String: Any]] {
   guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
   else { throw OCRFailure.unreadable }
-  let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
-  request.recognitionLanguages = ["zh-Hans", "en-US"]
-  request.usesLanguageCorrection = false
-  try VNImageRequestHandler(cgImage: image).perform([request])
+  let results = try readText(serving: serving) { try VNImageRequestHandler(cgImage: image).perform([$0]) }
   var out: [[String: Any]] = []
-  for line in request.results ?? [] {
+  for line in results {
     guard let best = line.topCandidates(1).first else { continue }
     let text = best.string
     var start = text.startIndex
@@ -39,7 +64,7 @@ private func words(_ path: String) throws -> [[String: Any]] {
 
 func runOCR(_ path: String) -> Never {
   do {
-    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: words(path)))
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: words(path, serving: false)))
     exit(0)
   } catch {
     FileHandle.standardError.write(Data("ocr: \(error.localizedDescription)\n".utf8))
@@ -54,10 +79,11 @@ func serveOCR() {
     autoreleasepool {
       do {
         let picture = try JSONDecoder().decode(Picture.self, from: Data(line.utf8))
-        let reply = try JSONSerialization.data(withJSONObject: ["words": words(picture.path)])
+        let reply = try JSONSerialization.data(withJSONObject: ["words": words(picture.path, serving: true)])
         FileHandle.standardOutput.write(reply + Data([10]))
       } catch {
-        FileHandle.standardOutput.write(Data("{\"error\":\"cannot read picture\"}\n".utf8))
+        let reply = try? JSONSerialization.data(withJSONObject: ["error": "cannot read picture: \(error.localizedDescription)"])
+        FileHandle.standardOutput.write((reply ?? Data("{\"error\":\"cannot read picture\"}".utf8)) + Data([10]))
       }
     }
   }

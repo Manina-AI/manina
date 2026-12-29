@@ -32,8 +32,9 @@ const words = (text: string) =>
  * another piece of text or at the very top or bottom edge. Else a place on no text (an icon, a dock app with no
  * label under it) is left to the model.
  */
-export function offScreen(what: string, seen: readonly Seen[], x: number, y: number, height: number): boolean {
-  const label = labelWords(what)
+export function offScreen(what: string, seen: readonly Seen[], x: number, y: number, height: number, text = false): boolean {
+  // Text asked for as text (`tap --text`): all of it is the label, and a place on anything else is not it.
+  const label = text ? words(what) : labelWords(what)
   if (!label.length) return false
   const said = new Set(words(what))
   const lines = new Map<number, string[]>()
@@ -45,6 +46,7 @@ export function offScreen(what: string, seen: readonly Seen[], x: number, y: num
   // The label read on the screen: on one line, all its words (pieces of a line within 20 pixels of each other).
   const near = (n: number) => [...(lines.get(n - 1) ?? []), ...(lines.get(n) ?? []), ...(lines.get(n + 1) ?? [])]
   if ([...lines.keys()].some((n) => label.every((word) => near(n).includes(word)))) return false
+  if (text) return true
   const margin = height * 0.04
   // The piece of text nearest across on the place's line (a row is tapped in its middle, its label is at the left).
   const gap = (piece: Seen) => Math.max(piece.left - x, x - piece.right, 0)

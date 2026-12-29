@@ -302,13 +302,17 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
       }
       const activeOnboard = host?.onboard && host.onboard.expiresAt > Date.now() ? host.onboard : undefined
       const link = host && activeOnboard ? onboardLinkUrl(host.url, activeOnboard.code) : undefined
-      const serverUp = host ? Boolean(await running()) : undefined
+      const server = host ? await running() : undefined
+      const serverUp = host ? Boolean(server) : undefined
+      // Requests go to the port saved at setup, whoever listens there.
+      const portMoved = Boolean(server && host?.localPort && server.port !== host.localPort)
       const lines: string[] = []
       if (host) {
         lines.push(`Host (serving this computer's phones): ON (${host.via})`)
         lines.push(`  URL:    ${host.url}`)
         lines.push(`  Hosts:  ${host.hosts.join(", ")}`)
         if (!serverUp) lines.push("  Server: not running, so remote agents get no answer (`manina remote link` starts it)")
+        if (portMoved) lines.push(`  Server: on port ${server!.port}, but remote requests go to port ${host.localPort}: run \`manina remote off\`, then \`manina remote setup\` for a new token`)
         if (host.phones?.length) lines.push(`  Phones: ${host.phones.join(", ")}`)
         if (link && activeOnboard) {
           const minsLeft = Math.max(1, Math.ceil((activeOnboard.expiresAt - Date.now()) / 60_000))
@@ -336,6 +340,7 @@ export async function remoteCommand(out: Output, args: string[], deps: RemoteDep
                 phones: host.phones ?? null,
                 via: host.via,
                 serverRunning: serverUp,
+                ...(portMoved ? { serverPort: server!.port, forwardedPort: host.localPort } : {}),
                 onboardUrl: link ?? null,
                 onboardExpiresAt: activeOnboard ? new Date(activeOnboard.expiresAt).toISOString() : null,
               }

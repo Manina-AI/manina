@@ -86,8 +86,9 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     const serial = phone.includes(":") ? phone.slice(phone.indexOf(":") + 1) : undefined
     const target = `/sdcard/Download/${name}`
     await adb([...(serial ? ["-s", serial] : []), "push", file, target])
-    // The phone's gallery and file apps see it without a restart.
-    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${target}`]).catch(() => {})
+    // The phone's gallery and file apps see it without a restart. adb hands the words to the phone's shell joined by
+    // spaces, so the address is one quoted word there: a space, a bracket or a `;` in the name stays part of it.
+    await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", shellWord(`file://${target}`)]).catch(() => {})
     phoneUsed(true)
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
@@ -103,14 +104,24 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
   await toIphone(api, out, phone, file, name)
 }
 
+/** `text` as one word for a POSIX shell, such as the phone's under `adb shell`: in single quotes, a `'` as `'\''`. */
+export function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`
+}
+
 async function adb(args: string[]): Promise<void> {
   const { out: said, err, code } = await adbRun(args)
   if (code !== 0) throw coded(new Error(`adb ${args.filter((x) => x !== "-s").slice(-3).join(" ")}: ${(said + err).trim()}`), adbSaid(err) ?? "adb_failed", "android.adb", { adb: adbCommand(args) })
 }
 
-async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {
+/** The address to serve a page to a phone on the same Wi-Fi at: the one this computer goes out from, when private. */
+export async function lanHost(): Promise<string | undefined> {
   const route = await routeAddress()
-  const host = route && lanRank(route) < 3 ? route : lanAddress()
+  return route && lanRank(route) < 3 ? route : lanAddress()
+}
+
+async function toIphone(api: Connection, out: Output, phone: string, file: string, name: string): Promise<void> {
+  const host = await lanHost()
   if (!host) throw coded(new Error("this computer has no address on a local network: put it and the iPhone on the same Wi-Fi, then push again"), "other", "iphone.open")
   const size = statSync(file).size
   const page = `/${randomBytes(12).toString("hex")}/`

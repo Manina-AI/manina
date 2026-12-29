@@ -4,8 +4,9 @@ import { BLUETOOTH_NAME, listedName, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
-import type { Output } from "./output.ts"
+import { unusableLine, type Output } from "./output.ts"
 import { pair } from "./pair.ts"
+import { TAP_HINT } from "./phone.ts"
 import { phoneUsed } from "./tasks.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
@@ -18,12 +19,15 @@ manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer comm
 manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
 manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
                               how far the pointer travels on each iPhone, and where that comes from (Manina measures
-                              it by itself); set it by hand, go back to measuring (default), or measure it now`
+                              it by itself); set it by hand, go back to measuring (default), or measure it now
+manina iphone awake [NAME] [MINUTES | off]
+                              keep the iPhone from locking for MINUTES after it was last used while it mirrors (10 unless
+                              set; the pointer moves one unit and back every 20 s), or never (off)`
 
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer"]
+const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer", "awake"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -42,19 +46,23 @@ function travelLine(p: NonNullable<IPhoneStatus["pointer"]>): string {
 const measureFirst = (name: string) =>
   `not measured yet: taps aim with another iPhone's travel and may land off. On the iPhone, go to the Home Screen, then run \`manina iphone pointer ${name} measure\` (a task or a tap also tries to measure it first, by itself)`
 
+/** How long the phone is kept from locking after its last use, as `iphone status` says it. */
+const awakeLine = (minutes: number) => (minutes ? `kept from locking for ${minutes} min after its last use, while it mirrors` : "off: it locks as set on the iPhone (Auto-Lock)")
+
 function describe(s: IPhoneStatus): string {
   // Another phone's picture on this one's receiver: what to choose on each is the stage.
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
     `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
-    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? ", listening to the keyboard and pointer" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
+    `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? `, listening to the keyboard and ${s.touch === "available" ? "touch screen" : "pointer"}` : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
     ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
-    ...(s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.touch === "available" ? ["Input       Bluetooth touch (Zoom at 1.0×, Zoom Controller hidden)"] : s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.awake !== undefined ? [`Awake       ${awakeLine(s.awake)}`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
 }
@@ -80,9 +88,26 @@ async function allIphones(api: Connection): Promise<IPhoneStatus[]> {
   }
 }
 
+/** Said after `iphone input`: raw keys and pointer moves went to the phone, and the way through the model. */
+export const RAW_HINT = 'That went to the iPhone as raw keys or pointer moves, without Manina\'s model. To act on the screen: manina find "WHAT" --tap for one control, or manina run "GOAL" with the rest of the goal (it opens apps, taps, types and scrolls itself).'
+
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
+  if (sub === "awake") {
+    // [NAME] [MINUTES|off]: a word that is no number and not "off" is a name.
+    const value = (word?: string) => word !== undefined && (word === "off" || /^\d+$/.test(word))
+    const [name, setting] = rest.length === 2 ? [rest[0], rest[1]] : rest.length === 1 && !value(rest[0]) ? [rest[0], undefined] : [undefined, rest[0]]
+    if (rest.length > 2 || (setting !== undefined && !value(setting))) throw new UsageError(USAGE)
+    const minutes = setting === undefined ? undefined : setting === "off" ? 0 : Number(setting)
+    if (minutes !== undefined && minutes > 240) throw new UsageError(USAGE)
+    const status =
+      minutes === undefined
+        ? await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams(name ? { phone: named(name)! } : {}))
+        : await api.post<IPhoneStatus>("/iphone/awake", { phone: named(name), minutes })
+    if (status.awake === undefined) throw new Error("the server is older than this command: run `manina serve --restart`")
+    return out.print({ name: status.name, awake: status.awake }, `iphone:${status.name}  ${awakeLine(status.awake)}`), 0
+  }
   if (sub === "rename") {
     if (rest.length !== 2) throw new UsageError(USAGE)
     const status = await api.post<IPhoneStatus>("/iphone/rename", { phone: named(rest[0]), name: rest[1] })
@@ -112,6 +137,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     else {
       const travel = values[0] === "default" ? null : values[0] === "measure" ? "measure" : values.map(Number)
       if (Array.isArray(travel) && !travel.every(Number.isInteger)) throw new UsageError(USAGE)
+      if (travel === "measure") out.say(`Measuring the pointer on ${phone ?? "the iPhone"}: leave the iPhone as it is (10 to 60 s, longer when its picture comes late)…`)
       status = await api.post<IPhoneStatus & { measured?: PointerMeasured }>("/iphone/pointer", { phone, travel })
     }
     const m = status.measured
@@ -156,14 +182,18 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     writeFileSync(file!, picture, { mode: 0o600 })
     privateFile(file!)
     phoneUsed(false)
-    out.print({ file, bytes: picture.length }, `Wrote ${file}`)
+    // Read off a picture, the next tap would be at a place: how to act on it through the model is said here too.
+    const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
+    out.print({ file, bytes: picture.length, ...(next && { next }) }, `Wrote ${file}${next ? `\n${next}` : ""}`)
   } else if (sub === "input") {
     // --phone only before the command: what follows is sent as it is, flags and all.
     const at = rest[0] === "--phone" ? 2 : rest[0]?.startsWith("--phone=") ? 1 : 0
     const phone = at === 2 ? rest[1] : at === 1 ? rest[0]!.slice("--phone=".length) : undefined
     if (rest.length <= at || phone === "") throw new UsageError(USAGE)
     await api.post("/iphone/input", { line: rest.slice(at).join(" "), phone })
+    // Raw keys and pointer moves, for setup: the answer stays "ok" for scripts, and an agent hears the model's way.
     out.print({ ok: true }, "ok")
+    if (out.aside) out.say(RAW_HINT)
   } else throw new UsageError(`unknown iphone command "${sub}"${hint(sub, SUBCOMMANDS, "iphone ")}\n${USAGE}`)
   return 0
 }

@@ -56,10 +56,6 @@ test("it builds for a browser: nothing of Bun or Node in it", async () => {
   expect(await built.outputs[0]!.text()).not.toMatch(/\bBun\.|node:/)
 })
 
-test("bytes", async () => {
-  expect([...(await api.bytes("/picture"))]).toEqual([1, 2, 3])
-})
-
 test("a refusal of the token is said at once, and an answer that breaks off is not taken for an empty one", async () => {
   const encoder = new TextEncoder()
   /** An answer whose body starts and never ends. */

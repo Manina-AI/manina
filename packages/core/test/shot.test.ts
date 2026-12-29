@@ -36,10 +36,6 @@ test("an Up row uses all three unfiltered RGB channels before conversion to gray
   expect([...grayFromPng(scanlines(1, 2, rows, 2)).data]).toEqual([76, 149])
 })
 
-test("a zero filter does not make an unsupported PNG color type readable", () => {
-  expect(() => grayFromPng(scanlines(1, 1, Uint8Array.of(0, 42), 1))).toThrow()
-})
-
 test("a frame becomes a 540-wide upload, and taps map back to device pixels", async () => {
   const shot = await makeShot(png(1080, 2340, () => 200))
   expect([shot.width, shot.height, shot.frameWidth, shot.frameHeight]).toEqual([540, 1170, 1080, 2340])

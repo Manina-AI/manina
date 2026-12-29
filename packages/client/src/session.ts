@@ -3,7 +3,7 @@
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
-import { completeSchedule, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
+import { completeSchedule, DEFAULT_MODE, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText } from "./faceplate.ts"
 import { credit } from "./credit.ts"
@@ -450,7 +450,7 @@ export class Session {
   private async refresh(): Promise<void> {
     const [auth, devices] = await Promise.all([this.api.get<AuthState>("/auth"), this.api.get<DeviceList>("/devices").catch(() => ({ devices: [], problems: [] }) as DeviceList)])
     const { actor, planner, mode } = auth.config
-    this.phones(devices, { phone: "", phoneReady: false, actor: actor ?? "default", planner: planner ?? "default", mode: mode ?? "ask", connected: canRun(auth) })
+    this.phones(devices, { phone: "", phoneReady: false, actor: actor ?? "default", planner: planner ?? "default", mode: mode ?? DEFAULT_MODE, connected: canRun(auth) })
   }
 
   /** Change the settings: only what is named is sent, the rest stays whatever it is now. */
@@ -858,7 +858,7 @@ export class Session {
       case "mode": {
         if (rest && !MODES.includes(rest as Mode)) return this.say("problem", "/mode ask | auto | always")
         if (rest) return this.configure({ mode: rest })
-        this.say("info", `mode: ${(await this.api.get<AuthState>("/auth")).config.mode ?? "ask"}`)
+        this.say("info", `mode: ${(await this.api.get<AuthState>("/auth")).config.mode ?? DEFAULT_MODE}`)
         return this.refresh()
       }
       case "model": {

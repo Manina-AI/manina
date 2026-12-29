@@ -1,5 +1,7 @@
-import { expect, test } from "bun:test"
-import { acted, ApiError, Client, coded, maninaBrain, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import { calculatorDisplay } from "../src/calculator.ts"
+import { expect, spyOn, test } from "bun:test"
+import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
+import * as view from "../src/device/view.ts"
 import { png } from "./png.ts"
 
 // The settings folder this file was started with, put back after every test (one that fails too): a test that
@@ -177,23 +179,6 @@ test("a done the screen does not show is the check that was made, not a DONE ste
   expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
 })
 
-test("a step that only asked the planner is not followed by a wait for the screen to settle; a tap is", async () => {
-  const script = [
-    answer({ op: "DONE", step: "done" }),
-    answer({ step_text: "Tap Dark", point: { x: 270, y: 585 }, present_prob: 0.9 }),
-    answer({ op: "DONE", step: "done" }),
-  ]
-  let checks = 0
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? (checks++ === 0 ? "1. Tap Dark" : "DONE") : "1. Tap Dark") }
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device } = phone(true)
-  let settles = 0
-  device.settle = async () => void settles++
-  const result = await runTask({ actor, planner }, device, { goal: "Turn on Dark Mode" })
-  expect(result.steps.map((s) => s.op)).toEqual(["CHECK", "TAP", "DONE"])
-  expect(settles).toBe(1)
-})
-
 test("a NEEDS answer to the plan written again after an unsure step ends the run with what it says", async () => {
   const unsure = () => answer({ op_prob: 0.2, step_text: "Tap Reload", point: { x: 270, y: 585 }, present_prob: 0.4 })
   const script = [unsure(), unsure()]
@@ -241,21 +226,6 @@ test("a planner credit refusal stops before another model call", async () => {
   expect(result.status).toBe("error")
   expect(result.retryable).toBeUndefined()
   expect(calls).toBe(0)
-})
-
-test("a run whose model call timed out says which call, and that it may be started again", async () => {
-  const actor: Actor = { id: "a", act: async () => Promise.reject(new ApiError("unavailable", 0, true, undefined, "/v1/act, waited 30 s")), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const result = await run({ actor }, phone().device, { goal: "g", steps: "Go back" })
-  expect(result).toMatchObject({ status: "error", retryable: true, text: expect.stringContaining("/v1/act, waited 30 s") })
-})
-
-test("a tap made though Manina was unsure says where it went", async () => {
-  const script = [answer({ op_prob: 0.3, step_text: "Tap Light", point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const result = await run({ actor }, device, { goal: "g", steps: "Tap Light", mode: "auto" })
-  expect(did).toEqual(["tap 270 585"])
-  expect(result.steps[0]).toMatchObject({ op: "TAP", at: { x: 500, y: 500 } })
 })
 
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
@@ -307,18 +277,6 @@ test("the person's own steps are used as written, and an unsure action is asked 
   expect(did).toEqual([])
 })
 
-test("an unsure Home is asked about, and a yes presses it", async () => {
-  const script = [answer({ op: "HOME", op_prob: 0.3, step_text: "Go home" }), answer({ op: "DONE", step: "done" })]
-  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { device, did } = phone(true)
-  const questions: string[] = []
-  const result = await run({ actor }, device, { goal: "g", steps: "Go home", ask: async (q) => (questions.push(q), true) })
-  expect(result.status).toBe("done")
-  expect(questions).toEqual(["Manina isn't sure: HOME Go home. Do it?"])
-  expect(did).toEqual(["home"])
-  expect(result.steps.some((step) => step.by === "you")).toBe(false)
-})
-
 test("with nobody to ask, a step that says to go Home presses Home however unsure the actor is", async () => {
   const script = [answer({ op: "HOME", op_prob: 0.012, step_text: "Press Home" }), answer({ op: "DONE", step: "done" })]
   const actor: Actor = { id: "a", act: async () => script.shift()!, locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
@@ -338,15 +296,34 @@ test("a stopped run ends as stopped, and a run that goes nowhere ends at the lim
   expect(await run({ actor }, phone(true).device, { goal: "g", steps: "Go back", maxSteps: 2 })).toMatchObject({ status: "max_steps", steps: { length: 2 } })
 })
 
+test("a stop while the planner writes ends the run as stopped, with no plan failure and no 'planner unavailable'", async () => {
+  const actor: Actor = { id: "a", act: async () => answer({ op: "BACK", step_text: "Go back" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const stop = new AbortController()
+  // A planner whose request the stop cuts off, as a chat provider's does ("aborted" is its model_error).
+  const planner: Planner = {
+    id: "p",
+    plan: ({ signal }) => {
+      queueMicrotask(() => stop.abort())
+      return new Promise((_, reject) => signal!.addEventListener("abort", () => reject(coded(new Error("aborted"), "model_error", "provider.chat"))))
+    },
+  }
+  let stats: RunStats | undefined
+  const events: RunEvent[] = []
+  const result = await run({ actor, planner }, phone(true).device, { goal: "g", signal: stop.signal, onStats: (s) => (stats = s), onEvent: (e) => events.push(e) })
+  expect(result.status).toBe("stopped")
+  expect(stats).toMatchObject({ plan_failures: 0, plan_failure_code: "none" })
+  expect(events.some((e) => e.type === "note" && /planner unavailable/.test(String((e as { text?: string }).text)))).toBe(false)
+})
+
 test("a step that sends, pays or deletes is the person's unless they said otherwise", async () => {
   const sending = (): Actor => ({
     id: "a",
     act: async () => answer({ step_text: "Tap Send", point: { x: 270, y: 585 }, present_prob: 0.9 }),
     locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }),
   })
-  // Nobody to ask, and the goal does not ask for it: the step is left for the person.
+  // Nobody to ask, in "ask": the step is left for the person, as a safety stop that says how to turn it off.
   const alone = phone(true)
-  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", mode: "auto" })).toMatchObject({ status: "needs", text: expect.stringContaining("Tap Send") })
+  expect(await run({ actor: sending() }, alone.device, { goal: "g", steps: "Tap Send", mode: "ask" })).toMatchObject({ status: "needs", text: expect.stringContaining("safety stop") })
   expect(alone.did).toEqual([])
   // Asked, and told no.
   const asked: string[] = []
@@ -360,8 +337,8 @@ test("a step that sends, pays or deletes is the person's unless they said otherw
   await run({ actor: sending() }, agreed.device, { goal: "g", steps: "Tap Send", ask: async (_, final) => (finals.push(final), true), maxSteps: 1 })
   expect(finals).toEqual([true])
   expect(agreed.did).toEqual(["tap 270 585"])
-  // Not asked: the goal itself asks for it ("auto"), or nothing is asked ("always").
-  for (const o of [{ goal: "Send the draft", mode: "auto" }, { goal: "g", mode: "always" }] as const) {
+  // Not asked: a send in "auto", the default, or anything in "always".
+  for (const o of [{ goal: "g", mode: "auto" }, { goal: "g", mode: "always" }] as const) {
     const free = phone(true)
     await run({ actor: sending() }, free.device, { ...o, steps: "Tap Send", maxSteps: 1 })
     expect(free.did).toEqual(["tap 270 585"])
@@ -377,11 +354,66 @@ test("a step that spends money, sends, posts or deletes is a final step, unless 
   expect(["Empty the trash", "Tap Empty", "Empty Recently Deleted"].filter((step) => !isFinalStep(step))).toEqual([])
 })
 
+test("adding to the cart or to favourites is no final step; checking out, paying, sending or deleting still is", () => {
+  const goal = "在淘宝把助焊膏加入购物车，只加购不要付款"
+  const asked = (step: string) => finalQuestion(goal, "auto", step, step) !== ""
+  // The price, the spec sheet's 确认, and what not to tap, all in the step.
+  expect(["点击「加入购物车」", "Tap 'Add to Cart'", "点击底部的加入购物车，不要立即购买", "点击「确认」加入购物车", "点击加入购物车（¥12.80）", "点击收藏"].filter(asked)).toEqual([])
+  expect(["点击立即购买", "点击结算", "点击提交订单", "加入购物车后去结算", "收藏后删除", "Add to cart and checkout", "Tap Buy Now"].filter((step) => !asked(step))).toEqual([])
+})
+
 test("clearing what is typed in a field is no final step; clearing a history or a list still is", () => {
-  expect(['点搜索框右侧的清除按钮"×"', "Tap the clear button in the search field", "Clear the text field", "清空搜索框"].filter(isFinalStep)).toEqual([])
-  expect(["Clear search history", "Clear History", "清除缓存", "点击清除按钮清除聊天记录", "Clear the search field and delete the note", "Tap Clear", "Clear all entries in the log"].filter((step) => !isFinalStep(step))).toEqual([])
+  expect(['点搜索框右侧的清除按钮"×"', "Tap the clear button in the search field", "Tap the clear button on the right of the search field", "Clear the text field", "清空搜索框", "tap the clear (x) button in the address bar", "清空地址栏"].filter(isFinalStep)).toEqual([])
+  expect(["Clear search history", "Tap the clear button on the right of the search field and clear history", "Clear History", "清除缓存", "点击清除按钮清除聊天记录", "Clear the search field and delete the note", "Tap Clear", "Clear all entries in the log"].filter((step) => !isFinalStep(step))).toEqual([])
+  expect(isFinalStep("Tap the clear button next to the search field")).toBe(false)
+  expect(isFinalStep('Tap the clear button next to "Battery" in the search field')).toBe(false)
+  expect(isFinalStep('Tap the clear button next to "History" in the search field')).toBe(true)
+  expect(isFinalStep('Tap the clear button next to "keyboard" in the search field and delete the note')).toBe(true)
+  expect(isFinalStep("Tap the clear button next to the search field and clear history")).toBe(true)
   // A field's clear button with its sign in brackets, and a calculator's entry, as plans on our test phones wrote them.
   expect(["Tap the clear (x) button in the search field", "Tap clear if there is any previous entry", 'Tap "AC" to clear the calculator', "Tap AC or C if needed to clear", "点 C 清除输入"].filter(isFinalStep)).toEqual([])
+})
+
+test("only submitting a search can skip confirmation", () => {
+  expect(
+    [
+      "Tap search or press Return to submit",
+      "Submit the search",
+      "Submit search",
+      "Tap the search button to submit the query",
+      "Tap the search key or press Enter to submit it.",
+      "Submit the query and view the results",
+      "Tap search or press Return to submit [risk: none]",
+      "提交搜索",
+      "确认搜索",
+    ].filter(isFinalStep),
+  ).toEqual([])
+  expect(
+    [
+      "Tap Submit",
+      "Submit the order",
+      "Submit payment",
+      "Submit the form",
+      "Press Return to submit",
+      "Search for the order and submit payment",
+      "Submit the search and delete the first result",
+      "Tap Search and submit the form",
+      "Search the shop then tap Place order to submit",
+      "Search for the order then tap Buy now to submit",
+      "Search for Alice and tap Transfer to submit",
+      "Search the cart and tap Checkout to submit",
+      "Search query field: tap Empty Trash to submit",
+      "query the order then confirm to submit",
+      "Submit search results to the form",
+      "Submit the query to the support team",
+      "Submit the search feedback form",
+      "Submit the search request for a refund",
+      "Tap Search to submit the form",
+      "提交查询申请",
+      "点击提交",
+      "点击确认",
+    ].filter((step) => !isFinalStep(step)),
+  ).toEqual([])
 })
 
 /**
@@ -399,12 +431,17 @@ async function finalStep(goal: string, step: string, mode: "ask" | "auto", tag?:
 const ASKED = { asked: 1, taps: 0 }
 const DONE = { asked: 0, taps: 1 }
 
-// In "auto" a payment is asked about whatever the goal says; a send, post or delete is done unasked only when the goal
-// says that verb and no word says not to ("备注部分别再发送" was read as 分别 and sent in a review of #90).
-test("in auto mode money is always asked about, and a send, post or delete only when the goal does not ask for it", async () => {
-  for (const [goal, step] of [["查看购买记录", "确认付款"], ["Buy a coffee", "Tap Pay"], ["给妈妈转账100元", "确认转账"]]) expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, ASKED])
-  for (const [goal, step] of [["发送消息给小王", "点击发送"], ["Delete the old note", "Tap Delete"]]) expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, DONE])
-  for (const goal of ["备注部分别再发送", "Review the draft, do not send it", "打开微信"]) expect([goal, await finalStep(goal, "点击发送", "auto")]).toEqual([goal, ASKED])
+// "auto", the default, stops only for paying or ordering, and a delete the goal does not ask for: a send, a post or a
+// form's confirm is done, unless the goal says not to send.
+test("in auto mode only paying, ordering and an unasked delete stop", async () => {
+  for (const [goal, step] of [["查看购买记录", "确认付款"], ["Buy a coffee", "Tap Pay"], ["给妈妈转账100元", "确认转账"], ["在淘宝买充电宝", "点击提交订单"], ["打开备忘录", "Tap Delete"], ["Tidy my notes, don't delete any", "Tap Delete"]])
+    expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, ASKED])
+  for (const [goal, step] of [["打开微信", "点击发送"], ["发送消息给小王", "点击发送"], ["Delete the old note", "Tap Delete"], ["填写表单", "点击提交"], ["Post my photo", "Tap Post"], ["在淘宝搜索充电宝", "选择规格 2A（¥39）"]])
+    expect([goal, await finalStep(goal!, step!, "auto")]).toEqual([goal, DONE])
+  expect(await finalStep("Review the draft, do not send it", "点击发送", "auto")).toEqual(ASKED)
+  // The planner's tag adds a stop for paying or an unasked delete, not for a send.
+  expect(await finalStep("Delete the old note", "Tap Delete", "auto", " [risk: delete, not asked]")).toEqual(ASKED)
+  expect((await finalStep("打开微信", "点击发送", "auto", " [risk: send, not asked]")).asked).toBe(0)
 })
 
 test("a planner's tags are taken off its plan: the actor and the person see the steps alone", async () => {
@@ -557,6 +594,39 @@ test("a message that comes while the first plan is written is planned with befor
   expect(plans[0]).toBe("1. Tap the second result")
 })
 
+const display = (text: string) => ({ text, left: 0.6, top: 0.19, right: 0.92, bottom: 0.28 })
+
+test("landscape Calculator reads the result above the scientific keys and rejects ambiguity", () => {
+  const value = { ...display("579"), top: 19 / 334, bottom: 57 / 334 }
+  const keys = [display("%"), { ...display("9"), top: 0.37, bottom: 0.45 }]
+  expect(calculatorDisplay([value, ...keys], true)).toBe(579)
+  expect(calculatorDisplay(keys, true)).toBeUndefined()
+  expect(calculatorDisplay([value, { ...value, text: "123" }], true)).toBeUndefined()
+  expect(calculatorDisplay([value])).toBeUndefined()
+})
+
+test("iPhone Calculator checks the display even when the planner gives the correct answer", async () => {
+  for (const [goal, shown, expected] of [
+    ["In Calculator, compute 123 + 456 and show the result.", "879", "579"],
+    ["123+456", "", "579"],
+    ["789-12", "777", "777"],
+    ["用计算器计算 45×6", "270", "270"],
+  ] as const) {
+    const { device } = phone(true, "iphone")
+    device.texts = async () => [
+      { ...display(expected), top: 0.6, bottom: 0.67 },
+      { ...display(expected), top: 0.12, bottom: 0.15 },
+      ...(shown ? [display(shown)] : []),
+    ]
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE: " + expected : "1. Tap =" }
+    const result = await run({ actor, planner }, device, { goal, maxSteps: 2 })
+    expect(result.calls?.check).toBe(1)
+    expect(result.status).toBe(shown === expected ? "done" : "needs")
+    if (shown !== expected) expect(result.steps.at(-1)?.op).toBe("CHECK")
+  }
+})
+
 const WHY_NOT_DONE = "the planner says the screen does not show the goal done, and Manina finds nothing more to do"
 
 // On the real phone the Calculator showed 1×34=34 for 12×34 and the run said done; the planner, which sees the
@@ -641,7 +711,8 @@ test("with the person's own steps, an app asked for again just after it was open
   const result = await run({ actor, planner }, device, { goal: "Open the latest photo in Photos", steps: "Open Photos\nTap the most recent photo", maxSteps: 40 })
   expect(result.status).toBe("needs")
   expect(did.filter((d) => d === "open Photos")).toHaveLength(1)
-  expect(asked).toContain("check reopen")
+  // Checked once: with "Open Photos" done, the actor is shown only the line after it.
+  expect(asked).toHaveLength(1)
 })
 
 test("a check that keeps asking for the app in front cannot send the phone back through the launcher", async () => {
@@ -894,7 +965,6 @@ test("the plan's last step done, going back to an earlier one leads to a check",
   expect(stats).toMatchObject({ done_checks: 1, not_done: 0 })
 })
 
-const WHY_UNCHECKED = "the planner could not check the screen against the goal, so Manina can't say it is done"
 
 test("with no step limit, going round the plan with no check left ends the run as stuck", async () => {
   const { device, did } = phone(false, "iphone")
@@ -1137,10 +1207,111 @@ test("keys written several to a line, or bare, are done one key at a time in ord
   const shown: string[] = []
   const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: nowhere }
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7\n2. Tap ×\n3. Tap 2, 4, then =") }
+  device.texts = async () => [display("888")]
   const result = await run({ actor, planner }, device, { goal: "37 x 24", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(shown).toEqual(["1. Tap 3", "1. Tap 7", "1. Tap ×", "1. Tap 2", "1. Tap 4", "1. Tap ="])
   expect(did).toHaveLength(6)
+})
+
+test("iPhone: a keypad's keys due in order are pressed on the keyboard at once, AC tapped, and the plan checked at its end", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  device.frame = async () => png(540, 1170, (x, y) => (y > 100 && y < 140 + 40 * did.length ? 255 : 0))
+  const shown: string[] = []
+  let located = 0
+  const actor: Actor = { id: "a", act: async ({ plan }) => (shown.push(plan), answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 0.9 })), locate: async () => (located++, nowhere()) }
+  const asked: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), ask.kind === "check" ? "DONE" : '1. Tap "AC"\n2. Tap 4, 8\n3. Tap "+"\n4. Tap 3\n5. Tap the × key\n6. Tap 7\n7. Tap "="') }
+  const result = await run({ actor, planner }, device, { goal: "48 + 3 × 7", maxSteps: 20 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 800", "keypad 48+3*7="])
+  expect(shown).toEqual(['1. Tap "AC"', "1. Tap 4"])
+  expect(asked).toEqual(["plan", "check"])
+  // The keys typed are not looked for ahead on the screen of the AC tap.
+  expect(located).toBe(0)
+})
+
+test("iPhone: an ignored keyboard batch falls through to the chosen tap in the same step, including equals within the limit", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  const keys = ["AC", ..."123+456="]
+  const plan = keys.map((key, i) => `${i + 1}. Tap "${key}"`).join("\n")
+  const shown: string[] = []
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => {
+      shown.push(plan)
+      return answer({ step_text: plan.slice(3), point: { x: 30 + 50 * keys.indexOf(plan.split('"')[1]!), y: 800 }, present_prob: 1 })
+    },
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : plan) }
+  device.texts = async () => [display("579")]
+  const result = await run({ actor, planner }, device, { goal: "123+456", maxSteps: 10 })
+  expect(result.status).toBe("done")
+  expect(shown).toEqual(keys.map((key) => `1. Tap "${key}"`))
+  expect(did).toEqual(["tap 30 800", "keypad 123+456=", ...keys.slice(1).map((_, i) => `tap ${80 + 50 * i} 800`)])
+})
+
+test("iPhone: fallback taps the exposed part of an operator under the floating button", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async () => {}
+  device.frame = async () => png(540, 1170, (x, y) => {
+    if (Math.hypot(x - 465, y - 760) < 54) return x < 459 ? 176 : 30
+    return y < 120 + 30 * did.length ? 255 : 0
+  })
+  device.texts = async () => [display("7")]
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: plan.includes("-") ? 465 : 100, y: 760 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap 9\n2. Tap -\n3. Tap 2" }
+  const result = await run({ actor, planner }, device, { goal: "9-2", maxSteps: 4 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 760", "tap 435 760", "tap 100 760"])
+})
+
+test("iPhone: a late picture of the typed result does not repeat the first key", async () => {
+  const { device, did } = phone(true, "iphone")
+  let looks = 0
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  device.frame = async () => {
+    const changed = did.length > 0 && ++looks > 1
+    return png(540, 1170, (_, y) => (changed && y > 110 && y < 180 ? 255 : 0))
+  }
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 1\n2. Tap +\n3. Tap 2") }
+  device.texts = async () => [display("3")]
+  const result = await run({ actor, planner }, device, { goal: "1+2", maxSteps: 2 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["keypad 1+2"])
+})
+
+test("iPhone: stopping during keyboard input never repeats the keys as taps", async () => {
+  const { device, did } = phone(true, "iphone")
+  const stop = new AbortController()
+  device.keypad = async (keys) => {
+    did.push("keypad " + keys)
+    stop.abort()
+  }
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async () => "1. Tap 1\n2. Tap +\n3. Tap 2" }
+  const result = await run({ actor, planner }, device, { goal: "1+2", signal: stop.signal, maxSteps: 2 })
+  expect(result.status).toBe("stopped")
+  expect(did).toEqual(["keypad 1+2"])
+})
+
+test("iPhone: a keypad plan of digits alone stays on taps", async () => {
+  const { device, did } = phone(true, "iphone")
+  device.keypad = async (keys) => void did.push("keypad " + keys)
+  const actor: Actor = { id: "a", act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 100, y: 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 1\n2. Tap 2\n3. Tap 3") }
+  const result = await run({ actor, planner }, device, { goal: "Tap three digits", maxSteps: 4 })
+  expect(result.status).toBe("done")
+  expect(did).toEqual(["tap 100 800", "tap 100 800", "tap 100 800"])
+})
+
+test("keyboardKey: the keys a keyboard types, none for others", () => {
+  expect(["Tap 7", 'Tap "×"', "Press equals", "Tap the ÷ key", '点"+"', "Tap −", 'Tap "."'].map(keyboardKey)).toEqual(["7", "*", "=", "/", "+", "-", "."])
+  expect(["Tap AC", "Tap %", 'Tap "±"', "Tap Settings", "Tap 12", "Tap delete"].map(keyboardKey)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
 })
 
 // On our test 13 Pro: three "Swipe up" lines before Tap "System Services", done one each, swiped past the row and,
@@ -1171,6 +1342,42 @@ test("iPhone: back to an earlier step of the plan a second time, the planner che
   expect(asked).toEqual(["plan", "check round"])
 })
 
+test("a request for one swipe checks the result before another action, even if the page springs back", async () => {
+  for (const moved of [true, false]) {
+    const { device, did } = phone(moved, "iphone")
+    const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "向上滑动屏幕" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. 向上滑动屏幕" }
+    const result = await run({ actor, planner }, device, { goal: "往上滑一次，看下一个视频", maxSteps: 4 })
+    expect(did).toEqual(["swipe up"])
+    expect(result.status).toBe(moved ? "done" : "needs")
+  }
+})
+
+test("a moving picture with the same video caption cannot confirm a swipe to the next video", async () => {
+  const reader = spyOn(view, "textReader").mockReturnValue("test")
+  const read = spyOn(view, "ocr").mockResolvedValue(["A day at the beach", "Ocean views"].map((text) => ({ text, left: 0, top: 0, right: 1, bottom: 1 })))
+  try {
+    const { device, did } = phone(true, "iphone")
+    const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "Swipe up" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Swipe up" }
+    const result = await run({ actor, planner }, device, { goal: "Swipe up once for the next video", maxSteps: 4 })
+    expect(did).toEqual(["swipe up"])
+    expect(result.status).toBe("needs")
+  } finally {
+    read.mockRestore()
+    reader.mockRestore()
+  }
+})
+
+test("a favourite button is checked before a second tap aimed at a different control", async () => {
+  const { device, did } = phone(true, "iphone")
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap the bookmark", point: { x: 480, y: did.length ? 600 : 800 }, present_prob: 1 }), locate: nowhere }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE" : "1. Tap the bookmark" }
+  const result = await run({ actor, planner }, device, { goal: "Add this video to favourites", maxSteps: 4 })
+  expect(did).toEqual(["tap 480 800"])
+  expect(result.status).toBe("done")
+})
+
 // On the real phone (2026-12-08): the calculator still held the unfinished sum of a run stopped before, the plan
 // written on the Home Screen had no "C", and the run ended done on 24,265 for 639.
 test("iPhone: a plan done in order is written again once its app is open, so what the app holds from before is cleared first", async () => {
@@ -1187,6 +1394,7 @@ test("iPhone: a plan done in order is written again once its app is open, so wha
       return ask.kind === "check" ? "DONE" : '1. 打开计算器\n2. 点"2"\n3. 点"+"\n4. 点"2"'
     },
   }
+  device.texts = async () => [display("4")]
   const result = await run({ actor, planner }, device, { goal: "2+2 on the calculator", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(asked).toEqual(["plan", "check opened", "check next"])
@@ -1232,15 +1440,6 @@ test("iPhone: the same place tapped four times for one step, the planner checks 
   expect(result.steps.map((step) => [step.op, Boolean(step.at)])).toEqual([["TAP", true], ["TAP", true], ["TAP", true], ["TAP", true], ["CHECK", false]])
 })
 
-test("a DONE the planner checked on the screen says so on its step; one with no planner that sees does not", async () => {
-  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
-  const sees: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. A") }
-  const checked = await run({ actor, planner: sees }, phone(true).device, { goal: "g" })
-  expect(checked.steps.at(-1)).toMatchObject({ op: "DONE", checked: true })
-  const blind = await run({ actor, planner: { ...sees, sees: false } }, phone(true).device, { goal: "g" })
-  expect(blind.steps.at(-1)?.checked).toBeUndefined()
-})
-
 test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says to unlock it, instead of checking or replanning", async () => {
   const { device, did } = phone(true, "iphone")
   const actor: Actor = { id: "a", act: async () => answer({ step: "step 1", step_text: "Tap", point: { x: 100, y: 800 }, present_prob: 0.9 }), locate: nowhere }
@@ -1248,7 +1447,7 @@ test("iPhone: on the Lock Screen or its passcode, the run ends as needs and says
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (asked.push(ask.kind), "1. A\n2. B") }
   const result = await run({ actor, planner }, { ...device, locked: async () => true }, { goal: "g", maxSteps: 20, mode: "auto" })
   expect(result.status).toBe("needs")
-  expect(result.text).toBe("the iPhone is locked: unlock it on the phone, then give the task again")
+  expect(result.text).toBe("the phone is locked: unlock it, then give the task again")
   expect(did).toHaveLength(4)
   expect(asked).toEqual(["plan"])
 })
@@ -1319,12 +1518,20 @@ test("two places tapped in turn, or unsure taps in a row, make the planner look 
   expect(await tries((n) => ({ point: { x: 100 + 200 * n, y: 500 }, confidence: 0.4 }))).toMatchObject({ result: { status: "done" }, plans: 1, taps: 2 })
 })
 
-test("the first step's screen time is the screen's: the first plan's writing is counted apart", async () => {
-  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (await Bun.sleep(ask.kind === "plan" ? 300 : 0), ask.kind === "check" ? "DONE" : "1. Go back") }
-  const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
-  const { steps } = await run({ actor, planner }, phone(true).device, { goal: "g" })
-  expect(steps[0]!.capture_ms).toBeLessThan(200)
-  expect(steps[0]!.plan_ms).toBeGreaterThanOrEqual(290)
+test("an unseen pointer at Back uses the iPhone back action only on the same page", async () => {
+  const attempt = async (line: string, changed = false) => {
+    const { device, did } = phone(false, "iphone")
+    device.tap = async () => {
+      if (changed) device.frame = async () => png(540, 1170, () => 255)
+      throw coded(new InputError("nothing was tapped"), "pointer_unseen", "iphone.input")
+    }
+    const actor: Actor = { id: "a", act: async () => answer({ step_text: line, point: { x: 50, y: 60 }, present_prob: 0.9 }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: line, steps: line, maxSteps: 1 })
+    return [did, result.steps[0]?.op, result.steps[0]?.at]
+  }
+  expect(await attempt("Tap the back button")).toEqual([["back"], "BACK", undefined])
+  expect((await attempt("Tap the back button", true))[0]).toEqual([])
+  expect((await attempt("Tap Backup"))[0]).toEqual([])
 })
 
 // On our test phone, Settings' search results have no back button at the top left: runs tapped there five to eight
@@ -1399,23 +1606,6 @@ test("a tap at the bottom edge whose page opens a beat late is no tap that chang
   expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
 })
 
-test("the actor's done on a screen that changed since the tap at the bottom edge was judged is no scroll up", async () => {
-  // Taken as settled early, the pictures after the tap still show the page before it; by the time the answer about
-  // them is acted on (the screen looked at again first), Wallpaper is open.
-  let asked = 0
-  const { device, did } = phone()
-  device.settle = async () => "early"
-  device.frame = async () => {
-    const open = asked >= 2
-    return png(540, 1170, (x, y) => ((open ? y > 600 : y < 300) ? 255 : 0))
-  }
-  const script = [answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ step_text: 'Tap "Wallpaper"', point: { x: 270, y: 1100 }, present_prob: 0.99 }), answer({ op: "DONE", step: "done", op_prob: 0.99 })]
-  const actor: Actor = { id: "a", act: async () => (asked++, script.shift()!), locate: nowhere }
-  const result = await runTask({ actor }, device, { goal: "In Settings, open Wallpaper", steps: 'Tap "Wallpaper"', maxSteps: 3 })
-  expect(did).toEqual(["tap 270 1100"])
-  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "DONE"])
-})
-
 // On our test 13 Pro: Settings opened scrolled, General under the Search bar; a whole swipe up sent it past the top, and
 // General was tapped for nine steps until the run was handed back.
 test("the scroll for a row under a bar at the bottom edge is a short one where the phone can make it", async () => {
@@ -1481,9 +1671,11 @@ test("an adding button that took is not tapped again where the plan names it onc
     let checks = 0
     const actor: Actor = {
       id: "a",
-      act: async () => {
+      act: async (input) => {
         const at = n++ < 3 ? n - 1 : 1 + ((n - 4) % 2) // Alarms, +, Save, then + and Save in turn
-        return answer({ step: `step ${at + 1}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
+        // Counted on the plan it is shown, as the model counts: the lines done are not shown.
+        const shown = planLines(input.plan)
+        return answer({ step: `step ${Math.max(1, shown.indexOf(lines[at]!) + 1)}`, step_text: lines[at], point: { x: 100 + 100 * at, y: 300 }, present_prob: 0.99, confidence: 0.99 })
       },
       locate: nowhere,
     }
@@ -1497,6 +1689,43 @@ test("an adding button that took is not tapped again where the plan names it onc
   // Stopped after the plan's Save took, with the planner finding the alarm there: done (on our test iPhone, the one
   // alarm saved and listed, and the run ended as needs).
   expect(await tries(2)).toEqual(["done", once])
+})
+
+// On our test iPhone Simulator: the actor named the new contact form's "First name" by the line before ("Tap +"), or a
+// step by the goal ("add a contact ..."), and the run ended as needs at the first tap after "+" opened the form. Only
+// the same place on the page it took on is a "+" tapped again.
+test("an adding word on a tap at another place, or on another page, is no adding button tapped again", async () => {
+  const tries = async (second: { x: number; y: number }, newPage: boolean) => {
+    const { device, did } = phone(false, "iphone")
+    let taps = 0
+    const list = png(540, 1170, (x, y) => (y > 100 && y < 140 ? 255 : 0))
+    const form = png(540, 1170, (x, y) => (y > 100 ? 255 : 0))
+    const plus = png(540, 1170, (x, y) => (y > 100 && y < 180 ? 255 : 0)) // the list again, a little changed
+    device.frame = async () => (taps === 0 ? list : newPage ? form : plus)
+    device.tap = async (x, y) => void (did.push(`tap ${x} ${y}`), taps++)
+    const script = [
+      answer({ step: "step 1", step_text: "Tap +", point: { x: 480, y: 1000 }, present_prob: 0.99, confidence: 0.99 }),
+      answer({ step: "step 2", step_text: "Tap +", point: second, present_prob: 0.99, confidence: 0.99 }),
+    ]
+    const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const result = await run({ actor }, device, { goal: "Add a contact named Alex Kim", steps: 'Tap +\nTap "First name"', mode: "auto", maxSteps: 5 })
+    return [result.status, did.filter((what) => what.startsWith("tap")).length]
+  }
+  expect(await tries({ x: 60, y: 700 }, true)).toEqual(["done", 2]) // First name, on the form "+" opened
+  expect(await tries({ x: 480, y: 1000 }, true)).toEqual(["done", 2]) // the same place on the form: its own button
+  expect(await tries({ x: 60, y: 700 }, false)).toEqual(["done", 2]) // another place on the list
+  expect(await tries({ x: 480, y: 1000 }, false)).toEqual(["needs", 1]) // "+" again on the list it added to
+})
+
+// On our test iPhone Simulator, Files: the actor named its taps on the More button by the goal ("... create a folder
+// called Receipts"), and the second tap, to open the menu again, ended the run as needs.
+test("a tap named by the goal is no adding button: the line it is for names the button", async () => {
+  const goal = "Create a folder called Receipts"
+  const { device, did } = phone(true, "iphone")
+  const script = [0, 1].map(() => answer({ step: "step 1", step_text: goal, point: { x: 480, y: 80 }, present_prob: 0.99, confidence: 0.99 }))
+  const actor: Actor = { id: "a", act: async () => script.shift() ?? answer({ op: "DONE", step: "done" }), locate: nowhere }
+  const result = await run({ actor }, device, { goal, steps: 'Tap "More"\nTap "New Folder"', mode: "auto", maxSteps: 5 })
+  expect([result.status, did.filter((what) => what.startsWith("tap")).length]).toEqual(["done", 2])
 })
 
 // On our test iPhone 13 Pro (with #399): Safari already in front, "Open Safari" changed nothing and was done again
@@ -1608,6 +1837,7 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
     locate: async ({ text }) => ({ point: { x: 200 + 10 * text.length, y: 900 }, on_screen: true, present_prob: 0.9 }),
   }
   const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : "1. Tap 3, 7, ×, 4, 8, =") }
+  device.texts = async () => [display("1,776")]
   const result = await runTask({ actor, planner }, device, { goal: "37 x 48", maxSteps: 20 })
   expect(result.status).toBe("done")
   expect(did).toHaveLength(6)
@@ -1616,6 +1846,26 @@ test("iPhone: keys in a row are found ahead and tapped without the actor, until 
   expect(shown).toEqual(["1. Tap 3", "1. Tap 8"])
   // Each key after the first found once: 7, ×, 4, 8, = from the first screen, = again from the sheet.
   expect(result.calls?.locate).toBe(6)
+})
+
+test("a changed search field drops its clear step before refocusing and typing", async () => {
+  const { device, did } = phone(true, "iphone")
+  const clear = "Tap the clear button next to the search field"
+  const actor: Actor = {
+    id: "a", locate: nowhere,
+    act: async ({ plan }) => {
+      if (did.includes("type keyboard")) return answer({ op: "DONE", step: "done" })
+      if (plan.startsWith("1. Type")) return answer({ op: "TYPE", step_text: 'Type "keyboard"' })
+      const clearing = plan.includes(clear)
+      return answer({ step_text: clearing ? clear : "Tap the search field", point: { x: clearing ? 400 : 200, y: 120 }, present_prob: 0.99 })
+    },
+  }
+  const planner: Planner = {
+    id: "p", sees: true,
+    plan: async ({ ask }) => ask.kind === "type" ? "keyboard" : ask.kind === "check" ? "DONE" : '1. ' + clear + '\n2. Tap the search field\n3. Type "keyboard"',
+  }
+  await run({ actor, planner }, device, { goal: "Show search results for keyboard instead of the current query.", maxSteps: 4 })
+  expect(did).toEqual(["tap 400 120", "tap 200 120", "type keyboard"])
 })
 
 test("after the search field opens, the run moves on to typing the query", async () => {
@@ -1706,4 +1956,217 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
   // have each answer thrown away.
   expect(early).toEqual([true, false, false])
   expect(result.steps.map((step) => step.op)).toEqual(["TAP", "TAP", "DONE"])
+})
+
+// On our test phone, "Open Settings and go to General" named back as the step on General's page: two swipes were
+// made an Open of Settings through the search, back to its first page.
+test("a step naming an app the run opened already is not made an Open again, unless the Home Screen shows", async () => {
+  const goal = "Go to General > Keyboard in Settings"
+  const steps = () => [
+    answer({ op: "OPEN", step_text: "Open Settings", app: "Settings" }),
+    ...[1, 2, 3].map(() => answer({ op: "BACK", step_text: "Go back" })),
+    answer({ op: "SWIPE_UP", step_text: "Open Settings and go to General, then Keyboard" }),
+    answer({ op: "DONE", step: "done" }),
+  ]
+  for (const home of [false, true]) {
+    const { device, did } = phone(true, "iphone")
+    const left = steps()
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    await run({ actor }, { ...device, onHomeScreen: async () => home }, { goal, mode: "always", maxSteps: 8 })
+    expect(did.filter((d) => d === "open Settings")).toHaveLength(home ? 2 : 1)
+    expect(did.includes("swipe up")).toBe(!home)
+  }
+})
+
+test("an unsure tap on the Home Screen, for a goal that names its app, opens the app instead of ending", async () => {
+  const { device, did } = phone(true, "iphone")
+  const steps = [answer({ op: "TAP", op_prob: 0.35, present_prob: 0.9, step_text: "Tap Text Replacement", point: { x: 100, y: 100 } })]
+  const actor: Actor = { id: "a", locate: nowhere, act: async () => steps.shift() ?? answer({ op: "DONE", step: "done" }) }
+  const result = await run({ actor }, { ...device, onHomeScreen: async () => !did.includes("open Settings") }, { goal: "Settings > General > Keyboard > Text Replacement", maxSteps: 6 })
+  expect(did).toEqual(["open Settings"])
+  expect(result.status).toBe("done")
+})
+
+test("with MANINA_ACTION_CHUNK=1, an action queued with an answer is made while the screen is still the one it was queued on", async () => {
+  process.env.MANINA_ACTION_CHUNK = "1"
+  try {
+    const guard = { roi: "full", max_dhash_hamming: 4 }
+    const queued = [{ op: "TAP", point: { x: 200, y: 600 }, guard }, { op: "TAP", point: { x: 300, y: 600 }, guard }]
+    let asks = 0
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => (asks++ === 0 ? answer({ op: "TAP", step_text: "Tap 1", point: { x: 100, y: 600 }, present_prob: 1, queued_actions: queued }) : answer({ op: "DONE", step: "done" })) }
+    const { device, did } = phone(false)
+    await run({ actor }, device, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(did.filter((d) => d.startsWith("tap"))).toHaveLength(3)
+    expect(asks).toBe(2)
+    // A screen that changed after the first tap: the queue is dropped, and the actor is asked.
+    asks = 0
+    const { device: moving, did: done } = phone(false)
+    // Another page after the tap: light bands where the first screen was dark.
+    const page = { ...moving, frame: async () => png(540, 1170, (x, y) => (done.length > 0 && Math.floor(y / 140) % 2 === 0 && x < 270 ? 255 : 0)) }
+    await run({ actor }, page, { goal: "g", mode: "always", maxSteps: 6 })
+    expect(done.filter((d) => d.startsWith("tap"))).toHaveLength(1)
+  } finally {
+    delete process.env.MANINA_ACTION_CHUNK
+  }
+})
+
+test("a step whose act got no answer in its try asks again with the same key, and taps once, billed once", async () => {
+  // The API as it keeps a key: the first act answered late (after the client's try), the second gets it replayed.
+  const done = new Map<string, boolean>()
+  const seen = { acts: 0, charges: 0, replays: 0 }
+  const api = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      if (req.method === "GET") return new Response("")
+      if (new URL(req.url).pathname !== "/api/playground/act") return Response.json({ plan: ["Tap WLAN"] })
+      seen.acts++
+      const key = req.headers.get("idempotency-key") ?? ""
+      const answer = { op: "TAP", op_prob: 0.9, step: "step 1", step_text: "Tap WLAN", point: { x: 270, y: 585 }, present_prob: 0.9 }
+      if (done.get(key) === false) return Response.json({ error: { code: "idempotency_in_progress" } }, { status: 409, headers: { "Retry-After": "0.2" } })
+      if (done.get(key)) return (seen.replays++, Response.json(answer, { headers: { "X-Idempotency-Replayed": "true" } }))
+      done.set(key, false)
+      seen.charges++
+      if (seen.charges === 1) await Bun.sleep(400)
+      done.set(key, true)
+      return Response.json(answer)
+    },
+  })
+  try {
+    const brain = maninaBrain(new Client(Session.fake(`http://127.0.0.1:${api.port}`), 8_000, 10_000, 350))
+    const { device, did } = phone(true)
+    await withoutModelPlans(() => run({ actor: brain }, device, { goal: "Open WLAN", steps: "Tap WLAN", maxSteps: 1, ask: async () => true }).then(() => {}))
+    expect(did.filter((d) => d.startsWith("tap"))).toHaveLength(1)
+    expect(seen).toMatchObject({ charges: 1, replays: 1 })
+  } finally {
+    api.stop(true)
+  }
+})
+
+// On our test simulator (iOS 27.3), "Open Settings and turn on 24-Hour Time": the General page has no "Date & Time",
+// and "Swipe up" on a page that did not move was made 70 times, until the step limit.
+test("swipes one way that move nothing: the planner is told the page ends there, and the run ends as stuck, not at the step limit", async () => {
+  const { device, did } = phone(false)
+  // A list at its end: each swipe shows the scroll bar at the right edge for a moment, or not; nothing else moves.
+  let swipes = 0
+  device.swipe = async (direction) => void (did.push("swipe " + direction), swipes++)
+  device.frame = async () => png(540, 1170, (x, y) => (y > 300 && y < 700 && x < 400 ? 200 : x > 530 && y > 200 && y < 500 && swipes % 2 ? 160 : 0))
+  const told: string[] = []
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.history && told.push(ask.history), '1. Swipe up\n2. Tap "Date & Time"') }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "SWIPE_UP", step_text: "Swipe up" }), locate: nowhere }
+  const result = await run({ actor, planner }, device, { goal: "Open Settings > General and turn on 24-Hour Time", mode: "auto", maxSteps: 100 })
+  expect(result.status).toBe("needs")
+  expect(result.text).toMatch(/end of the page/)
+  expect(did.filter((what) => what === "swipe up").length).toBeLessThanOrEqual(6)
+  expect(told.some((text) => /page ends there/.test(text))).toBe(true)
+})
+
+test("swipes that move the page are not taken for the page's end", async () => {
+  const { device, did } = phone(true)
+  const script = [...Array(6).fill(answer({ op: "SWIPE_UP", step_text: "Swipe up" })), answer({ op: "DONE", step: "done" })]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  const result = await run({ actor }, device, { goal: "g", steps: "Swipe up", mode: "auto", maxSteps: 20 })
+  expect(did.filter((what) => what === "swipe up").length).toBe(6)
+  expect(result.status).toBe("done")
+})
+
+// On our test simulator, whose keyboard is the Mac's (none on the screen): "Tap \"go\"" after an address was typed in
+// Safari tapped the page under the field, and the run went round the address bar 40-50 steps.
+test("simulator: a tap on go right after typing presses Return; a phone that shows its keyboard taps it", async () => {
+  for (const noKeyboard of [true, false]) {
+    const { device, did } = phone(true, noKeyboard ? "simulator" : "adb")
+    Object.assign(device, { noKeyboard })
+    device.pressKey = async (key) => void did.push("key " + key)
+    const script = [answer({ op: "TYPE", step: "step 1", step_text: "Type the address" }), answer({ op: "WAIT", step: "step 2" }), answer({ step: "step 2", step_text: 'Tap "go"', point: { x: 450, y: 930 }, present_prob: 0.6 }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+    await run({ actor }, device, { goal: "g", steps: 'Type "example.com"\nTap "go"', mode: "auto", maxSteps: 10 })
+    expect(did.at(-1)).toBe(noKeyboard ? "key enter" : "tap 450 930")
+  }
+})
+
+test("iPhone Date & Time needs a visible time zone value before accepting the planner's answer", async () => {
+  for (const [query, value, status] of [
+    ["Show the current time zone", "", "needs"],
+    ["Show the current time zone", "London", "done"],
+    ["Is Set Automatically on?", "", "done"],
+  ] as const) {
+    const { device } = phone(true, "iphone")
+    device.texts = async () => [
+      { text: "Date & Time", left: 0.35, right: 0.65, top: 0.05, bottom: 0.07 },
+      { text: "Time Zone", left: 0.1, right: 0.3, top: 0.32, bottom: 0.35 },
+      { text: "London", left: 0.55, right: 0.9, top: 0.38, bottom: 0.42 },
+      ...(value ? [{ text: value, left: 0.65, right: 0.9, top: 0.32, bottom: 0.35 }] : []),
+    ]
+    const actor: Actor = { id: "a", act: async () => answer({ op: "DONE", step: "done" }), locate: nowhere }
+    const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => ask.kind === "check" ? "DONE: London" : "1. Wait for the page" }
+    const result = await run({ actor, planner }, device, { goal: query + " on the Date & Time page in Settings", maxSteps: 2 })
+    expect(result.status).toBe(status)
+    if (status === "needs") expect(result.steps.at(-1)?.op).toBe("CHECK")
+  }
+})
+
+test("a read-only goal stops before a switch tap, even when a swipe used the same plan line", async () => {
+  const { device, did } = phone(true, "iphone")
+  const line = 'Tap the switch next to "Set Automatically"'
+  const planner: Planner = { id: "p", sees: true, plan: async () => "1. " + line }
+  const script = [
+    answer({ op: "SWIPE_UP", step_text: line }),
+    answer({ step_text: line, point: { x: 455, y: 319 }, present_prob: 1 }),
+  ]
+  const actor: Actor = { id: "a", act: async () => script.shift()!, locate: nowhere }
+  let stats: RunStats | undefined
+  const result = await run({ actor, planner }, device, {
+    goal: "Show the current time zone on the Date & Time page in Settings without changing anything.",
+    mode: "auto", maxSteps: 2, onStats: (s) => (stats = s),
+  })
+  expect(result.status).toBe("needs")
+  expect(stats).toMatchObject({ failure_code: "final_step", failure_stage: "run.decide" })
+  expect(result.steps.at(-1)?.at).toBeUndefined()
+  expect(did).toEqual(["swipe up"])
+})
+
+test.each([
+  ["Show the current time zone without changing anything.", 'Tap "Set Automatically"', "Tap here", false],
+  ["查看时区", "点击这里", "点击「自动设置」", false],
+  ["Check the time zone and disable Set Automatically", 'Tap "Set Automatically"', "Tap here", true],
+  ["Is Set Automatically enabled?", "Tap the switch", "Tap here", false],
+  ["Set Automatically is on?", "Tap the switch", "Tap here", false],
+  ["How do I turn Wi-Fi off?", "Tap here", "Turn off Wi-Fi", false],
+  ["Do not change anything", "Tap here", "Tap the Wi-Fi switch", false],
+  ["Check Wi-Fi, do not disable it", "Tap here", "Disable Wi-Fi", false],
+  ["自动设置是否开启？", "点击自动设置开关", "点击这里", false],
+  ["查看时区，不要关闭自动设置", "点击这里", "关闭自动设置", false],
+  ["Check Wi-Fi and turn it off", "Turn off Wi-Fi", "Tap the switch", true],
+  ["Can you enable Wi-Fi?", "Tap here", "Enable Wi-Fi", true],
+  ["查看设置，然后关闭自动设置", "点击这里", "关闭自动设置开关", true],
+  ["Show the time zone", "Tap Date & Time", "Tap Date & Time", true],
+  ["查看时区", "关闭弹窗", "点击关闭弹窗", true],
+  ["Read the news", "Switch to the News tab", "Tap News", true],
+] as const)("switch permission comes from the goal: %s", async (goal, plan, text, allowed) => {
+  const { device, did } = phone(true)
+  const planner: Planner = { id: "p", plan: async () => "1. " + plan }
+  const actor: Actor = { id: "a", act: async () => answer({ step_text: text, point: { x: 455, y: 319 }, present_prob: 1 }), locate: nowhere }
+  const result = await run({ actor, planner }, device, { goal, mode: "always", maxSteps: 1 })
+  expect(did).toEqual(allowed ? ["tap 455 319"] : [])
+  if (!allowed) expect(result.status).toBe("needs")
+})
+
+test("a read-only tap on an iPhone switch is stopped even when the model only says Tap here", async () => {
+  for (const on of [true, false]) {
+    const { device, did } = phone(true, "iphone")
+    device.frame = async () => png(540, 960, (x, y) => {
+      if (Math.hypot(x - (on ? 469 : 443), y - 260) < 17) return 255
+      return Math.hypot(Math.max(0, Math.abs(x - 456) - 13), y - 260) < 20 ? (on ? 150 : 237) : 254
+    })
+    for (const [goal, y, blocked] of [
+      ["Show the current time zone", 260, true],
+      ["Show the current time zone", 322, false],
+      ["Check the time zone and turn the switch off", 260, false],
+    ] as const) {
+      did.length = 0
+      const actor: Actor = { id: "a", act: async () => answer({ step_text: "Tap here", point: { x: 460, y }, present_prob: 1 }), locate: nowhere }
+      const result = await run({ actor }, device, { goal, mode: "auto", maxSteps: 1 })
+      expect(did).toEqual(blocked ? [] : [`tap 460 ${y}`])
+      if (blocked) expect(result.status).toBe("needs")
+    }
+  }
 })

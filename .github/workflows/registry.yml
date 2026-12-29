@@ -92,8 +92,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           for attempt in $(seq 1 10); do
-            curl -fsS "https://registry.modelcontextprotocol.io/v0/servers?search=io.github.Manina-AI/manina" > registry.json || true
-            if jq -e --arg v "$VERSION" '[.servers[].server | select(.name == "io.github.Manina-AI/manina" and .version == $v)] | length > 0' registry.json > /dev/null; then
+            # The version's own page: a search lists 30 versions a page, oldest first, so a new one is not on the first.
+            curl -fsS "https://registry.modelcontextprotocol.io/v0/servers/io.github.Manina-AI%2Fmanina/versions/$VERSION" > registry.json || true
+            if jq -e --arg v "$VERSION" '.server.name == "io.github.Manina-AI/manina" and .server.version == $v' registry.json > /dev/null; then
               jq . registry.json
               exit 0
             fi

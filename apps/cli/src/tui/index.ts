@@ -9,7 +9,7 @@
 
 import { Container, ProcessTerminal, ScrollView, TuiAltScreen, truncateToWidth, visibleWidth, VStack, type Component } from "@earendil-works/pi-tui"
 import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
-import { VERSION } from "@manina/core"
+import { DEFAULT_MODE, VERSION } from "@manina/core"
 import { preferEmail } from "../login-route.ts"
 import { auth, Cancelled } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
@@ -183,7 +183,7 @@ export class Footer implements Component {
     const { run, setup, status } = view
     const asking = run?.asking
     const seconds = run ? (performance.now() - run.since) / 1000 : 0
-    const head = asking ? bold(chip(tone.turn.hex)(" YOUR TURN ")) : bold(inverse(" " + (setup?.mode ?? "ask").toUpperCase() + " "))
+    const head = asking ? bold(chip(tone.turn.hex)(" YOUR TURN ")) : bold(inverse(" " + (setup?.mode ?? DEFAULT_MODE).toUpperCase() + " "))
     const phone = run?.phone || setup?.phone || ""
     const keys = keysNow(view, this.box())
     const fits = (left: string) => width - visibleWidth(left) - 1 >= visibleWidth(keys) + 2

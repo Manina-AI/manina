@@ -17,7 +17,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
     "now Mac: Bluetooth on, permission given",
     "warn Mac: System Settings → Privacy & Security → Accessibility → turn on Terminal",
     "todo iPhone: Settings → Bluetooth → Manina → Pair",
-    "todo iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "todo iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     "todo iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
@@ -28,7 +28,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   const restarted = iphone({ mirroring: false, mirroringLost: "restart" })
   expect(marks(restarted).slice(1)).toEqual([
     "done iPhone: Settings → Bluetooth → Manina → Pair",
-    "done iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "done iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     "now iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   expect(checksText("iPhone", iphoneChecks(restarted))).toEqual([
@@ -37,6 +37,8 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   ])
   expect(phoneSummary(listed(restarted))).toEqual({ text: "iPhone: not mirroring", ready: false, any: true })
   expect(phoneSummary(listed(iphone()))).toEqual({ text: "iPhone ready", ready: true, any: true })
+  // The only iPhone is listed as "iphone", and named by `phone`: --phone iphone:main finds it.
+  expect(phoneSummary({ ...listed(iphone()), devices: [{ ...listed(iphone()).devices[0]!, phone: "iphone:main" }] }, "iphone:main").ready).toBe(true)
   expect(phoneSummary({ devices: [], problems: [], mac: { app: "Terminal" } }).text).toBe("no phone: /connect")
 
   // Turned away for its pointer: /connect lets it in again.
@@ -51,6 +53,29 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps[0]).toMatchObject({ key: "bluetooth", where: "PC", mark: "now" })
   expect(steps[0]!.pane).toBeUndefined()
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
+})
+
+test("a failed Mac pairing moves the guide from automatic reconnection back to Pair", () => {
+  const mac = { app: "Terminal", bluetoothName: "Test Mac" }
+  const step = (stage: string) => guideSteps(connectSteps(iphone({ keyboard: false, pairingSeconds: 90, stage }), mac), mac)[0]
+  expect(step("starting")?.reconnect).toBe(true)
+  expect(step("Bluetooth pairing failed: Unknown error.")).toMatchObject({ key: "pair", mark: "now" })
+  expect(step("Bluetooth pairing failed: Unknown error.")?.reconnect).toBeUndefined()
+  expect(step("the iPhone had forgotten this Mac: its old pairing is removed here, pair again on the iPhone")?.reconnect).toBeUndefined()
+})
+
+test("Windows waits for the keyboard advertisement before asking to pair a new phone", () => {
+  const pc = { app: "Terminal", windows: { name: "DESK-7" } }
+  const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, mirroring: false, pairingSeconds: 90 }), pc), pc)[0]?.key
+  expect(step(false)).toBe("bluetooth")
+  expect(step(true)).toBe("pair")
+  expect(step(false, true)).toBe("pair")
+})
+
+test("a Mac that keeps the server off the local network: the mirroring step names the app and opens Local Network", () => {
+  const offNetwork = iphone({ mirroring: false, localNetwork: "denied" })
+  expect(connectSteps(offNetwork, { app: "iTerm" }).find((step) => step.key === "mirroring")).toMatchObject({ mark: "now", pane: "local-network" })
+  expect(iphoneChecks(offNetwork, { app: "iTerm" }).next).toContain("Privacy & Security → Local Network → turn on iTerm")
 })
 
 test("the first-run guide waits for Bluetooth before showing the mirroring steps and offers help sooner there", () => {

@@ -148,6 +148,16 @@ test("only the newest pairing counts: one made now on the iPhone is taken over a
   expect(main.fake.saved.pending).toBe("C")
 })
 
+test("pairing again checks the next touch even if touch worked before Zoom was turned off", () => {
+  write(MAIN)
+  const { fake } = phone("main")
+  const state = Object.assign(fake, { touchChecked: "A|1" })
+  fake.pair()
+  expect(state.touchChecked).toBeUndefined()
+  expect(fake.saved.owner).toBe("A")
+  ;(fake as any).closeWindow()
+})
+
 test("pairing a phone that is paired and works: its device keeps its place, its address is kept, and the timed check leaves it alone", async () => {
   write(MAIN)
   const main = phone("main")
@@ -316,9 +326,12 @@ test("forgetting removes the computer's own pairing with the phone, and a window
   // A forgotten phone that pairs again: Windows' old pairing with it would make the new one fail without a word.
   main.fake.pair()
   expect(main.log.unpaired).toEqual(["forget A", "pair A"])
+  ;(main.fake as any).closeWindow()
 
   write(TWELVE)
   const twelve = phone("twelve")
   twelve.fake.pair()
   expect(twelve.log.unpaired).toEqual([])
+  // Closed, as each test here leaves it: an open window's checks would go on in the test files after this one.
+  ;(twelve.fake as any).closeWindow()
 })

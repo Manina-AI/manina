@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { randomBytes } from "node:crypto"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, keepModelWarm, logTime, readConfig, runningManinas, VERSION } from "@manina/core"
 import { Connection } from "@manina/client"
@@ -74,7 +74,10 @@ export function idleMinutes(mirroring: boolean, set: string | number | undefined
  * command started (`background`) with no schedules to run also ends once nothing has asked it anything for
  * `idleMinutes`: a person's `manina serve` and the login service stay.
  */
-export async function serve(options: { schedules?: boolean; port?: number; background?: boolean; update?: AppOptions["update"] } = {}): Promise<void> {
+/** How often the server asks whether it is to update itself. */
+const AUTO_UPDATE_EVERY_MS = 5 * 60_000
+
+export async function serve(options: { schedules?: boolean; port?: number; background?: boolean; update?: AppOptions["update"]; autoUpdate?: (idleMs: number) => Promise<string | undefined> } = {}): Promise<void> {
   // Lines written during a run start with its short id: feedback about it takes them.
   tagLogLines()
   const remoteHost = readRemoteConfig().host
@@ -88,6 +91,8 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
       return
     }
   }
+  // A server that ends removes server.json: one left by a process that is gone ended without a line of its own.
+  const unannounced = other && other.pid !== process.pid && !running(other.pid) ? other : undefined
   // Held until this server ends: one starting at the same moment (before either answers) finds it taken.
   const held = new Database(join(configDir(), "serve.lock"))
   try {
@@ -108,15 +113,24 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
     return
   }
   const token = randomBytes(24).toString("hex")
-  let end!: () => void
-  const ended = new Promise<void>((resolve) => (end = resolve))
+  let resolveEnded!: () => void
+  const ended = new Promise<void>((resolve) => (resolveEnded = resolve))
+  // Every way the server ends says why in server.log, once: a server gone with no such line was killed (SIGKILL)
+  // or crashed, and the next one says so (`unannounced`).
+  let why: string | undefined
+  const end = (reason: string) => {
+    if (why) return
+    why = reason
+    console.error(`${logTime()} manina: the server ends: ${reason}`)
+    resolveEnded()
+  }
   let keep = false
   const leaves = Boolean(options.background) && !schedules
   const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
   let scheduler: Scheduler | undefined
-  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept) => ((keep = Boolean(kept)), end()), schedules, started, idle: effectiveIdle, update: options.update, intentsChanged: () => scheduler?.refresh() })
+  const { app, runs, phones, skydives } = createApp({ token, shutdown: (kept, by) => ((keep = Boolean(kept)), end(`asked to stop${kept ? " (the receivers kept)" : ""}${by ? ` by ${by}` : ""}`)), schedules, started, idle: effectiveIdle, update: options.update, intentsChanged: () => scheduler?.refresh() })
   const serveOptions = {
     hostname: "127.0.0.1",
     fetch: (request: Request, bun: unknown) => {
@@ -130,12 +144,13 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   try {
     server = Bun.serve({ ...serveOptions, port: preferredPort })
   } catch (error) {
-    // If the saved remote localPort is already taken, fall back to an ephemeral port rather than failing to start.
+    // Remote access forwards to the saved port whoever listens there: another port would leave every remote request,
+    // with its token, going to the program that holds it.
     if (!options.port && !process.env.MANINA_PORT && preferredPort !== 0) {
-      server = Bun.serve({ ...serveOptions, port: 0 })
-    } else {
-      throw error
+      held.close()
+      throw new Error(`port ${preferredPort}, where remote access sends remote agents' requests and their token, is held by another program, so this server does not start. Stop that program, or run \`manina remote off\` and then \`manina remote setup\` for another port and a new token`)
     }
+    throw error
   }
   const info: ServerInfo = { port: server.port!, token, pid: process.pid, version: VERSION, schedules }
   writeFileSync(serverFile(), JSON.stringify(info), { mode: 0o600 })
@@ -144,7 +159,9 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   rotateLog(log)
   const rotating = setInterval(() => rotateLog(log), 60_000)
   rotating.unref()
-  console.error(`${logTime()} manina ${VERSION} (${process.platform} ${process.arch}) serving on http://127.0.0.1:${server.port}`)
+  console.error(`${logTime()} manina ${VERSION} (${process.platform} ${process.arch}) serving on http://127.0.0.1:${server.port} (pid ${process.pid}, started by pid ${process.ppid})`)
+  if (unannounced) console.error(`${logTime()} manina: the server before (pid ${unannounced.pid}, ${unannounced.version}) ended without saying why: it was killed (SIGKILL) or crashed`)
+  const lastWords = watchLastWords(() => why)
   phones.startPaired()
   // The model's socket is kept by this server, opened now and kept ready with a fresh token while it runs: the first
   // find or run, and the first one after a pause, does not wait for a connection.
@@ -154,12 +171,22 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   const watch = setInterval(() => {
     const minutes = effectiveIdle()
     if (!minutes || runs.tasks() || Date.now() - asked < minutes * 60_000) return
-    console.error(`manina: nothing asked for ${minutes} minutes, the server ends (the next command starts it again)`)
-    end()
+    end(`nothing asked for ${minutes} minutes (the next command starts it again)`)
   }, 5000)
-  process.on("SIGINT", end)
-  process.on("SIGTERM", end)
+  // An install made by the installer updates itself once nothing was asked for an hour (`autoUpdate` says when), and
+  // not while an iPhone mirrors here: the new version's server starts a receiver of its own, and the phone would have
+  // to choose it again on its screen. An iPhone stops mirroring when it locks, which it may do 10 minutes after it was
+  // last used (`manina iphone awake`): the update comes then, when starting again costs the phone nothing.
+  const updating = setInterval(async () => {
+    if (!options.autoUpdate || runs.tasks() || phones.mirroring()) return
+    const latest = await options.autoUpdate(Date.now() - asked).catch(() => undefined)
+    if (latest) console.error(`${logTime()} manina: nothing asked for an hour and ${latest} is out: updating to it (manina update --auto off stops this)`)
+  }, AUTO_UPDATE_EVERY_MS)
+  updating.unref()
+  // SIGHUP too: by default it ended the server with no line at all.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => end(`${signal} from another program`))
   await ended
+  clearInterval(updating)
   clearInterval(watch)
   clearInterval(rotating)
   stopWarm()
@@ -173,4 +200,43 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   }
   await server.stop(true)
   held.close()
+  lastWords()
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
+/**
+ * Last words in server.log for what would end the server without one: an error nothing caught (written with its
+ * time, then the server ends as before) and the exit itself, with its code. Written straight to stderr's file: at
+ * exit nothing waits for a stream. What it returns takes them off again, for a server that ended as it should.
+ */
+function watchLastWords(why: () => string | undefined): () => void {
+  const say = (text: string) => {
+    try {
+      writeSync(2, `${logTime()} manina: ${text}\n`)
+    } catch {}
+  }
+  let crashed = false
+  const uncaught = (error: unknown) => {
+    crashed = true
+    say(`the server ends on an error nothing caught: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+    process.exit(1)
+  }
+  const rejected = (error: unknown) => say(`a promise failed with nothing to catch it, the server goes on: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`)
+  const exiting = (code: number) => say(`the server process exits with code ${code}${why() || crashed ? "" : " before it said why it ends"}`)
+  process.on("uncaughtException", uncaught)
+  process.on("unhandledRejection", rejected)
+  process.on("exit", exiting)
+  return () => {
+    process.off("uncaughtException", uncaught)
+    process.off("unhandledRejection", rejected)
+    process.off("exit", exiting)
+  }
 }

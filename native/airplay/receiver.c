@@ -35,14 +35,23 @@ static _Atomic uint32_t owner;
 static FILE *media;
 static pthread_mutex_t output = PTHREAD_MUTEX_INITIALIZER;
 /* Kept for a server that takes this receiver over (`keep`): whether a phone mirrors, its id and model, and the
- * video since the last access unit with parameter sets, so the new server's decoder has a whole picture at once. */
+ * video since the last access unit with parameter sets, so the new server's decoder has a whole picture at once.
+ * The phone sends parameter sets (and a keyframe) only when mirroring starts or turns, so that video is the whole
+ * session: on our test 13 Pro, 80-100 KB a second while runs went on, past the 24 MB once kept in memory after
+ * about eight minutes, and a server started again after that never had a picture. It goes to a temporary file,
+ * up to GOP_MAX: about six hours of runs at that rate. */
 static pthread_mutex_t kept = PTHREAD_MUTEX_INITIALIZER;
 static int mirror_on;
 static char sender_id[65], sender_model[51];
-#define GOP_MAX (24u << 20)
-static unsigned char *gop;
-static size_t gop_len, gop_cap;
+#define GOP_MAX (2048ull << 20)
+static FILE *gop;
+static unsigned long long gop_len;
 static int gop_whole;
+#ifdef _WIN32
+#define seek_to(f, at) _fseeki64(f, (long long)(at), SEEK_SET)
+#else
+#define seek_to(f, at) fseeko(f, (off_t)(at), SEEK_SET)
+#endif
 /* After `keep SECONDS PATH`: the server may go, and this receiver waits SECONDS for the next one on PATH. */
 static int keep_seconds;
 static char keep_path[104];
@@ -200,20 +209,35 @@ static int starts_picture(const unsigned char *p, size_t n) {
     return 0;
 }
 
+/* A temporary file only this receiver has, gone when it ends: NULL when none can be made. */
+static FILE *gop_file(void) {
+#ifdef _WIN32
+    char dir[MAX_PATH], name[MAX_PATH];
+    if (!GetTempPathA(sizeof dir, dir) || !GetTempFileNameA(dir, "mrv", 0, name)) return NULL;
+    HANDLE h = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    int fd = _open_osfhandle((intptr_t)h, _O_RDWR | _O_BINARY);
+    if (fd < 0) { CloseHandle(h); return NULL; }
+    FILE *f = _fdopen(fd, "w+b");
+    if (!f) _close(fd);
+    return f;
+#else
+    return tmpfile();
+#endif
+}
+
 static void keep_video(const unsigned char *p, size_t n) {
     if (starts_picture(p, n)) gop_len = 0, gop_whole = 1;
     if (!gop_whole) return;
     if (gop_len + n + 4 > GOP_MAX) { gop_whole = 0, gop_len = 0; return; }  // too long since the last one: none kept
-    if (gop_len + n + 4 > gop_cap) {
-        size_t cap = gop_cap ? gop_cap : 1 << 20;
-        while (cap < gop_len + n + 4) cap *= 2;
-        unsigned char *more = realloc(gop, cap);
-        if (!more) { gop_whole = 0, gop_len = 0; return; }
-        gop = more, gop_cap = cap;
-    }
+    if (!gop && !(gop = gop_file())) { gop_whole = 0; return; }
     uint32_t len = (uint32_t)n;
-    memcpy(gop + gop_len, &len, 4);
-    memcpy(gop + gop_len + 4, p, n);
+    // Written from where the kept video ends: the start again after parameter sets, else on from the last unit.
+    if ((gop_len == 0 && seek_to(gop, 0)) || fwrite(&len, 4, 1, gop) != 1 || fwrite(p, 1, n, gop) != n) {
+        gop_whole = 0, gop_len = 0;
+        return;
+    }
     gop_len += n + 4;
 }
 
@@ -263,6 +287,9 @@ static int codec(void *ctx, video_codec_t c, unsigned short sw, unsigned short s
 }
 static void format(void *ctx, unsigned char *ct, unsigned short *spf, bool *screen, bool *is_media, uint64_t *fmt) {}
 static void noop(void *ctx) {}
+/* The sender's heartbeat (its POST /feedback, every two seconds while it mirrors): passed on, so that a still screen,
+ * which brings no video, is told from a sender that has gone. */
+static void feedback(void *ctx) { event('F', NULL, 0, 0); }
 static void reset(void *ctx, reset_type_t why) {}
 static double volume(void *ctx) { return 0; }
 static void register_client(void *ctx, const char *id, const char *pk, const char *name) {}
@@ -326,11 +353,24 @@ static int replay(unsigned short port) {
     if (ok && *sender_model) ok = put('M', sender_model, strlen(sender_model), 0);
     if (ok && mirror_on) {
         ok = put('B', NULL, 0, 0);
-        for (size_t at = 0; ok && gop_whole && at < gop_len;) {
-            uint32_t n;
-            memcpy(&n, gop + at, 4);
-            ok = put('V', gop + at + 4, n, 0);
-            at += 4 + n;
+        // Read back from the start, and left where it ends for the units still to come.
+        if (ok && gop_whole && gop && !fflush(gop) && !seek_to(gop, 0)) {
+            unsigned char *unit = NULL;
+            size_t cap = 0;
+            for (unsigned long long at = 0; ok && at < gop_len;) {
+                uint32_t n;
+                if (fread(&n, 4, 1, gop) != 1) break;
+                if (n > cap) {
+                    unsigned char *more = realloc(unit, n);
+                    if (!more) break;
+                    unit = more, cap = n;
+                }
+                if (fread(unit, 1, n, gop) != n) break;
+                ok = put('V', unit, n, 0);
+                at += 4 + (unsigned long long)n;
+            }
+            free(unit);
+            if (seek_to(gop, gop_len)) gop_whole = 0, gop_len = 0;
         }
     }
     return ok && put('R', NULL, 0, port);
@@ -471,7 +511,7 @@ int main(int argc, char **argv) {
     atomic_store(&owner, htonl(INADDR_LOOPBACK));
     raop_callbacks_t cb = {.audio_process=audio, .video_process=video,
         .video_set_codec_and_size=codec, .mirror_video_running=running, .video_reset=reset, .conn_init=connected,
-        .audio_get_format=format, .audio_set_client_volume=volume, .conn_feedback=noop, .report_client_request=client,
+        .audio_get_format=format, .audio_set_client_volume=volume, .conn_feedback=feedback, .report_client_request=client,
         .register_client=register_client, .passwd=password, .check_register=registered, .video_pause=noop, .video_resume=noop};
     ntp_global_init();
     int err = 0;

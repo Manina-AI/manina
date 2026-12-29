@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve, sep } from "node:path"
-import { VERSION } from "@manina/core"
+import { codingAgent, type Agent, VERSION } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 // The skill is part of the program, so the one installed is the one that describes this version's commands.
@@ -422,4 +422,55 @@ export function skillCommand(out: Output, args: string[]): void {
     { installed: listed(places), notes },
     [...places.map(where), ...notes].join("\n") + "\nStart a new session of the agent, and ask it to do something on your phone.",
   )
+}
+
+/**
+ * The skill where the coding agent running this reads a person's own (any agent's, when none says it is running):
+ * "current" as this version has it, "stale" when Manina put another version's there, "other" when Manina's note is
+ * not beside it. One in a project's folder or a plugin is not seen: "none".
+ */
+export function skillState(agent: Agent = codingAgent()): "none" | "current" | "stale" | "other" {
+  const own = agent === "claude_code" ? [AGENTS.claude!] : agent === "codex" ? [AGENTS.codex!] : Object.values(AGENTS)
+  for (const { skills } of own) {
+    const dir = join(skills(), SKILL)
+    try {
+      if (!lstatSync(join(dir, "SKILL.md")).isFile()) continue
+      if (Object.entries(SKILL_FILES).every(([file, text]) => readOrNone(join(dir, file)) === text)) return "current"
+      return readOrNone(join(dir, MARK)) === undefined ? "other" : "stale"
+    } catch {} // not there
+  }
+  return "none"
+}
+
+function readOrNone(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8")
+  } catch {
+    return undefined
+  }
+}
+
+/** What the skill hint says, and the command that installs the skill: `skill` in --json output. */
+export type SkillHint = { command: string; message: string }
+
+/** The commands that act on or look at the phone: an agent using them without the skill is told of it. */
+const PHONE_USE = ["run", "find", "screen", "tap", "press", "drag", "swipe", "type", "paste", "back", "home", "wait", "iphone", "android"]
+
+// In CI (the tests run the commands there) nothing is said of it, as of a missing sign-in.
+const skillHere = () => (process.env.CI ? undefined : skillState())
+
+/**
+ * Said to an agent (at most once an hour, as the other hints) that uses the phone with no phone skill where its
+ * kind reads them: agents without it went on by hand at places read off pictures. Never to a person at a terminal.
+ */
+export function skillHint(args: string[], state: () => ReturnType<typeof skillState> | undefined = skillHere): SkillHint | undefined {
+  try {
+    if (!PHONE_USE.includes(args[0] ?? "") || state() !== "none") return undefined
+    return {
+      command: "manina skill install",
+      message: 'no phone skill is installed for this agent: `manina skill install` adds the guide. Do phone tasks through Manina\'s model: `manina run "GOAL"` opens apps, taps, types and scrolls itself; `manina find "WHAT" --tap` taps one thing',
+    }
+  } catch {
+    return undefined
+  }
 }

@@ -8,7 +8,7 @@
 
 Control one real phone or many with Manina's own phone-use model — sign in and use it yourself, or hand it to coding and personal agents (`manina skill install`).
 
-**[Try Manina-4B in browser → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro)**
+**[Hosted API & pricing → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-top-api)**: send a phone screenshot and a sentence, get where to tap in 100~300 ms. $0.30 per 1,000 calls, $0.10 signup credit if eligible. [Try it in your browser](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-en-intro).
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@ Control one real phone or many with Manina's own phone-use model — sign in and
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
 
-[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md)
+[manina.ai](https://manina.ai) · English · [简体中文](README.zh-CN.md) · [Tiếng Việt](README.vi.md)
 
 </div>
 
@@ -115,7 +115,7 @@ Welcome to Manina   step 2 of 3
 
 Tasks run on Manina's own model, billed to your Manina account ([prices](https://manina.ai/docs/models)). Eligible new
 accounts get $0.10 signup credit. Manina uses it first. Sign in with `manina login` and check your balance with
-`manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=5) ($5 minimum), make sure the
+`manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=10) ($10 minimum), make sure the
 browser account matches `manina auth`. After payment, check the balance with `manina auth`, inspect the current
 phone screen and retry only the remaining steps.
 
@@ -134,13 +134,26 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-After pairing, turn on AssistiveTouch on the iPhone before you start Screen Mirroring.
+After pairing, turn on **Settings → Accessibility → Zoom**, leave magnification at **1.0×** and hide the Zoom
+Controller. Start Screen Mirroring. Manina sends model actions as touches without the AssistiveTouch button.
+Check the phone itself for magnification. The mirror can look normal while the phone is zoomed in.
+Manina can zoom out when it sees the English Zoom menu offering **Zoom Out** on connection.
+Otherwise, choose Zoom Out on the phone if magnified. Manina never turns Zoom on for you.
+If the first tap has no visible effect after a second, Manina remembers the pointer fallback for this iPhone.
+It retries an ordinary tap once with the pointer if the page has stayed in place.
+Turn on **Accessibility → Touch → AssistiveTouch** for the pointer. If `manina doctor` reports an old pairing,
+forget the computer in Bluetooth settings and pair again to enable touch.
+
 If Bluetooth is off or not allowed on a Mac, System Settings opens to that pane. Under Bluetooth the iPhone lists the computer by
 its own name (the Mac's or the PC's, not "Manina"), and the steps say exactly which name to tap and which receiver to
 pick under Screen Mirroring. On a Windows PC: tap Pair on the iPhone; nothing to click on the PC. The phone and the computer are on the
 same Wi-Fi.
 Pairing is once; after that, Manina can use the phone whenever it is mirroring, and the line under the box says
-`iPhone ready`, or what it lacks and what to do next.
+`iPhone ready`, or what it lacks and what to do next. Once paired, the iPhone links again over Bluetooth by itself:
+on later days only start Screen Mirroring, and leave Settings → Bluetooth alone (the computer may still be listed
+there under Other Devices; tapping it only says "Pairing took too long", and the pairing still works). Manina's
+receiver ("Manina NAME") is listed under Screen Mirroring only once `manina iphone pair` has started (before the first
+pairing) or while Manina's server runs; the Mac's own name there is macOS's receiver, not Manina's.
 It works with an iPhone without a Home button (iPhone X or later). To add another iPhone, run
 `manina iphone pair NAME`, then use `--phone iphone:NAME` ([more](docs/cli.md#pairing-an-iphone)).
 
@@ -216,6 +229,10 @@ Codex runs commands in a sandbox without network, and `manina` talks to its loca
 `network_access = true` under `[sandbox_workspace_write]` in `~/.codex/config.toml`, or use the MCP server below.
 
 Another agent that reads skills (Cursor, Gemini CLI, OpenClaw and others) gets the same skill with `npx skills add Manina-AI/manina`.
+
+After a task of two steps or more, the skill shows one replay picture of the steps side by side, made with
+`manina storyboard` (each step's screenshot, with its tap or drag marked; English or Chinese labels). Say “no
+storyboard” to skip it. For a picker wheel or a list that scrolls inside a page, it drags with `manina drag … --scroll`.
 
 In an ADE or agent workbench (Claude Code desktop, Codex app, Cursor, Cline, Roo Code, Orca, Conductor), with several
 agents in parallel worktrees: setup for each, and how agents share phones, in [Use Manina in your ADE](docs/ade.md).

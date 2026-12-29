@@ -3,7 +3,7 @@
 // models that look at a screen the way Jev does, and whatever manina.json adds. Nothing about a chat provider's
 // endpoint is written here.
 
-import { createModels, createProvider, envApiKeyAuth, type AnyModel, type Api, type ClassifierModel, type Credential, type CredentialStore, type Model, type Models, type Provider } from "@earendil-works/pi-ai"
+import { createModels, createProvider, envApiKeyAuth, type AnyModel, type Api, type ApiKeyAuth, type ClassifierModel, type Credential, type CredentialStore, type Model, type Models, type Provider } from "@earendil-works/pi-ai"
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth"
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy"
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy"
@@ -29,7 +29,7 @@ import { togetherProvider } from "@earendil-works/pi-ai/providers/together"
 import { vercelAIGatewayProvider } from "@earendil-works/pi-ai/providers/vercel-ai-gateway"
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
 import { zaiProvider } from "@earendil-works/pi-ai/providers/zai"
-import type { ModelInfo, ProviderConfig, ProviderInfo } from "@manina/contracts"
+import type { ModelInfo, ProviderInfo } from "@manina/contracts"
 import { Database, SQLiteError } from "bun:sqlite"
 import { join } from "node:path"
 import { credentials, removeCredential, saveCredential } from "./auth.ts"
@@ -92,7 +92,7 @@ function screenProvider(id: string, name: string, baseUrl: string, env: string[]
     id,
     name,
     baseUrl,
-    auth: { apiKey: envApiKeyAuth(`${name} API key`, env) },
+    auth: { apiKey: keyless(envApiKeyAuth(`${name} API key`, env), baseUrl) },
     models: modelIds.map(([modelId, modelName]) => screenModel(id, modelId, baseUrl, modelName)),
     classifiers: { [SCREEN_API]: typesafeSystemOneApi() },
   })
@@ -196,7 +196,7 @@ export function models(): Models {
         id,
         name,
         baseUrl: p.api,
-        auth: { apiKey: envApiKeyAuth(`${name} API key`, p.env ?? []) },
+        auth: { apiKey: keyless(envApiKeyAuth(`${name} API key`, p.env ?? []), p.api) },
         models: Object.entries(p.models ?? {}).map(([modelId, m]) => custom(id, modelId, p.api, api, m.name, m.vision)),
         api: api === "anthropic-messages" ? anthropicMessagesApi() : openAICompletionsApi(),
       }),
@@ -204,6 +204,25 @@ export function models(): Models {
   }
   held = { key, models: all }
   return all
+}
+
+/** Whether an API root is on this computer (llama.cpp's llama-server, Ollama, LM Studio on localhost or 127.x). */
+export function onThisComputer(api: string): boolean {
+  try {
+    const host = new URL(api).hostname.replace(/^\[|\]$/g, "")
+    return host === "localhost" || host === "::1" || /^127\./.test(host)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * An API of your own on this computer needs no key: with none saved or in its variables, it is connected and asked
+ * with a stand-in one (a server started without a key takes any). A key given still goes, for one that wants it.
+ */
+function keyless(auth: ApiKeyAuth, api: string): ApiKeyAuth {
+  if (!onThisComputer(api)) return auth
+  return { ...auth, resolve: async (input) => (await auth.resolve(input)) ?? { auth: { apiKey: "no-key" }, source: "this computer (no key)" } }
 }
 
 function custom(provider: string, id: string, baseUrl: string, api: "openai-completions" | "anthropic-messages", name = id, vision = false): Model<Api> {

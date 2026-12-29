@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { appFromStep, appPackages, namedApp, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
+import { appFromStep, chineseName, goalApp, appPackages, namedApp, pastedStep, sameApp, spotlightName, decide, formatPlan, historyLine, InvalidAnswerError, planLines, readAct, tapAction, textFromStep, typedText } from "../src/index.ts"
 
 test("an answer is read and decided", () => {
   const r = readAct(
@@ -33,6 +33,12 @@ test("steps name apps and text", () => {
   expect(appFromStep("Open App Store")).toBe("App Store")
   // A goal with no plan written for it: the app is the first clause's.
   expect(appFromStep("打开时钟，用秒表开始计时，然后停止")).toBe("时钟")
+  // A goal sent back as the step (no plan): reproduced on our test iPhone 13 Pro, it reopened Settings through Spotlight.
+  expect(appFromStep("Open Settings and go to General, then Keyboard.")).toBe("Settings")
+  expect(appFromStep("Open Settings then General")).toBe("Settings")
+  expect(goalApp("Settings > General > Keyboard")).toBe("Settings")
+  expect(goalApp("Open Settings › General")).toBe("Settings")
+  expect(appFromStep("打开设置然后进入通用")).toBe("设置")
   // An app with no entry here is opened by the name the step gives it.
   expect([namedApp("Open TikTok"), namedApp("打开 Instagram"), namedApp("Open the camera roll and pick the newest video")]).toEqual(["TikTok", "Instagram", ""])
   expect(appPackages("微信")[0]).toBe("com.tencent.mm")
@@ -70,4 +76,17 @@ test("the text a step of the person's own types: only a step that is just that",
 
 test("KEY is an answer: a key of the keyboard is pressed", () => {
   expect(decide(readAct(`{"op":"KEY","op_prob":0.9,"step":"step 2","latency_ms":1}`))).toEqual({ kind: "key" })
+})
+
+test("a paste line of the person's own is shown to the model as the line that types its text", () => {
+  expect(pastedStep('paste "CP-2015 吸锡带 2.0mm"')).toBe('type "CP-2015 吸锡带 2.0mm"')
+  expect(pastedStep("粘贴 助焊膏")).toBe('type "助焊膏"')
+  expect(pastedStep("paste: hello")).toBe('type "hello"')
+  // What the clipboard holds is pasted as it is: no text of the line's own.
+  expect(["Paste the link", "pastebin", "paste"].map(pastedStep)).toEqual([undefined, undefined, undefined])
+})
+
+test("an app asked for by its English name is also looked for under its Chinese one, but not Apple's own", () => {
+  expect(chineseName("Taobao")).toBe("淘宝")
+  expect(chineseName("Notes")).toBeUndefined()
 })

@@ -1,3 +1,4 @@
+import { predictionMode } from "./adaptive.ts"
 import { VERSION } from "../version.ts"
 
 /**
@@ -17,14 +18,32 @@ import { VERSION } from "../version.ts"
  * What this client can make beyond tap, type, swipe, Back, Home and open, said to the account's side with every call
  * (X-Manina-Capabilities): "gestures", a plan line that long presses or drags (run.ts gestureOf), so the planner may
  * write one (an iPhone Home Screen folder is made by them); "act-v2", the model's Action Space V2 ops (act.ts V2_OPS) as
- * they are, which a client that does not say it gets turned into the ops before them.
+ * they are, which a client that does not say it gets turned into the ops before them; "predict-v1" and "chunk-1f",
+ * single-finger trajectory prediction and same-screen deterministic chunking (/api/playground/act-predict);
+ * "goal-only-no-step-text", an act with no plan may answer with no step text, where an API before it named the goal
+ * itself as the step (client.ts act).
  */
-export const CAPABILITIES = process.env.MANINA_ACT_V2 === "0" ? "gestures" : "gestures, act-v2"
+export function clientCapabilities(env: Record<string, string | undefined> = process.env): string {
+  return [
+    "gestures",
+    ...(env.MANINA_ACT_V2 === "0" ? [] : ["act-v2"]),
+    ...(["1", "adaptive"].includes(predictionMode(env)) ? ["predict-v1", "chunk-1f"] : []),
+    "goal-only-no-step-text",
+    // Experiments, off unless asked for: the next tap's place to move the pointer to while the screen settles, and up
+    // to two actions after the first on the same screen (run.ts fromQueue).
+    ...(env.MANINA_PREAIM === "1" ? ["preaim"] : []),
+    ...(env.MANINA_ACTION_CHUNK === "1" ? ["action-chunk-v1"] : []),
+  ].join(", ")
+}
+
+export const CAPABILITIES = clientCapabilities()
 
 export interface SocketAnswer {
   status: number
   text: string
   retryAfter: string | null
+  /** The newest CLI, when the API says it with the answer. */
+  cliLatest?: unknown
 }
 
 /** The socket was not open for a call (`sent` false: it goes over HTTP), or closed with it on the way (`sent`). */
@@ -40,8 +59,34 @@ const TYPES: Record<string, string> = {
   "/api/playground/locate": "locate",
   "/api/playground/act": "act",
   "/api/playground/act/beta": "act_beta",
+  "/api/playground/act-predict": "act_predict",
   "/api/playground/plan": "plan",
   "/api/playground/diagnose": "diagnose",
+}
+
+/**
+ * The proxy the socket to `url` goes through, as the HTTP calls do: HTTPS_PROXY (https_proxy) for wss:, HTTP_PROXY
+ * (http_proxy) for ws:, unless NO_PROXY (no_proxy) names its host. Bun's fetch reads them itself, its WebSocket does not:
+ * without this, behind a proxy the socket connected directly while every HTTP call went through the proxy.
+ */
+export function socketProxy(url: string, env: Record<string, string | undefined> = process.env): string | undefined {
+  const { protocol, hostname, port } = new URL(url)
+  const proxy = protocol === "wss:" ? env.HTTPS_PROXY || env.https_proxy : env.HTTP_PROXY || env.http_proxy
+  if (!proxy) return
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase()
+  const at = port || (protocol === "wss:" ? "443" : "80")
+  for (let entry of (env.NO_PROXY ?? env.no_proxy ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean)) {
+    if (entry === "*") return
+    // "host:port" (an IPv6 address only in brackets) is that port alone.
+    const withPort = entry.match(/^\[?([^\]]*?)\]?:(\d+)$/)
+    if (withPort && (entry.startsWith("[") || !withPort[1]!.includes(":"))) {
+      if (withPort[2] !== at) continue
+      entry = withPort[1]!
+    }
+    entry = entry.replace(/^\[|\]$/g, "").replace(/^\*?\./, "")
+    if (host === entry || host.endsWith("." + entry)) return
+  }
+  return proxy
 }
 
 /** How often an open socket is pinged: Cloudflare closes one that carried nothing for 100 s. */
@@ -110,7 +155,8 @@ export class ModelSocket {
     const url = this.api.replace(/^http/, "ws") + "/api/playground/ws"
     let ws: WebSocket
     try {
-      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": CAPABILITIES } } as never)
+      const proxy = socketProxy(url)
+      ws = new WebSocket(url, { headers: { Authorization: "Bearer " + token, "User-Agent": "manina-cli/" + VERSION, "X-Manina-Capabilities": clientCapabilities() }, ...(proxy ? { proxy } : {}) } as never)
     } catch {
       this.opening = false
       this.failedAt = Date.now()
@@ -126,7 +172,7 @@ export class ModelSocket {
       }, PING_MS)
     }
     ws.onmessage = (event) => {
-      let frame: { id?: unknown; status?: unknown; body?: unknown; retryAfter?: unknown }
+      let frame: { id?: unknown; status?: unknown; body?: unknown; retryAfter?: unknown; cliLatest?: unknown }
       try {
         frame = JSON.parse(String(event.data))
       } catch {
@@ -136,7 +182,7 @@ export class ModelSocket {
       if (!call) return
       this.waiting.delete(String(frame.id))
       const status = typeof frame.status === "number" ? frame.status : 502
-      call.resolve({ status, text: JSON.stringify(frame.body ?? {}), retryAfter: typeof frame.retryAfter === "string" ? frame.retryAfter : null })
+      call.resolve({ status, text: JSON.stringify(frame.body ?? {}), retryAfter: typeof frame.retryAfter === "string" ? frame.retryAfter : null, cliLatest: frame.cliLatest })
     }
     ws.onerror = () => {
       if (this.opening) this.failedAt = Date.now()
@@ -149,9 +195,9 @@ export class ModelSocket {
 
   /**
    * One call over the socket, its body exactly the HTTP one. `capabilities` is X-Manina-Capabilities, said with every
-   * frame as with every HTTP request. Throws SocketLost when the socket is not open or closes before the answer; `signal` ends the wait (the answer, if it comes, is let go).
+   * frame as with every HTTP request; `key`, its Idempotency-Key. Throws SocketLost when the socket is not open or closes before the answer; `signal` ends the wait (the answer, if it comes, is let go).
    */
-  call(path: string, body: unknown, token: string, capabilities: string, signal: AbortSignal): Promise<SocketAnswer> {
+  call(path: string, body: unknown, token: string, capabilities: string, signal: AbortSignal, key?: string): Promise<SocketAnswer> {
     const ws = this.ws
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new SocketLost(false))
     const id = String(++this.next)
@@ -164,7 +210,7 @@ export class ModelSocket {
       signal.addEventListener("abort", stop, { once: true })
       this.waiting.set(id, { resolve: (a) => (done(), resolve(a)), reject: (e) => (done(), reject(e)) })
       try {
-        ws.send(JSON.stringify({ id, type: TYPES[path], authorization: "Bearer " + token, capabilities, body }))
+        ws.send(JSON.stringify({ id, type: TYPES[path], authorization: "Bearer " + token, capabilities, ...(key ? { idempotency_key: key } : {}), body }))
       } catch {
         this.waiting.delete(id)
         done()
