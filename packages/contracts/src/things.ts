@@ -89,6 +89,8 @@ export interface IPhoneStatus {
   keyboard: boolean
   /** Touch input subscription and the remembered result of the first tap. */
   touch?: "available" | "fallback" | "unavailable"
+  /** Input is paused until someone checks the physical display at 1×. */
+  zoomPending?: boolean
   /** Connected, but what was sent did not move the pointer on the picture (a PC): not listening, though it says so. */
   inputLost?: boolean
   /** The last thing that happened while connecting or pairing. */

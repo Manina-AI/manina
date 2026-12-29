@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- iPhone input pauses when system Zoom may still be magnifying the display. Check 1.0× on the phone
+  before using `manina iphone confirm-zoom`. Manina blocks shortcuts that toggle or increase system Zoom
+  and no longer repeats an unresponsive first tap with the pointer.
+
 - On a Mac, `manina receive` copies one file by name from an iPhone app that supports File Sharing.
   It uses an existing USB trust relationship, checks the saved bytes and keeps both the original
   and any existing file of the same name.

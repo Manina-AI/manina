@@ -145,10 +145,10 @@ the second.
    Mac, reopen Bluetooth settings and pair again while `manina iphone pair` is running. The first attempt
    may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
    failing, try the other. Confirm only a request from your Mac.
-4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
-   Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
-   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-Minus
-   until the screen is back at 1.0×. Option-Command-8 toggles magnification and can turn it back on.
+4. For touch, open **Settings > Accessibility > Zoom**. Set **Maximum Zoom Level** to its lowest,
+   turn on **Show While Mirroring** if available and hide **Zoom Controller**. Turn on Zoom.
+   Check **1.0×** on the iPhone itself before and after starting mirroring. If magnified, choose **Zoom Out**.
+   A full picture in the mirror can hide magnification on the physical display.
    Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
    report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
@@ -162,14 +162,23 @@ that is on, where the receiver (a program called "receiver") was denied on macOS
 blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
 firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
-For a new touch pairing Manina briefly opens and closes Spotlight to match the keyboard to the picture.
-When a verified connection starts, Manina checks for the English Zoom menu offering **Zoom Out** and
-uses the Zoom keyboard shortcut once if that menu is visible. It leaves the accessibility switch alone.
-If the menu is hidden or the mirror omits magnification, check the iPhone itself and choose Zoom Out
-if needed. Leave Zoom on and hide its controller.
-On the first tap it watches for a visible change for about a second. If none appears, Manina remembers the
-pointer for subsequent actions and retries the same target once with a confirmed pointer. Final actions
-such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
+For a new touch pairing Manina checks for the system Zoom menu before opening Spotlight to match the
+keyboard to the picture. It checks again at the start of a task or command, on the first touch gesture and
+when checking the first tap's response. A subscription, an ordinary picture and an app's zoom controls
+cannot establish the iPhone's magnification. Two-finger pinches still zoom content inside apps.
+
+On a verified connection, two readings of the system menu offering **Zoom Out** allow one
+Option-Command-Minus. Manina looks for the menu to change to **Zoom In**. If the result is uncertain,
+input pauses even if the menu disappears. Manina also blocks Option-Command-8 and Option-Command-Equal
+on the iPhone keyboard, including in raw input. It never changes Zoom settings for you.
+
+If input pauses for a Zoom check, look at the iPhone itself. Choose **Zoom Out** if magnified and close
+the menu. Only after a person confirms **1.0×** on the phone, run `manina iphone confirm-zoom [NAME]`
+on the computer. This clears the pause without sending input. Check the current screen before continuing.
+
+If the first model tap produces no visible change for about a second, Manina stops without repeating it.
+Check the result and scale on the phone. Lack of a response alone does not establish magnification.
+Subsequent actions use the pointer.
 The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
 Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
 If a pointer measurement detects that the phone is resting on its side while the Home Screen is
@@ -768,7 +777,7 @@ What the phone and the computer must be:
   Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
-- Zoom at 1.0× with its controller hidden for touch. For the pointer, turn on AssistiveTouch and turn off
+- For touch, check Zoom at 1.0× on the iPhone, Maximum Zoom Level at its lowest, Show While Mirroring on where available and the controller hidden. For the pointer, turn on AssistiveTouch and turn off
   **Always Show Menu** to hide its floating button while connected.
 - For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
 - The phone unlocked: Manina does not get past the Lock Screen's passcode.

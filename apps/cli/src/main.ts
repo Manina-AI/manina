@@ -57,6 +57,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    keyboard and pointer (over its own Bluetooth)
   iphone rename OLD NEW            call an iPhone by another name (--phone iphone:NEW); it keeps its pairing and receiver
                                    (iphone pair NAME: another iPhone beside the first, then --phone iphone:NAME)
+  iphone confirm-zoom [NAME]       resume input after checking 1.0× on the iPhone itself
   iphone pointer [NAME] [measure]  how far the pointer travels on each iPhone: measured by Manina (docs: phones.md)
   iphone shot FILE                 the mirrored screen now
   android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots

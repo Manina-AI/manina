@@ -244,7 +244,7 @@ export function render(v: PairView, st: Style): string[] {
         ]
       : []),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Zoom on at 1.0×")}`,
-    ...(step("assistive")?.mark === "done" ? [] : [st.dim(`      Hide Zoom Controller. For pointer fallback, turn on AssistiveTouch under Accessibility → Touch.`)]),
+    ...(step("assistive")?.mark === "done" ? [] : [st.dim(`      Check 1.0× on the iPhone itself. Set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. For pointer fallback, turn on AssistiveTouch under Accessibility → Touch.`)]),
     `3  ${mark(s.mirroring || v.reached ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
@@ -330,7 +330,8 @@ async function settle(api: Connection, status: IPhoneStatus, out: Output): Promi
   let settled: Settled
   try {
     settled = await api.post<IPhoneStatus & Settled>("/iphone/pointer", { phone: `iphone:${status.name}`, travel: "settle" })
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerError && (error.code === "input_invalid" || error.code === "ocr_failed")) throw error
     return { data: {} }
   }
   const data: Settled = { ...(settled.measured ? { measured: { travel: [...settled.measured.travel], seconds: settled.measured.seconds } } : {}), ...(settled.measureFailed ? { measureFailed: settled.measureFailed } : {}), ...(settled.wayBack !== undefined ? { wayBack: settled.wayBack } : {}) }
@@ -341,6 +342,10 @@ async function settle(api: Connection, status: IPhoneStatus, out: Output): Promi
       : undefined
   return { data, ...(line ? { line } : {}) }
 }
+
+const zoomTip = (s: IPhoneStatus) => s.zoomPending
+  ? `Check the iPhone itself. If magnified, choose Zoom Out. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Only at 1.0×, run manina iphone confirm-zoom ${s.name}.`
+  : "Check 1.0× on the iPhone itself. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
 
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
@@ -357,7 +362,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   }
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: name === undefined ? undefined : `iphone:${name}` })
   let status: IPhoneStatus = pairing
-  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).${name === undefined ? " Adding another iPhone? Run `manina iphone pair NAME`." : ""}`), 0
+  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).${name === undefined ? " Adding another iPhone? Run `manina iphone pair NAME`." : ""} ${zoomTip(status)}`), 0
   const tty = redrawn(process.stderr)
   const st = styleFor(colors(process.stderr))
   const retry = `manina iphone pair${name ? " " + name : ""}`
@@ -478,7 +483,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
     if (done) {
       const settled = await settle(api, status, out)
-      const tip = "Check the iPhone itself. If magnified, choose Zoom Out. Leave Zoom on at 1.0× with Zoom Controller hidden. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
+      const tip = zoomTip(status)
       return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line, tip].filter(Boolean).join("\n")), 0
     }
     if (over) break

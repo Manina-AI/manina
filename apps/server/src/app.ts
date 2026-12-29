@@ -97,7 +97,7 @@ class BadBody extends Error {}
 /** A remote-authenticated request targeting a phone outside the configured allowlist (403). */
 class ForbiddenPhoneError extends Error {}
 /** What a remote token limited to some phones is refused: it is about every phone, or this computer. */
-const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/pair/hold", "/iphone/forget", "/iphone/rename"]
+const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/confirm-zoom", "/iphone/pair/hold", "/iphone/forget", "/iphone/rename"]
 /**
  * Also the owner's own: the saved tasks and their schedule (they name any phone, and run on it), and any change to
  * this computer's sign-ins, models and settings (signing the owner out stops their runs on every phone). Reading
@@ -530,6 +530,12 @@ export function createApp(options: AppOptions) {
     phones.openSettings(settingsBody.parse(await jsonBody(c)).pane)
     return c.json({ ok: true })
   })
+  app.post("/iphone/confirm-zoom", async (c) => {
+    const name = phones.named(await named(c))
+    using _ = await runs.hold({ id: iphoneId(name) })
+    await phones.iphone(name).confirmZoom()
+    return c.json({ ok: true })
+  })
   app.post("/iphone/forget", async (c) => {
     const name = phones.forgetTarget(await named(c))
     using _ = await changing(name, "forgotten")
@@ -576,7 +582,7 @@ export function createApp(options: AppOptions) {
     const name = phones.named(iphoneFor(c, phone))
     using _ = await runs.hold({ id: iphoneId(name) })
     // A line the keyboard and pointer do not take ("unknown command", a number out of range) is the caller's.
-    await (options.iphoneInput ?? ((line) => phones.iphone(name).input(line)))(line).catch((error) => {
+    await (options.iphoneInput ?? ((line) => phones.iphone(name).rawInput(line)))(line).catch((error) => {
       throw error instanceof InputError ? coded(error, "input_invalid", "iphone.input") : error
     })
     return c.json({ ok: true })
