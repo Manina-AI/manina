@@ -421,7 +421,7 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
     const setup = "Settings → Accessibility → Zoom on at 1.0×, with Zoom Controller hidden"
     const pointer = "Turn on AssistiveTouch under Accessibility → Touch for the pointer."
     checks.push({ name: "input", ok: true, saw: s.touch === "available"
-      ? `touch subscribed. Use ${setup}. The first model tap checks for a response.`
+      ? `touch subscribed. Use ${setup}. Check the phone itself for magnification. If magnified, choose Zoom Out. The first model tap checks for a response.`
       : s.touch === "fallback"
         ? `pointer selected after no visible response to touch. ${pointer} To retry touch, use ${setup} and pair again.`
         : `pointer only. ${pointer} For touch, use ${setup}. For an old pairing, forget the computer in Bluetooth settings and pair again.` })

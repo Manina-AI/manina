@@ -3981,7 +3981,8 @@ class Loop {
         }
         const before = this.device.aim?.corrections ?? 0
         if (!this.nextPrediction && !answer.fromPrediction) this.lookAhead(shot)
-        await this.device.tap(...toDevice(shot, d.x, d.y), signal)
+        const allowRetry = !final && !adding && !isFinalStep(text) && !isFinalStep(line)
+        await this.device.tap(...toDevice(shot, d.x, d.y), signal, allowRetry)
         const moved = (this.device.aim?.corrections ?? 0) - before
         if (moved > 0) {
           this.counts.taps_corrected++

@@ -1,4 +1,17 @@
 import { InputError } from "./hid.ts"
+import type { Token } from "../view.ts"
+
+// Option-Command-8 toggles magnification. Only the active Zoom menu offering to zoom OUT is
+// positive evidence. An app's zoom button, Maximum Zoom Level and a normal mirror are inconclusive.
+export function magnified(tokens: readonly Token[]): boolean {
+  const row = (label: RegExp) => tokens.find(t => label.test(t.text.trim()))
+  const out = row(/^zoom out$/i)
+  const region = row(/^choose region$/i)
+  const filter = row(/^choose filter$/i)
+  if (!out || !region || !filter || row(/^zoom in$/i)) return false
+  const column = (t: Token) => Math.abs((t.left + t.right) - (out.left + out.right)) < 0.18
+  return column(region) && column(filter) && out.bottom < region.top && region.bottom < filter.top && filter.top - out.bottom < 0.5
+}
 
 type Point = readonly [number, number]
 type Orientation = "portrait" | "landscape-left" | "landscape-right"

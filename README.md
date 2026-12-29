@@ -137,7 +137,10 @@ Connect your iPhone
 After pairing, turn on **Settings → Accessibility → Zoom**, leave magnification at **1.0×** and hide the Zoom
 Controller. Start Screen Mirroring. Manina sends model actions as touches without the AssistiveTouch button.
 Check the phone itself for magnification. The mirror can look normal while the phone is zoomed in.
+Manina can zoom out when it sees the English Zoom menu offering **Zoom Out** on connection.
+Otherwise, choose Zoom Out on the phone if magnified. Manina never turns Zoom on for you.
 If the first tap has no visible effect after a second, Manina remembers the pointer fallback for this iPhone.
+It retries an ordinary tap once with the pointer if the page has stayed in place.
 Turn on **Accessibility → Touch → AssistiveTouch** for the pointer. If `manina doctor` reports an old pairing,
 forget the computer in Bluetooth settings and pair again to enable touch.
 

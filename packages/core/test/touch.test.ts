@@ -66,7 +66,7 @@ test("a touch subscription alone cannot authorize input on an unverified mirror"
   expect(sent).toBe(false)
 })
 
-test("an unanswered model tap is never repeated, and subsequent taps use the saved pointer choice", async () => {
+test("a silent first model tap retries once in the same step and remembers the pointer", async () => {
   const phone = Object.create(IPhone.prototype) as IPhone
   const sent: number[] = []
   const saved = { owner: "A", pointerOnly: false }
@@ -77,14 +77,26 @@ test("an unanswered model tap is never repeated, and subsequent taps use the sav
     frame: async () => frame, gray: async () => thumb, look: async () => ({ frame, thumb }),
     radio: { status: { phone: "A", touch: true }, report: async (_id: number, d: Uint8Array) => sent.push(d[0]!) },
     save: (change: object) => Object.assign(saved, change), pointerTap: async () => sent.push(-1),
+    point: async (x: number, y: number) => {
+      expect([x, y]).toEqual([500, 500])
+      return { at: [x, y], frame }
+    },
+    input: async (command: string) => {
+      expect(command).toBe("click")
+      sent.push(-2)
+    },
   })
   await phone.unaided().tap(50, 100)
   expect(sent).toEqual([-1])
-  await expect(phone.tap(50, 100)).rejects.toThrow("no visible response")
-  expect(saved.pointerOnly).toBe(true)
-  expect(sent).toEqual([-1, 3, 2, 0])
   await phone.tap(50, 100)
-  expect(sent.at(-1)).toBe(-1)
+  expect(saved.pointerOnly).toBe(true)
+  expect(sent).toEqual([-1, 3, 2, 0, -2])
+  await phone.tap(50, 100)
+  expect(sent).toEqual([-1, 3, 2, 0, -2, -1])
+  saved.pointerOnly = false
+  await expect(phone.tap(50, 100, undefined, false)).rejects.toThrow("not repeated")
+  expect(sent.slice(-3)).toEqual([3, 2, 0])
+  expect(saved.pointerOnly).toBe(true)
 })
 
 test("the model can pinch with two fingers but a direct client cannot", async () => {
@@ -102,4 +114,29 @@ test("the model can pinch with two fingers but a direct client cannot", async ()
   expect(reports.at(-2)![0]).toBe(2)
   expect(reports.at(-2)![6]).toBe(2)
   expect(reports.at(-1)![12]).toBe(0)
+})
+
+test("a verified connection only toggles zoom for a stable Zoom Out menu", async () => {
+  const menu = (label: string) => [label, "Choose Region", "Choose Filter"].map((text, i) =>
+    ({ text, left: .3, right: .7, top: .2 + i / 10, bottom: .24 + i / 10 }))
+  const out = menu("Zoom Out")
+  const setup = async (reads: typeof out[]) => {
+    const phone = Object.create(IPhone.prototype) as IPhone
+    const commands: string[] = []
+    Object.assign(phone, {
+      saved: { owner: "A", mirrors: ["sender"], wayBack: {} }, sender: "sender", session: 1, mirroring: true,
+      radio: { status: { phone: "A", touch: true, ready: true } },
+      read: async () => reads.shift() ?? [],
+      enqueue: async (line: string, guard: () => void) => { guard(); commands.push(line) },
+    })
+    await phone.verify(true)
+    await phone.verify(true)
+    return commands
+  }
+  expect(await setup([[], out, out])).toEqual([])
+  expect(await setup([out.slice(0, 1), out])).toEqual([])
+  expect(await setup([menu("Zoom In"), menu("Zoom In")])).toEqual([])
+  expect(await setup([out, []])).toEqual([])
+  expect(await setup([out, out, menu("Zoom In"), out, out])).toEqual(["key cmd+alt+8"])
+  await expect(setup([out, out, out])).rejects.toThrow("magnified")
 })

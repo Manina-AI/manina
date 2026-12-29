@@ -16,7 +16,7 @@ import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.t
 import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { aimAtReceiver, listedNow, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
-import { absolute, gesture, orientation } from "./touch.ts"
+import { absolute, gesture, magnified, orientation } from "./touch.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
@@ -2228,9 +2228,32 @@ export class IPhone implements Device {
   private async check(timed = false): Promise<boolean> {
     this.inCheck = true
     try {
-      return await this.checkNow(timed)
+      const previous = this.checked
+      const ok = await this.checkNow(timed)
+      if (ok && this.checked && this.checked !== previous && this.radio.status.touch && !this.saved.pointerOnly) {
+        await this.checkZoom(this.checked)
+      }
+      return ok
     } finally {
       this.inCheck = false
+    }
+  }
+
+  private async checkZoom(key: string): Promise<void> {
+    const visible = async () => magnified(await this.read().catch(() => []))
+    if (!(await visible())) return
+    await Bun.sleep(120)
+    if (!(await visible())) return
+    const guard = () => {
+      if (!this.mirroring || !this.radio.status.ready || this.checked !== key || key !== `${this.radio.status.phone}|${this.session}`) {
+        throw coded(new InputError(otherDevice()), "other_device", "phones.ready")
+      }
+    }
+    await this.enqueue("key cmd+alt+8", guard)
+    await Bun.sleep(400)
+    guard()
+    if (await visible()) {
+      throw coded(new InputError("the iPhone is magnified. Choose Zoom Out on the iPhone and hide Zoom Controller before continuing"), "input_invalid", "phones.ready")
     }
   }
 
@@ -2962,7 +2985,7 @@ export class IPhone implements Device {
   /** Only model actions use this path. The direct device and raw input grammar have no touch command. */
   private async touch(path: readonly (readonly [number, number])[], options: {
     hold?: number; duration?: number; dwell?: number; signal?: AbortSignal
-    normalized?: boolean; probe?: boolean; second?: readonly (readonly [number, number])[]
+    normalized?: boolean; probe?: boolean; allowRetry?: boolean; second?: readonly (readonly [number, number])[]
   }): Promise<void> {
     const { hold = 0, duration = 0, dwell = 0, signal, normalized, probe, second } = options
     const session = this.session
@@ -3009,11 +3032,22 @@ export class IPhone implements Device {
         return
       }
     } while (Date.now() < until)
-    // A page can respond without changing visibly. Never replay a possibly successful action.
     guard()
     this.save({ pointerOnly: true })
-    this.checked = undefined
-    throw coded(new NoEffectError("no visible response to touch. Manina switched to the pointer for the next action. Turn on AssistiveTouch and check the screen before trying again"), "no_effect", "iphone.input")
+    if (options.allowRetry === false) {
+      throw coded(new NoEffectError("no visible response to touch. This action was not repeated. Check the screen before continuing with the pointer"), "no_effect", "iphone.input")
+    }
+    // Keep the model's original target. A slow page may have arrived while the pointer was aiming.
+    const [x, y] = path[0]!
+    await this.tapConfirmed(normalized ? x * width / 1000 : x, normalized ? y * height / 1000 : y,
+      [width, height], signal, async shown => {
+        guard()
+        if (movedShare(before, await this.gray(shown, true)) > CHANGED) {
+          throw coded(new NoEffectError("the screen changed before the pointer retry. Check the screen before continuing"), "no_effect", "iphone.input")
+        }
+        await this.islandShut(normalized ? y : y * 1000 / height, shown)
+        guard()
+      })
   }
 
   /** Tap at a place given in thousandths of the screen. */
@@ -3054,8 +3088,8 @@ export class IPhone implements Device {
   }
 
   /** A tap for a task or a coordinate command. A previous aim can guide the move, never confirm the click. */
-  async tap(x: number, y: number, signal?: AbortSignal): Promise<void> {
-    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, probe: true })
+  async tap(x: number, y: number, signal?: AbortSignal, allowRetry = true): Promise<void> {
+    if (this.touching) return this.touch([[x, y]], { hold: 60, signal, probe: true, allowRetry })
     return this.pointerTap(x, y, signal)
   }
 

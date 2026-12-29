@@ -471,7 +471,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
     if (done) {
       const settled = await settle(api, status, out)
-      const tip = "Use Zoom at 1.0× with Zoom Controller hidden. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
+      const tip = "Check the iPhone itself. If magnified, choose Zoom Out. Leave Zoom on at 1.0× with Zoom Controller hidden. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
       return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line, tip].filter(Boolean).join("\n")), 0
     }
     if (over) break

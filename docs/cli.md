@@ -149,8 +149,13 @@ blocked. Manina then asks for your password once (macOS's prompt) to let it in; 
 firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
 For a new touch pairing Manina briefly opens and closes Spotlight to match the keyboard to the picture.
+When a verified connection starts, Manina checks for the English Zoom menu offering **Zoom Out** and
+uses the Zoom keyboard shortcut once if that menu is visible. It leaves the accessibility switch alone.
+If the menu is hidden or the mirror omits magnification, check the iPhone itself and choose Zoom Out
+if needed. Leave Zoom on and hide its controller.
 On the first tap it watches for a visible change for about a second. If none appears, Manina remembers the
-pointer for subsequent actions. It never repeats the tap automatically. Check the screen before trying again.
+pointer for subsequent actions and retries the same target once with a confirmed pointer. Final actions
+such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
 The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
 Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
 In landscape keep the top of the phone on the left, or set `MANINA_IPHONE_LANDSCAPE=right` on the server.

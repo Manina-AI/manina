@@ -4,6 +4,7 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
+  isFinalStep,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
   readView, codeOf, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
@@ -967,7 +968,7 @@ export function createApp(options: AppOptions) {
     const onScreen = hit.on_screen && !missing
     const tapped = Boolean(body.tap && onScreen)
     if (tapped) aimedUncalibrated(device)
-    if (tapped) await device.tap(frameX, frameY)
+    if (tapped) await device.tap(frameX, frameY, c.req.raw.signal, !isFinalStep(body.what))
     // Wait only for a caller about to read the screen. A phone with a stream can see the page stop moving.
     let settled = false
     if (tapped && body.settle && device.settle) {
