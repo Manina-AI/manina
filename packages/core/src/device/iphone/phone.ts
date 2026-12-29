@@ -1147,10 +1147,9 @@ export class IPhone implements Device {
    * at a device that is new in this window; and a phone mirroring from its own address keeps that address.
    */
   pair(): void {
-    if (this.saved.pointerOnly) {
-      this.save({ pointerOnly: undefined })
-      this.touchChecked = undefined
-    }
+    // Zoom can change while the same phone keeps mirroring.
+    this.touchChecked = undefined
+    if (this.saved.pointerOnly) this.save({ pointerOnly: undefined })
     // Forgotten beside other phones, it was taken out of iphone.json: it is one of them again.
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
