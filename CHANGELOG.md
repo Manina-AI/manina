@@ -6,11 +6,14 @@
 
 - On iPhone, a time zone query no longer finishes while the Date & Time row is still loading (#802).
 - An AirPlay & Handoff goal recognizes the AirPlay & Continuity page on newer iPhones (#803).
+- On Intel Macs, the CLI and AirPlay receiver now pass `codesign --verify` with ad hoc signatures.
+  These signatures do not establish developer identity or grant Gatekeeper approval (#801).
 - If the iPhone pointer cannot be seen over the Back button, Manina tries the phone’s own
-  Back action after checking that the same page is still open (#800).
+  Back action after checking that the same page is still open. If the pointer is still missing
+  over the located arrow, Back checks the screen again before trying the keyboard shortcut (#800, #807).
 - Manina can replace a search query when the plan describes the clear button by its position
-  in the field or next to it. After clearing the query, it can refocus the field without repeating
-  the clear step. Clearing search history still requires confirmation (#798, #804, #805).
+  in the field or by naming the current query. After clearing the query, it can refocus the field
+  without repeating the clear step. Clearing search history still requires confirmation (#798, #804, #805, #806).
 
 ## 0.2.60 · 2026-12-29
 

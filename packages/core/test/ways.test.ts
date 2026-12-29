@@ -6,7 +6,7 @@ import { Pointer } from "../src/device/iphone/hid.ts"
 import { RadioView } from "../src/device/iphone/radio.ts"
 import { backButton, guessed, homeLanguage, homeScreen, IPhone } from "../src/device/iphone/phone.ts"
 import { NoEffectError } from "../src/device/types.ts"
-import { codeOf } from "../src/stats.ts"
+import { coded, codeOf } from "../src/stats.ts"
 import type { Token } from "../src/device/view.ts"
 import type { Gray } from "../src/pixels.ts"
 import { fastClockInTests } from "./clock.ts"
@@ -169,6 +169,21 @@ test("back on a phone that takes no edge swipe, as on iOS 16: the back button re
   await next.fake.back()
   expect([next.screen(), next.log.input.some((line) => line.startsWith("flick")), next.log.taps.length]).toEqual(["settings", false, 1])
 }, 10_000)
+
+test("Back tries the keyboard after an unseen pointer only while the same page is open", async () => {
+  for (const changed of [false, true]) {
+    const p = phone("general", { arrow: true })
+    p.fake.locate = async () => [45, 81]
+    const tap = p.fake["tapAt"].bind(p.fake)
+    p.fake["tapAt"] = async () => {
+      if (changed) await tap(45, 81)
+      throw coded(new Error("pointer missing"), "pointer_unseen", "iphone.input")
+    }
+    await p.fake.back()
+    expect(p.screen()).toBe("settings")
+    expect(p.log.input).toEqual(changed ? [] : ["key cmd+["])
+  }
+})
 
 test("back where neither the swipe nor the arrow does anything tries Cmd+[, and with nothing to go back to it says so", async () => {
   const keys = phone("general", {})

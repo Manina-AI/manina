@@ -3498,7 +3498,20 @@ export class IPhone implements Device {
   private async goBack(locate?: Locator, signal?: AbortSignal): Promise<void> {
     const first = await this.look()
     const spot = await locate?.(first.frame, "the back arrow or close button at the top left corner")
-    if (spot) return this.tapAt(...spot)
+    if (spot) {
+      try {
+        return await this.tapAt(...spot, signal)
+      } catch (error) {
+        // No click went out. Avoid an edge swipe here, which can change the item in a pager.
+        const failure = codeOf(error)
+        if (failure?.code !== "pointer_unseen" || failure.stage !== "iphone.input" || this.touching) throw error
+        if ((await this.changes(first.thumb, signal)).changed) return
+        signal?.throwIfAborted()
+        await this.input("key cmd+[")
+        if ((await this.changes(first.thumb, signal)).changed) return
+        throw error
+      }
+    }
     const known = this.saved.ways?.back
     let { frame, thumb: before } = first
     let swiped = false
