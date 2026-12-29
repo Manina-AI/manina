@@ -53,8 +53,12 @@ themselves are in [cli.md](cli.md).
   file is turned over to `server.log.1` (to `.3`, older ones deleted). It keeps the last screen of the last run,
   one picture in `last-screen.json` in the config dir, readable by you only, which the next run replaces. For
   `manina storyboard --runs N` it keeps the picture each step of a run was chosen on, in `replay/RUN_ID/` in the
-  config dir, readable by you only, for 3 days (`MANINA_NO_REPLAY=1` keeps none). They are never sent, but by
-  `manina share` below.
+  config dir, readable by you only, for 3 days (`MANINA_NO_REPLAY=1` keeps none). Only `manina share` and the optional compiler below send saved pictures.
+- **[Learning navigation](cli.md#learning-a-navigation-task-experimental)** is off by default. Enabling it sends the goal,
+  app, action labels, tap positions and corresponding saved pictures to Manina for compilation. The last 100 compiled
+  paths, including goals and labels, are stored in the private file `learned-intents.json` in the config directory.
+  Remove that file to forget all paths. Replay sends a current picture, step, goal and action history to Manina.
+  `MANINA_NO_REPLAY=1` disables learning and reuse.
 - **`manina share`** sends nothing until you say yes: it lists the steps, writes the pictures it would send into a
   folder on this computer for you to look at, and asks. What it publishes at manina.ai/runs/NAME is the run's title,
   its goal, the app, the phone's kind (and that it was a simulator or an emulator), how it ended, how long it took, each

@@ -802,6 +802,15 @@ export class Client {
     return answer
   }
 
+  async flow(method: "compile" | "step", body: object, signal?: AbortSignal): Promise<unknown> {
+    if (this.session.env.api !== "https://api.manina.ai") throw new Error("Flows need the live Manina service.")
+    return JSON.parse(await this.call("POST", "/api/playground/flow/" + method, body, method === "compile" ? 45_000 : this.tryMs, signal))
+  }
+
+  async anchor(image: string, text: string, signal?: AbortSignal): Promise<Located> {
+    return JSON.parse(await this.call("POST", "/api/playground/locate", { image, text, zoom: "auto" }, this.tryMs, signal))
+  }
+
   /** Find one element on a screen (billed as one call). */
   async locate(image: string, text: string, runId = "", signal?: AbortSignal): Promise<Located> {
     const body = { image, text, ...(runId ? { run_id: runId } : {}) }

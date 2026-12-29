@@ -16,6 +16,9 @@
   sent once, with a count, as the `android` and `doctor` checks already were. Checked on our test computer with no
   phone: ten runs in a row took 19 s before (2.1 s each) and 75 s after (0.2, 0.7, 1.1, 2.5, 4.6, 8.9, 17.8, 30 s...).
 
+- Experimental [navigation flows](docs/cli.md#learning-a-navigation-task-experimental) can learn checked
+  tasks and replay them with Manina. An offline command tests replay decisions. Both are off by default.
+
 - After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
   It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
   once the receiver accepts a connection.

@@ -14,6 +14,7 @@ import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
+import type { Replay } from "./learned.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
@@ -91,6 +92,7 @@ const needsCredit = (error: unknown) => error instanceof ApiError && error.kind 
 export type { RunCalls, RunEvent, RunResult, RunStatus, Step } from "@manina/contracts"
 
 export interface RunOptions {
+  replay?: Replay
   /** The run's id; one is made when absent. */
   id?: string
   goal: string
@@ -1005,6 +1007,7 @@ export async function run(brain: Brain, device: Device, options: RunOptions): Pr
 }
 
 class Loop {
+  private replay?: Replay
   private result: RunResult
   /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
   private plan: Tagged = untagged("")
@@ -1315,6 +1318,7 @@ class Loop {
     this.visits = new PageVisits(o.goal)
     const own = Boolean(o.steps?.trim())
     this.own = own
+    if (brain.planner?.sees) this.replay = o.replay
     if (own) {
       // A paste line is shown to the model as the line that types its text: it did not know "paste", and said the step
       // was done with nothing put in (a CHECK and then DONE).
@@ -1525,6 +1529,11 @@ class Loop {
         })
       }
       this.result.calls = this.tally.written()
+      if (this.o.replay) {
+        const { calls, approvals, lookups } = this.o.replay
+        this.result.calls.locate += lookups
+        this.result.calls.flow = { calls, approvals }
+      }
       this.emit({ type: "end", result: this.result })
       return this.result
     } finally {
@@ -2533,6 +2542,27 @@ class Loop {
     // and what it did is in the history.
     const tookMessages = await this.takeSent(shot)
     if (tookMessages) this.predicted = undefined
+    let replayed: ActResult | undefined
+    if (this.replay) {
+      const cursor = this.replay
+      const choice = tookMessages ? undefined : await cursor.next(shot, historyText(this.history), this.changed, this.o.signal, () => this.screenTokens(shot)).catch(() => undefined)
+      if (this.stopped) return false
+      if (choice && "ask" in choice) {
+        const question = "Approval required. Review this step on the phone: " + choice.ask
+        if (this.o.ask) await this.ask(question + ". Finish it yourself?", true, choice.ask, true)
+        return this.end("needs", question, { code: "person_only", stage: "run.decide" })
+      }
+      if (!choice || await this.takeSent(shot)) {
+        this.replay = undefined
+        this.note("Leaving the saved steps. Planning from this screen.")
+        if (!this.own && !this.said.length) this.plan = untagged("")
+      } else {
+        replayed = choice.answer
+        this.opensFirst = ""
+        if (!this.own) this.plan = untagged(formatPlan([replayed.stepText || this.goal]))
+        if (replayed.op === "DONE") this.replay = undefined
+      }
+    }
     const planning = tookMessages || !this.plan.plan
     let openFirst = ""
     if (!this.plan.plan && this.opensFirst && this.auto && this.brain.planner?.plansSeeing) {
@@ -2631,7 +2661,7 @@ class Loop {
     // Any other plan too: the app may show a page it was left on, not the one the plan starts from (on the real phone,
     // Settings inside General > About: the plan's "swipe up, tap Battery" was followed there, 15 steps to no end).
     const after = ordered ? this.due.at : planLines(shown.plan).findIndex((line) => !OPENS.test(line))
-    if (this.auto && !this.lookedIn && this.previous === "open" && after > 0) {
+    if (!replayed && this.auto && !this.lookedIn && this.previous === "open" && after > 0) {
       this.lookedIn = true
       this.note("the app is open: checking what it holds from before")
       const rest = formatPlan(planLines(shown.plan).slice(after))
@@ -2714,7 +2744,8 @@ class Loop {
     const found = checkNow || given || predicted || queued ? undefined : await this.fromAhead(shown, ordered, shot)
     let tail = false
     const ask = () => ((tail = skip > 0), askFor(left, this.o.signal, Array.from({ length: toldDone }, (_, i) => i + 1)))
-    if (checkNow) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
+    if (replayed) answer = replayed
+    else if (checkNow) answer = readAct({ op: "DONE", op_prob: 1, step: "done" })
     else if (given) answer = given
     else if (predicted) answer = predicted
     else if (queued) answer = queued
@@ -3177,6 +3208,9 @@ class Loop {
     // the person's own hand.
     this.forLine = line
     const did = this.action?.action
+    if (replayed && (!did || step.failed || step.by || did.toUpperCase() !== replayed.op.split("_")[0])) {
+      this.replay = undefined
+    }
     this.due.acted = step.by === "you" || did === "type" || did === "open" || (did === "tap" && !textFromStep(line)) || (did === "swipe" && SWIPE.test(line))
     if (this.ownPlan(shown) && no >= 1 && no <= this.ownSteps.length && (step.by === "you" || (did && did !== "wait"))) this.ownActed = no - 1
     return more

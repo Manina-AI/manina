@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
+import { Client, Session, compile, listRuns, remember, codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
 import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
@@ -525,6 +525,16 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
     if (lines.length === 0) lines.push('No intents yet: manina intents add NAME "GOAL"')
     else if (kind === "local" && list.length) lines.push("", "Kept on this computer. Sign in with `manina login` to share intents with your account.")
     out.print([...list, ...flows], lines.join("\n"))
+  } else if (sub === "learn" && process.env.MANINA_FLOWS === "1") {
+    if (rest.length !== 2) throw new UsageError("manina intents learn RUN_ID NAME")
+    const intent = findIntent((await listed()).intents, rest[1]!)
+    const run = listRuns().find(r => r.id === rest[0])
+    if (!run || !intent.id || run.goal !== intent.goal || intent.steps?.trim()) {
+      throw new UsageError("Choose a local run with exactly this saved goal and an intent without custom steps.")
+    }
+    const item = await compile(new Client(Session.load()), run, intent.id)
+    remember(item)
+    out.print({ title: intent.title, steps: item.steps.length, rate: item.rate }, `Learned ${item.steps.length} steps for ${intent.title} on this computer.`)
   } else if (sub === "add" || sub === "save") {
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true, flow: "value" }, INTENTS_USAGE)
     if (a.value("flow")) {

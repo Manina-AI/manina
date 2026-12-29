@@ -255,6 +255,14 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
         // In a terminal the end of the usage is what stays in sight: it ends with where to start.
         process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
         return 0
+      case "replay-bench": {
+        if (process.env.MANINA_REPLAY_BENCH !== "1") throw new UsageError("Set MANINA_REPLAY_BENCH=1 for the offline gate.")
+        const split = args[0] ?? "dev"
+        if (args.length > 1 || (split !== "dev" && split !== "blind")) throw new UsageError("manina replay-bench [dev|blind]")
+        const result = await (await import("./replay-bench.ts")).bench(split)
+        out.print(result, `${split}: ${result.passed}/${result.total}`)
+        return result.passed === result.total ? 0 : 1
+      }
       case "receive":
         await receive(out, args)
         return 0

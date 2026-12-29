@@ -4,7 +4,7 @@ import { configDir } from "./paths.ts"
 
 /**
  * The picture of each step of a run, kept on this computer for `manina storyboard --runs N`: the screen the step's
- * action was chosen on, `replay/RUN_ID/N.jpg` in the config dir. Nothing of it is sent anywhere. Kept KEEP_DAYS days,
+ * action was chosen on, `replay/RUN_ID/N.jpg` in the config dir. Sharing and optional flow compilation can use these pictures. Kept KEEP_DAYS days,
  * as one sitting's runs are looked back on (several runs and the commands between them, made into one replay);
  * `MANINA_NO_REPLAY=1` keeps none.
  */

@@ -112,6 +112,8 @@ export interface RunResult {
  * planner or of a model of your own.
  */
 export interface RunCalls {
+  /** Optional local accounting for saved steps. Approval requests are free. */
+  flow?: { calls: number; approvals: number }
   /** Calls to the actor for the next action. */
   act: number
   /** Calls to a model to find one thing on an iPhone's screen: its back arrow, or an app's icon in Spotlight. */
