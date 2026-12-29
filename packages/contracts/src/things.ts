@@ -93,6 +93,8 @@ export interface IPhoneStatus {
   stage: string
   /** The phone's screen is arriving. */
   mirroring: boolean
+  /** The receiver has just accepted a sender during pairing and is waiting for its first picture. */
+  receiverStarting?: boolean
   /**
    * Why it does not mirror, when that is known: `restart`, the server started again since it last mirrored, and
    * the receiver is to be chosen again on the phone; `stopped`, it mirrored and stopped (the phone was locked, or

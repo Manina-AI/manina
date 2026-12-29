@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
 import { PairPage, pageState } from "../src/pair-page.ts"
 import { connectSteps } from "@manina/client"
-import { bluetoothBlocked, bluetoothOff, doneLine, hintFor, notThese, pairFailed, redrawn, render, Screen, shown, styleFor, type PairView } from "../src/pair.ts"
+import { bluetoothBlocked, bluetoothOff, doneLine, hintFor, notThese, pairAction, pairFailed, redrawn, render, Screen, shown, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
 import { describeOthers, holdingIphone, otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
@@ -170,6 +170,16 @@ test("TERM=dumb: no redraw, the plain lines once each", () => {
   plainScreen.draw(["Pair", "", "◐ waiting"])
   plainScreen.draw(["Pair", "", "◐ waiting"])
   expect(said).toBe("Pair\n\n◐ waiting\n")
+})
+
+test("first pairing moves from subscription to receiver selection to the first picture", () => {
+  const paired = phone({ keyboard: false })
+  expect(pairAction(paired, 1000, 2000)).toBe("linking")
+  expect(pairAction(paired, 1000, 7000)).toBe("reconnect")
+  expect(pairAction(paired)).toBe("reconnect")
+  expect(pairAction(phone())).toBe("select")
+  expect(pairAction(phone({ receiverStarting: true }))).toBe("receiving")
+  expect(pairAction(phone({ mirroring: true }))).toBeUndefined()
 })
 
 test("piped stdout gets the last line when the phone mirrors, even with the block on a terminal", () => {

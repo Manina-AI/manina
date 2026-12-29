@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
+  It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
+  once the receiver accepts a connection.
+
 - On a Mac, `manina receive` copies one file by name from an iPhone app that supports File Sharing.
   It uses an existing USB trust relationship, checks the saved bytes and keeps both the original
   and any existing file of the same name.
