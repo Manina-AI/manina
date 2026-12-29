@@ -91,12 +91,23 @@ test("a phase after the approval phase runs only within 15 minutes of a person a
   expect(await run(intent, phone, { phase: "publish" }).catch((e) => e)).toBeInstanceOf(Error)
 })
 
+test("a flow starts with just the app, leaving later actions to their own steps", async () => {
+  for (const [app, open] of [["Settings", "Open Settings"], ["设置", "打开设置"]] as const) {
+    const intent = notes({ read: [{ do: "run", goal: "Tap Bluetooth" }] }, { start: { app } })
+    const { phone } = fakePhone(new Set())
+    const tasks: Parameters<FlowPhone["run"]>[0][] = []
+    phone.run = async (task) => (tasks.push(task), { status: "done" })
+    expect((await run(intent, phone)).status).toBe("done")
+    expect(tasks).toEqual([{ goal: open, steps: open, maxSteps: 4 }, { goal: "Tap Bluetooth", maxSteps: 12 }])
+  }
+})
+
 test("use runs another flow's phase, from its start", async () => {
   saveFlow("Save video", JSON.stringify({ version: 1, start: { app: "Files" }, phases: { save: [{ do: "tap", what: "save video" }] } }))
   const intent = notes({ write: [{ do: "use", intent: "save video", phase: "save" }, { do: "type", text: "{{text}}" }] })
   const { phone, done } = fakePhone(new Set(["save video"]))
   const result = await run(intent, phone)
-  expect([result.status, done]).toEqual(["done", ["run Open the Files app (any page of Files counts)", "tap save video", "type hi"]])
+  expect([result.status, done]).toEqual(["done", ["run Open Files", "tap save video", "type hi"]])
 })
 
 test("before the approval, no tap lands on a final step's target, and an optional tap the model is unsure of is skipped", async () => {
@@ -114,7 +125,7 @@ test("start goes back to home when the app opens elsewhere, and home is not its 
   const back = "In Notes, go back to the notes list"
   const { phone, done } = fakePhone(screen, { [back]: (s) => void s.delete("the back or close button at the top of the screen") }, { "the notes list": [20, 60, 0.98], "the back or close button at the top of the screen": [24, 58, 1] }, (goal) => (goal === back ? "done" : "needs"))
   const result = await run(intent, phone)
-  expect([result.status, done]).toEqual(["done", ["run Open the Notes app (any page of Notes counts)", "run " + back, "type hi"]])
+  expect([result.status, done]).toEqual(["done", ["run Open Notes", "run " + back, "type hi"]])
 })
 
 test("a used flow's tap is not kept off a final target: that is another app's look-alike", async () => {
@@ -132,7 +143,7 @@ test("home is judged by the planner when there is one, not by where locate point
   const pages = new Set<string>()
   const { phone, done } = fakePhone(new Set(["the notes list"]), { [back]: () => void pages.add("the notes list") }, {}, () => "done", pages)
   const result = await run(intent, phone)
-  expect([result.status, done]).toEqual(["done", ["run Open the Notes app (any page of Notes counts)", "run " + back, "type hi"]])
+  expect([result.status, done]).toEqual(["done", ["run Open Notes", "run " + back, "type hi"]])
 })
 
 test("a final target that the planner says is not on the screen does not keep a tap off its look-alike", async () => {

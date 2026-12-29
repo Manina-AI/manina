@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- A flow now starts with a single goal such as “Open Settings” or “打开设置”. If the flow requires a specific page, it still checks for that page separately.
 
 ## 0.2.63 · 2026-12-30
 

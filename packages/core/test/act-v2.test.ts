@@ -161,7 +161,19 @@ test("Manina's model writes the first plan with its first action: no planner cal
 
 test("a goal that only opens an app is not given to the model to plan: it plans two steps or more", () => {
   expect(simpleGoal("Open Clock")).toBe(false)
+  expect(simpleGoal("Open Settings")).toBe(false)
+  expect(simpleGoal("Open the Settings app (any page of Settings counts)")).toBe(false)
+  expect(simpleGoal("Open the 设置 app (any page of 设置 counts)")).toBe(false)
   expect(simpleGoal("打开设置")).toBe(false)
+  expect(simpleGoal("打开设置（任意页面均可）")).toBe(false)
+  expect(simpleGoal("Open the menu")).toBe(true)
+  expect(simpleGoal("Open Settings (tap Bluetooth)")).toBe(true)
+  expect(simpleGoal("Open the Settings app (any page of Settings counts) then tap Wi-Fi")).toBe(true)
+  expect(simpleGoal("Open Settings (any page of Photos counts)")).toBe(true)
+  expect(simpleGoal("打开设置（点击蓝牙）")).toBe(true)
+  expect(simpleGoal("打开设置然后点击蓝牙")).toBe(true)
+  expect(simpleGoal("打开设置，点击蓝牙")).toBe(true)
+  expect(simpleGoal("打开设置（任意页面均可）再点击蓝牙")).toBe(true)
   expect(simpleGoal("Open Settings and scroll down to Privacy")).toBe(true)
 })
 

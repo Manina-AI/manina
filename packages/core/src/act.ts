@@ -1,6 +1,7 @@
 // Reads one Manina /act or /act-predict answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
 
+import { appFromGoal } from "./apps.ts"
 import { readPrediction, type PredictionEnvelope, type PredictType } from "./predict.ts"
 
 /**
@@ -255,10 +256,17 @@ export function fromBeta(r: any): any {
  */
 export function simpleGoal(goal: string): boolean {
   const g = goal.trim()
-  return process.env.MANINA_ACT_PLAN === "1" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !ONLY_OPENS.test(g)
+  return process.env.MANINA_ACT_PLAN === "1" && g.length > 0 && g.length <= 100 && !g.includes("\n") && !onlyOpens(g)
 }
 /** A goal that only opens an app ("Open Clock"): one step, which the model does not plan (it plans 2-6 steps). */
-const ONLY_OPENS = /^(?:open|launch|start|打开|启动)\s*[^\s,，.。]+(?:\s+app)?[.。!！]?$/i
+function onlyOpens(goal: string): boolean {
+  // The old flow's note must repeat the same app. Other parentheses can contain another action.
+  const match = /^(?:(?:open|launch|start)\s+|(?:打开|启动)\s*)(the\s+)?([\p{L}\p{N}_-]+\+?)(?:\s+app)?(\s*\(any page of \2 counts\)|\s*（任意页面均可）)?[.。!！]?$/iu.exec(goal)
+  if (!match) return false
+  const [, article, app, note] = match
+  // Require a known name for the longer forms and for Chinese, where actions can follow without a space.
+  return (!article && !note && !/\p{Script=Han}/u.test(app!)) || appFromGoal(`Open ${app}`) === app
+}
 
 /** The bars a DONE must clear to end a run without the planner's check: how sure the model is of the step and that the screen shows the goal. */
 export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }

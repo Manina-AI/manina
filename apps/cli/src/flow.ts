@@ -285,7 +285,8 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
   const done = (why: string): [boolean, string] => [!why, why || "done"]
   const start = async (st: NonNullable<Flow["start"]>) => {
     // Any page of the app counts as open: which page it is, `home` says.
-    const opened = await phone.run({ goal: `Open the ${st.app} app (any page of ${st.app} counts)`, steps: `Open ${st.app}`, maxSteps: 4 })
+    const goal = /\p{Script=Han}/u.test(st.app) ? `打开${st.app}` : `Open ${st.app}`
+    const opened = await phone.run({ goal, steps: goal, maxSteps: 4 })
     if (!st.home) return record("start", opened.status === "done", opened.status === "done" ? `${st.app} open` : `${st.app} did not open (${opened.status})`)
     if (await look(st.home, LOOK.times, true)) return record("start", true, `${st.app} open`)
     // The app was left elsewhere (or did not open): one try to get there, else nothing more is done.
