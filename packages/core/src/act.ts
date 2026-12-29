@@ -1,5 +1,7 @@
-// Reads one Manina /act answer and decides what to do with it. The web Playground has the same logic in
+// Reads one Manina /act or /act-predict answer and decides what to do with it. The web Playground has the same logic in
 // site/src/lib/locate/act.ts; keep the two in step.
+
+import { readPrediction, type PredictionEnvelope, type PredictType } from "./predict.ts"
 
 /**
  * Ops of Action Space V2 that the model gives only to a client that says "act-v2" (CAPABILITIES), each with its own
@@ -86,6 +88,13 @@ export interface ActResult {
   preaim?: Point
   /** Up to two actions after this one on the same screen, each made only while its guard holds ("action-chunk-v1"). */
   queued?: Queued[]
+  /** Optional target / destination labels named by /act-predict. */
+  target?: string
+  toTarget?: string
+  /** Trajectory prediction & single-finger chunk envelope from /api/playground/act-predict, when present. */
+  prediction?: PredictionEnvelope
+  /** Set when this ActResult was resolved locally from a verified prediction without another model call. */
+  fromPrediction?: PredictType
 }
 
 /** One action queued after an answer's own: made only while a new picture's `roi` is within `max` bits of the one sent. */
@@ -130,11 +139,29 @@ const prob = (p: unknown): p is number | null | undefined =>
 
 /** Parse and check one answer; anything malformed is an InvalidAnswerError. */
 export function readAct(body: string | object): ActResult {
-  let r: any
+  let raw: any
   try {
-    r = typeof body === "string" ? JSON.parse(body) : body
+    raw = typeof body === "string" ? JSON.parse(body) : body
   } catch {
     throw new InvalidAnswerError("not JSON")
+  }
+  const prediction = readPrediction(raw)
+  let r: any =
+    raw && typeof raw === "object" && raw.now && typeof raw.now === "object" && !Array.isArray(raw.now)
+      ? {
+          ...raw,
+          ...raw.now,
+          plan: raw.plan ?? raw.now.plan,
+          latency_ms: raw.latency_ms ?? raw.now.latency_ms,
+          balanceMicroUsd: raw.balanceMicroUsd ?? raw.now.balanceMicroUsd,
+          freeCreditMicroUsd: raw.freeCreditMicroUsd ?? raw.now.freeCreditMicroUsd,
+        }
+      : raw
+  if (typeof r?.op === "string") {
+    const upper = r.op.trim().toUpperCase()
+    const flick = /^FLICK(?:_(UP|DOWN|LEFT|RIGHT))?$/.exec(upper)
+    if (flick?.[1]) r = { ...r, op: "SWIPE_" + flick[1] }
+    else if (upper !== r.op && (OPS.has(upper) || GESTURE_OPS[upper])) r = { ...r, op: upper }
   }
   const step = typeof r?.step === "string" ? r.step : ""
   const gesture = typeof r?.op === "string" ? GESTURE_OPS[r.op.toUpperCase()] : undefined
@@ -168,6 +195,9 @@ export function readAct(body: string | object): ActResult {
     ...(typeof r.think === "string" && r.think.trim() ? { think: r.think.trim() } : {}),
     ...(typeof r.guard === "string" && r.guard ? { guard: r.guard } : {}),
     ...(r.replaced === true ? { replaced: true as const } : {}),
+    ...(typeof r.target === "string" && r.target.trim() ? { target: r.target.trim() } : {}),
+    ...(typeof r.to_target === "string" && r.to_target.trim() ? { toTarget: r.to_target.trim() } : {}),
+    ...(prediction ? { prediction } : {}),
     ...(r.preaim_point && Number.isFinite(r.preaim_point.x) && Number.isFinite(r.preaim_point.y) ? { preaim: { x: r.preaim_point.x, y: r.preaim_point.y } } : {}),
     ...(queuedOf(r.queued_actions).length ? { queued: queuedOf(r.queued_actions) } : {}),
     ...v2Fields(r),
@@ -239,7 +269,7 @@ export const TRUSTED_DONE = { opProb: 0.88, verified: 0.94 }
  */
 const CHANGES = /\b(?:add|create|make|new|write|type|enter|edit|rename|send|post|reply|comment|delete|remove|clear|turn|switch|enable|disable|set|change|toggle|calculate|compute|buy|order|pay|book|reserve|save|share|call|install|uninstall|upload|download|record|start|stop|play|pause|like|follow|subscribe|invite|join|accept|decline|submit|sign|log|move|copy|paste|archive|mark|pin|mute|block|update|reset|schedule|remind)\b|新建|新增|添加|创建|写|输入|编辑|改|发送|发布|回复|评论|删除|清空|清除|打开.{0,6}开关|开启|关闭|设置为|设为|切换|计算|算一下|购买|下单|支付|付款|预订|预约|保存|分享|拨打|打电话|安装|卸载|上传|下载|录|开始|停止|播放|暂停|点赞|关注|订阅|邀请|加入|接受|拒绝|提交|登录|退出|移动|复制|粘贴|归档|标记|置顶|静音|屏蔽|更新|重置|提醒/i
 /** A goal that asks to find something out: the planner reads what was found off the screen. */
-const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
+export const ASKS_SOMETHING = /\?|？|\b(?:what|which|who|how (?:many|much)|when|where|tell me|find out|read|check)\b|多少|什么|哪|几|告诉|看看|查一下|是否/i
 
 /**
  * A DONE the model is sure of, for a goal that only goes somewhere: "done", the run's text when it ends on it with no
@@ -332,6 +362,7 @@ export const FINGER: Record<Direction, Direction> = { down: "up", up: "down", le
 
 /** An action as the model reads it in its history: taps in 0-1000 of the image. */
 export type Action =
+  | { action: "pinch"; x: number; y: number; scale: number }
   | { action: "tap"; x: number; y: number }
   | { action: "press"; x: number; y: number }
   | { action: "drag"; x: number; y: number; toX: number; toY: number }
@@ -349,6 +380,7 @@ export function tapAction(x: number, y: number, width: number, height: number): 
 /** One line of the model's history: the JSON action and what happened to the screen. */
 export function historyLine(a: Action, changed?: boolean): string {
   const parts = [`"action": ${JSON.stringify(a.action)}`]
+  if (a.action === "pinch") parts.push(`"x": ${a.x}`, `"y": ${a.y}`, `"scale": ${a.scale}`)
   if (a.action === "tap" || a.action === "press" || a.action === "drag") parts.push(`"x": ${a.x}`, `"y": ${a.y}`)
   if (a.action === "drag") parts.push(`"to_x": ${a.toX}`, `"to_y": ${a.toY}`)
   if (a.action === "swipe") parts.push(`"direction": ${JSON.stringify(a.direction)}`)

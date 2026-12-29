@@ -3,12 +3,13 @@ name: release
 # A tag vX.Y.Z builds every platform on its own runner, publishes the archives as a GitHub release, and
 # publishes the npm launcher. Manual runs build every platform. A run on a branch tests the build.
 # A run on a version tag follows the same publishing rules as a tag push. A pull request that touches
-# the release builds and tries Linux x64, plus both Macs and Windows when it changes native/ or scripts/.
+# the release builds and tries only what it changes: native/macos the Apple Silicon Mac, native/windows
+# Windows, the rest of native/ and scripts/ both of them and Linux x64, anything else Linux x64.
 on:
   push:
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/**", "third-party-licenses/**", "native/**", "npm/**", "install.sh"]
+    paths: [".github/workflows/release.yml", "scripts/**", "third-party-licenses/**", "native/**", "npm/bin/**", "install.sh", "!scripts/*.test.ts"]
   workflow_dispatch:
 
 concurrency:
@@ -100,11 +101,14 @@ jobs:
           ]'
           wanted='["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"]'
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            wanted='["linux-x64"]'
-            changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- native/ scripts/)"
-            if [[ -n "$changed" ]]; then
-              wanted='["linux-x64", "darwin-arm64", "windows-x64"]'
-            fi
+            changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            wanted="$(jq -Rsc 'split("\n") | map(select(endswith(".test.ts") | not)) |
+              any(startswith("native/macos/")) as $mac | any(startswith("native/windows/")) as $windows |
+              any((startswith("native/") or startswith("scripts/")) and (startswith("native/macos/") or startswith("native/windows/") | not)) as $every |
+              [if $mac or $every then "darwin-arm64" else empty end, if $windows or $every then "windows-x64" else empty end] |
+              if $every or . == [] then . + ["linux-x64"] else . end' <<<"$changed")"
+            # The Intel Mac's build is left to a tag and a manual run.
+            all="$(jq -c 'map(del(.x64))' <<<"$all")"
           fi
           targets="$(jq -c --argjson wanted "$wanted" 'map(select(.target as $t | $wanted | index($t)))' <<<"$all")"
           echo "$targets"
@@ -124,7 +128,7 @@ jobs:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      - run: bun test --parallel
 
   # Each platform's archive is built on that platform, and the program in it is run there. The Intel Mac's is built
   # on Apple Silicon for that architecture and run there under Rosetta, in the same job as darwin-arm64 after it (the
@@ -370,6 +374,7 @@ jobs:
           rm -rf "$dir" && mkdir -p "$dir"
           tar -xzf "dist/${{ needs.preflight.outputs.version }}/manina-darwin-x64.tar.gz" -C "$dir"
           cd "$dir/manina-darwin-x64"
+          codesign --verify --strict --verbose manina native/receiver native/Manina.app
           test -s THIRD_PARTY_LICENSES.txt
           test -s native/SOURCE.receiver && test -s native/receiver-source/receiver.c && test -s native/receiver-source/README.md
           for program in manina native/receiver native/Manina.app/Contents/MacOS/manina-helper; do

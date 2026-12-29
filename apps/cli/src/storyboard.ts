@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, extname, join, resolve } from "node:path"
 import { tmpdir } from "node:os"
+import { KEEP_DAYS, listRuns, stepShot, type RunResult } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -23,6 +24,7 @@ interface Manifest {
 }
 
 const USAGE = `manina storyboard --steps FILE.json [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]
+manina storyboard --runs N [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]
 manina storyboard IMG1 IMG2 ... [--out OUT.png|.svg] [--title TEXT] [--cols N] [--lang auto|en|zh]`
 
 const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/
@@ -173,6 +175,33 @@ export async function renderStoryboardSvg(input: { title?: string; cols?: number
   return { svg: parts.join("\n"), width, height, lang }
 }
 
+/**
+ * The steps of these runs, oldest first, each on the picture kept of its screen (packages/core replay.ts), with its tap
+ * where it went: one replay of a sitting made of several runs. A step with no picture kept is left out.
+ */
+export async function fromRuns(runs: RunResult[]): Promise<Manifest> {
+  const steps: StoryboardStep[] = []
+  for (const run of runs) {
+    for (const [i, step] of run.steps.entries()) {
+      const image = stepShot(run.id, step.n)
+      if (!image) continue
+      const meta = await new Bun.Image(readFileSync(image)).metadata()
+      const action: StoryboardStep["action"] = step.at ? "tap" : step.op === "DONE" ? "done" : "info"
+      // Not what a step typed: a password is typed too, and a storyboard is made to be shown.
+      const words = /^type/i.test(step.op) ? step.op : (step.did ?? [step.op, step.text].filter(Boolean).join(" "))
+      steps.push({
+        image,
+        title: words.slice(0, 40),
+        ...(i === 0 ? { note: run.goal.slice(0, 48) } : {}),
+        action,
+        ...(step.at ? { x: Math.round((step.at.x * meta.width) / 1000), y: Math.round((step.at.y * meta.height) / 1000) } : {}),
+      })
+    }
+  }
+  if (!steps.length) throw new UsageError(`no pictures are kept for those runs: they are kept for ${KEEP_DAYS} days from the version that keeps them on (MANINA_NO_REPLAY=1 keeps none)`)
+  return { title: runs.length === 1 ? runs[0]!.goal : undefined, steps }
+}
+
 function resolveStepPaths(steps: StoryboardStep[], baseDir: string): StoryboardStep[] {
   return steps.map((step) => {
     const image = resolve(baseDir, step.image)
@@ -182,7 +211,9 @@ function resolveStepPaths(steps: StoryboardStep[], baseDir: string): StoryboardS
 }
 
 export async function storyboard(out: Output, args: string[]): Promise<void> {
-  const a = parse(args, { steps: "value", out: "value", title: "value", cols: "value", lang: "value" }, USAGE)
+  const a = parse(args, { steps: "value", runs: "value", out: "value", title: "value", cols: "value", lang: "value" }, USAGE)
+  const runsArg = a.value("runs")
+  if (runsArg !== undefined && (!/^\d+$/.test(runsArg) || Number(runsArg) < 1)) throw new UsageError(USAGE)
   const manifestPath = a.value("steps")
   const langArg = (a.value("lang") ?? "auto") as "auto" | "en" | "zh"
   if (!["auto", "en", "zh"].includes(langArg)) throw new UsageError(USAGE)
@@ -191,7 +222,10 @@ export async function storyboard(out: Output, args: string[]): Promise<void> {
   if (colsArg !== undefined && (!/^\d+$/.test(colsArg) || Number(colsArg) < 1)) throw new UsageError(USAGE)
 
   let manifest: Manifest
-  if (manifestPath) {
+  if (runsArg !== undefined) {
+    if (manifestPath || a.rest.length) throw new UsageError(USAGE)
+    manifest = await fromRuns(listRuns().slice(0, Number(runsArg)).reverse())
+  } else if (manifestPath) {
     if (a.rest.length) throw new UsageError(USAGE)
     const full = resolve(manifestPath)
     if (!existsSync(full)) throw new UsageError(`storyboard manifest not found: ${full}`)

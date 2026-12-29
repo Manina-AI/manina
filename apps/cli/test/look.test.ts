@@ -61,6 +61,7 @@ beforeAll(() => {
       return Response.json(status === 200 ? { ok: true, phone: "iphone", ...reply } : reply, { status })
     }
     if (url.pathname === "/devices") return Response.json({ devices: devices ?? [{ id: "iphone", platform: "iphone", name: "test", state: iphone.mirroring ? "device" : "not mirroring" }], problems: [] })
+    if (url.pathname === "/iphone/input") return Response.json({ ok: true })
     if (url.pathname === "/iphone/frame") return new Response(frame, { headers: { "Content-Type": "image/jpeg" } })
     if (url.pathname === "/iphone" && statusUnavailable) return Response.json({ error: "status unavailable" }, { status: 503 })
     if (url.pathname === "/iphone") return Response.json({ name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "iPhone16,2", phoneIp: null, pairingSeconds: 0, ...iphone })
@@ -97,7 +98,7 @@ beforeEach(() => {
 
 async function manina(...args: string[]) {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), ...args], {
-    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdout: "pipe", stderr: "pipe",
   })
   const [code, out, err] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
   return { code, out, err }
@@ -117,7 +118,7 @@ test("tap --text: Manina-4B-Lite finds the label and taps it; not found there, t
   const tapped = await manina("tap", "--text", "General", "--json")
   expect(tapped.code).toBe(0)
   expect(JSON.parse(tapped.out).data).toMatchObject({ x: 360, y: 458, tapped: true, text: "General" })
-  expect([found, acted]).toEqual([[{ what: "General", tap: true }], []])
+  expect([found, acted]).toEqual([[{ what: "General", tap: true, text: true }], []])
 
   // The model says it is not there: the server reads the screen for it and taps that.
   findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1, tapped: false }
@@ -131,6 +132,18 @@ test("tap --text: Manina-4B-Lite finds the label and taps it; not found there, t
   const refused = await manina("tap", "--text", "General")
   expect([refused.code, acted]).toEqual([1, []])
   expect(refused.err).toContain("not mirroring")
+})
+
+test("out of credit, find --tap and a tap --text not found say the credit is used up and how to top up", async () => {
+  findReply = { status: 402, error: "out of credit", code: "out_of_credit" }
+  actReply = { status: 422, error: '"General" is not on the screen as text, and nothing was tapped', code: "text_not_found" }
+  for (const args of [["tap", "--text", "General"], ["find", "General", "--tap"]]) {
+    const { code, err } = await manina(...args)
+    expect(code).toBe(1)
+    expect(err).toContain("credit is used up")
+    expect(err).toContain("account/billing")
+    expect(err).not.toMatch(/tap X Y|x y|x, y/)
+  }
 })
 
 test("tap --text without the model is one request: the server reads, checks and taps; the CLI says what it tapped or why not", async () => {
@@ -239,6 +252,10 @@ test("each way the iPhone can be not ready has its own next step", () => {
   const base: IPhoneStatus = { name: "main", receiver: "Manina", bluetooth: "powered on", advertising: true, paired: true, keyboard: true, stage: "", mirroring: true, model: "", phoneIp: null, pairingSeconds: 0 }
   const failing = (s: Partial<IPhoneStatus>) => iphoneChecks({ ...base, ...s }).filter((c) => !c.ok).map((c) => [c.name, c.next])
   expect(failing({})).toEqual([])
+  const input = (touch: IPhoneStatus["touch"]) => iphoneChecks({ ...base, touch }).find(c => c.name === "input")?.saw
+  expect(input("available")).toContain("Zoom on at 1.0×")
+  expect(input("fallback")).toContain("Turn on AssistiveTouch")
+  expect(input("unavailable")).toContain("forget the computer")
   expect(failing({ bluetooth: "powered off" })).toEqual([["bluetooth", expect.stringContaining("Bluetooth on")]])
   expect(failing({ paired: false, keyboard: false })[0]).toEqual(["iphone", expect.stringContaining("manina iphone pair")])
   // An old entry under AssistiveTouch hides this computer from Settings → Bluetooth: where to forget it is said too.
@@ -290,26 +307,15 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
     expect(said.err).toContain("without Manina's model")
     expect(JSON.parse((await manina(...command, "--json")).out).data.next).toContain('manina run "GOAL"')
   }
+  // A picture without its text, and the iPhone's raw keys and pointer, say it too: else the next tap is at a place.
+  looks = [[]]
+  expect((await manina("screen", join(dir, "p.jpg"))).out).toContain('manina find "LABEL" --tap')
+  expect(JSON.parse((await manina("screen", join(dir, "p.jpg"), "--json")).out).data.next).toContain('manina run "GOAL"')
+  expect((await manina("iphone", "shot", join(dir, "q.jpg"))).out).toContain('manina find "LABEL" --tap')
+  const raw = await manina("iphone", "input", "move", "10", "10")
+  expect(raw.out.trim()).toBe("ok")
+  expect(raw.err).toContain("without Manina's model")
   // Back, home and type need no model: nothing more is said.
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
-})
-
-test("after the model could not be used, screen --text leads with the account, not with taps through the model", async () => {
-  looks = [[piece("General", 361, 459)]]
-  expect((await manina("find", "Continue", "--tap")).code).toBe(1)
-  const text = (await manina("screen", join(dir, "s.jpg"), "--text")).out
-  expect(text).toContain("Manina's model could not be used just now (signed_out): `manina auth`")
-  expect(text).not.toContain('manina find "LABEL" --tap for one control')
-})
-
-// An agent that finds without --tap and then taps the place found is told to tap through the model instead.
-test("find without --tap that found the thing ends with the same find with --tap, in --json as next", async () => {
-  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97 }
-  expect((await manina("find", "the Calculator app")).out).toContain('To tap it: manina find "the Calculator app" --tap')
-  expect(JSON.parse((await manina("find", "the Calculator app", "--json")).out).data.next).toContain('manina find "the Calculator app" --tap')
-  findReply = { x: 360, y: 458, on_screen: true, present_prob: 0.97, tapped: true }
-  expect((await manina("find", "Continue", "--tap")).out).not.toContain("To tap it")
-  findReply = { x: 0, y: 0, on_screen: false, present_prob: 0.1 }
-  expect(JSON.parse((await manina("find", "Continue", "--json")).out).data.next).toBeUndefined()
 })

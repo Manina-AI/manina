@@ -27,7 +27,6 @@ function link(lines: Record<number, string> = {}) {
   const fakeLink: Link = {
     log: [],
     alive: true,
-    ended: new Promise(() => {}),
     send: (bytes) => {
       sent.push(Buffer.from(bytes))
       const line = lines[bytes[0]!]
@@ -230,6 +229,10 @@ test("what fails on the phone or in adb says why for the usage stats, as a code"
   expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  unauthorized usb:2\n").run))).toBe("unauthorized@android.adb")
   expect(await codeIn(openAndroid("", fake("List of devices attached\nzzz  offline usb:2\n").run))).toBe("offline@android.adb")
   expect(await codeIn(openAndroid("", fake(one + "def456  device usb:2\n").run))).toBe("several_phones@android.adb")
+  // Each phone ready is named with its exact --phone; one offline or not allowed is not among them, and with one ready that one is used.
+  const both = openAndroid("", fake(one + "def456  device usb:2 model:Pixel_8\nzzz  offline usb:3\n").run)
+  await expect(both).rejects.toThrow("2 Android phones are ready, so this command needs to say which one: add --phone android:abc123 (Mi 14), --phone android:def456 (Pixel 8).")
+  expect(await codeIn(openAndroid("", fake(one + "zzz  offline usb:2\nyyy  unauthorized usb:3\n").run))).toBe("none")
   // What adb said when it failed; when it said nothing known, the code of what was asked of it.
   // A phone gone (unplugged) or none plugged in is no phone, not one that is offline.
   expect(["error: device offline", "adb: device 'R5CT' not found", "adb: no devices/emulators found", "error: device unauthorized.", "error: closed"].map(adbSaid)).toEqual(["offline", "no_phone", "no_phone", "unauthorized", undefined])

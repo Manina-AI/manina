@@ -20,10 +20,13 @@ helper removed by security software, say), leaving the rest as they are. When `~
 `Start manina now? [Y/n]` and starts it right there; with no terminal (CI, an agent) or `MANINA_NO_START=1` it does
 not ask. Later, `manina update` brings it to the newest release. While a newer release is out, a command says so on
 stderr with the command that gets it (``manina X is out (you have Y, which lacks its fixes for driving the phone): run
-`manina update` ``): after every command at a terminal, once an hour in a script or an agent's shell (where it also
+`manina update` ``): after every command at a terminal, at most once an hour in a script or an agent's shell (where it also
 tells the agent to tell you), never instead of the command's own output. An install made by the installer is also
 updated by its server once nothing was asked of it for an hour, no task runs and no agent's `manina mcp` is open
-(`manina update --auto off` or `MANINA_AUTO_UPDATE=0` stops that). The website is
+(`manina update --auto off` or `MANINA_AUTO_UPDATE=0` stops that). While nobody is signed in to Manina (and you set
+no model of your own), commands say that too, as often, with `manina login`. In an agent's shell only, a phone
+command with no phone skill where that agent reads skills says once an hour that `manina skill install` adds it and
+that `manina run` / `manina find --tap` do the phone's steps (`"skill"` in `--json`). The website is
 [manina.ai](https://manina.ai).
 
 On Linux, Manina drives Android phones (over USB or wireless ADB). An iPhone pairs only with a Mac or a Windows PC: run
@@ -47,6 +50,11 @@ The same releases are in Homebrew (`brew install Manina-AI/tap/manina` on macOS 
 it), on npm (`npm i -g manina`, Node.js 18+; `npm i -g manina@latest` updates it) and as archives on
 the [releases page](https://github.com/Manina-AI/manina/releases). Keep an unpacked archive's directory whole and on
 your `PATH`, so `manina` stays beside its iPhone helpers in `native/`.
+
+The npm package downloads that version's archive for this computer the first time it runs, saying how far it has
+come. A download that receives nothing for 30 s, or fails, is tried again (three tries in all); the last failure
+names the address and `MANINA_RELEASE_URL`, which fetches the same files from a mirror instead (`{version}` in it is
+replaced by the version). The archive is checked against the release's SHA256SUMS (the copy the package carries) either way.
 
 A Manina server from before 0.2.1 cannot say it is busy, so update to 0.2.1 when no task is running: a newer command
 would replace that server and end its task.
@@ -87,7 +95,7 @@ a minute with Bluetooth connected and the page never opened says the iPhone is l
 `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
 page's address as one line instead (on stderr); with a server on another computer, or on Windows, neither. The page is served on
 the address the receiver is announced on. Each step says
-where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows AssistiveTouch
+where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows the Zoom setting
 alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
 for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
@@ -124,10 +132,17 @@ the second.
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
    there: the iPhone leaves it out of Settings > Bluetooth until then (reproduced on our test iPhone). When this
    computer was paired with an iPhone before, `manina iphone pair` says this beside the step from the start.
-4. **iPhone: Settings > Accessibility > Touch > AssistiveTouch**: on, before mirroring, so the pointer shows. Under
-   **Pointer Devices**, turn **Always Show Menu** off (recommended): the floating AssistiveTouch button then stays
-   hidden while Manina is connected, so it cannot cover a control in an app, and the pointer still works. It shows
-   again while Manina is not connected.
+   On Mac, first unlock the iPhone nearby and let it reconnect. If the Mac still says **Not Connected** on
+   the iPhone, tap its name. Only if iOS says this Mac is **not supported**, choose **Forget Device** for that
+   Mac, reopen Bluetooth settings and pair again while `manina iphone pair` is running. The first attempt
+   may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
+   failing, try the other. Confirm only a request from your Mac.
+4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
+   Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
+   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-Minus
+   until the screen is back at 1.0×. Option-Command-8 toggles magnification and can turn it back on.
+   Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
+   report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
 
@@ -139,7 +154,23 @@ that is on, where the receiver (a program called "receiver") was denied on macOS
 blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
 firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
-When Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
+For a new touch pairing Manina briefly opens and closes Spotlight to match the keyboard to the picture.
+When a verified connection starts, Manina checks for the English Zoom menu offering **Zoom Out** and
+uses the Zoom keyboard shortcut once if that menu is visible. It leaves the accessibility switch alone.
+If the menu is hidden or the mirror omits magnification, check the iPhone itself and choose Zoom Out
+if needed. Leave Zoom on and hide its controller.
+On the first tap it watches for a visible change for about a second. If none appears, Manina remembers the
+pointer for subsequent actions and retries the same target once with a confirmed pointer. Final actions
+such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
+The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
+Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
+If a pointer measurement detects that the phone is resting on its side while the Home Screen is
+upright, Manina uses that side for landscape touch in this mirroring session. After moving the phone,
+run `manina iphone pointer NAME default` and measure again. Without a measurement the top of the
+phone should face left. Set `MANINA_IPHONE_LANDSCAPE=right` or `left` on the server to override
+the side for touch, including on a phone without AssistiveTouch.
+
+When pairing by pointer, if Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
 helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone once it has paired.
 `manina doctor` lists what to check first: AssistiveTouch, then a still screen, then another device on the same Apple
@@ -147,7 +178,9 @@ Account. Only a phone pairing now can be turned away: one paired before keeps it
 (a menu or sheet over the screen, a moving picture), and the command says what it saw and what to close.
 
 From Windows the PC is listed on the iPhone under its own name (the steps and `manina iphone status` say which),
-and Manina confirms the pairing on the PC by itself.
+and Manina confirms the pairing on the PC by itself. Wait for the keyboard to start advertising and keep
+Windows Settings closed, or the iPhone may list the PC twice. If the phone is already paired, unlock it nearby
+and wait for it to reconnect. If Screen Mirroring starts without a picture, stop mirroring and choose the receiver again.
 
 Once the phone mirrors, `manina iphone pair` measures its pointer's travel when it is new to this computer (the iPhone
 stays as it is for 10 to 60 s, longer when its picture comes late) and reads where Screen Mirroring is in Control Centre, while you are still at the phone,
@@ -218,9 +251,8 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 ### How the iPhone is driven
 
 - **Taps** are closed-loop: the pointer is found in the mirrored picture and the aim corrected before the click.
-  A `tap X Y` and a run's taps click even when the pointer was not seen there; `tap --text` does not, and says so.
-  A direct coordinate tap returns a `note` when its aim was lost or the final correction was unchecked.
-  Check the resulting screen before another action. Even without a note, `ok` does not verify what the app did.
+  If the pointer is lost, a coordinate tap or a run's tap aims again from home. If the picture still cannot
+  confirm the target, nothing is clicked. Check the resulting screen even on success: `ok` does not verify what the app did.
   How far the pointer travels differs by model and tracking speed. Manina measures it on each iPhone before its
   first task or tap there (about twelve seconds; never for `screen` or `wait`; only the pointer moves, nothing is tapped or typed) and keeps it for that
   iPhone. Measured at a tap on a screen that was moving, it is tried once more 2 s later. A task does not aim with another iPhone's numbers: where the screen moves or something hides the pointer,
@@ -387,6 +419,10 @@ one of:
 | `type: TEXT`, `输入：TEXT` (`:` or `：`) | the rest of the line, trimmed |
 | `type "TEXT"`, `输入"TEXT"`, `输入“TEXT”`, `输入「TEXT」` | what is inside the quotes, as written (`\"` and `\\` inside `"..."` for a quote and a backslash) |
 
+A line can paste its text instead: `paste "TEXT"`, `paste: TEXT`, `粘贴"TEXT"` or `粘贴 TEXT` (not `paste TEXT`,
+which may mean the clipboard as it is). On an iPhone from a Mac it goes in through this Mac's clipboard, as `manina
+paste` does; elsewhere it is typed.
+
 Nothing else may be on a quoted line (`type "tea" then tap "Search"` is not one), the rest of an unquoted line is all
 typed (`type the city name` types those words), and `输入你好` with no space or colon is not one (it could be
 `输入框`). Other lines, such as the text alone, go as before: the text comes from the planner, which your own steps
@@ -446,27 +482,52 @@ changing it. Manina's own models do not answer questions in words, so with only 
 
 ## What it asks before doing
 
-How much a run does without asking is its **mode**. Set it with `manina mode ask|auto|always`, or `--mode` on one run.
+A run stops before a step that pays, places an order or deletes something: the **safety stop**, on by default.
+`manina safety off` turns it off for every run (`manina safety on` back on), and `--no-safety` for one run
+(`--safety` turns it on for one run). When it stops, the run ends as `needs` with failure code `final_step`, and says
+it was a safety stop and how to turn it off. In a terminal it asks instead, and goes on when you say yes.
 
-| Mode | A step Manina is unsure of | A step that sends, publishes or deletes | A step that spends money |
-|---|---|---|---|
-| `ask` (default) | asks you | asks you | asks you |
-| `auto` | does it | does it when the goal says that verb and nothing in it says not to or reads, views or looks for something, earlier versions did it too, and a planner that tags its steps says the goal asks for it; else asks you | asks you |
-| `always` | does it | does it | does it |
+The safety stop is one of three **modes**: `manina mode ask|auto|always`, or `--mode` on one run.
 
-- **In `ask` and `auto`, money steps always ask.** No goal, however it is worded, lets a payment through unasked.
-  Only `always` pays without asking.
+| Mode | A step Manina is unsure of | A step that sends, posts or confirms | A step that deletes | A step that pays or places an order |
+|---|---|---|---|---|
+| `auto` (default, safety on) | does it | does it | does it when the goal says to delete and nothing in it says not to, and a planner that tags its steps does not say the goal does not ask for it; else asks you | asks you |
+| `ask` | asks you | asks you | asks you | asks you |
+| `always` (safety off) | does it | does it | does it | does it |
+
+- **Paying or ordering asks, except in `always`.** 立即购买, 结算, 提交订单, 确认订单, 付款, 支付 (not 支付宝), 转账,
+  充值, 红包, Buy, Buy now, Checkout, Place order, Pay, Purchase, Subscribe, Top up, and money sent ("Send 20 USD").
+  A price named in a step ("加入购物车（¥12.80）") is not paying. Only `always` pays without asking.
+- **Read-only goals leave switches alone in every mode.** When a step describes changing a switch and the goal
+  only asks a question or asks to view something, the run stops with `needs` and `final_step` before the tap.
+  Ask for the change explicitly if you want it. This check uses the step and target descriptions, so it can miss
+  a switch the model describes as an ordinary button.
+- **What one tap undoes never asks**: adding to a cart or favourites, a search, choosing a spec or a quantity, clearing
+  a field.
 - **In every mode, an irreversible button is not tapped twice.** A button that places an order or pays (下单, 提交订单,
   支付 but not 支付宝, 付款, 购买, Pay, Place order, Buy, Purchase, with 确认/立即 before them or an amount after them)
   is tapped at most once a run; a send or submit button (发送, 提交, Send, Submit) is not tapped again while the
   screen has not changed since. The run then ends as `needs` and says to check on the phone whether it went through.
 - **In every mode, nothing is added twice.** A button that adds or saves ("+" on its own, Add, Save, Create, 添加,
-  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again unless the plan names it
-  in more steps than it was tapped for; a plan written again starts the count again (a plan of keys done in order,
+  保存, 新建, 创建, 新增), once tapped with the screen changed after it, is not tapped again at the same place on that
+  page (the list it added to) unless the plan names it in more steps than it was tapped for. A step named with those
+  words but tapped elsewhere, or on another page (the form "+" opened), is tapped, and a step named by the goal itself
+  takes its button from its plan line; a plan written again starts the count again (a plan of keys done in order,
   such as a sum on the calculator, is not held to this). When every adding step of the plan took, the screen is
   checked against the goal, and the run ends as done when it is (with no planner that sees the screen: when the plan
   ends on an adding step). Else it ends as `needs` and says to check on the phone what was added.
-- A step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
+- **Adding to a cart or to favourites never asks** (加入购物车, 加购, 收藏, Add to cart, Add to bag, favorite, wish list):
+  it is undone in the cart or the list. That holds with a price in the step, its spec sheet's 确认, or what not to
+  tap ("点击加入购物车，不要立即购买"). A step that also checks out, pays or deletes still asks (立即购买, 结算,
+  提交订单, 付款, Buy now, Checkout, Place order).
+- **In every mode, nothing goes into the cart twice from one page.** With a goal about a cart, the screen is read after
+  each tap for the shop saying the item went in (加购成功, 已加入购物车, Added to cart). A tap to add to the cart again
+  on that page is not made: the screen is checked against the goal, and the run ends as done when it is. Asked once
+  more on that page, it ends as `needs`: a quantity is changed in the cart.
+- **A sort, a filter or a switch is not tapped twice for its step.** Once its tap changed the screen, a second tap at
+  the same place for the same step (销量, 排序, 筛选, Sort, Filter, a switch) is not made: the screen is checked against
+  the goal instead.
+- In `ask`, a step that spends money, sends, publishes or deletes is known by its words, anywhere in the step, however they
   are spaced or hyphenated ("Top-Up", "TopUp", "点击 付款"). Spending money includes paying, buying, ordering
   (any "order": "Tap Order"), subscribing, transferring, topping up, donating, tipping, red packets and any amount, a
   number next to a currency either side: a sign, a currency word, singular or plural, or any three capital letters
@@ -524,9 +585,21 @@ seconds of the answer's `Retry-After`, or else about 1, 2 and 4 seconds, and sta
 after the first busy answer; a `Retry-After` that would end past that is not waited. Nothing else of the step is
 done again, and it is still one step toward `--max-steps`. If the model is still busy, or the screen no longer looks
 the same, the run ends as `error` as before. Stopping the run ends a wait at once, and no further ask is made. A
-call that cannot connect, gets no answer in time or is refused is not asked again. On insufficient credit (402),
-check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=5)
-($5 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
+call refused is not asked again. A call that gets no answer in its 25 s, or loses its connection, is sent once more
+by the client before anything is done on the phone, with the same Idempotency-Key: the API gives the answer it made
+for the first try again, billed once. The model's calls (find, act, plan) go straight to the nearer of Manina's two
+regional gateways, `sg.llm.manina.ai` or `us.llm.manina.ai`, not through `api.manina.ai`: when a command or the
+server starts, and again after ten minutes without a call, both are asked for `/v1/status` at once (2.5 s at most)
+and the first to answer is used for the whole run; when neither answers, the calls go through `api.manina.ai` as
+before. A screenshot goes gzipped. A find or a step's act still unanswered after 4.5 s is sent to the other region
+alongside it, with the same Idempotency-Key, and billed once. A locate or act that a gateway's `/v1` route refuses for
+credit (402) is asked through that gateway's `/api/playground` passthrough instead, where a new account's free credit
+can pay it without leaving the regional route; a 402 from the passthrough itself (including plan) is final and
+returned at once. Each model call carries the timings of the
+one before it (`X-Manina-Prev-Step-Net`: its milliseconds here and at the gateway, timeouts, retries, host and route;
+nothing of the screen or the task). `MANINA_API_ROUTE=edge` keeps every call on `api.manina.ai`. On insufficient credit (402),
+check that the browser account matches `manina auth` before [adding credit](https://manina.ai/account/billing?amount=10)
+($10 minimum). Check the balance with `manina auth` or `/auth`, inspect the current phone screen and retry only the
 remaining steps. Each
 ask again is a new actor call, charged like any other. A 503 from Manina's API is not charged, but if an answer was
 lost on its way back after Manina had charged for it, the next ask is charged too: up to three extra actor charges
@@ -535,6 +608,8 @@ for one step.
 On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 
 - The run takes up pending messages after the first plan and before accepting the actor's `done`.
+  For a simple integer calculation on an iPhone, Manina also reads the large number on the portrait Calculator
+  display. A different or unreadable value ends the run as `needs`, even if the planner says the task is done.
   With a planner that sees the screen, it asks the planner to check completion when the actor says `done` (up to 30
   times per run, so a task of many pages gets a plan for each, and never twice with nothing done in between), and
   for the repeated steps below (up to three times per run), with automatic planning and with your own steps
@@ -583,6 +658,11 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   under a new calculation). While the planner looks, the actor is already asked about the plan as it stands: its
   answer is used when the plan stays as it was, and set aside when the plan changes (one more ask of the actor, counted
   in the run's calls). Not when Manina's model wrote the plan, which gives its first action with it.
+- On an iPhone, when the plan spells out a calculation one key at a time, the run tries consecutive digits and
+  arithmetic signs on the keyboard together. It checks the screen before advancing the plan. If two settled pictures
+  show no change, the run taps the first key in that same step and uses taps for the rest of the run. For a
+  right-hand operator, it can tap the exposed left side to avoid the floating AssistiveTouch button. A plan of
+  digits alone stays on taps. The same display check applies to keyboard and tap input.
 - Lines of a plan that each only tap one thing by its name ("Tap 7", `Tap "Wi-Fi"`), each another thing, and none
   that sends, pays, deletes or posts, are found ahead: tapping a key of a keypad, or on a page the tap before left as
   it was, the run finds each such line after it on that same screen while the tap is made: in one call where the API
@@ -610,6 +690,10 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - With your own steps, the last line, a tap that changed the screen, chosen again on the page it opened is not tapped
   again: the screen is checked against the goal, and found not done, looked at once more and checked again before
   the run hands back.
+- With an automatic one-line plan for a single swipe ("swipe up once") or a bookmark ("add this video to
+  favourites"), Manina checks the result after the first action. If it cannot confirm the change it ends as
+  `needs` with `not_done`. For a video swipe, where the computer can read the screen, unchanged text also
+  prevents a moving picture from counting as a new video.
 - A swipe after which only what plays on the screen changed (a video), its text reading as before the swipe, moved
   nothing, and counts as a screen that did not change: two in a row and the planner writes the plan again. After
   two such swipes in a row, a check that finds the goal done is not taken: the planner writes the plan once more
@@ -618,10 +702,12 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
   screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
   when it checks counts only for the plan it writes then.)
+- On the iPhone Home Screen, drag one app onto another to create a folder. A stack of apps can go into
+  an existing folder but cannot create one.
 - The actor's own gestures and keys are made as it gives them (`MANINA_ACT_V2=0` asks it for the older set only): a
   drag with both of its ends on the screen goes from one to the other with no further look (a slider, a progress bar
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
-  after, or after 3 s over another icon, where iOS makes a folder; a slide to a time or a percent the plan or the
+  after, or after 3 s over another icon to make a folder; a slide to a time or a percent the plan or the
   goal names is read back on this computer and, short of it, slid again, up to three times while each slide brings it
   closer); a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
@@ -633,14 +719,26 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - Where the actor stops before a step that pays, sends, deletes or signs in, the run does not take it for an unsure
   step to guess again. A send or a delete the goal itself asks for is found and tapped under the rules above; anything
   else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
+- Single-finger prediction defaults to `adaptive`. The model can predict follow-up actions for text entry,
+  consecutive keys, form controls and dismissing several dialogs. Ordinary page navigation still asks for
+  one action at a time. A recent zero balance also selects one action at a time.
+  Start the server with `manina serve --act-predict off` or `MANINA_ACT_PREDICT=0` to turn prediction off.
+  Use `on` or `MANINA_ACT_PREDICT=1` to request predictions whenever available. Restart a running server
+  with `--act-predict adaptive` or `MANINA_ACT_PREDICT=adaptive` to restore the default.
+- Before typing a predicted value, Manina checks for matching text in the focused field. After a predicted
+  action reaches the target, the visual planner can check the result directly. On a tour of named pages,
+  Manina tracks the titles it has seen. A link on a parent page does not verify a visit to the child page.
+  When Manina can read a predicted target row, it checks the row again just before tapping. If the row
+  moved while the page loaded, the model gets a fresh look at the screen.
 - A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
   before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
   Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client
   cannot make hands back as an unsure step. Unset, nothing changes.
 
-`--max-steps` defaults to **100**: tasks take 3 to 10 steps in our tests, so 100 is 10x the longest. It is there
-to stop a run that goes nowhere before it spends much: a run that is not done within that many steps ends, and
-says so. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
+`--max-steps` defaults to **100**. It caps the whole run, even while the phone is making progress.
+Opening an app can use a step before the model checks the result. At the limit, inspect the returned screen
+before repeating an action. For an explicit cap reached by `run`, `--json` includes the limit in `data.maxSteps`.
+For a single tap, use `manina find "WHAT" --tap`. `--max-steps 0` removes it. The value is digits only: an empty `--max-steps=` is refused, not taken for 0, and so is a number too large to be exact.
 
 ## Limits
 
@@ -661,9 +759,8 @@ What the phone and the computer must be:
   Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
-- AssistiveTouch on, so the pointer shows, and **Always Show Menu** off in its settings, so its floating button
-  stays hidden while Manina is connected. With that switch on, the button can sit on a control, and the agent drags
-  it aside (`manina drag`).
+- Zoom at 1.0× with its controller hidden for touch. For the pointer, turn on AssistiveTouch and turn off
+  **Always Show Menu** to hide its floating button while connected.
 - For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
 - The phone unlocked: Manina does not get past the Lock Screen's passcode.
 
@@ -696,7 +793,7 @@ When using the phone:
   The Mac and the iPhone need the same Apple ID (with Handoff off on the iPhone, our test 13 Pro still had the Mac's
   clipboard). From Windows, and on Android, it is refused (on Android `type` already puts any text in).
 - On iOS 16, `back` has no gesture: it taps the back button it reads at the top left. Where there is none with
-  text (an icon alone), it says nothing went back; tap the way back you see.
+  text (an icon alone), it says nothing went back; tap the way back with `manina find "the back arrow" --tap`.
 - Passcode, password, Face ID and verification-code screens are yours to get past: the skill tells the agent to
   stop there and ask you.
 - Use one server for a given iPhone. Clients find their server in the same config directory. Each server
@@ -784,13 +881,14 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `login [PROVIDER]`<br>`auth`<br>`logout [PROVIDER]` | sign in to the Manina account (`login`), what is connected on this computer, sign out (an actor or planner that named the provider goes back to the default). A `PROVIDER` other than `manina` is for [models of your own](#advanced-models-of-your-own) |
 | `model`<br>`model actor [MODEL]`<br>`model planner [MODEL\|none]`<br>`model list [PROVIDER]` | which model looks at the screen and acts (the actor) and which one plans (the planner). In a terminal, `model` asks for each in turn, and `model actor` or `model planner` for that one: the list is Manina, when signed in, and the models of the providers you connected. With a name, it is set without asking; a provider that is not connected is refused, and so is an actor that does not take pictures. `model list` prints what there is to choose from, or one provider's models |
 | `devices` | phones this computer reaches |
-| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired. With several phones connected, `run`, `find` and `tap --text` announce the default and the other choices. They prefer Android, then a paired iPhone, then a booted simulator. A tie in the preferred kind needs `--phone`. An iPhone away from this computer does not count beside a phone that can be used |
+| `run "GOAL"`<br>`[--steps FILE\|-]`<br>`[--phone android[:SERIAL]\|iphone[:NAME]\|iphone:any\|simulator[:UDID]]`<br>`[--no-safety\|--safety\|--mode ask\|auto\|always]`<br>`[--max-steps N]`<br>`[--save NAME]` | one task; exit 0 only when it ends `done`. It ends with the text on the screen and the file of its picture (`screen`, `picture` in `--json`). `iphone:any`: the first paired iPhone that is ready and free (also for `intents run`, and an intent's `--platform`), named at the start and the end (`chosen` in `--json`), as a named iPhone is when several are paired. With several phones connected, `run`, `find` and `tap --text` announce the default and the other choices. They prefer Android, then a paired iPhone, then a booted simulator. A tie in the preferred kind needs `--phone`. An iPhone away from this computer does not count beside a phone that can be used |
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
 | `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
 | `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
-| `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]`<br>`wait --ready [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run` (in the 30 minutes after a command found the model could not be used, signed out or out of credit, a line on the account and `manina auth` instead); `--places` adds where each piece is, and `--json` always has it), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`); `wait --ready` waits until the phone can be used (paired, linked over Bluetooth, mirroring: 60 s unless `--timeout`, at most 600), making it ready as any command that uses it does (Bluetooth reached for, mirroring chosen again) and saying once each thing it still lacks. A command refused because the phone is not ready says `manina wait --ready` as `next` in `--json` (not paired: `manina iphone pair` first). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
-| `storyboard --steps FILE.json [--out OUT.png\|OUT.svg] [--title TEXT] [--cols N] [--lang auto\|en\|zh]`<br>`storyboard IMG1 IMG2 ... [--out ...]` | one picture of a task's steps side by side, for a person to look back at: each step's screenshot in a card, with its tap (a red circle) or drag (an amber arrow) drawn on it, its title and note under it. Made on this computer from files only: no phone, server or model. FILE.json is `{"title": "...", "steps": [{"image": "1.png", "title": "...", "note": "...", "action": "tap", "x": 360, "y": 820}, ...]}`; `action` is `tap` (`x`, `y`), `drag` (`x`, `y`, `toX`, `toY`), `stop`, `done` or `info`; places are pixels of that step's screenshot (as `screen` gives them); image paths are from the folder FILE.json is in. Labels are in Chinese when the titles or notes have Chinese, else English (`--lang` decides). Written to `storyboard.png` unless `--out`; a PNG needs `rsvg-convert` (`brew install librsvg`), else the SVG is written next to it and the command says so |
+| `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]`<br>`wait --ready [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run` (in the 30 minutes after a command found the model could not be used, signed out or out of credit, a line on the account and `manina auth` instead); `--places` adds where each piece is, and `--json` always has it; on an iPhone `--json` also has `frameAgeMs`, the ms since the phone last sent a new picture, which grows while the screen stands still: a picture whose age is longer than the time since your last action is from before it. When the phone has sent neither a picture nor its heartbeat for 8 s while mirroring, the picture may be old: `stale: true` and `warning` in `--json`, a `warning:` line otherwise), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). On an iPhone, `tap X Y` returns `sent: true` with `pointerConfirmed: true` in `--json` on success. If it cannot confirm the aim, it fails with `pointer_unseen` without clicking. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`); `wait --ready` waits until the phone can be used (paired, linked over Bluetooth, mirroring: 60 s unless `--timeout`, at most 600), making it ready as any command that uses it does (Bluetooth reached for, mirroring chosen again) and saying once each thing it still lacks. A command refused because the phone is not ready says `manina wait --ready` as `next` in `--json` (not paired: `manina iphone pair` first). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
+| `storyboard --steps FILE.json [--out OUT.png\|OUT.svg] [--title TEXT] [--cols N] [--lang auto\|en\|zh]`<br>`storyboard IMG1 IMG2 ... [--out ...]`<br>`storyboard --runs N [--out ...]` | one picture of a task's steps side by side, for a person to look back at: each step's screenshot in a card, with its tap (a red circle) or drag (an amber arrow) drawn on it, its title and note under it. Made on this computer from files only: no phone, server or model. FILE.json is `{"title": "...", "steps": [{"image": "1.png", "title": "...", "note": "...", "action": "tap", "x": 360, "y": 820}, ...]}`; `action` is `tap` (`x`, `y`), `drag` (`x`, `y`, `toX`, `toY`), `stop`, `done` or `info`; places are pixels of that step's screenshot (as `screen` gives them); image paths are from the folder FILE.json is in. Labels are in Chinese when the titles or notes have Chinese, else English (`--lang` decides). Written to `storyboard.png` unless `--out`; a PNG needs `rsvg-convert` (`brew install librsvg`), else the SVG is written next to it and the command says so. `--runs N` makes it from the last N runs on this computer, oldest first, with no file to write: each step on the picture of the screen it was chosen on (kept for 3 days, see [data.md](data.md)), its tap where it went, and the goal under each run's first step; a typed text is not shown |
+| `share [RUN_ID] [--runs N] [--title TEXT] [--app NAME] [--skip 2,5] [--lang en\|zh] [--index] [--yes]`<br>`share list`<br>`share delete NAME`<br>`share index NAME on\|off` | the last run (or RUN_ID, the start of its id, or the last N runs as one) as a public replay page at `manina.ai/runs/NAME`: each step's screen (kept 3 days, as for `storyboard --runs`) with its tap, what it did, and how to install Manina. It lists the steps, writes the pictures into a folder to look at first and asks `Type yes to publish` (`--yes` for a script; with no terminal and no `--yes`, nothing is sent). A step that typed says only that it typed; a serial number, IMEI, phone number or the phone's name on a screen is blurred (on a computer that cannot read the screen's text, it says so: look for them yourself). A tap whose plan said nothing of its own is named by the words read where it went, on this computer. `--skip` leaves steps out; `--title` and `--app` replace what it takes from the goal and the first app opened. Link-only unless `--index` (search engines and manina.ai/runs list it). Needs `manina login`: `list` shows your pages, `delete` takes one down at once, `index` lists it or not. What goes: [data.md](data.md) |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). An app's photo picker shows Photos, not Files: for a photo or a video the answer ends with the `manina run` that saves it there (`next` in `--json`). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. iOS Simulator: a photo or a video goes into Photos (`simctl addmedia`); another file, drag it onto its window. Not to a remote server's phone (`manina remote connect`): run it on the computer the phone is attached to |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), adb missing, unable to start its server (another program holding its port) or stopped again and again by another adb of a different version, an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone or selected model fails a check. JSON reports phone checks separately in `data.phoneReady` |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents add NAME --flow FILE`<br>`intents run NAME [--phase P] [--set KEY=VALUE ...]`<br>`intents rm NAME` | saved intents (in a Manina account an intent keeps only the phone's kind: `iphone:NAME` is saved as `iphone`); a flow is [an intent as steps](#intents-as-steps) |
@@ -798,21 +896,25 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `history [list]`<br>`history show ID\|latest`<br>`history export [--output FILE]` | runs on this computer, at this computer's time; the list starts each with its id and, for a run that did not finish, ends with how it ended and why; `show` takes the start of an id and tells the run in words (`--json`: the record as kept) |
 | `feedback [RUN_ID] ["WORDS"]` | tell the developers about a run (the last one unless RUN_ID, the start of its id; something shaped like an id that names no run is refused, not taken as words). It first shows what goes, in short, and sends it on Enter (Esc does not): your words, Manina's version, the OS, the phone's model, the actor and planner, the run as `runs.jsonl` keeps it (without the name you gave the iPhone or the text each step typed), the lines of `server.log` written during that run, and a picture of its last screen when it was the last run; and, while Manina's server is running, the state of the phones (each one's kind and state, and an iPhone's Bluetooth, pairing and mirroring; not its name, serial or address). No GitHub account or sign-in is needed. `--show` prints all of it and sends nothing; `--yes` sends without asking (with `--json` or not in a terminal, only `--yes` sends); `--no-screenshot` leaves the picture out; `--contact EMAIL` adds where the developers may answer. It prints the feedback's id: `manina feedback --delete ID` deletes it. `--github` opens a new issue on github.com/Manina-AI/manina in your browser instead, filled in, for you to read and submit (`--no-open` prints its address). Until Manina's service takes feedback, it goes as a report of your Manina account when you are signed in, else as that GitHub issue, and it says so. A run that ends (not one you stopped) says how: `Wrong result? Tell the developers: manina feedback ID` under a done, `Not what you expected? Tell the developers: manina feedback ID` otherwise; in the interface it says `/feedback`, about the task that just ended, and `/feedback [ID] [WORDS]` shows what goes and Enter sends it (anything else typed lets it go; `/feedback send` also sends it); on the page a link under the ended task opens a line to write in and Send, which sends the same, with no account |
 | `mode [ask\|auto\|always]` | [how much a run does without asking](#what-it-asks-before-doing) |
+| `safety [on\|off]` | the [safety stop](#what-it-asks-before-doing): on (the default), a run stops before it pays, places an order or deletes what the goal does not ask to delete; off, it stops for nothing |
 | `android [status] [--phone android:SERIAL]`<br>`android setup`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT`<br>`android disconnect [HOST:PORT]` | an Android phone: whether it takes input, video or screenshots, how taps arrive; adb downloaded for Manina when there is none; pairing, connecting and disconnecting over Wi-Fi (a wrapper over `adb pair`, `adb connect` and `adb disconnect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac or a Windows PC; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](../README.md#use-it-from-a-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it; with no `CLAUDE_CONFIG_DIR`, Claude Code's goes into `~/.claude` and each `~/.claude-*` profile folder), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `mcp` | the commands above as an MCP server on stdin and stdout, for an agent that takes one (`claude mcp add manina -- manina mcp`); `--phone P` (or `MANINA_PHONE=P`) holds the session to that phone: see [mcp.md](mcp.md) |
 | `telemetry [on\|off]` | [usage stats](data.md#usage-stats): whether they are sent, or turn them on or off |
 | `web [--no-open]` | the page in a browser: starts the server when it is not running and opens the page; `--no-open` only prints its address |
+| `serve --act-predict off\|on\|adaptive` | choose whether the model predicts follow-up actions when the server starts (default adaptive) |
 | `serve [--schedules] [--stop]`<br>`serve --idle [MINUTES\|default]` | the server (started when needed; on Windows a scheduled task that runs `manina serve` is started in its place, and a command run over ssh with no terminal starts none unless `MANINA_START_SERVER=1`, since a server started there would run outside the desktop session). One that a command started ends itself after 30 minutes in which no command, interface or page asked it anything and no task ran (2 hours while an iPhone still mirrors, since mirroring has to be chosen again on the phone after it); the next command starts it again. `serve --idle MINUTES` changes that for both, also for a server that is running, and `0` keeps it; `--idle default` goes back, `--idle` alone says what is set. `MANINA_IDLE=MINUTES` where the server starts comes before the setting. One you start yourself with `manina serve`, and the one that runs schedules, stay. `manina doctor` says how long it has been running and when it would end. `serve --ensure` prints its address and access token for a client. `serve --restart` starts it again now, whatever its version, the same way it runs (the login service, the scheduled task, or in the background): an iPhone that mirrors goes on mirroring, as the new server takes over its receiver, and it says for each how soon its picture was back; when it could not (the receiver was replaced by an update), it names the row to choose under Screen Mirroring, and ends with 1. On Windows the Bluetooth helper stays between servers while an iPhone is paired, so the iPhone keeps its keyboard and pointer through a restart, an update or an idle end; `serve --stop` ends it too |
 | `update [VERSION] [--check] [--install]`<br>`update --auto on\|off` | for an install made by the installer: fetches the newest release (or release VERSION, a prerelease or an older one), checks it against the release's SHA256SUMS, tries it beside the version in use, and only then makes it the one `manina` runs; a failure on the way leaves the version in use as it was. It keeps that version, the one before and any version still running (a server, an agent's `manina mcp`), and in each agent's skill folder (each Claude Code profile's too) where Manina installed the skill, and only there, installs the new version's skill (one put elsewhere with `skill install --to DIR` is not found). A version folder already there gets back the files it lacks, as the installer does. The download says how far it has come, and one that receives nothing for a minute stops with `the connection stalled`; an install folder this account cannot write says the `chown` that fixes it. A server running with no task going on is started again as the new version (an iPhone links again over Bluetooth, and goes on mirroring when the receiver did not change); one with a task goes on, and `manina serve --restart` starts the new version after it. Otherwise an older server with no task is replaced only by a command typed at a terminal: an agent's command, an MCP server's call, a script, or a command that needs no phone (`auth`, `login`, `model`, `history`, `mode`, `runs`) uses it as it is and says once that `manina serve --restart` starts this version, so the iPhone is not dropped in the middle of the agent's work. A command that needs no phone never starts a server either: with none running it is answered inside the command itself, with no Bluetooth or receiver, so it cannot start a second one beside a server it does not see (one of another config dir). An older `manina` (an MCP server pinned to an older version, say) never replaces a newer server: it uses it as it is, so two versions on one computer do not take turns restarting the server, and the iPhone's Bluetooth with it; after going back to an older version on purpose, `manina serve --restart` starts it. On Windows, where a scheduled task starts the server, a command that started the task and got another version's server back uses that server from then on, rather than starting the task again at every call: to change it, make the task run the manina wanted, then `manina serve --restart`. `--check` only says which release is the newest, for any install. `--install`, run by a manina unpacked from an archive, installs it the official way in one step (it runs the installer, without its question to start `manina`, which links `~/.local/bin/manina` to the new install in place of a link to the unpacked one). An install from npm (`npm i -g manina@latest`), Homebrew (`brew upgrade manina`), an unpacked archive or a checkout is not updated: it says how. The server of an install made by the installer runs `manina update` by itself once a newer release is out and nothing was asked of it for an hour (no command, interface, page or task), while no agent's `manina mcp` is open and no iPhone mirrors on it (the new version's receiver would have to be chosen again on the phone; an iPhone stops mirroring when it locks, 10 minutes after its last use unless `manina iphone awake` says otherwise); a server you run yourself in a terminal does not. It tries each release once every six hours at most, and says so in its log. `update --auto off` turns that off (kept in manina.json), `--auto on` back on |
 | `help`<br>`version` | the commands, as text; the version |
 
 | Setting | |
 |---|---|
-| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). Once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` (the same line ends an MCP tool's result, at a session's first result and then once an hour, and the server's `GET /devices` has the `update` field while one is out) |
+| `--json` | makes a command print its result as JSON (`help` is always text, and so is the startup message from `serve`): `{"status":"ok","data":…}`, or `{"status":"error","error":…}` with the server's failure `code` when it gave one (`no_phone`, `busy`, …). At most once an hour, while a newer release is out, either also carries `"update":{"latest","current","command","message"}` and, while nobody is signed in, `"login":{"command","message"}` (and an agent with no phone skill gets `"skill":{"command","message"}`, on its own hour) (the same lines end an MCP tool's result, once each in a session, and the server's `GET /devices` has the `update` field while one is out) |
 | `MANINA_CONFIG_DIR` | moves the config (credentials, history, intents) |
 | `MANINA_DEBUG=DIR` | saves the picture sent to the model at each step into DIR, and `manina run` prints how long each step took to look and to act; on an iPhone also the two pictures behind each "the pointer could not be seen" (`pointer-TIME-home.jpg`, `pointer-TIME-after-N.jpg`), set where the server runs. They stay on this computer |
+| `MANINA_API_ROUTE=edge\|sg\|us` | `edge`: the model's calls go through `api.manina.ai`, as before (set where the server runs); `sg` or `us`: always that regional gateway, no pick. Unset: the nearer region |
+| `MANINA_NO_REPLAY=1` | no picture of each step is kept for `storyboard --runs` (set where the server runs) |
 | `MANINA_AUTO_UPDATE=0` | the server does not update the install by itself after an hour unused (as `manina update --auto off`) |
 | `MANINA_NO_UPDATE_CHECK=1` | no check for a newer release (made about every four hours), and no line or `update` field about one |
 | `MANINA_SETTLE_DHASH=1`, `MANINA_PREAIM=1`, `MANINA_ACTION_CHUNK=1`, `MANINA_SLIDER_ENDS=1` | experiments, off by default, set where the server runs: after an action, two pictures 80 ms apart whose hashes differ in 2 bits at most are taken as a still screen (350 ms at most) instead of the phone's own settle; the API is told the client takes `preaim` (an iPhone's pointer moved to where the next tap is likely while the model is asked) and `action-chunk-v1` (up to two actions after an answer's own, each made only while a new picture's hash is within the answer's guard of the screen sent); a slide to a percent finds the knob and both ends of the track in one call and goes straight there, corrected once at most |
@@ -830,7 +932,7 @@ Existing providers are kept for development. No new providers will be added.
 | `typesafe` | acts (Jev) | an API key, or `TYPESAFE_API_KEY` |
 | `openai-codex` | plans and acts, on the Codex allowance of a ChatGPT plan | ChatGPT's sign-in page in your browser (`--device`: a code typed on any device) |
 | any other provider (`openai`, `anthropic`, `google`, `deepseek`, `openrouter`, ...) | plans; acts with a model that takes pictures | an API key, or the provider's own variable (`OPENAI_API_KEY`, ...) when no key is saved |
-| an API of your own | the same | `manina login ID --api URL --model MODEL [--vision]` |
+| an API of your own | the same | `manina login ID --api URL --model MODEL [--vision] [--key KEY]` (no key needed on this computer) |
 
 A model is named `provider/model`. `manina model list [PROVIDER]` lists them and marks the ones that take pictures.
 
@@ -845,6 +947,12 @@ With nothing chosen:
 
 - **the actor** is Manina when signed in, else TypeSafe when connected;
 - **the planner** is the Manina account's when it is the actor, else DeepSeek's when it is connected.
+
+An API of your own on this computer (`localhost`, `127.x`, `::1`: llama.cpp's `llama-server`, Ollama, LM Studio)
+needs no key: `manina login local --api http://127.0.0.1:8080/v1 --model MODEL --vision` connects it without one, and
+a provider written into `manina.json` by hand at such an address counts as connected (`manina doctor`, `manina auth`).
+A key given with `--key` is still sent, for a server started with one. If you run Manina-4B-HD on llama.cpp, the 1.1 GGUF writes its box as JSON
+(`{"bbox_2d": [x1, y1, x2, y2]}`, 0-1000); GGUF conversions of 1.0 give no coordinates.
 
 `manina model planner none` plans nothing: the goal is the one step, unless you give the steps with `--steps`.
 

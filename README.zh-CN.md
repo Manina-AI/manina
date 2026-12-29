@@ -8,11 +8,11 @@
 
 用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
 
-**[托管 API 与价格 → manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-top-api)**：发一张手机截图和一句话，100~300 ms 返回该点哪里。每 1,000 次调用 $0.30，符合条件的新账号送 $0.10 额度。[浏览器在线试玩](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)。
+**[托管 API 与价格 → manina.ai/llm](https://manina.ai/zh/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-top-api)**：发一张手机截图和一句话，100~300 ms 返回该点哪里。每 1,000 次调用 $0.30，符合条件的新账号送 $0.10 额度。[浏览器在线试玩](https://manina.ai/zh/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)。
 
 <p>
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
-  <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-zh-badge"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-manina.ai%2Fllm-111111?style=flat-square" alt="浏览器在线试玩 Manina-4B"></a>
+  <a href="https://manina.ai/zh/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-zh-badge"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-manina.ai%2Fllm-111111?style=flat-square" alt="浏览器在线试玩 Manina-4B"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
   <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
@@ -34,7 +34,7 @@
 
 ## 快速上手：5 行代码定位一个元素
 
-先在 [manina.ai/llm](https://manina.ai/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-quickstart) 拿一个 API key，再把截图和一句话描述的目标发给 `POST /v1/locate`：
+先在 [manina.ai/llm](https://manina.ai/zh/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-quickstart) 拿一个 API key，再把截图和一句话描述的目标发给 `POST /v1/locate`：
 
 ```python
 import base64, requests
@@ -67,7 +67,7 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 
 | 模型 | 是什么 | 链接 |
 |---|---|---|
-| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-models) |
+| **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/zh/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-models) |
 | **Manina&#8209;4B&#8209;HD&#8209;1.0** | 开源权重的 4B grounding 模型，1,280 视觉 token 单次推理：ScreenSpot-v2 mobile **96.81%**。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## 安装
@@ -111,7 +111,7 @@ Welcome to Manina   step 2 of 3
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
-任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。符合条件的新账号可获 $0.10 注册额度，优先使用。用 `manina login` 登录，`manina auth` 查看余额。[充值](https://manina.ai/account/billing?amount=5)（最低 $5）前，先核对浏览器账号与 `manina auth` 显示的账号是否一致。付款后用 `manina auth` 确认余额，再查看手机当前画面，只重试尚未完成的步骤。
+任务用 Manina 自己的模型运行，费用记在你的 Manina 账号上（[价格](https://manina.ai/docs/models)）。符合条件的新账号可获 $0.10 注册额度，优先使用。用 `manina login` 登录，`manina auth` 查看余额。[充值](https://manina.ai/account/billing?amount=10)（最低 $10）前，先核对浏览器账号与 `manina auth` 显示的账号是否一致。付款后用 `manina auth` 确认余额，再查看手机当前画面，只重试尚未完成的步骤。
 
 ## 连接手机
 
@@ -126,8 +126,14 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-配对后，先在 iPhone 上打开辅助触控，再开启屏幕镜像（关闭 **设置 → 辅助功能 → 触控 → 辅助触控 → 始终显示菜单** 可在连接蓝牙指针期间自动隐藏悬浮按钮）。Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑上：在 iPhone 上点配对即可，电脑上不用点任何东西。手机和电脑要在同一个 Wi-Fi。
-配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。
+配对后，在 iPhone 上打开 **设置 → 辅助功能 → 缩放**，保持 **1.0×**，隐藏缩放控制器，再开启屏幕镜像。Manina 会把模型决定的操作作为触控发送，无需辅助触控悬浮按钮。请直接在手机上确认画面没有放大，镜像画面可能始终显示正常大小。
+
+连接时，如果镜像里能看到英文缩放菜单中的 **Zoom Out**，Manina 可用键盘快捷键恢复原始大小。否则，若手机画面已放大，请在手机上手动缩小。Manina 不会替你开启缩放。
+
+首次轻点后约一秒内画面没有变化，Manina 会为这台手机记住指针模式。普通轻点在页面未切换时会用指针重试一次。使用指针时请打开 **辅助功能 → 触控 → 辅助触控**。若 `manina doctor` 提示仍在使用旧配对，请在蓝牙设置中忽略这台电脑，再重新配对以启用触控。
+
+Mac 上蓝牙未打开或未授权时，系统设置会直接打开到对应页面。iPhone 的蓝牙列表里，电脑以它自己的名字出现（Mac 或 PC 的名字，不是“Manina”），步骤里会写明要点哪个名字、屏幕镜像里选哪个接收器。Windows 电脑上：在 iPhone 上点配对即可，电脑上不用点任何东西。手机和电脑要在同一个 Wi-Fi。
+配对只需一次；之后只要手机在镜像，Manina 就能使用它，输入框下面那一行会显示 `iPhone ready`，或者缺什么、下一步做什么。配对之后 iPhone 会自己重新连上蓝牙：之后只需开启屏幕镜像，不要再去 设置 → 蓝牙 里点这台电脑（它可能仍列在“其他设备”下，点它只会提示“配对时间过长”，配对本身不受影响）。Manina 的接收端（“Manina NAME”）在首次配对前要等 `manina iphone pair` 开始后、之后在 Manina 的服务运行时才会出现在屏幕镜像列表里；列表里 Mac 自己的名字是 macOS 的接收端，不是 Manina 的。
 支持没有 Home 键的 iPhone（iPhone X 及以后）。再加一部 iPhone：`manina iphone pair 名字`，之后用 `--phone iphone:名字`（[详见](docs/cli.md#pairing-an-iphone)）。
 
 ### Android
@@ -273,7 +279,7 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 ## Manina 全家
 
 - **[ESP32 iPhone Agent](https://github.com/onehumanbeing/esp32-iphone-agent)**：同一个 agent 跑在 iPhone 自己身上，一块 $7 的 ESP32-S3 板子当它的眼睛（AirPlay）和手（USB 或蓝牙 HID），配 iPhone 和 Android App。
-- **[Playground](https://manina.ai/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-playground)**：在浏览器里通过 USB 让 Android 手机跑任务。
+- **[Playground](https://manina.ai/zh/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-playground)**：在浏览器里通过 USB 让 Android 手机跑任务。
 - **[Manina API](https://manina.ai/docs?ref=github-manina)**：Manina 背后的模型，接进你自己的 agent。
 
 ## 许可证

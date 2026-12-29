@@ -183,6 +183,7 @@ export interface RadioStatus {
   advertising: boolean
   /** The phone is bonded and listening to the keyboard and pointer. */
   ready: boolean
+  touch?: boolean
   /** The last thing that happened while connecting or pairing. */
   stage: string
   /** The Bluetooth identity of the device the reports go to, when one listens. */
@@ -266,6 +267,7 @@ export class Radio {
   private offered: string[] = []
   /** The phones listening now, by their Bluetooth identities. */
   private listening: string[] = []
+  private touch: string[] = []
   /** When each phone stopped listening, while it does not: a phone that slept a moment is waited for (`back`). */
   private left = new Map<string, number>()
   /** What happened to one phone alone (a stage the helper said with its id), until it listens. */
@@ -404,6 +406,7 @@ export class Radio {
         }
         else if (m.event === "hid") {
           if (!Array.isArray(m.ready)) this.status.radio = HELPER_OUTDATED
+          this.touch = Array.isArray(m.touch) ? m.touch : []
           const was = this.listening
           this.listening = Array.isArray(m.ready) ? m.ready : []
           for (const id of was) if (!this.listening.includes(id)) this.left.set(id, Date.now())
@@ -514,7 +517,7 @@ export class Radio {
   statusOf(owner: string | undefined): RadioStatus {
     const ready = Boolean(owner && this.listening.includes(owner))
     const stage = (owner ? this.stages.get(owner) : this.bond) || this.status.stage
-    return { ...this.status, stage, ready, phone: ready ? owner : undefined }
+    return { ...this.status, stage, ready, ...(ready && owner && this.touch.includes(owner) ? { touch: true } : {}), phone: ready ? owner : undefined }
   }
 
   /** The devices that paired as this computer's phones, from now on. */
@@ -568,9 +571,10 @@ export class Radio {
    * Send one input report to the device `to`; an InputError when the phone does not take it. `owner`: the phone's
    * device, to say how long it has been gone when `to` is none.
    */
-  async report(to: string | undefined, report: 1 | 2 | 3, data: Uint8Array, owner?: string): Promise<void> {
+  async report(to: string | undefined, report: 1 | 2 | 3 | 4, data: Uint8Array, owner?: string): Promise<void> {
     if (!to && this.status.radio === HELPER_OUTDATED) throw coded(new InputError(HELPER_OUTDATED), "helper_missing", "iphone.radio")
     if (!to) throw coded(new InputError(this.notListening(owner)), "bluetooth_lost", "iphone.radio")
+    if (report === 4 && (data.length !== 13 || data[12]! > 2)) throw new InputError("invalid touch report")
     const ticket = ++this.ticket
     const accepted = new Promise<boolean | undefined>((resolve) => {
       this.pending.set(ticket, resolve)
@@ -652,7 +656,7 @@ export class RadioView {
   }
 
   /** Send one input report to this phone; an InputError when it does not take it. */
-  async report(report: 1 | 2 | 3, data: Uint8Array, guard?: () => void): Promise<void> {
+  async report(report: 1 | 2 | 3 | 4, data: Uint8Array, guard?: () => void): Promise<void> {
     const owner = this.phone.owner()
     let to = this.status.phone
     if (!to) {

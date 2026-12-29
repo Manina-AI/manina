@@ -17,7 +17,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
     "now Mac: Bluetooth on, permission given",
     "warn Mac: System Settings → Privacy & Security → Accessibility → turn on Terminal",
     "todo iPhone: Settings → Bluetooth → Manina → Pair",
-    "todo iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "todo iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     "todo iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
@@ -28,7 +28,7 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   const restarted = iphone({ mirroring: false, mirroringLost: "restart" })
   expect(marks(restarted).slice(1)).toEqual([
     "done iPhone: Settings → Bluetooth → Manina → Pair",
-    "done iPhone: Settings → Accessibility → Touch → AssistiveTouch on, before mirroring",
+    "done iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     "now iPhone: Control Centre → Screen Mirroring → Manina",
   ])
   expect(checksText("iPhone", iphoneChecks(restarted))).toEqual([
@@ -55,6 +55,23 @@ test("from a Windows PC the steps are on the PC, in its Settings, and the iPhone
   expect(steps.find((step) => step.key === "pair")?.what).toContain("DESK-7")
 })
 
+test("a failed Mac pairing moves the guide from automatic reconnection back to Pair", () => {
+  const mac = { app: "Terminal", bluetoothName: "Test Mac" }
+  const step = (stage: string) => guideSteps(connectSteps(iphone({ keyboard: false, pairingSeconds: 90, stage }), mac), mac)[0]
+  expect(step("starting")?.reconnect).toBe(true)
+  expect(step("Bluetooth pairing failed: Unknown error.")).toMatchObject({ key: "pair", mark: "now" })
+  expect(step("Bluetooth pairing failed: Unknown error.")?.reconnect).toBeUndefined()
+  expect(step("the iPhone had forgotten this Mac: its old pairing is removed here, pair again on the iPhone")?.reconnect).toBeUndefined()
+})
+
+test("Windows waits for the keyboard advertisement before asking to pair a new phone", () => {
+  const pc = { app: "Terminal", windows: { name: "DESK-7" } }
+  const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, mirroring: false, pairingSeconds: 90 }), pc), pc)[0]?.key
+  expect(step(false)).toBe("bluetooth")
+  expect(step(true)).toBe("pair")
+  expect(step(false, true)).toBe("pair")
+})
+
 test("a Mac that keeps the server off the local network: the mirroring step names the app and opens Local Network", () => {
   const offNetwork = iphone({ mirroring: false, localNetwork: "denied" })
   expect(connectSteps(offNetwork, { app: "iTerm" }).find((step) => step.key === "mirroring")).toMatchObject({ mark: "now", pane: "local-network" })
@@ -71,11 +88,4 @@ test("the first-run guide waits for Bluetooth before showing the mirroring steps
   expect(mirror.map((s) => s.key)).toEqual(["assistive", "mirroring"])
   expect(hintAfterMs(mirror[1]!)).toBe(5000)
   expect(hintAfterMs(pairing[0]!)).toBe(20000)
-})
-
-test("an iPhone not paired with a computer that was paired before: the AssistiveTouch devices to forget it under are said from the start", () => {
-  const pc = { app: "Windows Terminal", windows: { name: "DESK-7" } }
-  const pair = (s: IPhoneStatus) => connectSteps(s, pc).find((step) => step.key === "pair")!
-  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100, pairedBefore: true })).aside).toContain("AssistiveTouch → Devices → Bluetooth Devices")
-  expect(pair(iphone({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 100 })).aside).not.toContain("AssistiveTouch")
 })

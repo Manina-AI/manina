@@ -16,7 +16,7 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
   } })
   const run = async (...args: string[]) => {
     const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/index.ts"), "--json", ...args], {
-      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1" }, stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, MANINA_CONFIG_DIR: dir, DO_NOT_TRACK: "1", CI: "1" }, stdout: "pipe", stderr: "pipe",
     })
     const [code, result] = await Promise.all([proc.exited, new Response(proc.stdout).json()])
     return { code, result }
@@ -25,7 +25,7 @@ test("phone CLI results are JSON, screenshot replacements are private, and -- pr
     writeFileSync(join(dir, "server.json"), JSON.stringify({ port: server.port, pid: process.pid, version: VERSION, token: "test" }))
     const file = join(dir, "shot.jpg")
     writeFileSync(file, "old", { mode: 0o644 })
-    expect(await run("screen", file, "--phone=iphone")).toEqual({ code: 0, result: { status: "ok", data: { file, phone: "iphone", width: 100, height: 200 } } })
+    expect(await run("screen", file, "--phone=iphone")).toEqual({ code: 0, result: { status: "ok", data: { file, phone: "iphone", width: 100, height: 200, next: expect.stringContaining('manina find "LABEL" --tap') } } })
     expect(readFileSync(file, "utf8")).toBe("abc")
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600)
     expect((await run("type", "--phone", "iphone", "--", "--json")).code).toBe(0)

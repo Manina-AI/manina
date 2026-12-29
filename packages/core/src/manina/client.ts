@@ -1,19 +1,22 @@
+import { adaptivePrediction, predictionMode } from "./adaptive.ts"
 import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { compareVersions, VERSION } from "../version.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { configDir, writePrivate } from "../paths.ts"
 import { keep } from "../calls.ts"
 import { logLine } from "../log.ts"
 import { Session, SignedOutError } from "./session.ts"
-import { CAPABILITIES, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
+import { CAPABILITIES, clientCapabilities, keepModelSocket, ModelSocket, modelSocket, SocketLost } from "./socket.ts"
+import { baseOf, directPath, endpointName, hostName, keepOnEdge, keepOnPassthrough, lastNetSaid, netSent, noteNet, otherRegion, ping, region, routeOf, type Region } from "./route.ts"
 
-type Kind = "signin" | "topup" | "limit" | "soon" | "input" | "unavailable"
+type Kind = "signin" | "topup" | "limit" | "spend" | "soon" | "input" | "unavailable"
 
 /** What each kind of refusal is, for the usage stats. */
-const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
+const CODES: Record<Kind, FailureCode> = { signin: "signed_out", topup: "out_of_credit", limit: "plan_limit", spend: "out_of_credit", soon: "account_not_open", input: "model_refused", unavailable: "account_unavailable" }
 
 /** A refused call, with what the person can do about it. */
 export class ApiError extends Error {
@@ -22,12 +25,13 @@ export class ApiError extends Error {
    * one after a redirect), with its Retry-After header as it came. `waited`: which call it was and how long it was
    * waited for, said with a timeout.
    */
-  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }, waited?: string) {
+  constructor(readonly kind: Kind, readonly status = 0, readonly timedOut = false, readonly answer?: { retryAfter: string | null }, waited?: string, readonly code?: string) {
     super(
       {
         signin: "signed out: run `manina login`",
         topup: OUT_OF_CREDIT,
         limit: "the planner is out for today (2,000 plans a day); write the steps with --steps",
+        spend: "this API key has reached the spend limit set for it: raise the limit or use another key on your Manina account page",
         soon: "Run a task isn't open on this account yet",
         input: "the request was refused as malformed",
         unavailable: timedOut
@@ -58,7 +62,15 @@ export function plannerNeeds(text: string): string | undefined {
   }
 }
 
+/** The 409 code of a key that reached its own spend limit: no planner allowance, and act-predict falls back to /act. */
+const SPEND_LIMIT = "api_key_spend_limit_exceeded"
+
 const KINDS: Record<number, Kind> = { 401: "signin", 402: "topup", 429: "limit", 404: "soon", 400: "input", 413: "input", 409: "limit" }
+
+/** No answer came in time, or the connection was lost on the way (reset, refused, cut): no answer of the API's. */
+function lost(error: unknown): boolean {
+  return error instanceof ApiError ? error.timedOut : !(error instanceof PlannerNeeds || error instanceof SignedOutError)
+}
 
 /** The code of an error answer ({"error": {"code": ...}}), if it has one. */
 function errorCode(text: string): string | undefined {
@@ -94,6 +106,34 @@ function heard(latest: unknown): void {
 }
 
 /**
+ * Per-API-origin negotiated transport & route support:
+ * - `actPredict`: whether `/api/playground/act-predict` is available on this origin (false after 404/405/501 so the
+ *   session never probes 404 twice).
+ * - `bodyTouchMode`: whether `/api/playground/act-predict` accepts `"touch_mode": "single"` in its JSON body.
+ * - `gzip`: whether responses advertised `X-Manina-Accept-Encoding: gzip`, enabling `Content-Encoding: gzip` uploads.
+ * - `gzipRefused`: set when an intermediary rejected a gzipped request with 400/415 while plaintext succeeded.
+ */
+interface ApiFeatures {
+  actPredict?: boolean
+  freeOnly?: { account: string | symbol; until: number }
+  bodyTouchMode?: boolean
+  gzip?: boolean
+  gzipRefused?: boolean
+}
+const featuresByOrigin = new Map<string, ApiFeatures>()
+function apiFeatures(origin: string): ApiFeatures {
+  let found = featuresByOrigin.get(origin)
+  if (!found) {
+    if (featuresByOrigin.size >= 64) featuresByOrigin.delete(featuresByOrigin.keys().next().value!)
+    featuresByOrigin.set(origin, (found = {}))
+  }
+  return found
+}
+function noteAcceptEncoding(features: ApiFeatures, header: string | null): void {
+  if (!features.gzipRefused && header && /\bgzip\b/i.test(header)) features.gzip = true
+}
+
+/**
  * Whether the API finds several targets in one call (`targets`): unknown until the first such call, false once one
  * was refused (an API before it), and the lookups go one by one again for as long as this process runs.
  */
@@ -117,6 +157,8 @@ export interface Ask {
   step?: string
   /** What the phone does its own way (`Device.ways`): said after a check that may write the plan for what is left. */
   ways?: string
+  /** The app the run last opened, which is likely in front. */
+  app?: string
 }
 
 /** A goal that asks for something to be found out is answered with the DONE: the run ends with it. */
@@ -250,21 +292,37 @@ let answeredAt = 0
 /** A connection the API answered on this long ago is taken to be still kept, in ms. */
 const WARM_MS = 30_000
 
-/** How long a plan's first try may take before it is sent again, with the same Idempotency-Key, within its 30 s. */
+/**
+ * How long one try of a call to Manina's model (act, act/beta, locate) may take, in ms. On a slow network the TLS
+ * handshake alone took 6 to 13 s (reproduced on our test PC), and a step's act, given 15 s, ended "Manina did not
+ * answer in time". The API's own limits are 30 s for locate and 60 s for act.
+ */
+export const TRY_MS = 25_000
+/** How long one try of a plan may take, sent again after `PLAN_FIRST_TRY_MS`: a plan waits at most 30 s, as before. */
+const PLAN_TRY_MS = 20_000
+/** How long a plan's first try may go unanswered before the same call is sent alongside it, same Idempotency-Key. */
 const PLAN_FIRST_TRY_MS = 10_000
+/**
+ * Sent straight to a region, a find or a step's act that is still unanswered after this long is sent to the other
+ * region alongside it, same Idempotency-Key: the gateway answers one in about a second, so it is a connection that
+ * stalls. The gateways bill a key once across both regions.
+ */
+const STALL_MS = 4_500
+const FAST = new Set(["/api/playground/locate", "/api/playground/act", "/api/playground/act/beta", "/api/playground/act-predict"])
+/** A JSON body this long or longer goes to a regional gateway gzipped (a screenshot's base64 is most of it). */
+const GZIP_BYTES = 2048
 /** The most targets one locate call takes. */
 export const LOCATE_TARGETS = 64
 
 export class Client {
   /**
-   * `firstTryMs`: how long a call to the model that finds (locate) waits for its first answer before it is sent once
-   * more, within the same 30 s. Such an answer comes in about 1.5 s; one that is lost on the way cost the whole 30 s
-   * before (on our test PC, one `find` in six). The first try is let go, and may still have been answered and billed:
-   * only a call with no answer after 8 s is sent twice. A step's act is not: on the same PC an act often took more
-   * than 8 s and arrived within its 15 s, and split into 8 s and 7 s it failed instead. `planFirstTryMs`: the same for
-   * a plan. Every try of one call carries the same Idempotency-Key, so an API that answered the first bills it once.
+   * `firstTryMs`: how long a find (locate) may go unanswered before the same call is sent once more alongside it. Such
+   * an answer comes in about 1.5 s; one lost on the way cost the whole wait before (on our test PC, one `find` in six).
+   * The first try is not cut: on a slow network it may be in the middle of its TLS handshake, and answer first. A
+   * step's act is not sent early: on the same PC an act often took more than 8 s. `planFirstTryMs`: the same for a
+   * plan. `tryMs`: how long each try of an act or a find may take (`TRY_MS`).
    */
-  constructor(readonly session: Session, readonly firstTryMs = 8_000, readonly planFirstTryMs = PLAN_FIRST_TRY_MS) {}
+  constructor(readonly session: Session, readonly firstTryMs = 8_000, readonly planFirstTryMs = PLAN_FIRST_TRY_MS, readonly tryMs = TRY_MS) {}
 
   /** The ID token being made ready (`warm`): a call waits for it rather than refreshing it a second time. */
   private warming?: Promise<unknown>
@@ -278,48 +336,107 @@ export class Client {
    */
   warm(): void {
     this.warming = this.session.token().catch(() => undefined)
+    // Straight to a region: its connection is opened (or the region picked), no socket to the edge.
+    if (routeOf(this.session.env.api) !== "edge") {
+      void region(this.session.env.api, false).then((r) => (r ? Date.now() - answeredAt >= WARM_MS && ((answeredAt = Date.now()), ping(r)) : this.warmEdge()))
+      return
+    }
+    this.warmEdge()
+  }
+
+  private warmEdge(): void {
     const socket = modelSocket(this.session.env.api)
     if (socket) {
-      void this.warming.then((token) => typeof token === "string" && socket.open(token))
+      void this.warming?.then((token) => typeof token === "string" && socket.open(token))
       return
     }
     if (Date.now() - answeredAt < WARM_MS) return
     answeredAt = Date.now()
+    const features = apiFeatures(this.session.env.api)
     void fetch(this.session.env.api + "/", { signal: AbortSignal.timeout(10_000), headers: { "User-Agent": "manina-cli/" + VERSION } })
-      .then((res) => res.arrayBuffer())
+      .then((res) => {
+        noteAcceptEncoding(features, res.headers.get("x-manina-accept-encoding"))
+        return res.arrayBuffer()
+      })
       .catch(() => {})
   }
 
   /**
-   * A call to the model that finds: the first try may take `firstTryMs`, and one with no answer by then is
-   * sent again with the rest of `timeoutMs`. Both tries are in the server's log.
+   * A call to Manina's model, sent at most twice, both times with one Idempotency-Key: an API that finished the first
+   * gives the same answer to the second (X-Idempotency-Replayed), billed once; one still working on it says so (409),
+   * and the second waits for that answer. Each try may take `tryMs`. The second is sent when the first got no answer
+   * in time or lost its connection (never after an answer, a refusal or a busy model), or, with `earlyMs` below
+   * `tryMs`, when the first is still unanswered after `earlyMs`, alongside it. The first answer wins and the other try
+   * is let go. All of it waits at most `earlyMs + tryMs` (or twice `tryMs`), and happens before anything is done on the
+   * phone: only the question is asked again, never an action. Both tries are in the server's log.
    */
-  private async retried(path: string, body: unknown, timeoutMs: number, signal?: AbortSignal, firstTryMs = this.firstTryMs): Promise<string> {
+  private async retried(path: string, body: unknown, tryMs: number, signal?: AbortSignal, earlyMs = tryMs): Promise<string> {
     const started = Date.now()
-    // One key for both tries: an API that answered the first gives its answer again for the second, billed once.
     const key = crypto.randomUUID()
-    if (firstTryMs >= timeoutMs) return this.call("POST", path, body, timeoutMs, signal, key)
-    const first = AbortSignal.timeout(firstTryMs)
-    try {
-      return await this.call("POST", path, body, timeoutMs, signal ? AbortSignal.any([signal, first]) : first, key)
-    } catch (error) {
-      if (!first.aborted || signal?.aborted) throw error
+    // The region the first try goes to (none: the edge); a second goes to the other one.
+    const first = directPath(path) ? await region(this.session.env.api) : undefined
+    if (first && FAST.has(path)) earlyMs = Math.min(earlyMs, STALL_MS)
+    let timeouts = 0
+    const via = { host: hostName(first ? baseOf(first) : this.session.env.api) }
+    const note = (text?: string) => {
+      let srvMs: number | undefined
+      try {
+        const out = text ? JSON.parse(text) : undefined
+        const ms = out?.latency_ms ?? out?.latencyMs
+        if (typeof ms === "number" && Number.isFinite(ms)) srvMs = ms
+      } catch {}
+      noteNet({ clientMs: Date.now() - started, srvMs, timeouts, retries: Math.max(0, sent - 1), host: via.host, ep: endpointName(path) })
     }
-    const left = timeoutMs - (Date.now() - started)
-    logLine(`${path}: no answer in ${firstTryMs / 1000} s, sent again (${Math.round(left / 100) / 10} s left)`)
-    try {
-      const text = await this.call("POST", path, body, left, signal, key)
-      logLine(`${path}: answered on the second try, ${Date.now() - started} ms after the first`)
-      return text
-    } catch (error) {
-      logLine(`${path}: the second try failed too: ${(error as Error)?.message ?? error}`)
-      if (error instanceof ApiError && error.timedOut) throw new ApiError("unavailable", 0, true, undefined, `${path}, waited ${Math.round(timeoutMs / 1000)} s, sent twice`)
-      throw error
-    }
+    let sent = 0
+    const over = new AbortController()
+    const tries = signal ? AbortSignal.any([signal, over.signal]) : over.signal
+    return await new Promise<string>((resolve, reject) => {
+      let open = 0
+      const early = earlyMs < tryMs ? setTimeout(() => again(`no answer in ${earlyMs / 1000} s`), earlyMs) : undefined
+      const send = () => {
+        const n = ++sent
+        open++
+        const where = n === 1 || !first ? first : otherRegion(first)
+        const answered = { host: "" }
+        this.call("POST", path, body, tryMs, tries, { key, region: where, via: answered }).then(
+          (text) => {
+            clearTimeout(early)
+            over.abort()
+            if (n === 2) logLine(`${path}: answered on the second try${where ? ` (${answered.host})` : ""}, ${Date.now() - started} ms after the first`)
+            via.host = answered.host || via.host
+            note(text)
+            resolve(text)
+          },
+          (error) => {
+            open--
+            if (error instanceof ApiError && error.timedOut) timeouts++
+            if (over.signal.aborted) return
+            if (sent === 1 && lost(error) && !signal?.aborted) return again(error instanceof ApiError ? `no answer in ${tryMs / 1000} s` : `${(error as Error)?.message ?? error}`)
+            if (open > 0) return
+            clearTimeout(early)
+            if (sent === 2) logLine(`${path}: the second try failed too: ${(error as Error)?.message ?? error}`)
+            const waited = Math.round((Date.now() - started) / 1000)
+            note()
+            reject(sent === 2 && error instanceof ApiError && error.timedOut ? new ApiError("unavailable", 0, true, undefined, `${path}, waited ${waited} s, sent twice`) : error)
+          },
+        )
+      }
+      const again = (why: string) => {
+        if (sent > 1) return
+        clearTimeout(early)
+        logLine(`${path}: ${why}, sent again${first ? ` to ${hostName(baseOf(otherRegion(first)))}` : ""} (${Math.round(tryMs / 100) / 10} s)`)
+        send()
+      }
+      send()
+    })
   }
 
-  /** One request; the time it may take includes refreshing the ID token first and reading the whole answer. */
-  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal, key?: string): Promise<string> {
+  /**
+   * One request; the time it may take includes refreshing the ID token first and reading the whole answer. `region`:
+   * sent straight to that regional gateway (route.ts); `via.host` is set to the host that answered.
+   */
+  private async call(method: string, path: string, body?: unknown, timeoutMs = 30_000, signal?: AbortSignal, to: { key?: string; region?: Region; via?: { host: string } } = {}): Promise<string> {
+    const { key } = to
     const timeout = AbortSignal.timeout(timeoutMs)
     const both = signal ? AbortSignal.any([signal, timeout]) : timeout
     try {
@@ -327,23 +444,35 @@ export class Client {
       this.warming = undefined
       await warming
       const token = await this.session.token(both)
-      let res = await this.send(method, path, body, token, both, key)
+      let res = await this.send(method, path, body, token, both, key, to.region, to.via)
       // The same call, sent again while the first is still answered (a plan's second try): the API says when to ask again.
+      // A 409's body is read once here and kept: it is read again below for its code (an answer's body reads only once).
+      let refused: string | undefined
       while (res.status === 409 && key && !both.aborted) {
-        const code = errorCode(await res.text().catch(() => ""))
+        refused = await res.text().catch(() => "")
+        const code = errorCode(refused)
         if (code !== "idempotency_in_progress") {
           if (code === "idempotency_conflict") throw new ApiError("unavailable", 409)
           break
         }
         const after = Math.min(Math.max(Number(res.retryAfter) || 1, 0.2), 5)
-        await Bun.sleep(after * 1000)
-        res = await this.send(method, path, body, token, both, key)
+        // Within this try's time: the wait ends with it.
+        await new Promise((done) => {
+          const timer = setTimeout(done, after * 1000)
+          both.addEventListener("abort", () => (clearTimeout(timer), done(undefined)), { once: true })
+        })
+        refused = undefined
+        res = await this.send(method, path, body, token, both, key, to.region, to.via)
       }
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
       }
-      if (res.status >= 300) throw new ApiError(KINDS[res.status] ?? "unavailable", res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined)
+      if (res.status >= 300) {
+        const errCode = errorCode(refused ?? (await res.text().catch(() => "")))
+        const kind = res.status === 409 && errCode === SPEND_LIMIT ? "spend" : (KINDS[res.status] ?? "unavailable")
+        throw new ApiError(kind, res.status, false, res.direct ? { retryAfter: res.retryAfter } : undefined, undefined, errCode)
+      }
       const text = await res.text()
       answeredAt = Date.now()
       return text
@@ -358,11 +487,15 @@ export class Client {
    * the calls after it. A call the socket could not send goes over HTTP; one the socket lost on the way fails as a
    * reset HTTP connection does (ECONNRESET), since the model may have answered (and billed) it already.
    */
-  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+  private async send(method: string, path: string, body: unknown, token: string, signal: AbortSignal, key?: string, to?: Region, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const caps = clientCapabilities()
+    const direct = to && method === "POST" ? directPath(path) : undefined
+    if (direct) return this.sendDirect(path, direct, to!, body, token, signal, key, via)
+    if (via) via.host = hostName(this.session.env.api)
     const socket = method === "POST" && ModelSocket.carries(path) ? modelSocket(this.session.env.api) : undefined
     if (socket?.ready) {
       try {
-        const answer = await socket.call(path, body, token, CAPABILITIES, signal, key)
+        const answer = await socket.call(path, body, token, caps, signal, key)
         heard(answer.cliLatest)
         return { status: answer.status, text: async () => answer.text, retryAfter: answer.retryAfter, direct: true }
       } catch (error) {
@@ -370,25 +503,98 @@ export class Client {
       }
     }
     socket?.open(token)
-    const res = await fetch(this.session.env.api + path, {
-      method,
+    const features = apiFeatures(this.session.env.api)
+    const net = method === "POST" && directPath(path) !== undefined ? lastNetSaid() : undefined
+    const json = body === undefined ? undefined : JSON.stringify(body)
+    const post = (gzip: boolean) =>
+      fetch(this.session.env.api + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + token,
+          "User-Agent": "manina-cli/" + VERSION,
+          "X-Manina-Capabilities": caps,
+          ...(key ? { "Idempotency-Key": key } : {}),
+          ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
+          ...(json === undefined ? {} : { "Content-Type": "application/json", ...(gzip ? { "Content-Encoding": "gzip" } : {}) }),
+        },
+        body: json === undefined ? undefined : gzip ? gzipSync(Buffer.from(json)) : json,
+        signal,
+      })
+    const useGzip = Boolean(json !== undefined && features.gzip && !features.gzipRefused)
+    let res = await post(useGzip)
+    if (useGzip && (res.status === 400 || res.status === 415)) {
+      features.gzip = false
+      const plain = await post(false)
+      if (plain.status !== res.status) features.gzipRefused = true
+      res = plain
+    }
+    if (net) netSent(net)
+    noteAcceptEncoding(features, res.headers.get("x-manina-accept-encoding"))
+    heard(res.headers.get("x-manina-cli-latest"))
+    return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
+  }
+
+  /**
+   * One request straight to a regional gateway, its body gzipped from GZIP_BYTES on. A 402 on `/v1/locate`, `/v1/act`
+   * or `/v1/act/beta` switches that route to the regional gateway's `/api/playground/*` passthrough for ten minutes
+   * (where a new account's free credit is paid over the gateway's backbone link); a 402 on `/api/playground/*` (which
+   * already asked the ledger) or `/v1/act-predict` (paid-only) is returned at once. Only a route the gateway does not
+   * know (404, or 400 invalid_request on `/v1/*`) falls back to the edge.
+   */
+  private async sendDirect(path: string, direct: string, to: Region, body: unknown, token: string, signal: AbortSignal, key?: string, via?: { host: string }): Promise<{ status: number; text: () => Promise<string>; retryAfter: string | null; direct: boolean }> {
+    const json = body === undefined ? undefined : JSON.stringify(body)
+    const zipped = json !== undefined && json.length >= GZIP_BYTES
+    const net = lastNetSaid()
+    const res = await fetch(baseOf(to) + direct, {
+      method: "POST",
       headers: {
         Authorization: "Bearer " + token,
         "User-Agent": "manina-cli/" + VERSION,
-        "X-Manina-Capabilities": CAPABILITIES,
+        "X-Manina-Capabilities": clientCapabilities(),
         ...(key ? { "Idempotency-Key": key } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(net ? { "X-Manina-Prev-Step-Net": net } : {}),
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(zipped ? { "Content-Encoding": "gzip" } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: zipped ? gzipSync(json) : json,
       signal,
     })
+    if (net) netSent(net)
+    if (via) via.host = hostName(baseOf(to))
     heard(res.headers.get("x-manina-cli-latest"))
+    if (res.status === 402 && direct !== path && path !== "/api/playground/act-predict") {
+      await res.arrayBuffer().catch(() => {})
+      keepOnPassthrough(path)
+      return this.sendDirect(path, path, to, body, token, signal, key, via)
+    }
+    const refused = res.status === 404 || (direct !== path && res.status === 400 && errorCode(await res.clone().text().catch(() => "")) === "invalid_request")
+    if (refused) {
+      await res.arrayBuffer().catch(() => {})
+      keepOnEdge(path, res.status)
+      return this.send("POST", path, body, token, signal, key, undefined, via)
+    }
     return { status: res.status, text: () => res.text(), retryAfter: res.headers.get("retry-after"), direct: !res.redirected }
   }
 
   /** The part of GET /api/account that is shown. */
   async account(signal?: AbortSignal): Promise<Record<string, unknown>> {
-    return JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
+    const account = JSON.parse(await this.call("GET", "/api/account", undefined, 30_000, signal))
+    this.noteCredit(account.balance)
+    return account
+  }
+
+  private readonly anonymousAccount = Symbol()
+
+  /** A recent zero balance can save a paid-only probe. Never fetch it just for routing. */
+  private noteCredit(balance: unknown): void {
+    if (typeof balance !== "number") return
+    const features = apiFeatures(this.session.env.api)
+    const account = this.session.email ?? this.anonymousAccount
+    if (balance === 0) {
+      features.freeOnly = { account, until: Date.now() + 60_000 }
+    } else if (features.freeOnly?.account === account) {
+      delete features.freeOnly
+    }
   }
 
   /**
@@ -418,19 +624,29 @@ export class Client {
     const why = ask.why ?? "done"
     // The phone's own ways go after every check that may write steps in the app in front: not where the run only
     // goes back and forth, nor where it leaves the app.
-    const said = CHECKS[why] + (why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? ""))
+    const ways = why === "bouncing" || why === "leaving" ? "" : (ask.ways ?? "")
     // A replan can include three earlier plans. Keep whole recent lines and the final check
     // within the planner's 8,000 UTF-16 unit limit, including the instructions added above.
-    let history = check ? [ask.history, said].filter(Boolean).join("\n") : ask.history
-    if (history && history.length > 8000) {
-      const newline = history.indexOf("\n", history.length - 8000 - 1)
-      history = newline < 0 ? "" : history.slice(newline + 1)
+    const told = (text: string | undefined) => {
+      if (!text || text.length <= 8000) return text || null
+      const newline = text.indexOf("\n", text.length - 8000 - 1)
+      return newline < 0 ? null : text.slice(newline + 1)
     }
-    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: history || null })
+    const historyWith = (extra: string) => (check ? told([ask.history, CHECKS[why] + extra].filter(Boolean).join("\n")) : told(ask.history))
+    if (ask.kind !== "plan") Object.assign(body, { plan: ask.plan ?? "", history: historyWith("") })
     if (ask.kind === "type" || ask.kind === "open") body.step = ask.step || null
+    // The phone's ways and the app in front go as their own fields. An API from before them (400) is asked again
+    // with the ways in the history, as before.
+    const fields = { ...(ways ? { ways } : {}), ...(ask.app ? { app: ask.app } : {}) }
     let out: any
     try {
-      out = JSON.parse(await this.retried("/api/playground/plan", body, 30_000, signal, this.planFirstTryMs))
+      try {
+        out = JSON.parse(await this.retried("/api/playground/plan", { ...body, ...fields }, PLAN_TRY_MS, signal, this.planFirstTryMs))
+      } catch (error) {
+        if (!(Object.keys(fields).length && error instanceof ApiError && error.status === 400)) throw error
+        if (ask.kind !== "plan") body.history = historyWith(ways)
+        out = JSON.parse(await this.retried("/api/playground/plan", body, PLAN_TRY_MS, signal, this.planFirstTryMs))
+      }
     } catch (error) {
       if (error instanceof PlannerNeeds && ask.kind !== "type" && ask.kind !== "open") return `1. NEEDS: ${error.why}`
       throw error
@@ -446,18 +662,105 @@ export class Client {
     return plan
   }
 
+  /** Whether prediction is enabled and available for this step. */
+  predicts(goal?: string, plan = "", done: number[] = []): boolean {
+    const features = apiFeatures(this.session.env.api)
+    if (actModel() || features.actPredict === false) return false
+    const credit = features.freeOnly
+    if (credit && credit.until > Date.now() && credit.account === (this.session.email ?? this.anonymousAccount)) return false
+    const mode = predictionMode()
+    return mode === "1" || (mode === "adaptive" && (goal === undefined || adaptivePrediction(goal, plan, done)))
+  }
+
   /**
-   * Ask Manina for the next action on this screen. What the answer says of itself (its id, the balance after it) is
-   * kept for the very answer returned, or the error thrown, for the run that gets it (calls.ts).
+   * Ask Manina for the next action on this screen. With MANINA_ACT_PREDICT=1, uses `/api/playground/act-predict` when
+   * available, falling back seamlessly to `/api/playground/act` on older servers (404/405/501) and remembering for the
+   * session so 404 is never probed twice. What the answer says of itself (its id, the balance after it) is kept for the
+   * very answer returned, or the error thrown, for the run that gets it (calls.ts).
    */
-  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false): Promise<ActResult> {
+  async act(goal: string, image: string, plan: string, history: string, runId: string, signal?: AbortSignal, wantPlan = false, done: number[] = [], single = false): Promise<ActResult> {
     const model = actModel()
+    const features = apiFeatures(this.session.env.api)
     // The beta model with no plan (MANINA_ACT_MODEL=beta-goal) plans for itself: whatever plan a check wrote since is not sent.
-    const body = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
+    const body: Record<string, unknown> = { image, goal, plan: (model !== "beta-goal" && plan) || null, history: history || null, run_id: runId, ...(wantPlan ? { want_plan: true } : {}) }
+    // The lines done already (done_steps): it chooses among the others. An API from before done_steps (400) is sent
+    // the lines after them alone, and its "step N" is counted back on the whole plan.
+    const doneSteps = !model && body.plan && done.length ? done : []
+    let skipped = 0
+    const callLegacy = async () => {
+      const path = model ? "/api/playground/act/beta" : "/api/playground/act"
+      try {
+        return await this.retried(path, doneSteps.length ? { ...body, done_steps: doneSteps } : body, this.tryMs, signal)
+      } catch (error) {
+        if (!(doneSteps.length && error instanceof ApiError && error.status === 400)) throw error
+        const lines = planLines(plan)
+        skipped = Math.min(Math.max(...doneSteps), lines.length - 1)
+        return await this.retried(path, { ...body, plan: formatPlan(lines.slice(skipped)) }, this.tryMs, signal)
+      }
+    }
+    const usePredict = !wantPlan && !single && this.predicts(goal, plan, doneSteps)
     // Too many asks of the model that acts is not the planner's allowance for the day: steps of one's own are no way round it.
-    let text: string
+    let text = ""
+    let usedPredict = false
     try {
-      text = await this.call("POST", model ? "/api/playground/act/beta" : "/api/playground/act", body, 15_000, signal, crypto.randomUUID())
+      if (usePredict) {
+        const predictPath = "/api/playground/act-predict"
+        const withTouch = features.bodyTouchMode !== false
+        const firstBody: Record<string, unknown> = {
+          ...body,
+          ...(withTouch ? { touch_mode: "single" } : {}),
+          ...(doneSteps.length ? { done_steps: doneSteps } : {}),
+        }
+        try {
+          text = await this.retried(predictPath, firstBody, this.tryMs, signal)
+          usedPredict = true
+        } catch (error) {
+          const unsupportedRoute =
+            error instanceof ApiError &&
+            ([404, 405, 501].includes(error.status) ||
+              (error.status === 400 && error.code === "unknown_type") ||
+              ((error.status === 402 || error.status === 403) && error.code === "paid_account_required") ||
+              (error.status === 409 && error.code === SPEND_LIMIT))
+          if (unsupportedRoute) {
+            features.actPredict = false
+            text = await callLegacy()
+          } else if (error instanceof ApiError && error.status === 400 && (withTouch || doneSteps.length)) {
+            const lines = doneSteps.length ? planLines(plan) : []
+            const nextSkipped = doneSteps.length ? Math.min(Math.max(...doneSteps), Math.max(0, lines.length - 1)) : 0
+            const strippedBody: Record<string, unknown> = nextSkipped
+              ? { ...body, plan: formatPlan(lines.slice(nextSkipped)) }
+              : { ...body }
+            text = await this.retried(predictPath, strippedBody, this.tryMs, signal)
+            if (withTouch && !doneSteps.length) features.bodyTouchMode = false
+            skipped = nextSkipped
+            usedPredict = true
+          } else {
+            throw error
+          }
+        }
+      } else {
+        text = await callLegacy()
+      }
+      if (usedPredict) {
+        let probe: unknown
+        try {
+          probe = JSON.parse(text)
+        } catch {}
+        const unimplementedStub =
+          probe !== null &&
+          typeof probe === "object" &&
+          !Array.isArray(probe) &&
+          !("now" in probe) &&
+          !("op" in probe) &&
+          !("id" in probe)
+        if (unimplementedStub) {
+          features.actPredict = false
+          skipped = 0
+          text = await callLegacy()
+        } else {
+          features.actPredict = true
+        }
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) error.message = "Manina's model is being asked too often right now (429): wait a minute, then give the task again; it goes on from the screen as it is"
       throw error
@@ -478,10 +781,13 @@ export class Client {
       // Sent no plan, an actor can name the goal itself as the step it does (on our test 13 Pro, "Open Settings and go
       // to General" taken for the app to open, reopened step after step): the goal is no step of a plan.
       if (!body.plan && answer.stepText && answer.stepText.trim() === goal.trim()) answer = { ...answer, stepText: null }
+      const counted = skipped ? /^step (\d+)$/i.exec(answer.step) : null
+      if (counted) answer = { ...answer, step: `step ${Math.min(Number(counted[1]) + skipped, planLines(plan).length)}` }
     } catch (error) {
       keep(error, said)
       throw error
     }
+    this.noteCredit(answer.balanceMicroUsd)
     keep(answer, said)
     return answer
   }
@@ -489,10 +795,9 @@ export class Client {
   /** Find one element on a screen (billed as one call). */
   async locate(image: string, text: string, runId = "", signal?: AbortSignal): Promise<Located> {
     const body = { image, text, ...(runId ? { run_id: runId } : {}) }
-    const ask = () => this.retried("/api/playground/locate", body, 30_000, signal)
-    // A connection kept from minutes before, closed by the other end meanwhile: the request never reached it, and is
-    // sent again once on a new one (on our test Mac, the first find after a pause ended with ECONNRESET).
-    return JSON.parse(await ask().catch((error: { code?: string }) => ((error?.code === "ECONNRESET" || /ECONNRESET/.test(String((error as Error)?.message))) && !signal?.aborted ? ask() : Promise.reject(error))))
+    // A connection kept from minutes before and closed by the other end meanwhile (ECONNRESET on our test Mac after a
+    // pause) is a lost connection: the find is sent again on a new one (retried).
+    return JSON.parse(await this.retried("/api/playground/locate", body, this.tryMs, signal, this.firstTryMs))
   }
 
   /**
@@ -504,7 +809,7 @@ export class Client {
     const body = { image, targets, ...(runId ? { run_id: runId } : {}) }
     let out: any
     try {
-      out = JSON.parse(await this.retried("/api/playground/locate", body, 30_000, signal))
+      out = JSON.parse(await this.retried("/api/playground/locate", body, this.tryMs, signal, this.firstTryMs))
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         manyLocate = false

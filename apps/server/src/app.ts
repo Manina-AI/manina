@@ -4,8 +4,9 @@ import { streamSSE } from "hono/streaming"
 import { z } from "zod"
 import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
+  isFinalStep,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, codeOf, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -36,8 +37,11 @@ export interface AppOptions extends Partial<RunDeps> {
   token: string
   /** Whether this server runs scheduled intents. */
   schedules?: boolean
-  /** Called when a client asks the server to end; `keep`: the receivers of iPhones that mirror stay for the next one. */
-  shutdown?: (keep?: boolean) => void
+  /**
+   * Called when a client asks the server to end; `keep`: the receivers of iPhones that mirror stay for the next one.
+   * `by`: which program asked, as the client said it (its pid, version, command and parent), for server.log.
+   */
+  shutdown?: (keep?: boolean, by?: string) => void
   /** When the server started (ms), and after how many unused minutes it ends itself now (0: it does not). */
   started?: number
   idle?: () => number
@@ -329,8 +333,9 @@ export function createApp(options: AppOptions) {
   // With {"keep": true} (`manina serve --restart`), the receiver of an iPhone that mirrors is left running for the next
   // server to take over, so the mirroring goes on.
   app.post("/shutdown", async (c) => {
-    const keep = Boolean(((await c.req.json().catch(() => ({}))) as { keep?: unknown }).keep)
-    setTimeout(() => options.shutdown?.(keep), 50)
+    const body = (await c.req.json().catch(() => ({}))) as { keep?: unknown; by?: unknown }
+    const by = typeof body.by === "string" ? body.by.slice(0, 200) : undefined
+    setTimeout(() => options.shutdown?.(Boolean(body.keep), by), 50)
     return c.json({ ok: true })
   })
 
@@ -593,10 +598,27 @@ export function createApp(options: AppOptions) {
     using _ = runs.holding(device.id) || !device.verify ? undefined : await runs.hold(device)
     signal.throwIfAborted()
     device.used?.()
-    const view = await makeView(await device.frame(signal))
-    const text = c.req.query("text") ? await readView(view, signal, device) : undefined
+    let view = await makeView(await device.frame(signal))
+    // How old the picture is, taken with it: a script compares it with the time since its last action.
+    let age = device.pictureAge?.()
+    let text: Seen[] | undefined
+    // Right after the pointer was measured or an app opened, the text reader can fail on one picture and read the
+    // next: three tries, 0.5 s and 1 s apart, each on a new picture. A reader that timed out is not asked again.
+    for (let attempt = 1; c.req.query("text"); attempt++) {
+      try {
+        text = await readText(view, signal, device)
+        break
+      } catch (error) {
+        if (attempt >= 3 || codeOf(error)?.code !== "ocr_failed" || /took more than/.test(String(error))) throw error
+        await Bun.sleep(500 * attempt)
+        signal.throwIfAborted()
+        view = await makeView(await device.frame(signal))
+        age = device.pictureAge?.()
+      }
+    }
     frames.set(device.id, [view.frameWidth, view.frameHeight])
-    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text })
+    const stale = age?.quiet ? { stale: true as const, warning: `no new picture and no heartbeat from the phone for ${Math.round(age.ms / 1000)} s: this picture may be from before the last action. Look again in a few seconds; if it stays so, \`manina doctor\`` } : {}
+    return c.json({ phone, name: device.name, width: view.width, height: view.height, picture: Buffer.from(view.picture).toString("base64"), text, frameAgeMs: age?.ms, ...stale })
   })
   // How an Android phone is driven: whether it takes input from here, and the stream or screenshots (`manina android`, doctor).
   app.get("/android", async (c) => {
@@ -635,7 +657,7 @@ export function createApp(options: AppOptions) {
     }
     const several = (hits: Seen[], when = "") => {
       const places = hits.map((hit) => `${hit.x} ${hit.y}`).join(", ")
-      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: look at the picture and tap the one you mean with \`manina tap X Y\``), "text_ambiguous", "server")
+      return coded(new InputError(`${quoted} is on the screen ${hits.length} times${when} (at ${places}), and nothing was tapped: say which one to Manina's model (\`manina find "the first ${label} from the top" --tap\`); only without the model, \`manina tap X Y\` on the one you mean`), "text_ambiguous", "server")
     }
     const same = (a: Seen[], b: Seen[]) => a.length === 1 && b.length === 1 && a[0]!.x === b[0]!.x && a[0]!.y === b[0]!.y
     const covers = (piece: Seen, x: number, y: number) => piece.left <= x && x <= piece.right && piece.top <= y && y <= piece.bottom
@@ -686,7 +708,7 @@ export function createApp(options: AppOptions) {
         if (covers({ ...label, top: label.top - slack, bottom: label.bottom + slack }, x, y)) return
         throw coded(
           new InputError(
-            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap a place inside it with \`manina tap X Y\``,
+            `the pointer stopped at ${x.toFixed(1)} ${y.toFixed(1)}, off ${quoted} (${label.left} to ${label.right} across, ${label.top} to ${label.bottom} down), and nothing was tapped: tap it with \`manina find ${quoted} --tap\` (Manina's model aims at it); only without the model, \`manina tap X Y\` inside it`,
           ),
           "pointer_unseen",
           "server",
@@ -735,7 +757,7 @@ export function createApp(options: AppOptions) {
       ;({ view, hits } = latest)
     }
     if (hits.length === 0) {
-      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: look with \`manina screen FILE --text\` and tap the place you see (\`manina tap X Y\`); it may be an icon without a label, or further down (\`manina swipe up\`)`), "text_not_found", "server")
+      throw coded(new InputError(`${quoted} is not on the screen as text, and nothing was tapped: it may be an icon without a label (describe it to Manina's model: \`manina find "the gear icon at the top right" --tap\`), or further down (\`manina swipe up\`); only without the model, look with \`manina screen FILE\` and \`manina tap X Y\``), "text_not_found", "server")
     }
     if (hits.length > 1) throw several(hits)
     if (!still) throw coded(new InputError(`${quoted} is still moving on the screen, and nothing was tapped: \`manina wait ${quoted}\`, then tap it again`), "text_moving", "server")
@@ -785,17 +807,18 @@ export function createApp(options: AppOptions) {
     }
     if (body.op === "tap") {
       const at = toFrame(body.x!, body.y!, ...(await size()))
-      // Coordinate taps intentionally send the click even if the pointer blends into an icon.
-      // Warn for this tap only. Silence does not imply the destination app changed state.
       const aim = device.aim
       const was = aim && { ...aim }
-      await device.tap(...at)
-      if (aim && was && aim.notFound + aim.gaveUp !== was.notFound + was.gaveUp) {
-        // For the usage stats: how this tap missed, a word (where it aimed is never sent).
-        const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
-        stat("tap_unconfirmed", { pointer, ...calibrated(device) })
-        return c.json({ ok: true, phone, note: "Click sent without a confirmed pointer position. Check the screen before trying again." })
+      try {
+        await device.tap(...at, c.req.raw.signal)
+      } catch (error) {
+        if (aim && was && codeOf(error)?.code === "pointer_unseen") {
+          const pointer = aim.nowhere !== was.nowhere ? "nowhere" : aim.notFound !== was.notFound ? "not_seen" : "still_off"
+          stat("tap_unconfirmed", { pointer, ...calibrated(device) })
+        }
+        throw error
       }
+      if (aim) return c.json({ ok: true, phone, sent: true, pointerConfirmed: true })
     } else if (body.op === "press") await device.press(...toFrame(body.x, body.y, ...(await size())), body.ms ?? 800)
     else if (body.op === "drag") {
       if (!device.drag) throw coded(new InputError("drag is available on iPhone only"), "unsupported", "server")
@@ -933,7 +956,7 @@ export function createApp(options: AppOptions) {
     frames.set(device.id, [shot.frameWidth, shot.frameHeight])
     // The screen's text is read while the model looks: a label it says is there, read nowhere, is not (`offScreen`).
     // A computer that cannot read text leaves it to the model.
-    const view = labelWords(body.what).length ? makeView(frame) : undefined
+    const view = body.text || labelWords(body.what).length ? makeView(frame) : undefined
     const reading = view?.then(async (v) => ({ view: v, seen: await readText(v, c.req.raw.signal, device) })).catch(() => undefined)
     const hit = await brain.actor.locate({ shot, text: body.what })
     const [frameX, frameY] = toDevice(shot, hit.point.x, hit.point.y)
@@ -941,11 +964,11 @@ export function createApp(options: AppOptions) {
     const x = Math.min(viewWidth - 1, Math.max(0, Math.round((hit.point.x * viewWidth) / shot.width)))
     const y = Math.min(viewHeight - 1, Math.max(0, Math.round((hit.point.y * viewHeight) / shot.height)))
     const read = hit.on_screen ? await reading : undefined
-    const missing = Boolean(read && offScreen(body.what, read.seen, (x * read.view.width) / viewWidth, (y * read.view.height) / viewHeight, read.view.height))
+    const missing = Boolean(read && offScreen(body.what, read.seen, (x * read.view.width) / viewWidth, (y * read.view.height) / viewHeight, read.view.height, body.text))
     const onScreen = hit.on_screen && !missing
     const tapped = Boolean(body.tap && onScreen)
     if (tapped) aimedUncalibrated(device)
-    if (tapped) await device.tap(frameX, frameY)
+    if (tapped) await device.tap(frameX, frameY, c.req.raw.signal, !isFinalStep(body.what))
     // Wait only for a caller about to read the screen. A phone with a stream can see the page stop moving.
     let settled = false
     if (tapped && body.settle && device.settle) {

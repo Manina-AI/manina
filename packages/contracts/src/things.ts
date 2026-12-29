@@ -83,6 +83,10 @@ export interface IPhoneStatus {
   paired: boolean
   /** The phone is listening to the keyboard and pointer now. */
   keyboard: boolean
+  /** Touch input subscription and the remembered result of the first tap. */
+  touch?: "available" | "fallback" | "unavailable"
+  /** Connected, but what was sent did not move the pointer on the picture (a PC): not listening, though it says so. */
+  inputLost?: boolean
   /** The last thing that happened while connecting or pairing. */
   stage: string
   /** The phone's screen is arriving. */

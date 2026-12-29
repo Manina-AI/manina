@@ -113,6 +113,11 @@ export const macos: Host = {
     }
   },
 
+  clipboardHolds(text) {
+    const held = Bun.spawnSync(["/usr/bin/pbpaste"], { env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" } })
+    return held.exitCode === 0 && held.stdout.toString() === text
+  },
+
   openSettings(pane) {
     Bun.spawn(["/usr/bin/open", PANES[pane]], { stdin: "ignore", stdout: "ignore", stderr: "ignore" })
     if (pane !== "accessibility") return

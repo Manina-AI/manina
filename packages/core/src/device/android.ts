@@ -129,7 +129,7 @@ export const adb: Adb = async (args, signal) => {
 }
 
 /** The live link to the phone (scrcpy.ts), as the phone uses it. */
-export type Link = Pick<Scrcpy, "send" | "frame" | "fresh" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "ended" | "log">
+export type Link = Pick<Scrcpy, "send" | "frame" | "fresh" | "settle" | "changed" | "setClipboard" | "clipboard" | "nextLine" | "alive" | "close" | "log">
 
 /** Starts the live link to a phone; undefined when this computer has nothing to decode its stream with. */
 export type Connect = (serial: string) => Promise<Link | undefined>
@@ -190,6 +190,15 @@ export async function androidDevices(run: Adb = adb, signal?: AbortSignal): Prom
   return list
 }
 
+/**
+ * Several phones ready and none named: each one's exact --phone, so the next command names one and is not the same
+ * command again. Phones offline or not allowed are never among them: with one ready, that one is used.
+ */
+export function severalAndroid(ready: readonly DeviceInfo[]): string {
+  const each = ready.map((p) => `--phone android:${p.id}${p.name ? ` (${p.name})` : ""}`).join(", ")
+  return `${ready.length} Android phones are ready, so this command needs to say which one: add ${each}. It fails the same way until one is named (in \`manina\`: /phone android:${ready[0]!.id})`
+}
+
 /** Phones opened with the real adb, kept so their stream outlives one command. */
 const held = new Map<string, Android>()
 
@@ -225,7 +234,7 @@ export async function openAndroid(serial = "", run: Adb = adb, signal?: AbortSig
     const driver = process.platform === "win32" ? `; ${WINDOWS_DRIVER}` : ""
     throw coded(new Error(`no Android phone: ${USB_DEBUGGING}, then plug it in with a USB cable that carries data and tap Allow when it asks${driver}; or ${WIFI_AGAIN}`), "no_phone", "android.adb", { adb: "devices" })
   }
-  if (ready.length > 1) throw coded(new Error("several Android phones: pick one with --phone android:SERIAL (in `manina`: /phone android:SERIAL; see `manina devices`)"), "several_phones", "android.adb", { adb: "devices" })
+  if (ready.length > 1) throw coded(new Error(severalAndroid(ready)), "several_phones", "android.adb", { adb: "devices" })
   const { id, name = "" } = ready[0]!
   if (run !== adb || connect) return new Android(id, name, run, connect)
   let phone = held.get(id)

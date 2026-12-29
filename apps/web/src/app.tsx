@@ -16,9 +16,9 @@ const DOING = { starting: "Starting", planning: "Planning", acting: "Acting", as
 const endedWord = (status: RunStatus) => OUTCOME_WORD[status].replace(/^./, (c) => c.toUpperCase())
 /** What each mode does without asking: in the few words there is room for under the input, and in full. */
 const MODE_SAYS: Record<(typeof MODES)[number], [short: string, full: string]> = {
-  ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes or deletes."],
-  auto: ["can send without asking; asks before paying", "Proceeds when unsure. Always asks before a step that spends money. Asks before sending, publishing or deleting unless the original goal says that verb (send, post, delete) and nothing in it says not to or reads, views or looks for something (view, read, check, open, find, search). After the task receives a message, asks before each such step."],
-  always: ["never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
+  ask: ["asks if unsure or about to send, pay, publish or delete", "Asks before a step it is unsure of, and before one that sends, pays, publishes, confirms or deletes."],
+  auto: ["the default (safety on): asks only to pay, order or delete", "Does everything but pay, place an order or delete what the goal does not ask to delete: before those it stops and asks (a safety stop). Sending, posting, adding to a cart and searching never stop."],
+  always: ["safety off: never asks", "Never asks: not before a step it is unsure of, and not before one that sends, pays, publishes or deletes."],
 }
 
 /** A phone as it is called in the window: an iPhone by that word (the server knows it by a model number like iPhone16,2). */

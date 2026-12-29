@@ -84,7 +84,7 @@ test("only the greeting is marked for omission and the question keeps its own an
 test("a goal starts a task, its events become lines, and what is typed while it runs is a message, a question about it, or an answer", async () => {
   const { session, say, texts, posts, wait } = server()
   await session.open()
-  expect(session.view.status).toBe("Pixel ready · actor mine/seer · planner default · mode ask")
+  expect(session.view.status).toBe("Pixel ready · actor mine/seer · planner default · mode auto")
   await session.submit("  Open Settings and go to Wi-Fi ")
   expect(posts()[0]).toEqual(["POST", "/runs", { goal: "Open Settings and go to Wi-Fi", phone: "auto", attended: true }])
   expect(session.view.run).toMatchObject({ id: "run-1", phone: "Pixel", phase: "starting" })
@@ -116,7 +116,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   await session.submit("4821")
   // what a view sets out in parts, beside the lines: the plan the task is on, and what it would be done with
   expect(session.view.run!.plan).toBe("1. Open Settings\n2. Tap Wi-Fi")
-  expect(session.view.setup).toEqual({ phone: "Pixel ready", phoneReady: true, actor: "mine/seer", planner: "default", mode: "ask", connected: true })
+  expect(session.view.setup).toEqual({ phone: "Pixel ready", phoneReady: true, actor: "mine/seer", planner: "default", mode: "auto", connected: true })
   await say({ type: "end", result: result() })
   expect(session.view.run).toBeUndefined()
   // how it ended stays to be shown, with the goal and the plan it was on
@@ -277,45 +277,6 @@ test("choosing email while waiting opens the same sign-in without starting a sec
   await waiting
   expect(starts).toBe(1)
   expect(opened).toEqual([url, url + "&method=email"])
-})
-
-test("stopping the welcome screen while choosing a login method never opens a late browser", async () => {
-  const opened: string[] = []
-  const api = {
-    post: async () => ({ state: "waiting", attempt: 7, url: "https://manina.ai/cli/login" }),
-    get: async () => ({ state: "waiting" }),
-  } as unknown as Connection
-  const session = new Session(api, {
-    version: "test", signInMs: 5, open: (url) => void opened.push(url),
-    preferEmail: async () => { await Bun.sleep(30); return true },
-  })
-  const job = session.signIn()
-  await Bun.sleep(5)
-  session.hideConnect()
-  await job
-  expect(opened).toEqual([])
-})
-
-test("email selected during a slow check takes over the original attempt", async () => {
-  const url = "https://manina.ai/cli/login?port=1234&state=test&kinds=firebase,manina&from=cli"
-  const opened: string[] = []
-  let starts = 0
-  const api = {
-    post: async () => ({ state: "waiting", attempt: ++starts, url }),
-    get: async () => ({ state: "waiting" }),
-  } as unknown as Connection
-  const session = new Session(api, {
-    version: "test", signInMs: 5, open: (page) => void opened.push(page),
-    preferEmail: (_, signal) => new Promise((resolve) => signal.addEventListener("abort", () => resolve(false))),
-  })
-  const job = session.signIn()
-  await Bun.sleep(5)
-  await session.submit("/login --email")
-  await Bun.sleep(5)
-  session.hideConnect()
-  await job
-  expect(starts).toBe(1)
-  expect(opened).toEqual([url + "&method=email"])
 })
 
 test("a lost server ends the sign-in wait and leaves the welcome screen ready to retry", async () => {

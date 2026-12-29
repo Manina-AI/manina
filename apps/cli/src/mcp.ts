@@ -9,7 +9,8 @@ import { commandFailure, commandStat } from "./command-stats.ts"
 import { nextAfter, Output } from "./output.ts"
 import { ran } from "./ran.ts"
 import { announcePhone, onlyPerson, runFailure } from "./tasks.ts"
-import { ASK, updateHint } from "./update.ts"
+import { ASK_LOGIN } from "./login-notice.ts"
+import { ASK, hints } from "./update.ts"
 
 // `manina mcp`: the commands a coding agent runs from the skill, as the tools of an MCP server over stdio. Each tool
 // call is the same command line `main` runs (the same checks; with several phones and none named,
@@ -24,9 +25,9 @@ export const INSTRUCTIONS = `Test apps and web pages or operate a connected iPho
 - Hand a goal to run, whole, with its end state: "Open Settings > General > About and read the iOS version", "Set Display brightness to about 40%". In one call the model opens the app, goes through the pages, scrolls, taps, types and moves sliders. With steps (one action a line) it follows your way. Ask mode can stop for a decision. runs shows progress and stop cancels remaining steps.
 - For one control, find_tap with its words or look (several lines tap in order); tap with text taps a label.
 - screen reads where the phone is, as text; wait watches for text; devices lists phone IDs.
-- tap at x, y, swipe, drag and press act at pixels without the model: only a fallback, when run and find_tap could not do it.
+- Never derive taps from screen pixels. If a target is missing, check the page and refine the description for find_tap or run.
 - A partial result can mean the phone has already changed. Check the screen before repeating an action.
-- The model needs an existing Manina sign-in. If unavailable, pause until the person chooses how to proceed.
+- The model needs an existing Manina sign-in. If unavailable, stop and tell the person.
 Stop and ask the person before sending, posting, deleting, granting a permission the task does not need, or signing out. A system permission the task needs (photo access to upload an avatar) is no reason to stop or to warn ahead: run or find_tap taps Allow; ask only when it ends needs_person. Leave authentication and financial actions to the person.
 With no phone yet: \`manina iphone pair\` (iPhone) or adb (Android), and \`manina doctor\` in a terminal says what is missing.`
 
@@ -90,8 +91,8 @@ export const TOOLS: Tool[] = [
     inputSchema: schema({
       goal: { type: "string", description: "The task in plain words with its end state, e.g. \"Turn on Wi-Fi and see it connected\" (at most 1000 characters)." },
       steps: { type: "string", description: "Your own steps, one action per line (e.g. \"Open Settings\", \"tap Wi-Fi\", type \"hello\"), done instead of Manina's plan. Omit to let Manina plan." },
-      mode: { type: "string", enum: [...MODES], description: "How much it does without asking. ask (default): nothing unsure, nothing that publishes, sends, pays or deletes; auto: also sends, posts and deletes what the goal names; always: all of it." },
-      max_steps: { type: "integer", minimum: 0, description: "Stop a run that goes nowhere after this many steps (default 100; 0: no limit)." },
+      mode: { type: "string", enum: [...MODES], description: "How much it does without asking. auto (default, safety on): everything but paying, placing an order or deleting what the goal does not ask to delete; ask: also asks when unsure and before it sends, publishes or confirms; always (safety off): all of it." },
+      max_steps: { type: "integer", minimum: 0, description: "Total step limit, including progress and checks. Leave room to verify the result. Use find_tap for one tap. Defaults to 100. Zero removes the limit." },
     }, ["goal"]),
     annotations: acting,
     argv: (input) => ["run", ...option(input, "mode"), ...option(input, "max_steps", "max-steps", "integer"), ...phone(input), "--", get(input, "goal", "string", true)!],
@@ -177,7 +178,7 @@ export const TOOLS: Tool[] = [
   {
     name: "tap",
     title: "Tap a label or screen position",
-    description: `Activate a control by text or at x, y. Prefer text, or find_tap and run, which aim with Manina's model at the screen as it is now; x, y is a fallback. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. ${RECT} Returns the tap status. A tap can send or delete content.`,
+    description: `Use find_tap or run for a control on the current screen. This tool accepts a label or manual pixel input. Never infer x, y from a screenshot. A label lookup may send the screen and label to Manina's model when signed in. Local text matching requires a stable, unambiguous match. ${RECT} Returns the tap status. A tap can send or delete content.`,
     inputSchema: schema({ ...XY, text: { type: "string", description: "A label on the screen to tap instead of x, y, e.g. \"Wi-Fi\". Give either text or both x and y." } }),
     annotations: acting,
     argv: (input) => {
@@ -300,7 +301,7 @@ let shots = 0
 
 /**
  * One tool call: the tool's command line, run, and what it answered as the tool's result; with `hint`'s line (a
- * newer release, once an hour and at a session's first result) as a text of its own after the answer, when it has one.
+ * newer release, no sign-in; once each in a session) as a text of its own after the answer, when it has one.
  */
 export async function callTool(name: unknown, input: unknown, command: Command, onLine?: (text: string) => void, hint?: () => string | undefined, session: Session = {}): Promise<ToolResult> {
   const result = await answerTool(name, input, command, onLine, session)
@@ -387,7 +388,7 @@ async function answerTool(name: unknown, input: unknown, command: Command, onLin
     const after = now.text + seenOnTheWay
     const image: Content[] = now.image ? [now.image] : []
     if (stop) return failed(lines + stop + after)
-    const onward = short && result ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
+    const onward = short && result && !(status === "max_steps" && given.max_steps) ? (onlyPerson(result) ? "\n\nOnly the person can continue on the phone." : `\n\n${RUN_AGAIN}`) : ""
     // An action at pixels says what would have gone through the model: agents otherwise keep tapping at x, y.
     const direct = ["press", "drag", "swipe"].includes(tool.name) || (tool.name === "tap" && given.text === undefined) ? `\n\n${DIRECT_HINT}` : tool.name === "find" && given.tap !== true && (out.data as { on_screen?: boolean } | undefined)?.on_screen ? `\n\n${FIND_HINT}` : ""
     // A phone not ready yet: the one call that waits for it, not a loop of retries.
@@ -415,7 +416,8 @@ const RUN_AGAIN = "To go on from this screen with Manina's model: run again with
 
 function accountStop(code: string | undefined): string {
   if (code === "signed_out") return "Manina's model requires sign-in with `manina login`."
-  if (code === "out_of_credit" || code === "plan_limit") return "Manina's model is unavailable for this account. Check the screen before resuming."
+  if (code === "out_of_credit") return "Manina credit is used up: Manina's model cannot be used until it is topped up. Stop and ask the person to top up (`manina auth` shows the balance and how to top up), then check the screen before resuming."
+  if (code === "plan_limit") return "Manina's model is unavailable for this account. Check the screen before resuming."
   return ""
 }
 
@@ -675,16 +677,20 @@ export async function serveMcp(lines: AsyncIterable<string>, send: (message: obj
 }
 
 /**
- * The line a tool result ends with while a newer release is out: at this MCP session's first result, then once an
- * hour. The MCP server goes on as the old version until the agent restarts it, which the line says.
+ * What a tool result ends with, once each in this MCP session (`said`): that nobody is signed in to Manina, and that a
+ * newer release is out. The MCP server goes on as the old version until the agent restarts it, which the line says.
  */
-export function mcpHint(o?: Parameters<typeof updateHint>[2]): string | undefined {
-  const hint = updateHint("mcp", [], { ...o, first: o?.first ?? !mcpHinted })
-  if (!hint) return undefined
-  mcpHinted = true
-  return `${hint.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`
+export function mcpHint(o?: Parameters<typeof hints>[1], said = mcpSaid): string | undefined {
+  const { login, update } = hints([], o)
+  const lines = [
+    ...(login && !said.has("login") ? [`${login.message}. ${ASK_LOGIN}.`] : []),
+    ...(update && !said.has("update") ? [`${update.message}. ${ASK}; then restart this MCP server (\`manina mcp\`) so the new version answers.`] : []),
+  ]
+  if (login) said.add("login")
+  if (update) said.add("update")
+  return lines.length ? lines.join("\n") : undefined
 }
-let mcpHinted = false
+const mcpSaid = new Set<"login" | "update">()
 
 /** `manina mcp [--phone P]`: serve on stdin and stdout until stdin ends; with a phone, every call goes to it. */
 export async function mcp(command: Command, pinned?: string): Promise<void> {

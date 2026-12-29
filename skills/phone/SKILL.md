@@ -25,7 +25,7 @@ With several phones, name one: `--phone iphone:NAME`, `android:SERIAL`, `simulat
 ## Sign in first
 
 If `manina doctor` says the account is signed out, stop. Ask the person to run `manina login` and end your turn.
-Wait for them to sign in. If they explicitly choose to continue without an account, go [step by step](#step-by-step) and do not ask again.
+The same when a command ends with "nobody is signed in to Manina" (`login` in `--json`). Wait for them to sign in. If they decline, leave the phone as it is.
 
 ## How to work
 
@@ -64,7 +64,7 @@ the file of its picture, so you need no `manina screen` after them, and never ne
    steps from where the phone is and run again, or tap one thing with `manina find "WHAT" --tap`. If an app resumed on a subpage, check the heading and navigate from there.
    Do not repeat the same steps. After a typing failure, check what landed and enter only missing text.
    A value on a slider goes in the goal or a step too (`Set the Brightness slider to about 40%`): the model moves
-   sliders. Going on after a run by hand (`tap X Y`, `drag`, `swipe`) is the fallback, not the next step.
+   sliders. Use `find --tap` for a single target, even when the picture shows its position.
 4. **Only the goal**, when you cannot know the route (an app you have never seen): `manina run "GOAL"` lets
    Manina plan it too. To stop a run you started: `manina stop` (`--run ID` when several are going on).
 
@@ -84,6 +84,7 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
    |---|---|
    | `manina find "WHAT" --tap` | **the way to tap.** Manina-4B-Lite finds the one thing WHAT describes on the screen now and taps it, then prints the screen's text |
    | `manina run "GOAL" --steps -` | several steps (tap, type, scroll, go back) in one call, each done by the model |
+   | `manina tap --text "Label"` | May fall back to local text matching. Agents use `find --tap` to require the model. |
    | `manina press X Y --for 800` | a long press (milliseconds) |
    | `manina drag X Y TO_X TO_Y` | fallback, iPhone only (a slider's value goes to `run` first). Press, move, let go: a slider, a floating button (`--hold 800` first for icons, rows). Use `--slider` for a system slider, `--scroll` for a picker wheel or inner scrollable list (no snap-back/retry, paced with end brake) |
    | `manina storyboard --steps steps.json` | one replay picture of the steps, from screenshots you kept ([below](#step-replay-storyboard-on-by-default)); no phone needed |
@@ -92,7 +93,6 @@ or be careful (anything near [When to stop](#when-to-stop)). Even then, each tap
    | `manina paste "text"` | iPhone from a Mac, when `type` fails on a character it cannot find: paste only the part `type` did not put in (look at the field first), or clear the field and paste all of it. The text goes on the Mac's clipboard, and after 6 s Cmd+V pastes it into the field that has the keyboard (iOS's Allow Paste is tapped for you), read back as `type` is; the Mac's clipboard is then put back. Needs the same Apple ID on both. Never tap the app's own Paste instead: what the clipboard holds is unknown |
    | `manina back`, `manina home` | |
    | `manina wait "Text"` | until Text is on the screen (`--gone`: until it is not), 10 s unless `--timeout 30` |
-   | `manina tap X Y` | fallback only: a tap at a place on the picture, when `find --tap` cannot be used (no account) |
 
 3. **Look again**, or `wait` for what should appear. Never assume it worked. A place is only good for the
    picture it came from.
@@ -106,28 +106,14 @@ manina find "the search field at the top" --tap
 manina find "the blue Continue button" --tap
 ```
 
-Do this before you estimate coordinates from a screenshot. A place read off a picture is often a little off
-(the picture is scaled, the target is small, or the screen moved), and then the tap needs another look and
-another try. `find` is built for this: Manina-4B-Lite looks at the screen as it is now and finds the target, and
-no screenshot goes into your context. Say which one when there are several ("the second result", "Send next to
-the message field"). It prints where it found the target and whether it tapped. When it says the target is not
-on screen, swipe or go back and try again (or `manina run "GOAL" --steps -` with the step "Scroll down to TARGET"). When the
-tap misses, describe the target more exactly (its text as the screen reads it, its kind, colour, place) and try
-again. A miss is not a reason to tap X Y: a place read off a picture misses more often than the model.
+Manina-4B-Lite finds the target on the current screen. Describe its label, kind and position when there
+are several matches. If the target is missing, check the page and use `run` to reach it. If a tap
+misses, check what changed before refining the description. Never turn a screenshot, OCR result or a prior
+step's position into a tap. If the model is unavailable, stop and tell the person.
 
-`find` needs a signed-in Manina account. If the model is unavailable, stop and tell the person.
-Only if they choose to continue without the model, use
-`manina tap --text "Label"` for text (with an account it is found by the model too), or `manina screen` and
-`manina tap X Y`.
-
-Places are pixels of the picture `screen` wrote, from its top left. If your viewer resizes it, scale back.
-A run's steps say where a tap went as `at`, 0 to 1000 of the screen's width and height: not pixels. To tap that
-place yourself, take it from a fresh `screen` (or scale: x × width / 1000).
-A refusal exits with code 1 and says what to do next on stderr. `--json` on any command gives JSON.
-
-**Open an app by hand** on iPhone, only when working step by step: look first. If inside an app, use `manina home` and look again. On the Home Screen, tap the icon just above its label as the phone writes it
-(设置 on a phone in Chinese, not Settings): the label itself does not open the app. Not on this page: `swipe left`
-and look again. An app opens where it was left: look before acting. Buttons and rows are tapped with `find --tap` too.
+To open an app, give `run` the step `Open Settings` or the corresponding app name. Check which page
+resumed before continuing. A refusal exits with code 1 and says what to do next on stderr. Use `--json`
+for a structured answer.
 
 **Put a file on the phone** (a photo, PDF or document the task needs there): `manina push FILE`. On Android
 it lands in Download. On iPhone the computer serves it once on the local Wi-Fi and the phone's default browser
@@ -159,6 +145,9 @@ EOF
 manina storyboard --steps steps.json --out replay.png
 ```
 
+When every step was done by runs, `manina storyboard --runs 3 --out replay.png` builds it from the last 3 runs
+alone (any number), with each step's screen and tap kept by Manina: no manifest.
+
 Image paths are from the folder `steps.json` is in. Without `rsvg-convert` on the computer it writes `replay.svg`
 instead and says so: show that.
 
@@ -176,6 +165,10 @@ Stop and ask the person, saying what is on the screen, before you:
   `needs you` with failure code `needs_person` because iOS did not take the tap on the alert.
 - go on past **a passcode, a password, Face ID, a code sent by SMS or email, or a CAPTCHA**. Those are theirs to
   do. Never type a passcode or password, even one you have seen.
+
+A run that ends `needs you` with failure code `final_step` met Manina's safety stop (a step that pays, places an
+order or deletes): say which step to the person. When they want runs to do such steps, `--no-safety` on the run lets
+it through, and `manina safety off` for every run; use either only on their word.
 
 Also stop when the same action has not changed the screen twice (say what you see instead of a third try), when
 another run or command is using the phone, when a command says the iPhone is not connected over Bluetooth or not

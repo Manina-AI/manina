@@ -80,6 +80,9 @@ export interface Token {
   bottom: number
 }
 
+/** A text reader's failure: the picture was taken, only its text could not be read (not a mirroring problem). */
+const READ_FAILED = "the screen's picture was taken, but reading the text on it failed: "
+
 /**
  * The text on a picture, read by `program`'s `ocr` (the helper: the computer's own text recognition). It runs
  * beside everything else instead of holding it up, and is stopped after `timeout` ms or when `signal` aborts.
@@ -99,7 +102,7 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
     const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
     signal?.throwIfAborted()
     if (code !== 0 && limit.aborted) throw coded(new Error(`reading the screen took more than ${timeout / 1000} s`), "ocr_failed", "iphone.ocr")
-    if (code !== 0) throw coded(new Error("reading the screen failed: " + stderr.trim()), "ocr_failed", "iphone.ocr")
+    if (code !== 0) throw coded(new Error(READ_FAILED + stderr.trim()), "ocr_failed", "iphone.ocr")
     return JSON.parse(stdout) as Token[]
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -113,7 +116,9 @@ export async function ocr(program: string, picture: Uint8Array, { signal, timeou
 const serving = new Map<string, Serving>()
 /** Programs whose helper ended before it answered (one built before `ocr-serve`): a helper of its own per picture. */
 const oneShot = new Set<string>()
-type Serving = { child: Subprocess<"pipe", "pipe", "inherit">; waiting: ((answer?: { words?: Token[]; error?: string }) => void)[]; answered: boolean }
+/** A reply, or `timedOut` for a picture sent to a helper that was stopped at another's time limit (not sent again). */
+type Answer = { words?: Token[]; error?: string; timedOut?: true }
+type Serving = { child: Subprocess<"pipe", "pipe", "inherit">; waiting: ((answer?: Answer) => void)[]; answered: boolean }
 
 function serve(program: string): Serving {
   const known = serving.get(program)
@@ -128,7 +133,7 @@ function serve(program: string): Serving {
     for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
       buffer += chunk
       for (let end; (end = buffer.indexOf("\n")) >= 0; buffer = buffer.slice(end + 1)) {
-        let answer: { words?: Token[]; error?: string }
+        let answer: Answer
         try {
           answer = JSON.parse(buffer.slice(0, end))
         } catch {
@@ -168,7 +173,7 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
       // A timeout says nothing about support for ocr-serve. Allow an immediate restart.
       if (serving.get(program) === one) serving.delete(program)
       // Other pictures already sent to this helper must not fall back to a second read with a new deadline.
-      for (const reply of one.waiting.splice(0)) reply({ error: "the reader timed out" })
+      for (const reply of one.waiting.splice(0)) reply({ error: "the reader timed out", timedOut: true })
       one.child.kill()
     }, timeout)
     const aborted = () => {
@@ -178,11 +183,19 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
     }
     signal?.addEventListener("abort", aborted, { once: true })
     // Answers come in the order asked: an aborted one is still taken off the line when it comes.
-    const answered = (answer?: { words?: Token[]; error?: string }) =>
+    const answered = (answer?: Answer) =>
       finish(() => {
         if (!answer) resolve(undefined)
         else if (Array.isArray(answer.words)) resolve(answer.words)
-        else reject(coded(new Error("reading the screen failed: " + answer.error), "ocr_failed", "iphone.ocr"))
+        else if (answer.timedOut) reject(coded(new Error(READ_FAILED + answer.error), "ocr_failed", "iphone.ocr"))
+        else {
+          // A helper that has run a while can fail every picture after that (seen on a Mac with Vision): this picture
+          // is read by a helper of its own, which says why if it is the picture, and the next starts a new one. The
+          // old one answers what was already sent to it, then ends.
+          if (serving.get(program) === one) serving.delete(program)
+          try { one.child.stdin.end() } catch {}
+          resolve(undefined)
+        }
       })
     one.waiting.push(answered)
     try {

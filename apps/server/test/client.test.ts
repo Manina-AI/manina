@@ -73,12 +73,6 @@ test("a command that needs no phone uses an older server with no task as it is, 
   expect(existsSync(join(dir, "config", "server.json"))).toBe(false)
 })
 
-test("a server of this version is used as it is", async () => {
-  const seen = await connectTo(VERSION, true)
-  expect(seen).toMatchObject({ code: 0, oldEnded: false, server: VERSION, stderr: "", error: "no such thing" })
-  expect(await requests(seen.old)).not.toContain("POST /shutdown")
-})
-
 test("a newer server is used as it is, even with no task going on: two versions on one computer never take turns", async () => {
   const seen = await connectTo("999.0.0", false)
   expect(seen).toMatchObject({ code: 0, oldEnded: false, server: "999.0.0" })

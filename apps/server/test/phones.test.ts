@@ -3,9 +3,10 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as core from "@manina/core"
-import { coded, firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
+import { firstIphone, IPhone, iphoneId, iphoneNames, loadIphone, type IPhoneStatus } from "@manina/core"
 import { createApp } from "../src/app.ts"
-import { androidKept, Phones, SeveralError } from "../src/phones.ts"
+import { Phones, SeveralError } from "../src/phones.ts"
+import { otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 
 // Each test has a config dir of its own: what iPhones this computer has is read from iphone.json there.
 const before = process.env.MANINA_CONFIG_DIR
@@ -106,6 +107,30 @@ test("a paired iPhone away and a booted simulator: a run that names no phone goe
   }
 })
 
+test("next to servers that only drive simulators, an iPhone pairs; a server that holds the radio is named instead", async () => {
+  const real = { ...core }
+  const listing = [
+    `  400     1 /opt/homebrew/bin/bun /Users/x/tasks/a/apps/cli/src/index.ts serve --background`,
+    `  401   400 /Users/x/native/Manina.app/Contents/MacOS/manina-helper-sim sim 00000000-1111-2222-3333-444444444444`,
+  ]
+  const withRadio = [...listing, `  500     1 /Users/x/manina serve --background`, `  501   500 /Applications/Manina.app/Contents/MacOS/manina-helper radio`]
+  let shown = listing
+  mock.module("@manina/core", () => ({ ...real, runningManinas: async () => otherManinas(shown.join("\n"), 600) }))
+  try {
+    const fresh = "../src/phones.ts?others-test"
+    const { Phones: Fresh } = (await import(fresh)) as typeof import("../src/phones.ts")
+    const phones = new Fresh(() => { throw new Error("no brain") })
+    Object.assign(phones, { pair: (name?: string) => ({ name: name ?? "main", pairingSeconds: 180 }) })
+    expect(await phones.openPairing("main")).toMatchObject({ name: "main", pairingSeconds: 180 })
+    shown = withRadio
+    const refused = await phones.openPairing("main").catch((error: Error) => error.message)
+    expect(refused).toContain("pid 501  its Bluetooth radio (of manina serve pid 500)")
+    expect(refused).not.toContain("pid 400")
+  } finally {
+    mock.module("@manina/core", () => real)
+  }
+})
+
 test("two iPhones are held apart: one command on each at once, never two on the same one", async () => {
   twoPhones()
   let release = () => {}
@@ -194,15 +219,6 @@ test("a fifth iPhone and more pair too: past four, the pairing says once that fo
   writeFileSync(iphoneFile(), JSON.stringify(file))
   expect(phones.pair("f").advice).toContain("iPhone number 6")
   expect(iphoneNames()).toEqual(["main", "a", "b", "c", "e", "f"])
-})
-
-test("no phone to use is counted as what adb or the phone said kept the Android phone out", () => {
-  const phone = (state: string) => [{ id: "R58M1", platform: "android" as const, state }]
-  expect(androidKept([], coded(new Error("adb not found"), "adb_not_found", "android.adb"))).toBe("adb_not_found")
-  expect(androidKept(phone("unauthorized"), undefined, false)).toBe("unauthorized")
-  expect(androidKept(phone("offline"), undefined, false)).toBe("offline")
-  expect(androidKept([], new Error("adb devices: exit 1"), true)).toBe("adb_version_mismatch")
-  expect(androidKept([], undefined, false)).toBeUndefined()
 })
 
 test("ready refreshes keep-awake and adds a second-iPhone pairing hint when mirroring is seen without Bluetooth", async () => {

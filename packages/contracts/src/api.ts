@@ -23,14 +23,6 @@ export interface Health {
   idle?: number
 }
 
-/** A refusal, with any status that is not 2xx. */
-export interface Refusal {
-  error: string
-  /** What failed and where, as the words of the usage stats' lists (packages/core/src/stats.ts), when known. */
-  code?: string
-  stage?: string
-}
-
 /**
  * The longest goal a run takes, once trimmed, counted as api.manina.ai counts it for /act and /plan: in UTF-16 code
  * units (JavaScript's `length`, so an emoji such as 😀 is 2). Its run records and intents count code points, which
@@ -262,8 +254,8 @@ export interface Account {
 
 export const CREDIT_HELP =
   "Before paying, check that the browser account matches `manina auth`. After payment, check the balance with `manina auth`, " +
-  "inspect the current phone screen and retry only the remaining steps. Top up ($5 minimum) at https://manina.ai/account/billing?amount=5"
-export const OUT_OF_CREDIT = "Insufficient Manina credit. " + CREDIT_HELP
+  "inspect the current phone screen and retry only the remaining steps. Top up ($10 minimum) at https://manina.ai/account/billing?amount=10"
+export const OUT_OF_CREDIT = "Manina credit is used up: Manina's model cannot be used until it is topped up. " + CREDIT_HELP
 
 /** GET /models */
 export interface ModelList {
@@ -440,6 +432,16 @@ export interface Screen {
   picture: string
   /** With ?text=1: the text on the picture, top to bottom, each with its middle and its box in the picture's pixels. */
   text?: { text: string; x: number; y: number; left: number; top: number; right: number; bottom: number }[]
+  /**
+   * iPhone: ms since the phone last sent a new picture when this one was taken. A still screen sends none, so it
+   * grows while nothing moves; compare it with the time since your last action to tell whether the picture is from
+   * after it.
+   */
+  frameAgeMs?: number
+  /** iPhone: no new picture and no heartbeat from the phone for 8 s while it mirrors: this picture may be old. */
+  stale?: true
+  /** Said with `stale`: what may be wrong and what to do. */
+  warning?: string
 }
 
 /** POST /phones/act: one thing done on the phone, with nothing deciding it here. */
@@ -468,16 +470,25 @@ export type ActRequest = z.infer<typeof actBody>
 export interface Acted {
   ok: true
   phone: string
-  /** Text not fully confirmed on screen, or a coordinate click sent without a confirmed pointer position. */
+  /** Text not fully confirmed on screen, or an unconfirmed coordinate click from an older server. */
   note?: string
+  /**
+   * iPhone, `tap X Y`: the click was sent (a tap that was not sent fails instead), and whether the pointer was seen
+   * on the place first. `pointerConfirmed: false` means the tap may well have landed: look before tapping again.
+   */
+  sent?: true
+  pointerConfirmed?: boolean
   /** A tap on a label: the text that was tapped, and its middle on the picture. */
   text?: string
   x?: number
   y?: number
 }
 
-/** POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. */
-export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
+/**
+ * POST /find: where one thing is on the phone's screen now; with `tap`, it is tapped. `text`: `what` is text that
+ * reads so on the screen (`tap --text`), and it is not there when no line of the screen's text has all its words.
+ */
+export const findBody = z.object({ what: z.string().min(1), tap: z.boolean().optional(), text: z.boolean().optional(), settle: z.boolean().optional(), edge: z.boolean().optional(), phone: z.string().optional() })
 export interface Found {
   x: number
   y: number

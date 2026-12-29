@@ -235,8 +235,24 @@ export type RadioState = (typeof RADIO_STATES)[number]
 export const SPANS = ["under_1m", "1_5m", "5_15m", "15_60m", "1_6h", "6_24h", "1_7d", "over_7d"] as const
 export type Span = (typeof SPANS)[number]
 
-/** The first time each of these happened on this computer. */
-export const FUNNEL = ["first_run", "signed_in", "pairing_started", "paired", "mirroring", "first_action", "first_done"] as const
+/**
+ * The first time each of these happened on this computer: the steps of getting started, and the first time each
+ * thing that stops a first task was met (`stuck_*`).
+ */
+export const FUNNEL = [
+  "first_run", "help_read", "doctor_run", "signed_in", "pairing_started", "paired", "mirroring", "phone_found", "first_action", "first_done",
+  "stuck_no_phone", "stuck_adb_missing", "stuck_adb_unauthorized", "stuck_signed_out", "stuck_iphone_unpaired",
+] as const
+
+/** The failure codes that stop a first task, by the funnel step that counts the first time each was met. */
+const STUCK: Partial<Record<FailureCode, FunnelStep>> = {
+  no_phone: "stuck_no_phone",
+  adb_not_found: "stuck_adb_missing",
+  unauthorized: "stuck_adb_unauthorized",
+  signed_out: "stuck_signed_out",
+  no_model: "stuck_signed_out",
+  not_paired: "stuck_iphone_unpaired",
+}
 export type FunnelStep = (typeof FUNNEL)[number]
 
 /** How this program came to the computer: install.sh or install.ps1, the npm package, Homebrew, an archive unpacked by hand, the source. */
@@ -284,7 +300,7 @@ export const EVENTS = {
    * ("unknown": not read since the sign-in); `skill`: the installed skill against this version's.
    * For `tap X Y` alone, what came before it with no pause of half an hour: the help, `doctor`, a `find` or `run`.
    */
-  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
+  cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), hint: word(["skill", "update", "login", "none"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
    * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
@@ -424,7 +440,7 @@ export const EVENTS = {
    */
   uncalibrated: { when: word(["run", "tap"]), calibration: word(["failed", "default"]) },
   /**
-   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) clicked without its pointer seen on the place:
+   * iPhone: a direct tap at a place (`manina tap X Y`, or its MCP tool) refused because the pointer was not confirmed:
    * not seen, and whether it was nowhere on the picture; or still off after the last correction. Only taps that missed.
    * `calibration`: where the phone's travel came from, as in run_ended: measuring failed (`failed`) is told apart from
    * never measured (`default`).
@@ -440,14 +456,14 @@ export const EVENTS = {
     result: word(["succeeded", "failed"]), failure_code: word(["download", "checksum", "unpack", "probe", "install"]),
   },
   /** `manina doctor` ran: whether it found everything ready, and how each of its checks came out. */
-  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version: check },
+  doctor_ended: { ready: boolean, server: check, phone: check, bluetooth: check, iphone: check, mirroring: check, pointer: check, input: check, stream: check, screen: check, account: check, version_check: check },
   /** How often pairing an iPhone is begun. */
   pairing_started: {},
   /**
    * Whether pairing gets all the way, and what was missing when it did not; and what was seen of why. Not mirroring:
    * whether this computer's own Bonjour look found the receiver (`announced`), the firewall in front of it, and
-   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first two from `manina iphone
-   * pair`, "unknown" without it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
+   * whether any AirPlay sender reached the receiver in the window (`contacted`; the first from `manina iphone
+   * pair`, "unknown" without it; the firewall from it too, else as the server found it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
    * Bluetooth not usable: what the helper said of it (RADIO_STATES). Paired, not connected: whether the iPhone held a
    * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
    * neither was said ("other").
@@ -469,6 +485,8 @@ export const EVENTS = {
    * first, said once it changed (or after a pause).
    */
   bluetooth_retries: { commands: number, starts: number, lasted: word(SPANS) },
+  /** Duplicate failed status checks after the first. The doctor report and command are counted separately. */
+  check_retries: { check: word(["android", "doctor", "doctor_ended"]), repeats: number, failure_code: word(FAILURES), failure_stage: word(STAGES) },
   /**
    * A link to the iPhone ended, and how long it had lasted: "lost", it went down while the server was up;
    * "server_stopped", it was still up when the server stopped (its time is how long it was used). A link counts as
@@ -652,13 +670,19 @@ export function span(ms: number): Span {
 /** The steps of the way in that an event marks, each sent once per computer. */
 export function funnelSteps(event: EventName, props: Record<string, Value>): FunnelStep[] {
   const steps: FunnelStep[] = ["first_run"]
+  if (event === "cli_command" && props.command === "help") steps.push("help_read")
+  if (event === "cli_command" && props.command === "doctor") steps.push("doctor_run")
   if (event === "signed_in") steps.push("signed_in")
   if (event === "pairing_started") steps.push("pairing_started")
   if (event === "pairing_ended" && props.result === "succeeded") steps.push("paired")
   if (event === "iphone_connected" && props.link === "mirroring") steps.push("mirroring")
+  // A phone answered: a task reached one, or a direct command used it.
+  if (event === "phone_used" || event === "run_ended") steps.push("phone_found")
   // Something done on the phone: an action in a task, or a direct command that tapped or typed (not one that only looked).
   if ((event === "run_ended" && Number(props.actions) > 0) || (event === "phone_used" && props.via === "phone" && props.acted === true)) steps.push("first_action")
   if (event === "run_ended" && props.status === "done") steps.push("first_done")
+  const stuck = (event === "cli_command" || event === "run_not_started") && typeof props.failure_code === "string" ? STUCK[props.failure_code as FailureCode] : undefined
+  if (stuck) steps.push(stuck)
   return steps
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { main } from "../src/main.ts"
@@ -54,6 +54,26 @@ test("the skill's storyboard example makes one picture from a manifest, its imag
   } finally {
     console.log = log
     process.chdir(cwd)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("storyboard --runs: the steps of the last runs on the pictures kept of them, oldest first, each tap where it went", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "manina-sb-"))
+  const was = process.env.MANINA_CONFIG_DIR
+  process.env.MANINA_CONFIG_DIR = dir
+  try {
+    const { fromRuns } = await import("../src/storyboard.ts")
+    for (const id of ["a", "b"]) {
+      mkdirSync(join(dir, "replay", id), { recursive: true })
+      writeFileSync(join(dir, "replay", id, "1.jpg"), PNG_1X1)
+    }
+    const run = (id: string, goal: string) => ({ id, goal, steps: [{ n: 1, op: "TAP", text: "Tap Search", at: { x: 500, y: 500 } }, { n: 2, op: "DONE" }] }) as never
+    const manifest = await fromRuns([run("a", "first"), run("b", "second")])
+    expect(manifest.steps.map((s) => [s.note, s.action, s.x])).toEqual([["first", "tap", 1], ["second", "tap", 1]])
+  } finally {
+    if (was === undefined) delete process.env.MANINA_CONFIG_DIR
+    else process.env.MANINA_CONFIG_DIR = was
     rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -12,21 +12,17 @@ export const colors = (stream: { isTTY?: boolean }): boolean => Boolean(stream.i
 /** `text` in a signal's color (theme.ts) when `on`, else as it is. Plain output keeps to the 16 basic colors. */
 export const paint = (color: "good" | "turn" | "bad", text: string, on: boolean): string => (on ? `\x1b[${tone[color].ansi}m${text}\x1b[39m` : text)
 
-let hint: (() => unknown) | undefined
+let hint: (() => Record<string, unknown>) | undefined
 
-/**
- * What goes beside `status` and `data` as `update` in --json output when there is something to say: a newer
- * release (update.ts). Asked for by each answer, so what it gives is spent only when written.
- */
-export function hintWith(give: (() => unknown) | undefined): void {
+/** What goes beside `status` and `data` in --json output when there is something to say: `update`, `login` (update.ts). */
+export function hintWith(give: (() => Record<string, unknown>) | undefined): void {
   hint = give
 }
 
-/** `update` for a JSON answer, when there is one. */
-function hinted(): { update?: unknown } {
+/** Those fields for a JSON answer. */
+function hinted(): Record<string, unknown> {
   try {
-    const update = hint?.()
-    return update === undefined ? {} : { update }
+    return hint?.() ?? {}
   } catch {
     return {}
   }
@@ -69,7 +65,7 @@ export function unusableLine(now = Date.now()): string | undefined {
     const { code, at } = JSON.parse(readFileSync(unusableFile(), "utf8"))
     const minutes = Math.round((now - at) / 60_000)
     if (typeof code !== "string" || !(now - at < UNUSABLE_MS)) return undefined
-    return `Manina's model could not be used ${minutes ? `${minutes} min ago` : "just now"} (${code}): \`manina auth\` shows the account (\`manina login\` signs in; out of credit, it says how to top up). Then manina find "LABEL" --tap and manina run "GOAL" work again. Ask the person before acting on this screen without the model.`
+    return `Manina's model could not be used ${minutes ? `${minutes} min ago` : "just now"} (${code}): \`manina auth\` shows the account (\`manina login\` signs in; out of credit, it says how to top up). Then manina find "LABEL" --tap and manina run "GOAL" work again. Wait for the model before acting on this screen.`
   } catch {
     return undefined
   }
