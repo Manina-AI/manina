@@ -4,7 +4,7 @@ export type Spec = Record<string, true | "value">
 export class UsageError extends Error {}
 
 /** Split arguments into flags and the rest; flags may come before, between or after the rest. */
-export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
+export function parse<S extends Spec>(args: string[], spec: S, usage: string, unique = false) {
   const flags: Record<string, string | boolean> = {}
   const rest: string[] = []
   for (let i = 0; i < args.length; i++) {
@@ -23,6 +23,7 @@ export function parse<S extends Spec>(args: string[], spec: S, usage: string) {
     const inline = split ? (split[2] ?? split[3]) : undefined
     const kind = spec[name]
     if (!Object.hasOwn(spec, name)) throw new UsageError(`unknown option --${name}${hint(name, Object.keys(spec))}\n${usage}`)
+    if (unique && Object.hasOwn(flags, name)) throw new UsageError(`Give --${name} only once.\n${usage}`)
     if (kind === true) {
       if (inline !== undefined) throw new UsageError(`--${name} takes no value\n${usage}`)
       flags[name] = true

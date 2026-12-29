@@ -178,6 +178,10 @@ phone here, a command or a run without `--phone` goes to it. The Xcode in /Appli
 `manina push FILE` puts a file from this computer onto the phone: on Android into Download, on an iPhone into
 Files through its default browser (Safari: Downloads; Chrome: On My iPhone → Chrome) (the phone and the computer on the same Wi-Fi). On a simulator, a photo or a video goes into Photos; another file, drag it onto its window.
 
+To copy a file back over USB, put it in the top level of an app's shared folder on the iPhone.
+On the Mac the iPhone already trusts, run [`manina receive NAME --usb UDID --app BUNDLE --into DIR`](docs/cli.md#receive-one-file-on-a-mac).
+It keeps the original and refuses to replace an existing file.
+
 `manina devices` lists the phones this computer reaches, and `manina doctor` says what is in the way, with the next
 step for each.
 
