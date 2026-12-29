@@ -694,7 +694,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   else, and every payment and sign-in, is left to you with the actor's reason: never confirmed for you.
 - Single-finger prediction is off by default. Start the server with `MANINA_ACT_PREDICT=1` to let the model
   predict follow-up actions such as typing after a tap. The client checks the screen before using a prediction.
-  Unset the variable or set it to `0` and restart the server to turn predictions off.
+  Use `manina serve --act-predict adaptive` or `MANINA_ACT_PREDICT=adaptive` for text entry, consecutive keys,
+  form controls and dismissing several dialogs. Ordinary page navigation still asks for one action at a time.
+  The server option also accepts `on` and `off`. Restart the server to change modes.
 - A test switch for Manina's beta model: `MANINA_ACT_MODEL=beta` asks it in place of the actor (the plan as
   before), `MANINA_ACT_MODEL=beta-goal` with no plan at all (no first plan is written; the model plans for itself).
   Its one line of thinking, on the steps it thinks on, is kept with the step (`think`). An op of its that this client

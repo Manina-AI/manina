@@ -153,6 +153,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   telemetry [on | off]             anonymous usage stats (commands, how tasks end, counts and times): whether they are sent, or turn them on or off
   telemetry internal [on | off]    show or change the test-machine flag for this computer
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
+  serve --act-predict off|on|adaptive  choose when to ask for follow-up actions (default off)
   serve --restart                  start it again now; an iPhone that mirrors goes on mirroring
   serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
@@ -251,6 +252,12 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
         out.print({ version: VERSION }, "manina " + VERSION)
         return 0
       case "serve": {
+        const predict = args.findIndex((arg) => arg === "--act-predict" || arg.startsWith("--act-predict="))
+        if (predict >= 0) {
+          const mode = args[predict] === "--act-predict" ? args[predict + 1] : args[predict]!.slice("--act-predict=".length)
+          if (mode !== "off" && mode !== "on" && mode !== "adaptive") throw new UsageError("manina serve --act-predict off|on|adaptive")
+          process.env.MANINA_ACT_PREDICT = mode === "on" ? "1" : mode === "off" ? "0" : mode
+        }
         if (args.includes("--stop")) {
           const stopped = await stopServer()
           // The Bluetooth helper that stays between servers (Windows) ends too: Manina is stopped.

@@ -13,8 +13,11 @@ export function maninaBrain(client: Client): Actor & Planner {
     get predicts() {
       return client.predicts()
     },
+    get adaptive() {
+      return process.env.MANINA_ACT_PREDICT === "adaptive"
+    },
     plan: ({ goal, shot, runId, ask, signal, served }) => client.plan(goal, shot.base64, runId, ask, signal, served),
-    act: ({ goal, shot, plan, history, runId, signal, wantPlan, done }) => client.act(goal, shot.base64, plan, history, runId, signal, wantPlan, done),
+    act: ({ goal, shot, plan, history, runId, signal, wantPlan, done, single }) => client.act(goal, shot.base64, plan, history, runId, signal, wantPlan, done, single),
     locate: ({ shot, text, runId, signal }) => client.locate(shot.base64, text, runId, signal),
     locateMany: ({ shot, texts, runId, signal }) => client.locateMany(shot.base64, texts, runId, signal),
     warm: () => client.warm(),
