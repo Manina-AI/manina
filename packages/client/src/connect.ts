@@ -72,8 +72,19 @@ export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefi
   if (mac?.windows || !mac?.bluetoothName || s.keyboard || !s.advertising || s.bluetooth !== "powered on") return
   const name = mac.bluetoothName
   if (retryOnMac(s))
-    return `In Settings → Bluetooth, tap ${name} again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
+    return `In Settings → Bluetooth, tap the same entry again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
   if (s.paired) return `In Settings → Bluetooth, tap ${name} if it says Not Connected. Only if the iPhone says this Mac is not supported, choose Forget Device for this Mac, reopen Bluetooth settings and pair again.`
+}
+
+/**
+ * On a Mac, beside "Manina", the name to tap: what else the iPhone may list Manina's keyboard as, and the row that is
+ * not it. On our test iPhone a Mac's keyboard it had never reached was listed as Manina; one it had reached before was
+ * listed under the Mac's computer name, and so was the Mac's own Bluetooth, which iOS said is not supported (Manina
+ * heard nothing).
+ */
+export const macOwnRow = (mac?: MacState) => {
+  const name = mac?.bluetoothName ? `“${mac.bluetoothName}”` : "this Mac's computer name"
+  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other`
 }
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
@@ -89,8 +100,8 @@ const firewallAside = (firewall?: "allowed" | "asking" | "not_allowed") =>
       ? "Windows Firewall keeps the screen out: run `manina iphone pair` and choose Yes on Windows' administrator prompt"
       : undefined
 
-/** The name the iPhone shows this computer under in its Bluetooth settings: the PC's, or the Mac's computer name. */
-const listedAs = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? "Manina"
+/** The name the iPhone shows this computer's keyboard under in its Bluetooth settings: the PC's, or Manina from a Mac. */
+const listedAs = (mac?: MacState) => mac?.windows?.name ?? "Manina"
 
 /** The app the server was started from as System Settings lists it: its bundle's name when known ("Visual Studio Code", not "vscode"). */
 export const appName = (mac: MacState | undefined) => mac?.appPath?.split("/").pop()?.replace(/\.app$/, "") || mac?.app || "your terminal"
@@ -169,7 +180,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
             aside: [
-              pc ? "Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone." : mac?.bluetoothName ? "this Mac's name; an iPhone on this Mac's Apple Account connects by itself, with no tap" : "it may show as this Mac's name",
+              pc ? "Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone." : `or ${macOwnRow(mac)}; an iPhone on this Mac's Apple Account connects by itself, with no tap`,
               // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
@@ -180,7 +191,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
                 ? "The Mac asks too: click Connect on its prompt."
                 : pc
                   ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an old entry for ${here} no longer works.`
-                  : `${name} not listed? Keep Settings → Bluetooth open on the iPhone, near ${here}.`),
+                  : `${name} not listed? Go back and open Settings → Bluetooth again on the iPhone, near ${here}: a page opened before Manina started may not list it.`),
           }
   steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)

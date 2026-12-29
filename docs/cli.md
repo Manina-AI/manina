@@ -126,8 +126,12 @@ the second.
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
    can miss (System Events not allowed; the button's name in each language is read from macOS's own strings). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
-3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
-   Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
+3. **iPhone: Settings > Bluetooth**: choose Manina on a Mac (a PC's name on Windows) and tap Pair. An iPhone that
+   reached Manina on this Mac before lists it under the Mac's computer name instead, and the Mac's own Bluetooth may
+   be listed under that name too: tapped, iOS says it is not supported and Manina hears nothing, so tap the other one
+   (reproduced on our test iPhone). Names like Manina04 are ESP32 boards, not this computer. Not listed? Go back and
+   open Settings > Bluetooth again: a page opened before Manina started may not list it (reproduced on our test
+   iPhone). On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
    starts, and an entry the iPhone kept from before no longer works. Not listed at all? If this computer is under
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it

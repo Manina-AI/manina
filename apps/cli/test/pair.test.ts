@@ -17,7 +17,8 @@ const view = (s: IPhoneStatus, more = {}) => ({ status: s, mac, retry: "manina i
 
 test("the pair screen names what the iPhone shows under Bluetooth and Screen Mirroring, and what not to choose", () => {
   const text = render(view(phone({ paired: false, keyboard: false, receiversAlike: ["Manina demo (2)"], computerReceiver: "Test Mac" }), { otherPhones: [{ receiver: "Manina", name: "main" }] }), plain).join("\n")
-  expect(text).toContain("Settings → Bluetooth → tap “Test Mac” → Pair")
+  expect(text).toContain("Settings → Bluetooth → tap “Manina” → Pair")
+  expect(text).toContain("One is this Mac's own Bluetooth (iOS says it is not supported): tap the other")
   expect(text).toContain("Screen Mirroring → “Manina demo”")
   expect(text).toContain("“Manina” (iphone:main's)")
   expect(text).toContain("“Test Mac” (this Mac's own AirPlay)")
