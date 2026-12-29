@@ -2550,7 +2550,10 @@ class Loop {
         /^(?:tap|click|点击?|轻点).*(?:search.*(?:field|bar|box)|搜索框|搜索栏)/i.test(this.forLine)) {
       const lines = planLines(this.plan.plan)
       const next = lines.indexOf(this.forLine) + 1
-      if (next > 0 && next === lines.lastIndexOf(this.forLine) + 1 && typedText(lines[next] ?? "")) this.plan = afterLine(this.plan, next)
+      // After clearing a query the next tap can be a separate focus step. Repeating clear can close search.
+      const refocus = /\bclear button\b/i.test(this.forLine) && /^tap (?:the )?search (?:field|bar|box)[.]?$/i.test(lines[next] ?? "") &&
+        typedText(lines[next + 1] ?? "")
+      if (next > 0 && next === lines.lastIndexOf(this.forLine) + 1 && (refocus || typedText(lines[next] ?? ""))) this.plan = afterLine(this.plan, next)
     }
     // The plan the actor is shown, its lines as written and its tags with it: whatever plan is written from here on,
     // the step it picks is judged on this one.
