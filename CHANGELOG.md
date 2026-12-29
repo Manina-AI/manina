@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
+  shows magnification, Manina asks iOS to zoom out instead of toggling magnification.
+
 ## 0.2.61 · 2026-12-29
 
 - On iPhone, a time zone query no longer finishes while the Date & Time row is still loading (#802).

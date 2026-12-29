@@ -139,8 +139,9 @@ the second.
    failing, try the other. Confirm only a request from your Mac.
 4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
    Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
-   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-8 on a connected
-   keyboard to return to normal size. Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
+   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-Minus
+   until the screen is back at 1.0×. Option-Command-8 toggles magnification and can turn it back on.
+   Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
    report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
    as the computer.
@@ -697,10 +698,12 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
 - A swipe the planner wrote as a step with this very screen in front of it is made, the way the step says, once a
   screen, however unsure the actor is of it: the planner saw the screen. (A planner that is only shown the screen
   when it checks counts only for the plan it writes then.)
+- On the iPhone Home Screen, drag one app onto another to create a folder. A stack of apps can go into
+  an existing folder but cannot create one.
 - The actor's own gestures and keys are made as it gives them (`MANINA_ACT_V2=0` asks it for the older set only): a
   drag with both of its ends on the screen goes from one to the other with no further look (a slider, a progress bar
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
-  after, or after 3 s over another icon, where iOS makes a folder; a slide to a time or a percent the plan or the
+  after, or after 3 s over another icon to make a folder; a slide to a time or a percent the plan or the
   goal names is read back on this computer and, short of it, slid again, up to three times while each slide brings it
   closer); a scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
