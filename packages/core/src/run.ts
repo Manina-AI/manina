@@ -792,6 +792,17 @@ const HOME_LINE = /^(?:press(?:\s+the)?\s+home\b|(?:go|return)\s+(?:back\s+)?(?:
 const LONG_PRESS = /^(?:long[-\s]?press(?:es)?|press\s+and\s+hold|touch\s+and\s+hold|tap\s+and\s+hold|hold\s+down|长按)\s*(?:on\s+)?(.+?)[.。]?$/i
 const DRAG = /^(?:drag|move)\s+(.+?)\s+(?:onto|on\s+to|into|in\s+to|on\s+top\s+of|over|to)\s+(.+?)[.。]?$/i
 const DRAG_ZH = /^(?:把|将)?(.+?)拖(?:动)?(?:到|进|至|入)(.+?)[。]?$/
+/**
+ * A step that pinches: two fingers, on the phones that take them. The model answers one with a double tap (on our test
+ * 15 Pro Max, Maps: five wordings of "Pinch to zoom in", five DOUBLE_TAPs), so the line's own word is taken.
+ */
+const PINCH = /^(?:pinch|spread\s+two\s+fingers|双指|捏合)/i
+const ZOOM_OUT = /\bzoom(?:ing)?\s+(?:back\s+)?out\b|缩小/i
+const ZOOM_IN = /\bzoom(?:ing)?\s+in\b|放大/i
+const PINCHED_IN = /^pinch\s+(?:in|inwards?|closed?|together)\b|捏合/i
+const PINCHED_OUT = /^pinch\s+(?:out|outwards?|open|apart)\b|^spread\b|张开/i
+const PINCH_AT = /\b(?:on|at|around|over)\s+(.+?)(?:\s+(?:to\s+zoom|with\s+two|until|so\s+that)\b.*)?[.。]?$/i
+const PINCH_SCALE = 2
 /** How long a long press holds, a drag holds before it moves, and waits over its end before it lets go (iOS makes a folder only after a moment over an icon: on our test 13 Pro, over a Dock icon, 3 s made one in 7 drags of 8, 1.5 s in none of 11). */
 export const PRESS_MS = 1000
 export const DRAG_HOLD_MS = 1000
@@ -847,7 +858,7 @@ export function scrollPath(x: number, y: number, finger: Direction, amount: numb
 /** The kind of action a decision is, as the usage stats count them (stats.ts ACTION_KINDS). */
 const STAT_KIND: Partial<Record<Decision["kind"], ActionKind>> = { key: "type", hotkey: "type", scroll: "swipe", pinch: "swipe", double: "tap", secondary: "tap", hover: "tap", confirm: "handback" }
 
-export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string }
+export type Gesture = { kind: "press"; target: string } | { kind: "drag"; from: string; to: string } | { kind: "pinch"; target?: string; scale: number }
 
 /** A point found on the screen, in thousandths of it, as the run's history says places. */
 function pointOf(point: { x: number; y: number }, shot: Shot): { x: number; y: number } {
@@ -855,11 +866,18 @@ function pointOf(point: { x: number; y: number }, shot: Shot): { x: number; y: n
   return { x: n(point.x, shot.width), y: n(point.y, shot.height) }
 }
 
-/** The long press or drag a plan line asks for, with what it is made on; none for any other line. */
+/** The long press, drag or pinch a plan line asks for, with what it is made on; none for any other line. */
 export function gestureOf(line: string): Gesture | undefined {
   const text = line.trim().replace(/^\d+[.)、]\s*/, "")
   const press = LONG_PRESS.exec(text)
   if (press?.[1]) return { kind: "press", target: press[1].trim() }
+  if (PINCH.test(text)) {
+    // What the pinch is for says which way it goes before the fingers do: people write "pinch in to zoom in" too.
+    const out = ZOOM_OUT.test(text) || (!ZOOM_IN.test(text) && PINCHED_IN.test(text))
+    if (!out && !ZOOM_IN.test(text) && !PINCHED_OUT.test(text)) return undefined
+    const target = PINCH_AT.exec(text)?.[1]?.trim()
+    return { kind: "pinch", ...(target ? { target } : {}), scale: out ? 1 / PINCH_SCALE : PINCH_SCALE }
+  }
   const drag = DRAG.exec(text) ?? DRAG_ZH.exec(text)
   if (drag?.[1] && drag[2] && !/^(?:on|back|forward|up|down|ahead)$/i.test(drag[1].trim())) return { kind: "drag", from: drag[1].trim(), to: drag[2].trim() }
   return undefined
@@ -2962,7 +2980,27 @@ class Loop {
       this.nextPrediction?.envelope.predictType === "SAME_SCREEN_CHUNK" &&
         this.nextPrediction.envelope.chunkActions.length > 0,
     )
+    // Done before anything was done, with a pinch first in the plan: the pinch is still to make (on our test 15 Pro Max,
+    // Maps: "Pinch in on the map to zoom out" was answered DONE at once, and the run said done with the map as it was).
+    if (decision.kind === "done" && this.acted === 0 && gestureOf(lines[0] ?? "")?.kind === "pinch") {
+      ;[no, at, line, decision] = [1, 0, lines[0]!, { kind: "handback", reason: "unsure" }]
+      step.text = line
+    }
+    // The person's own next line is a pinch too, and the model names the one just made: the next one is made.
+    const nextOwn = this.previous === "pinch" && this.ownPlan(shown) && this.ownAt > no - 1 ? this.ownSteps[this.ownAt] : undefined
+    if (nextOwn && gestureOf(nextOwn)?.kind === "pinch") {
+      ;[no, at, line] = [this.ownAt + 1, this.ownAt, nextOwn]
+      if (decision.kind === "done") decision = { kind: "handback", reason: "unsure" }
+      step.text = nextOwn
+    }
     const gestureDone = !fromChunk && this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
+    // A pinch made, and its line answered with the model's own zoom again: the line is done, and the screen is checked. (On
+    // our test 15 Pro Max, Photos: after three pinches in on a duck, a double tap put the whole picture back.)
+    const pinchAhead = !gestureDone && gestureOf(line)?.kind === "pinch"
+    if (this.previous === "pinch" && this.gesturedLine && !pinchAhead && ["DOUBLE_TAP", "PINCH_IN", "PINCH_OUT"].includes(answer.op)) {
+      decision = { kind: "done" }
+      step.op = "DONE"
+    }
     // The model's own long press or drag (read as a tap, `answer.gesture`): its step text names what, when the line does not.
     const gesture = decision.kind !== "done" && !gestureDone ? (gestureOf(line) ?? (answer.gesture ? gestureOf(answer.stepText ?? "") : undefined)) : undefined
     // What is dragged is read from the line, the model's step and the goal ("move Song B after Song D" is a row).
@@ -2987,6 +3025,9 @@ class Loop {
       const sameGestureLine = this.gesturedLine?.plan === shown.plan && this.gesturedLine.no === no
       this.gesturedLine = { plan: shown.plan, no, times: sameGestureLine ? this.gesturedLine!.times + 1 : 1 }
       this.slidTo = direct && !this.dragUnread && kind === "slide" ? { plan: shown.plan, no } : undefined
+      // A pinch made is its line done, also when the screen reads as unchanged (on our test 15 Pro Max, Maps: open sea
+      // before and after, and the run stopped after the first of five).
+      if (gesture?.kind === "pinch" && this.ownPlan(shown)) this.ownAt = Math.max(this.ownAt, at + 1)
       // The line is done: the actor is shown the lines after it, so it does not take the line for one still to do and
       // tap what it named (on our test 13 Pro, the tap after "Long press \"Messages\" on the dock" opened an app).
       if (!hasMoreChunks && !this.own && shown === this.plan && at >= 0 && at + 1 < lines.length) this.plan = afterLine(shown, at + 1)
@@ -3387,10 +3428,11 @@ class Loop {
   }
 
   /**
-   * A long press or a drag (`gestureOf`), its targets found with the model's locate: true once made, undefined when
+   * A long press, a drag or a pinch (`gestureOf`), its targets found with the model's locate: true once made, undefined when
    * a target is not on the screen (or the phone cannot make it), and the actor's own choice is made instead.
    */
   private async gesture(g: Gesture, shot: Shot, step: Step, kind: DragKind): Promise<boolean | undefined> {
+    if (g.kind === "pinch") return this.pinchAt(g, shot, step)
     const from = await this.findOn(shot, `Tap ${g.kind === "press" ? g.target : g.from}`)
     if (!from) return undefined
     if (g.kind === "press") return this.pressAt(from, shot, step)
@@ -3398,6 +3440,23 @@ class Loop {
     const to = await this.findOn(shot, `Tap ${g.to}`)
     if (!to) return undefined
     return this.dragTo(from, to, undefined, shot, step, kind)
+  }
+
+  /** A pinch around what the line names, or the middle of the screen when it names nothing the model finds there. */
+  private async pinchAt(g: Extract<Gesture, { kind: "pinch" }>, shot: Shot, step: Step): Promise<true | undefined> {
+    if (!this.device.pinch) return undefined
+    const at = (g.target && (await this.findOn(shot, `Tap ${g.target}`))) || { x: shot.width / 2, y: shot.height / 2 }
+    try {
+      await this.device.pinch(...toDevice(shot, at.x, at.y), g.scale, this.o.signal)
+    } catch (error) {
+      // A phone driven by its pointer has one finger only.
+      if (error instanceof UnsupportedError) return undefined
+      throw error
+    }
+    step.op = g.scale > 1 ? "PINCH_OUT" : "PINCH_IN"
+    step.at = pointOf(at, shot)
+    this.record({ action: "pinch", ...step.at, scale: g.scale })
+    return true
   }
 
   /** A long press at `at`, in the shot's pixels. */

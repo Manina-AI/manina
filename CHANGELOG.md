@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On iPhone, steps such as “Pinch out on the map to zoom in” now make a two-finger pinch, once per step.
+  Before, Manina double-tapped instead or stopped without zooming.
+
 ## 0.2.61 · 2026-12-29
 
 - On iPhone, a time zone query no longer finishes while the Date & Time row is still loading (#802).
