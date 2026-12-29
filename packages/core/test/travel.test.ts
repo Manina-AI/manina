@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { aimOff, fitAmong, fitTravel, landed, plausible, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
+import { aimOff, fitAmong, fitTravel, landed, plausible, pointerTurn, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
 import type { Gray } from "../src/pixels.ts"
 import { codeOf, setStatsSink, type Value } from "../src/stats.ts"
 import { fastClockInTests } from "./clock.ts"
@@ -367,6 +367,54 @@ test("a tap with the default travel still (measuring failed) clicks nothing wher
     expect(sent).not.toContain("click")
   }
 }, 30_000)
+
+test("an already homed pointer waits for its first move on a slow mirror, even with a ticking icon", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X, "still", { lag: 2066, tick: [850, 400] })
+  Object.assign(fake, { fps: 30, settleMs: 300, homedAt: { moves: 0, time: Date.now() } })
+  const measured = await fake.remeasure()
+  expect(close(measured.travel, X, 3)).toBe(true)
+  expect((fake as Record<string, any>).pictureLag).toBeGreaterThanOrEqual(2066)
+  expect(sent.filter(s => s.startsWith("move "))).toHaveLength(7)
+  expect(sent).not.toContain("click")
+})
+
+test("a sideways phone needs a fit on both axes, in exactly one direction", () => {
+  const samples = [[33, 294], [169, 294], [101, 147], [101, 441]].map(([dx, dy]) => ({
+    units: [dx!, dy!] as [number, number],
+    seen: [dy! * 1000 / X[1], 1000 - (dx! - X[0]) * 1000 / X[2]] as [number, number],
+  }))
+  expect(pointerTurn(samples)).toBe("right")
+  expect(pointerTurn(samples.map(({ units, seen: [x, y] }) => ({ units, seen: [1000 - x, 1000 - y] })))).toBe("left")
+  expect(pointerTurn(samples.slice(0, 2))).toBeUndefined()
+  expect(pointerTurn(samples.map(s => ({ ...s, seen: [s.seen[0], 500] })))).toBeUndefined()
+  samples[0]!.seen[0] -= 150
+  expect(pointerTurn(samples)).toBeUndefined()
+})
+
+test("a quarter turn restarts measurement and needs fresh evidence after reconnecting", async () => {
+  writeFileSync(file(), JSON.stringify(MAIN))
+  const { fake, sent } = phone(X)
+  const inside = fake as Record<string, any>
+  const pointer = inside.pointer
+  const run = pointer.run
+  pointer.run = async (command: string, args: string) => {
+    if (pointer.turn === "right") return run(command, args)
+    if (command === "home") {
+      await run("home", "")
+      return run("move", "-50 984 10")
+    }
+    const [dx, dy] = args.split(" ").map(Number)
+    if (command === "move") return run(command, `${dy} ${-dx!} 10`)
+    return run(command, args)
+  }
+  const measured = await fake.remeasure()
+  expect(close(measured.travel, X, 3)).toBe(true)
+  expect(pointer.turn).toBe("right")
+  expect(sent).not.toContain("click")
+  expect(fake.calibration()).toBe("auto")
+  expect(phone(X).fake.calibration()).toBe("default")
+})
 
 test("a picture that comes much later than the computer's usual lag is waited for, and the travel is measured", async () => {
   for (const lag of [600, 1200]) {

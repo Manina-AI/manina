@@ -1,3 +1,4 @@
+import { calculatorDisplay } from "../src/calculator.ts"
 import { expect, spyOn, test } from "bun:test"
 import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
 import * as view from "../src/device/view.ts"
@@ -594,6 +595,15 @@ test("a message that comes while the first plan is written is planned with befor
 })
 
 const display = (text: string) => ({ text, left: 0.6, top: 0.19, right: 0.92, bottom: 0.28 })
+
+test("landscape Calculator reads the result above the scientific keys and rejects ambiguity", () => {
+  const value = { ...display("579"), top: 19 / 334, bottom: 57 / 334 }
+  const keys = [display("%"), { ...display("9"), top: 0.37, bottom: 0.45 }]
+  expect(calculatorDisplay([value, ...keys], true)).toBe(579)
+  expect(calculatorDisplay(keys, true)).toBeUndefined()
+  expect(calculatorDisplay([value, { ...value, text: "123" }], true)).toBeUndefined()
+  expect(calculatorDisplay([value])).toBeUndefined()
+})
 
 test("iPhone Calculator checks the display even when the planner gives the correct answer", async () => {
   for (const [goal, shown, expected] of [

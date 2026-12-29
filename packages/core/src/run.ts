@@ -1374,7 +1374,7 @@ class Loop {
     const expected = this.device.source === "iphone" ? calculatorAnswer(goal) : undefined
     if (expected === undefined) return this.end("done", answer ?? "done")
     const words = this.current && await this.screenTokens(this.current)
-    const shown = words && calculatorDisplay(words)
+    const shown = words && this.current && calculatorDisplay(words, this.current.width > this.current.height)
     if (shown !== expected) {
       step.op = "CHECK"
       delete step.checked

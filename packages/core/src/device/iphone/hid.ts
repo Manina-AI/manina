@@ -83,12 +83,16 @@ const int8 = (value: number) => value & 0xff
 
 /** The pointer and keyboard, one command at a time. */
 export class Pointer {
+  /** Which side the top of the phone faces while the picture remains upright. */
+  turn?: "left" | "right"
   private held = 0
   private timer?: ReturnType<typeof setTimeout>
 
   constructor(private send: SendReport) {}
 
   private mouse(dx = 0, dy = 0, wheel = 0, pan = 0, guard?: () => void) {
+    if (this.turn === "right") [dx, dy] = [-dy, dx]
+    else if (this.turn === "left") [dx, dy] = [dy, -dx]
     return this.send(2, Uint8Array.of(this.held, int8(dx), int8(dy), int8(wheel), int8(pan)), guard)
   }
 

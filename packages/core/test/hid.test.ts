@@ -23,6 +23,18 @@ test("a move adds up to what was asked, in steps", async () => {
   expect(calls.map(([, d]) => [signed(d[1]!), signed(d[2]!)])).toEqual([[3, -1], [2, 0]])
 })
 
+test.each(["left", "right"] as const)("a phone facing %s rotates both the corner reset and every mouse delta", async side => {
+  const { calls, pointer } = recorder()
+  pointer.turn = side
+  await pointer.run("home")
+  await pointer.run("move", "3 4 10")
+  const sign = side === "right" ? 1 : -1
+  const delta = (i: number) => calls[i]![1].slice(1, 3).map(signed)
+  expect(delta(0)).toEqual([0, -127 * sign])
+  expect(delta(25)).toEqual([127 * sign, 0])
+  expect(delta(35)).toEqual([-4 * sign, 3 * sign])
+})
+
 test.each([false, true])("vertical Skydive strokes on iPhone stop before release (drag: %s)", async (drag) => {
   const phone = Object.create(IPhone.prototype) as IPhone
   const moves: number[] = []

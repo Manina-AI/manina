@@ -19,9 +19,9 @@ type Contact = { id: 1 | 2; at: Point }
 
 // AirPlay gives us the frame dimensions, but no indication of which side is up.
 // Landscape left means the top of the phone is on the left of the picture.
-export function orientation(width: number, height: number): Orientation {
+export function orientation(width: number, height: number, side?: "left" | "right"): Orientation {
   if (width <= height) return "portrait"
-  return process.env.MANINA_IPHONE_LANDSCAPE === "right" ? "landscape-right" : "landscape-left"
+  return (process.env.MANINA_IPHONE_LANDSCAPE ?? side) === "right" ? "landscape-right" : "landscape-left"
 }
 
 /** Frame pixels to the digitizer's fixed portrait axes, including both screen edges. */
