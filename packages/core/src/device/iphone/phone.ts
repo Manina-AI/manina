@@ -1112,6 +1112,7 @@ export class IPhone implements Device {
       ...(radio.ready && this.inputLost ? { inputLost: true } : {}),
       stage: this.checkNote || radio.stage,
       mirroring: this.showing(),
+      ...(this.pairingUntil && this.selectedAt >= this.pairingOpened && !this.showing() && Date.now() - this.selectedAt < 5_000 ? { receiverStarting: true } : {}),
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
       // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
       // else one before it started (its address is known).
@@ -1363,6 +1364,7 @@ export class IPhone implements Device {
 
   /** When an AirPlay sender last reached the receiver (ms since the epoch). */
   private heardAt = 0
+  private selectedAt = 0
   /** The mirroring session the way back was last read in, or tried (`learnWayBack`): once a session. */
   private wayBackTried = -1
 
@@ -1559,6 +1561,7 @@ export class IPhone implements Device {
         this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.listed}`
         this.air.admit("any")
       } else if (this.pairingUntil) {
+        this.selectedAt = Date.now()
         this.save({ phoneIp: event.ip })
       } else {
         const ip = (this.arriving = event.ip)
@@ -1585,6 +1588,7 @@ export class IPhone implements Device {
       this.session++
       this.video.reset()
       if (!event.on) {
+        this.selectedAt = 0
         this.model = ""
         this.sender = undefined
         if (!this.pairingUntil && this.saved.mirrors?.length) this.admitKnown()

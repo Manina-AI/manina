@@ -152,7 +152,9 @@ the second.
    Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
    report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
-   as the computer.
+   as the computer. Bluetooth pairing does not start Screen Mirroring. Open Control Centre by swiping down from the
+   top right (up from the bottom with a Home button), tap the two overlapping rectangles and select the receiver.
+   Once it accepts the connection, the guide waits briefly for the first picture before suggesting network checks.
 
 On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
 macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
