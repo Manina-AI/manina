@@ -323,7 +323,7 @@ function finalBefore(text: string): boolean {
  * "Tap the clear button in the search field", "Clear the text field". Clearing a search history or a list is still asked.
  */
 const FIELD_CLEAR =
-  /(?:搜索框|输入框|文本框|地址栏|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|field)\b|clear button (?:in|of|on) the (?:search|text|address|url) (?:field|bar|box)|(?:清除|清空)(?:搜索框|输入框|文本框|地址栏)(?:中的|里的)?(?:文字|内容|文本)?/gi
+  /(?:搜索框|输入框|文本框|地址栏|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|the field)[^，,。；;]{0,12}?(?:清除|clear)(?:按钮| button)?\s*["“”'‘’]?[×x✕ⓧ]?["“”'‘’]?|(?:清除|clear)(?: the)?(?:按钮| button)?\s*["“”'‘’]?[×✕ⓧ]["“”'‘’]?|(?:清除|clear)(?: the)? (?:text|search (?:field|bar|box)|(?:address|url) (?:bar|field)|text (?:field|box)|field)\b|clear button (?:in|of|on|on the (?:left|right)(?: side)? of) the (?:search|text|address|url) (?:field|bar|box)\b|(?:清除|清空)(?:搜索框|输入框|文本框|地址栏)(?:中的|里的)?(?:文字|内容|文本)?/gi
 
 /**
  * Clearing a calculator's entry, which deletes nothing kept either: "Tap \"AC\" to clear the calculator", "Tap clear if

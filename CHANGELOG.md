@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Manina can replace a search query when the plan describes the clear button by its position
+  in the field. Clearing search history still requires confirmation.
+
 ## 0.2.60 · 2026-12-29
 
 - On Windows, the iPhone pairing guide waits for the Bluetooth keyboard to appear. After Bluetooth
