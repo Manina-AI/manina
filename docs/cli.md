@@ -126,8 +126,15 @@ the second.
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
    can miss (System Events not allowed; the button's name in each language is read from macOS's own strings). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
-3. **iPhone: Settings > Bluetooth**: choose the Mac's computer name (a PC's name on Windows) and tap Pair. Names like
-   Manina04 are ESP32 boards, not this computer. On Windows, if tapping it fails at once ("Connection Unsuccessful"),
+3. **iPhone: Settings > Bluetooth**: tap the exact name in the guide, then Pair. Windows uses the PC name.
+   Skip other entries such as "Manina" even if that is the receiver in Screen Mirroring. On a Mac the keyboard
+   advertises a name like "Manina-ABCD". Some iPhones show only "Mac". If several appear, pause the other nearby
+   copies of Manina and reopen Bluetooth before choosing. An iPhone that
+   reached Manina on this Mac before lists it under the Mac's computer name instead, and the Mac's own Bluetooth may
+   be listed under that name too: tapped, iOS says it is not supported and Manina hears nothing, so tap the other one
+   (reproduced on our test iPhone). Names like Manina04 are ESP32 boards, not this computer. Not listed? Go back and
+   open Settings > Bluetooth again: a page opened before Manina started may not list it (reproduced on our test
+   iPhone). On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
    starts, and an entry the iPhone kept from before no longer works. Not listed at all? If this computer is under
    Settings > Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices from an earlier pairing, forget it
@@ -138,14 +145,16 @@ the second.
    Mac, reopen Bluetooth settings and pair again while `manina iphone pair` is running. The first attempt
    may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
    failing, try the other. Confirm only a request from your Mac.
-4. Turn on **Settings > Accessibility > Zoom**, leave magnification at **1.0×** and turn off **Zoom Controller >
-   Show Controller**. Check the size on the iPhone itself. A magnified screen can look normal in the mirror and
-   cause taps to miss. If magnified with Zoom keyboard shortcuts enabled, press Option-Command-Minus
-   until the screen is back at 1.0×. Option-Command-8 toggles magnification and can turn it back on.
+4. For touch, open **Settings > Accessibility > Zoom**. Set **Maximum Zoom Level** to its lowest,
+   turn on **Show While Mirroring** if available and hide **Zoom Controller**. Turn on Zoom.
+   Check **1.0×** on the iPhone itself before and after starting mirroring. If magnified, choose **Zoom Out**.
+   A full picture in the mirror can hide magnification on the physical display.
    Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
    report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
 5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
-   as the computer.
+   as the computer. Bluetooth pairing does not start Screen Mirroring. Open Control Centre by swiping down from the
+   top right (up from the bottom with a Home button), tap the two overlapping rectangles and select the receiver.
+   Once it accepts the connection, the guide waits briefly for the first picture before suggesting network checks.
 
 On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
 macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
@@ -155,14 +164,23 @@ that is on, where the receiver (a program called "receiver") was denied on macOS
 blocked. Manina then asks for your password once (macOS's prompt) to let it in; each version's receiver is new to the
 firewall. A firewall that blocks all incoming connections is left as it is, and said.
 
-For a new touch pairing Manina briefly opens and closes Spotlight to match the keyboard to the picture.
-When a verified connection starts, Manina checks for the English Zoom menu offering **Zoom Out** and
-uses the Zoom keyboard shortcut once if that menu is visible. It leaves the accessibility switch alone.
-If the menu is hidden or the mirror omits magnification, check the iPhone itself and choose Zoom Out
-if needed. Leave Zoom on and hide its controller.
-On the first tap it watches for a visible change for about a second. If none appears, Manina remembers the
-pointer for subsequent actions and retries the same target once with a confirmed pointer. Final actions
-such as a payment are excluded. If the page changes while aiming, Manina stops before clicking.
+For a new touch pairing Manina checks for the system Zoom menu before opening Spotlight to match the
+keyboard to the picture. It checks again at the start of a task or command, on the first touch gesture and
+when checking the first tap's response. A subscription, an ordinary picture and an app's zoom controls
+cannot establish the iPhone's magnification. Two-finger pinches still zoom content inside apps.
+
+On a verified connection, two readings of the system menu offering **Zoom Out** allow one
+Option-Command-Minus. Manina looks for the menu to change to **Zoom In**. If the result is uncertain,
+input pauses even if the menu disappears. Manina also blocks Option-Command-8 and Option-Command-Equal
+on the iPhone keyboard, including in raw input. It never changes Zoom settings for you.
+
+If input pauses for a Zoom check, look at the iPhone itself. Choose **Zoom Out** if magnified and close
+the menu. Only after a person confirms **1.0×** on the phone, run `manina iphone confirm-zoom [NAME]`
+on the computer. This clears the pause without sending input. Check the current screen before continuing.
+
+If the first model tap produces no visible change for about a second, Manina stops without repeating it.
+Check the result and scale on the phone. Lack of a response alone does not establish magnification.
+Subsequent actions use the pointer.
 The pointer needs **Settings > Accessibility > Touch > AssistiveTouch**. Pair again to retry touch.
 Raw pointer commands still use the pointer. AirPlay reports the frame size but not which side faces up.
 If a pointer measurement detects that the phone is resting on its side while the Home Screen is
@@ -761,7 +779,7 @@ What the phone and the computer must be:
   Manina) are told apart by neither the phone nor Manina.
 - The iPhone mirroring to the computer (**Screen Mirroring > Manina**). It has to be chosen again each time the Manina
   server restarts (not after `manina serve --restart`, or after an update that did not change the receiver), and `manina doctor` says when it is not.
-- Zoom at 1.0× with its controller hidden for touch. For the pointer, turn on AssistiveTouch and turn off
+- For touch, check Zoom at 1.0× on the iPhone, Maximum Zoom Level at its lowest, Show While Mirroring on where available and the controller hidden. For the pointer, turn on AssistiveTouch and turn off
   **Always Show Menu** to hide its floating button while connected.
 - For Chinese text, the Simplified Pinyin keyboard among the iPhone's keyboards.
 - The phone unlocked: Manina does not get past the Lock Screen's passcode.
@@ -876,6 +894,35 @@ manina intents run "Quick note" --set text="Buy milk" --json
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
 - **n8n.** The [n8n template](https://n8n.io/workflows/25207-post-instagram-reels-and-tiktok-videos-from-iphone-with-manina-ai/) posts a video to Instagram Reels or TikTok from your iPhone with a flow like this ([Setup guide](https://manina.ai/docs/n8n)).
 
+## Receive one file on a Mac
+
+`manina receive` copies a named document over USB without opening a server. The Mac packages include the
+reader on Apple Silicon and Intel. It uses the Mac's private MobileDevice framework, which can change
+between system updates. Use macOS 13 or newer and an unlocked iPhone that already trusts this Mac.
+
+1. Choose one file in Files. Save a copy directly under **On My iPhone → the app** for an app that
+   supports File Sharing. For a photo or video, select just that item in Photos and choose **Export
+   Unmodified Original** to the same folder. If that option is missing, stop if you need the original.
+2. Connect by USB. Use the full device identifier (UDID) from Finder and the app's bundle identifier
+   from its developer. Stop if asked to establish trust. Use the exact filename including its extension.
+3. In a local folder outside cloud storage, set `NAME`, `UDID` and `BUNDLE` to those values, then run
+
+```sh
+dest=$(mktemp -d ./received.XXXXXXXX)
+manina receive "$NAME" --usb "$UDID" --app "$BUNDLE" --into "$dest" --json
+shasum -a 256 "$dest/$NAME"
+```
+
+The destination must be a private directory you own (mode 700). One visible regular file up to 16 GiB,
+no paths or subfolders. Manina keeps the source, rejects existing names and verifies the USB byte count
+and SHA-256 against the saved bytes before making the file visible. Add `--bytes N` for an exact length
+or `--sha256 HEX` for an independent comparison with a known source digest. Without that digest the check
+covers the transfer only. Manina cannot verify how the app exported the file.
+
+The transfer stops on a disconnect, a changed size or modification time, a failed check or a 15-minute
+timeout. Retry after checking the file and the cable. A forced shutdown can leave a hidden `.part` file.
+If the reader is missing, reinstall the complete Mac package using the same installation method.
+
 ## Commands
 
 | Command | |
@@ -891,6 +938,7 @@ manina intents run "Quick note" --set text="Buy milk" --json
 | `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT"`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]`<br>`wait --ready [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run` (in the 30 minutes after a command found the model could not be used, signed out or out of credit, a line on the account and `manina auth` instead); `--places` adds where each piece is, and `--json` always has it; on an iPhone `--json` also has `frameAgeMs`, the ms since the phone last sent a new picture, which grows while the screen stands still: a picture whose age is longer than the time since your last action is from before it. When the phone has sent neither a picture nor its heartbeat for 8 s while mirroring, the picture may be old: `stale: true` and `warning` in `--json`, a `warning:` line otherwise), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). On an iPhone, `tap X Y` returns `sent: true` with `pointerConfirmed: true` in `--json` on success. If it cannot confirm the aim, it fails with `pointer_unseen` without clicking. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`); `wait --ready` waits until the phone can be used (paired, linked over Bluetooth, mirroring: 60 s unless `--timeout`, at most 600), making it ready as any command that uses it does (Bluetooth reached for, mirroring chosen again) and saying once each thing it still lacks. A command refused because the phone is not ready says `manina wait --ready` as `next` in `--json` (not paired: `manina iphone pair` first). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `storyboard --steps FILE.json [--out OUT.png\|OUT.svg] [--title TEXT] [--cols N] [--lang auto\|en\|zh]`<br>`storyboard IMG1 IMG2 ... [--out ...]`<br>`storyboard --runs N [--out ...]` | one picture of a task's steps side by side, for a person to look back at: each step's screenshot in a card, with its tap (a red circle) or drag (an amber arrow) drawn on it, its title and note under it. Made on this computer from files only: no phone, server or model. FILE.json is `{"title": "...", "steps": [{"image": "1.png", "title": "...", "note": "...", "action": "tap", "x": 360, "y": 820}, ...]}`; `action` is `tap` (`x`, `y`), `drag` (`x`, `y`, `toX`, `toY`), `stop`, `done` or `info`; places are pixels of that step's screenshot (as `screen` gives them); image paths are from the folder FILE.json is in. Labels are in Chinese when the titles or notes have Chinese, else English (`--lang` decides). Written to `storyboard.png` unless `--out`; a PNG needs `rsvg-convert` (`brew install librsvg`), else the SVG is written next to it and the command says so. `--runs N` makes it from the last N runs on this computer, oldest first, with no file to write: each step on the picture of the screen it was chosen on (kept for 3 days, see [data.md](data.md)), its tap where it went, and the goal under each run's first step; a typed text is not shown |
 | `share [RUN_ID] [--runs N] [--title TEXT] [--app NAME] [--skip 2,5] [--lang en\|zh] [--index] [--yes]`<br>`share list`<br>`share delete NAME`<br>`share index NAME on\|off` | the last run (or RUN_ID, the start of its id, or the last N runs as one) as a public replay page at `manina.ai/runs/NAME`: each step's screen (kept 3 days, as for `storyboard --runs`) with its tap, what it did, and how to install Manina. It lists the steps, writes the pictures into a folder to look at first and asks `Type yes to publish` (`--yes` for a script; with no terminal and no `--yes`, nothing is sent). A step that typed says only that it typed; a serial number, IMEI, phone number or the phone's name on a screen is blurred (on a computer that cannot read the screen's text, it says so: look for them yourself). A tap whose plan said nothing of its own is named by the words read where it went, on this computer. `--skip` leaves steps out; `--title` and `--app` replace what it takes from the goal and the first app opened. Link-only unless `--index` (search engines and manina.ai/runs list it). Needs `manina login`: `list` shows your pages, `delete` takes one down at once, `index` lists it or not. What goes: [data.md](data.md) |
+| `receive NAME --usb UDID --app BUNDLE --into DIR [--bytes N] [--sha256 HEX]` | [Copy one shared document from an iPhone to a Mac](#receive-one-file-on-a-mac) |
 | `push FILE [--phone P]` | a file from this computer onto the phone (a photo, PDF or document a task needs there). Android: `adb push` into `/sdcard/Download`, then the media scanner is asked to index it, so the gallery and file apps see it. iPhone, from a Mac or a Windows PC: this computer serves the file once on the local network at an address no one can guess, opens it in the phone's default browser over the keyboard (a small Manina page names the file) and taps through its download; it is done when the phone has fetched every byte and the browser has saved it, in Files (Safari: Downloads; Chrome: On My iPhone → Chrome). An app's photo picker shows Photos, not Files: for a photo or a video the answer ends with the `manina run` that saves it there (`next` in `--json`). The phone and the computer must be on the same Wi-Fi; on Windows the firewall must allow manina on private networks. iOS Simulator: a photo or a video goes into Photos (`simctl addmedia`); another file, drag it onto its window. Not to a remote server's phone (`manina remote connect`): run it on the computer the phone is attached to |
 | `doctor [--phone iphone[:NAME]\|iphone:any\|android:SERIAL\|simulator:UDID]` | what is in the way of using the phone: the server, Bluetooth, the iPhone's connection, mirroring, an iPhone turned away because its pointer could not be seen (AssistiveTouch first), adb missing, unable to start its server (another program holding its port) or stopped again and again by another adb of a different version, an Android phone refusing input or giving screenshots instead of video, reading the screen's text, the Manina account; each failure with the next step, said to you (`on the iPhone: Control Centre → Screen Mirroring → Manina`); a phone a task is driving shows as `busy`, with the task and that `manina stop` ends it, and is not a failure; `iphone:any` checks every iPhone. Exit 1 when the phone or selected model fails a check. JSON reports phone checks separately in `data.phoneReady` |
 | `intents [list]`<br>`intents add NAME "GOAL" [--steps FILE] [--every 30m\|--daily 08:30\|--weekly mon,wed@09:00] [--platform any\|android[:SERIAL]\|iphone[:NAME]] [--off]`<br>`intents add NAME --flow FILE`<br>`intents run NAME [--phase P] [--set KEY=VALUE ...]`<br>`intents rm NAME` | saved intents (in a Manina account an intent keeps only the phone's kind: `iphone:NAME` is saved as `iphone`); a flow is [an intent as steps](#intents-as-steps) |
@@ -1029,7 +1077,7 @@ The onboarding page (and `GET /docs`) documents the HTTP API and guides remote a
 | `manina remote status` | show host-side remote access status (and whether the local server is running: when it is not, the agent gets no answer) and client-side remote connection |
 | `manina remote rotate [--ttl MIN]` | rotate the persistent remote bearer token and mint a fresh onboarding link (effective immediately without restarting the server; starts it if it is not running) |
 | `manina remote off` | turn off remote access and remove the `tailscale serve` mapping |
-| `manina remote connect URL TOKEN` | verify and save a remote Manina server for the CLI commands on this machine (all but `push`, which moves a file from this computer: run it on the computer the phone is attached to) |
+| `manina remote connect URL TOKEN` | verify and save a remote Manina server for the CLI commands on this machine (`push` and `receive` move files on the local computer) |
 | `manina remote disconnect` | clear the saved remote server and return to the local `127.0.0.1` server |
 
 On a remote machine or agent container, you can either save the connection with `manina remote connect URL TOKEN` or

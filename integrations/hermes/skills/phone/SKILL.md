@@ -126,6 +126,11 @@ or a video (a profile photo, a post) shows Photos, not Files: after the push, sa
 `manina run "In the Files app, find the file NAME, open it, tap the share button and save it to Photos"`. On a Simulator a photo or a
 video goes into Photos; for another file, ask the person to drag it onto the Simulator's window.
 
+**Copy a file back to a Mac** only when the person has selected one file, its sharing app and the USB iPhone
+that already trusts this Mac. Use `manina receive NAME --usb UDID --app BUNDLE --into DIR --json` with the exact
+filename in the app's shared Documents root, the app's bundle ID and a private local folder. Ask for missing
+details. Never search Photos or other apps. Keep the original. Use `--sha256 HEX` when the source digest is known.
+
 Before your first task on an iPhone, read [references/pitfalls.md](references/pitfalls.md): what has gone
 wrong before.
 

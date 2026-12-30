@@ -3,7 +3,7 @@
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
 // opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
-import { allDone, appName, connectSteps, currentStep, hintAfterMs, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, appName, connectSteps, currentStep, hintAfterMs, listedAs, windowsRow, macOwnRow, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -61,12 +61,11 @@ export interface PairView {
   clock?: boolean
   /** The iPhone opened the page this computer serves: it is on this computer's Wi-Fi. */
   reached?: boolean
+  /** A new pairing in this window, still waiting for the keyboard subscription. */
+  pairedAt?: number
 }
 
 const here = (mac?: MacState) => (mac?.windows ? "this PC" : "this Mac")
-
-/** The name the iPhone lists this computer under in Settings > Bluetooth: the PC's, or the Mac's computer name. */
-export const bluetoothName = (mac?: MacState) => mac?.windows?.name ?? mac?.bluetoothName ?? BLUETOOTH_NAME
 
 /** This computer's own AirPlay Receiver, as the network lists it: a Mac's; a PC has none. */
 const ownAirPlay = (v: Pick<PairView, "status" | "mac">) => (v.mac?.windows ? undefined : v.status.computerReceiver)
@@ -105,8 +104,9 @@ export const connectedAs = (other: string, name: string) =>
   `An iPhone is connected as iphone:${other}, paired with this computer before: if that is this iPhone, it needs no new pairing. Use it as iphone:${other} (\`manina iphone rename ${other} NAME\` calls it otherwise). To pair it as ${name} instead, run \`manina iphone forget ${other}\`, then \`manina iphone pair ${name}\` again: the pairing it has is taken back.`
 
 /** The one next step when nothing has paired over Bluetooth for a while. */
-export function pairHint(v: Pick<PairView, "mac">, st: Style): string {
-  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(bluetoothName(v.mac))} and then Pair, not “${v.mac?.windows ? "PC" : "Mac"}”. Not listed? Keep that page open, with the iPhone near ${here(v.mac)} (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).${v.mac?.windows ? ` Tapping it fails at once (“Connection Unsuccessful”)? Go back, open Settings → Bluetooth again and tap it again: an old entry for ${here(v.mac)} no longer works.` : ""}`
+export function pairHint(v: Pick<PairView, "mac" | "status">, st: Style): string {
+  const not = v.mac?.windows ? `, not “PC”` : ` (or ${macOwnRow(v.mac)})`
+  return `Nothing has paired over Bluetooth yet. On the iPhone, Settings → Bluetooth: tap ${st.name(listedAs(v.status, v.mac, BLUETOOTH_NAME))} and then Pair${not}. Not listed? Go back and open Settings → Bluetooth again, with the iPhone near ${here(v.mac)}: a page opened before Manina started may not list it (if it was added before under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices, forget it there first).${v.mac?.windows ? ` Tapping it fails at once (“Connection Unsuccessful”)? Go back, open Settings → Bluetooth again and tap it again: an old entry for ${here(v.mac)} no longer works.` : ""}`
 }
 
 /** Help for the step still waiting under the block. */
@@ -177,6 +177,19 @@ export function bluetoothOff(status: IPhoneStatus): boolean {
   return !(status.paired && status.keyboard) && (status.bluetooth === "permission denied" || status.bluetooth === "powered off")
 }
 
+/**
+ * A new bond arrives a poll or two before the keyboard subscribes. An existing bond without a keyboard
+ * really does need to reconnect. Once the receiver has a sender, give the first picture time to arrive.
+ */
+export function pairAction(s: IPhoneStatus, pairedAt?: number, now = Date.now()) {
+  if (!s.paired || s.mirroring) return
+  if (!s.keyboard) return pairedAt !== undefined && now - pairedAt < 5_000 ? "linking" : "reconnect"
+  if (s.receiverStarting || s.mirroringLost === "catching_up") return "receiving"
+  return "select"
+}
+
+const linking = "Paired · connecting the keyboard. On the iPhone, set Zoom to 1.0× (step 2)."
+
 /** The status line: what is waited for now, and the pairing window. */
 export function statusLine(v: PairView, st: Style): string {
   const s = v.status
@@ -186,10 +199,13 @@ export function statusLine(v: PairView, st: Style): string {
   if (now?.mark === "fail") return st.bad(`✕ ${now.what}`)
   const window = s.pairingSeconds && v.clock ? st.dim(`  ·  pairing open · ${clock(s.pairingSeconds)} left`) : ""
   if (!s.pairingSeconds && !s.paired) return st.bad(`✕ The pairing window closed. ${bluetoothBlocked(v)?.said ?? `Run \`${v.retry}\` to open it again.`}`)
+  const action = pairAction(s, v.pairedAt)
   const doing =
     now?.key === "bluetooth" ? `${now.where}: ${now.what}`
+    : now?.key === "pair" && action === "linking" ? linking
     : now?.key === "pair" ? (now.reconnect ? now.what : "Waiting for the iPhone to pair over Bluetooth (step 1)")
-    : now?.key === "mirroring" ? `Bluetooth connected · waiting for Screen Mirroring → ${st.name(s.receiver)} (step 4)`
+    : now?.key === "mirroring" && action === "receiving" ? `AirPlay connected to ${st.name(s.receiver)} · waiting for the first picture`
+    : now?.key === "mirroring" ? `Bluetooth connected · on the iPhone, open Control Centre → Screen Mirroring → tap ${st.name(s.receiver)} (step 4)`
     : "Waiting for the iPhone"
   return st.turn("◐ ") + doing + window
 }
@@ -212,9 +228,10 @@ export function render(v: PairView, st: Style): string[] {
   const step = (key: ConnectStep["key"]) => steps.find((x) => x.key === key)
   const mark = (m: ConnectStep["mark"] | undefined, text: string) =>
     m === "done" ? `${st.good("✓")} ${text}` : m === "now" ? `${st.turn("◐")} ${st.bold(text)}` : m === "warn" ? `${st.turn("!")} ${text}` : m === "fail" ? `${st.bad("✕")} ${text}` : st.dim(`· ${text}`)
-  const bluetooth = bluetoothName(v.mac)
+  const bluetooth = listedAs(v.status, v.mac, BLUETOOTH_NAME)
   const pairing = step("pair")
   const reconnect = pairing?.reconnect
+  const action = pairAction(s, v.pairedAt)
   const mirroring = step("mirroring")
   const not = notThese(v)
   const lines = [st.bold(`Pair iphone:${s.name} with ${here(v.mac)}`), ""]
@@ -234,8 +251,8 @@ export function render(v: PairView, st: Style): string[] {
   if (lines.length > 2) lines.push("")
   lines.push(
     ...phone,
-    `1  ${mark(pairing?.mark, reconnect ? pairing.what : `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(`      ${v.mac?.windows || v.mac?.bluetoothName ? `${here(v.mac)}'s name` : "it may show as this Mac's name"}, under Other Devices (My Devices if it paired before). Not “${v.mac?.windows ? "PC" : "Mac"}” under Other Devices (${here(v.mac)}'s own Bluetooth), and not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
+    `1  ${mark(pairing?.mark, reconnect ? (action === "linking" ? linking : pairing.what) : `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
+    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(v.mac?.windows ? `      ${windowsRow(bluetooth)} Look under Other Devices, or My Devices if paired before.` : `      Under Other Devices, or ${macOwnRow(v.mac)}. Not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
     // The helper accepts the pairing on the PC by itself. With Windows Settings open, the PC is listed twice under the
     // same name (its own Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is
     // to stay closed.
@@ -246,9 +263,10 @@ export function render(v: PairView, st: Style): string[] {
         ]
       : []),
     `2  ${mark(step("assistive")?.mark, "Settings → Accessibility → Zoom on at 1.0×")}`,
-    ...(step("assistive")?.mark === "done" ? [] : [st.dim(`      Hide Zoom Controller. For pointer fallback, turn on AssistiveTouch under Accessibility → Touch.`)]),
+    ...(step("assistive")?.mark === "done" ? [] : [st.dim(`      Check 1.0× on the iPhone itself. Set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. For pointer fallback, turn on AssistiveTouch under Accessibility → Touch.`)]),
     `3  ${mark(s.mirroring || v.reached ? "done" : "todo", `Same Wi-Fi as ${here(v.mac)}`)}`,
     `4  ${mark(mirroring?.mark, `Control Centre → Screen Mirroring → ${st.name(s.receiver)}`)}`,
+    ...(action === "select" ? [st.dim("      Swipe down from the top right (up from the bottom on a Home button iPhone). Tap the two overlapping rectangles.")] : []),
     ...(not.length && !s.mirroring ? [st.dim(`      not ${not.join(" · ")}`)] : []),
     "",
     statusLine(v, st),
@@ -332,7 +350,8 @@ async function settle(api: Connection, status: IPhoneStatus, out: Output): Promi
   let settled: Settled
   try {
     settled = await api.post<IPhoneStatus & Settled>("/iphone/pointer", { phone: `iphone:${status.name}`, travel: "settle" })
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerError && (error.code === "input_invalid" || error.code === "ocr_failed")) throw error
     return { data: {} }
   }
   const data: Settled = { ...(settled.measured ? { measured: { travel: [...settled.measured.travel], seconds: settled.measured.seconds } } : {}), ...(settled.measureFailed ? { measureFailed: settled.measureFailed } : {}), ...(settled.wayBack !== undefined ? { wayBack: settled.wayBack } : {}) }
@@ -343,6 +362,10 @@ async function settle(api: Connection, status: IPhoneStatus, out: Output): Promi
       : undefined
   return { data, ...(line ? { line } : {}) }
 }
+
+const zoomTip = (s: IPhoneStatus) => s.zoomPending
+  ? `Check the iPhone itself. If magnified, choose Zoom Out. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Only at 1.0×, run manina iphone confirm-zoom ${s.name}.`
+  : "Check 1.0× on the iPhone itself. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
 
 export async function pair(api: Connection, out: Output, name?: string): Promise<number> {
   const tty0 = Boolean(process.stderr.isTTY)
@@ -359,7 +382,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   }
   const pairing = await api.post<Pairing>("/iphone/pair", { phone: name === undefined ? undefined : `iphone:${name}` })
   let status: IPhoneStatus = pairing
-  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).${name === undefined ? " Adding another iPhone? Run `manina iphone pair NAME`." : ""}`), 0
+  let pairedAt: number | undefined
+  if (status.paired && status.keyboard && status.mirroring) return out.print(status, `iphone:${status.name} is already paired and mirroring (Screen Mirroring → “${status.receiver}”).${name === undefined ? " Adding another iPhone? Run `manina iphone pair NAME`." : ""} ${zoomTip(status)}`), 0
   const tty = redrawn(process.stderr)
   const st = styleFor(colors(process.stderr))
   const retry = `manina iphone pair${name ? " " + name : ""}`
@@ -384,7 +408,10 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     const list = await api.get<DeviceList>("/devices")
     mac = list.mac
     otherPhones = list.devices.flatMap((d) => (d.iphone && d.iphone.name !== status.name ? [{ receiver: d.iphone.receiver, name: d.iphone.name, keyboard: d.iphone.keyboard }] : []))
+    const wasPaired = status.paired
     status = list.devices.find((d) => d.iphone?.name === status.name)?.iphone ?? (await api.get<IPhoneStatus>("/iphone?" + new URLSearchParams({ phone: `iphone:${status.name}` })))
+    if (!wasPaired && status.paired) pairedAt = Date.now()
+    if (status.keyboard || !status.paired) pairedAt = undefined
   }
   // The server asks the network for this receiver's name as the window opens: the steps wait for its answer.
   if (tty && !out.json) process.stderr.write(st.dim("Looking for this computer's name on the network…") + "\r")
@@ -399,7 +426,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   // Not on Windows: Windows Firewall lets in the receiver only (it has a rule), so the iPhone could not open the page.
   const host = remoteEndpoint() || process.platform !== "darwin" ? undefined : (iphoneHost()?.lanAddress() ?? (await lanHost().catch(() => undefined)))
   if (host) {
-    const made = new PairPage(pageState(status, mac, bluetoothName(mac)), () => note(REACHED))
+    const made = new PairPage(pageState(status, mac, listedAs(status, mac, BLUETOOTH_NAME)), () => note(REACHED))
     try {
       served = Bun.serve({ hostname: host, port: 0, fetch: (request) => made.handle(request) })
       page = made
@@ -447,23 +474,24 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     if (wall === FIREWALL_MADE ? notes.includes(FIREWALL_ASKING) : wall) note(wall)
     if (notes.includes(MAC_FIREWALL_ASKING) && mac?.firewall === "allowed") note(FIREWALL_MADE)
     if (!status.paired) for (const p of otherPhones.filter((p) => p.keyboard && !connectedBefore.has(p.name))) note(connectedAs(p.name, status.name))
-    page?.show(pageState(status, mac, bluetoothName(mac)))
+    page?.show(pageState(status, mac, listedAs(status, mac, BLUETOOTH_NAME)))
     if (qrAt && !page?.opened && status.keyboard && Date.now() - qrAt >= QR_HINT_MS) note(NOT_REACHED)
     const steps = connectSteps(status, mac)
     const now = currentStep(steps)
     if (now?.key === "pair" && !now.reconnect) note(macPairingHelp(status, mac))
     if (now?.key !== waiting?.key) waiting = now ? { key: now.key, since: Date.now() } : undefined
-    if (now && waiting && !waiting.told && Date.now() - waiting.since >= hintAfterMs(now)) {
+    const action = pairAction(status, pairedAt)
+    if (now && waiting && action !== "receiving" && action !== "linking" && !waiting.told && Date.now() - waiting.since >= hintAfterMs(now)) {
       waiting.told = true
       note(hintFor({ status, mac, otherPhones, connectedBefore: [...connectedBefore], retry }, st))
     }
-    if (now?.key === "mirroring" && waiting && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
+    if (now?.key === "mirroring" && waiting && action !== "receiving" && checked === "no" && Date.now() - waiting.since > MIRROR_CHECK_MS) {
       checked = "checking"
       const since = waiting.since
       void mirrorFacts(status.receiver, Boolean(mac?.windows), appName(mac)).then((facts) => {
         checked = "done"
         found = factWords(facts)
-        if (!status.mirroring) note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))
+        if (!status.mirroring && pairAction(status, pairedAt) === "select") note(mirrorDiagnosis(facts, Math.round((Date.now() - since) / 1000)).join("\n"))
       })
     }
     const pane = (now?.pane ? now : steps.find((step) => step.key === "accessibility" && step.mark === "warn" && now?.key === "pair"))?.pane
@@ -471,7 +499,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
       opened.add(pane)
       await api.post("/mac/settings", { pane }).catch(() => {})
     }
-    const view: PairView = { status, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty, reached: page?.opened }
+    const view: PairView = { status, pairedAt, mac, otherPhones, connectedBefore: [...connectedBefore], notes, retry, clock: tty, reached: page?.opened }
     const done = allDone(steps)
     blockedSince = bluetoothOff(status) ? (blockedSince ?? Date.now()) : undefined
     gaveUp = Boolean((!tty0 || out.json) && blockedSince !== undefined && Date.now() - blockedSince >= BLOCKED_MS)
@@ -480,7 +508,7 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     screen.draw(tty || !(done || over) ? render(view, st) : render(view, st).slice(0, -1 - noteLines(notes, st).length))
     if (done) {
       const settled = await settle(api, status, out)
-      const tip = "Check the iPhone itself. If magnified, choose Zoom Out. Leave Zoom on at 1.0× with Zoom Controller hidden. If only the pointer connects, forget the computer in Bluetooth settings and pair again for touch."
+      const tip = zoomTip(status)
       return out.print({ ...status, ...settled.data }, [doneLine(view, tty, Boolean(process.stdout.isTTY)), settled.line, tip].filter(Boolean).join("\n")), 0
     }
     if (over) break
@@ -505,9 +533,9 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     : help
       ? `Run \`${retry}\` again. ${help}`
     : !status.paired && mac?.windows
-      ? `The pairing window closed. Run \`${retry}\` again and keep Windows Settings closed. ${pairHint({ mac }, plain)}`
+      ? `The pairing window closed. Run \`${retry}\` again and keep Windows Settings closed. ${pairHint({ mac, status }, plain)}`
     : !status.paired
-      ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits tap “${bluetoothName(mac)}” under Settings → Bluetooth on the iPhone.`
+      ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits tap “${listedAs(status, mac, BLUETOOTH_NAME)}” under Settings → Bluetooth on the iPhone.`
       : !status.keyboard
         ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, then run \`${retry}\` again.`
         : status.mirroringLost === "no_picture"

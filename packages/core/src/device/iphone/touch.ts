@@ -3,14 +3,18 @@ import type { Token } from "../view.ts"
 
 // Only the active Zoom menu offering to zoom out is positive evidence.
 // An app's zoom button, Maximum Zoom Level and a normal mirror are inconclusive.
-export function magnified(tokens: readonly Token[]): boolean {
+export function zoomMenu(tokens: readonly Token[]): "out" | "in" | "unclear" | undefined {
   const row = (label: RegExp) => tokens.find(t => label.test(t.text.trim()))
-  const out = row(/^zoom out$/i)
-  const region = row(/^choose region$/i)
-  const filter = row(/^choose filter$/i)
-  if (!out || !region || !filter || row(/^zoom in$/i)) return false
-  const column = (t: Token) => Math.abs((t.left + t.right) - (out.left + out.right)) < 0.18
-  return column(region) && column(filter) && out.bottom < region.top && region.bottom < filter.top && filter.top - out.bottom < 0.5
+  const out = row(/^(zoom out|缩小|縮小)$/i)
+  const into = row(/^(zoom in|放大)$/i)
+  const region = row(/^(choose region|选取区域|選取區域|选择区域|選擇區域)$/i)
+  const filter = row(/^(choose filter|选取滤镜|選取濾鏡|选择滤镜|選擇濾鏡)$/i)
+  if (!region || !filter) return
+  const column = (t: Token) => Math.abs((t.left + t.right) - (region.left + region.right)) < 0.18
+  if (!column(filter) || region.bottom >= filter.top || filter.top - region.bottom >= 0.5) return
+  const option = out ?? into
+  if (!option || (out && into) || !column(option) || option.bottom >= region.top || filter.top - option.bottom >= 0.5) return "unclear"
+  return out ? "out" : "in"
 }
 
 type Point = readonly [number, number]

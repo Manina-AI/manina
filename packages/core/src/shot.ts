@@ -11,7 +11,7 @@ export const UPLOAD_MAX_WIDTH = 540
 const LANDSCAPE_MAX_WIDTH = 960
 const PASSTHROUGH = 200_000
 /** Keeps one request under the site's 2 MB proxy limit. */
-const UPLOAD_MAX_BASE64 = 1_900_000
+export const UPLOAD_MAX_BASE64 = 1_900_000
 const THUMB_W = 90
 const THUMB_H = 195
 

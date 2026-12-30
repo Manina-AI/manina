@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
 import { PairPage, pageState } from "../src/pair-page.ts"
-import { connectSteps } from "@manina/client"
-import { bluetoothBlocked, bluetoothOff, doneLine, hintFor, notThese, pairFailed, redrawn, render, Screen, shown, styleFor, type PairView } from "../src/pair.ts"
+import { listedName } from "@manina/core"
+import { connectSteps, listedAs } from "@manina/client"
+import { bluetoothBlocked, bluetoothOff, doneLine, hintFor, notThese, pairAction, pairFailed, redrawn, render, Screen, shown, styleFor, type PairView } from "../src/pair.ts"
 import { Output } from "../src/output.ts"
 import { describeOthers, holdingIphone, otherManinas } from "../../../packages/core/src/device/iphone/others.ts"
 import { parseReplies, seenAs } from "../../../packages/core/src/device/iphone/bonjour.ts"
@@ -15,9 +16,20 @@ const phone = (change: Partial<IPhoneStatus> = {}): IPhoneStatus => ({
 })
 const view = (s: IPhoneStatus, more = {}) => ({ status: s, mac, retry: "manina iphone pair demo", ...more })
 
+test("nearby Macs can advertise different keyboards while the receivers have the same name", () => {
+  const keyboardName = listedName("02:10:20:30:ab:cd", "darwin")
+  const other = listedName("02:10:20:30:ab:ef", "darwin")
+  const s = phone({ keyboardName, receiver: "Manina", paired: false, keyboard: false })
+  expect(keyboardName).not.toBe(other)
+  expect(listedAs(s, mac)).toBe(keyboardName)
+  expect(listedAs(s, { app: "Terminal", windows: { name: "Test-PC" } })).toBe("Test-PC")
+  expect(listedAs(phone(), mac)).toBe("Manina")
+})
+
 test("the pair screen names what the iPhone shows under Bluetooth and Screen Mirroring, and what not to choose", () => {
   const text = render(view(phone({ paired: false, keyboard: false, receiversAlike: ["Manina demo (2)"], computerReceiver: "Test Mac" }), { otherPhones: [{ receiver: "Manina", name: "main" }] }), plain).join("\n")
-  expect(text).toContain("Settings → Bluetooth → tap “Test Mac” → Pair")
+  expect(text).toContain("Settings → Bluetooth → tap “Manina” → Pair")
+  expect(text).toContain("One is this Mac's own Bluetooth (iOS says it is not supported): tap the other")
   expect(text).toContain("Screen Mirroring → “Manina demo”")
   expect(text).toContain("“Manina” (iphone:main's)")
   expect(text).toContain("“Test Mac” (this Mac's own AirPlay)")
@@ -169,6 +181,16 @@ test("TERM=dumb: no redraw, the plain lines once each", () => {
   plainScreen.draw(["Pair", "", "◐ waiting"])
   plainScreen.draw(["Pair", "", "◐ waiting"])
   expect(said).toBe("Pair\n\n◐ waiting\n")
+})
+
+test("first pairing moves from subscription to receiver selection to the first picture", () => {
+  const paired = phone({ keyboard: false })
+  expect(pairAction(paired, 1000, 2000)).toBe("linking")
+  expect(pairAction(paired, 1000, 7000)).toBe("reconnect")
+  expect(pairAction(paired)).toBe("reconnect")
+  expect(pairAction(phone())).toBe("select")
+  expect(pairAction(phone({ receiverStarting: true }))).toBe("receiving")
+  expect(pairAction(phone({ mirroring: true }))).toBeUndefined()
 })
 
 test("piped stdout gets the last line when the phone mirrors, even with the block on a terminal", () => {

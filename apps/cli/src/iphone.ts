@@ -13,6 +13,7 @@ const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this comput
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
                               the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver
+manina iphone confirm-zoom [NAME]   confirm you checked the physical display at 1.0×
 manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
@@ -27,7 +28,7 @@ manina iphone awake [NAME] [MINUTES | off]
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const SUBCOMMANDS = ["pair", "status", "rename", "shot", "input", "forget", "pointer", "awake"]
+const SUBCOMMANDS = ["pair", "status", "confirm-zoom", "rename", "shot", "input", "forget", "pointer", "awake"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -54,14 +55,15 @@ function describe(s: IPhoneStatus): string {
   // Off on a paired phone: what brings it back, as doctor says it (waiting alone does not).
   const mirroring = s.otherPicture ? `another iPhone's picture: ${s.stage}` : s.mirroring ? `on${s.model ? ` (${s.model})` : ""}` : s.paired ? `${mirroringOff(s)}\n            → ${mirrorAgain(s)}` : "off"
   return [
-    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${listedName()}` : ""}`,
+    `Bluetooth   ${s.bluetooth}${s.advertising ? `, visible as ${s.keyboardName ?? listedName()}` : ""}`,
     `iPhone      ${s.paired ? "paired" : "not paired"}${s.keyboard ? `, listening to the keyboard and ${s.touch === "available" ? "touch screen" : "pointer"}` : s.inputLost ? ", input not confirmed" : s.paired ? ", not connected" : ""}${s.keyboard || !s.stage || s.otherPicture ? "" : ` (${s.stage})`}`,
     `Mirroring   ${mirroring}`,
     // Renamed, it still mirrors to the receiver it had: the one to choose under Screen Mirroring.
     ...(s.receiver && s.receiver !== `Manina ${s.name}` && !(s.receiver === "Manina" && s.name === "main") ? [`Receiver    ${s.receiver} (choose it under Screen Mirroring)`] : []),
     // A note from the check that the pointer reaches this phone, which turned nothing away (several phones).
     ...(s.keyboard && s.mirroring && s.stage.startsWith("the pointer of") ? [`Pointer     ${s.stage}`] : []),
-    ...(s.touch === "available" ? ["Input       Bluetooth touch (Zoom at 1.0×, Zoom Controller hidden)"] : s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.touch === "available" ? ["Input       Bluetooth touch requires Zoom at 1.0× with Zoom Controller hidden"] : s.pointer ? [`Travel      ${travelLine(s.pointer)}`, ...(s.pointer.from === "default" ? [`            → ${measureFirst(s.name)}`] : [])] : []),
+    ...(s.zoomPending ? [`Paused      Check 1.0× on the iPhone itself, then run manina iphone confirm-zoom ${s.name}`] : []),
     ...(s.awake !== undefined ? [`Awake       ${awakeLine(s.awake)}`] : []),
     ...(s.pairingSeconds ? [`Pairing     open for another ${s.pairingSeconds} s`] : []),
   ].join("\n")
@@ -94,6 +96,11 @@ export const RAW_HINT = 'That went to the iPhone as raw keys or pointer moves, w
 export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
+  if (sub === "confirm-zoom") {
+    if (rest.length > 1) throw new UsageError(USAGE)
+    await api.post("/iphone/confirm-zoom", { phone: named(rest[0]) })
+    return out.print({ ok: true }, "Physical display check confirmed. Check the current screen before acting."), 0
+  }
   if (sub === "awake") {
     // [NAME] [MINUTES|off]: a word that is no number and not "off" is a name.
     const value = (word?: string) => word !== undefined && (word === "off" || /^\d+$/.test(word))
@@ -164,7 +171,8 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
   } else if (sub === "pair") return pair(api, out, rest[0])
   else if (sub === "forget") {
     const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
-    const shown = status.computerReceiver && status.computerReceiver !== BLUETOOTH_NAME ? `${status.computerReceiver} (or ${BLUETOOTH_NAME})` : BLUETOOTH_NAME
+    const keyboard = status.keyboardName ?? BLUETOOTH_NAME
+    const shown = status.computerReceiver && status.computerReceiver !== keyboard ? `${status.computerReceiver} (or ${keyboard})` : keyboard
     // A Windows PC's own pairing is removed by the server's helper; a Mac's stays until removed in its settings. An
     // iPhone on the Mac's Apple Account keeps its pairing whatever is removed (it lists the Mac under Other Devices
     // only, with no ⓘ to forget it, and bonds again at once when the Mac removes it: on our test 13 Pro), and

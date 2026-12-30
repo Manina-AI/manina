@@ -87,10 +87,7 @@ export interface Pairing {
 /** What the person calls this computer, in what Manina says about the iPhone driven from it. */
 export const THIS_COMPUTER = process.platform === "win32" ? "this PC" : "this Mac"
 
-/**
- * The name the helper advertises: Manina from a Mac (an iPhone still lists the Mac under its computer name:
- * `listedName`); Windows advertises the PC's own name, which the helper cannot change.
- */
+/** Windows supplies the PC name. Older Mac helpers advertised the same name on every Mac. */
 export const BLUETOOTH_NAME = process.platform === "win32" ? (process.env.COMPUTERNAME || "this PC's name") : "Manina"
 
 let computer: string | undefined
@@ -101,8 +98,14 @@ export function macName(): string | undefined {
   return computer || undefined
 }
 
-/** The name an iPhone lists this computer under in Settings > Bluetooth, for what Manina says to tap there. */
-export const listedName = () => macName() ?? (process.platform === "darwin" ? "this Mac's computer name" : BLUETOOTH_NAME)
+/**
+ * All phones share one keyboard. On a Mac give it a short suffix from the first receiver's random identity,
+ * stable across restarts and renames without putting the computer name into the advertisement.
+ */
+export function listedName(identity?: string, platform = process.platform): string {
+  const suffix = platform === "darwin" && identity?.match(/:([a-f0-9]{2}):([a-f0-9]{2})$/i)
+  return suffix ? `Manina-${(suffix[1]! + suffix[2]!).toUpperCase()}` : BLUETOOTH_NAME
+}
 
 const HOSTS: Partial<Record<NodeJS.Platform, Host>> = { darwin: macos, win32: windows }
 
