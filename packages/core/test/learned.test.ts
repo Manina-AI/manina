@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { compile, matches, Replay, verified, type Learned } from "../src/learned.ts"
+import { compile, firstOpenApp, matches, Replay, risky, rowPoint, verified, type Learned } from "../src/learned.ts"
 import { type Actor, type Device, type RunResult, readAct, run } from "../src/index.ts"
 import { png } from "./png.ts"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -20,13 +20,66 @@ test("an exact app, goal, phone and plan are required, and every automatic ancho
   expect(matches(item, item.goal, "different")).toBe(false)
   expect(matches(item, item.goal, item.phone, undefined, "Tap General")).toBe(false)
   expect(matches({ ...item, steps: [{ op: "TAP", kind: "dynamic_act" }] }, item.goal, item.phone)).toBe(false)
+  expect(matches({ ...item, steps: [{ ...item.steps[0]!, self_check: { passed: false } }] }, item.goal, item.phone)).toBe(false)
+  for (const rate of [0, .49]) expect(matches({ ...item, rate }, item.goal, item.phone)).toBe(false)
+  for (const rate of [null, .5, .999]) expect(matches({ ...item, rate }, item.goal, item.phone)).toBe(true)
   for (const rate of [null, 0, .999]) {
-    expect(matches({ ...item, rate }, item.goal, item.phone)).toBe(false)
     const named = { ...item, rate, intent: "saved" }
     expect(matches(named, item.goal, item.phone, "saved")).toBe(true)
     expect(matches(named, item.goal, item.phone, "other")).toBe(false)
     expect(matches(named, item.goal, item.phone)).toBe(false)
   }
+})
+
+test("a free-form repeat matches only its exact goal: never another contact, order or app", () => {
+  const message: Learned = { ...item, goal: "Open WeChat and open the chat with Alex", app: "WeChat" }
+  expect(matches(message, message.goal, item.phone)).toBe(true)
+  for (const goal of ["Open WeChat and open the chat with Alexa", "Open WeChat and open the chat with Sam",
+    "open WeChat and open the chat with Alex", "Open WeChat, open the chat with Alex"]) expect(matches(message, goal, item.phone)).toBe(false)
+  const ordered: Learned = { ...item, goal: "Open Settings, then General, then About" }
+  expect(matches(ordered, "Open Settings, then About, then General", item.phone)).toBe(false)
+  // A goal that names no known app is matched by its exact words, with the app the learned run opened.
+  const unnamed: Learned = { ...item, goal: "Show me the phone's software version", app: "" }
+  expect(matches(unnamed, unnamed.goal, item.phone)).toBe(true)
+  expect(matches({ ...item, app: "" }, item.goal, item.phone)).toBe(false)
+  // Half the anchors checked and one step left to the model still match; a step left to the model alone does not.
+  expect(matches({ ...item, rate: .5, steps: [...item.steps, { op: "TAP", kind: "dynamic_act" }] }, item.goal, item.phone)).toBe(true)
+  expect(matches({ ...item, steps: [{ op: "TYPE", kind: "reflex_type", literal: "wifi" }] }, item.goal, item.phone)).toBe(true)
+  for (const goal of ["Open Mail and send the draft to Alex", "Pay the bill in Wallet", "Delete the last photo", "发送消息给张三"]) {
+    expect(risky(goal)).toBe(true)
+    expect(matches({ ...item, goal }, goal, item.phone)).toBe(false)
+  }
+  expect(risky("Open Settings and view General")).toBe(false)
+  expect(risky("Open Alipay")).toBe(false)
+  expect(risky("打开支付宝")).toBe(false)
+})
+
+test("learned from more ops, and still only from a checked DONE without a pay, send, post or delete step", () => {
+  const open = good.steps[0]!, done = good.steps[1]!
+  const step = (op: string, more = {}) => ({ op, n: 2, act_ms: 0, capture_ms: 0, ...more })
+  for (const op of ["SWIPE_DOWN", "SWIPE_LEFT", "SWIPE_RIGHT", "BACK"]) expect(verified({ ...good, steps: [open, step(op), done] })).toBe(true)
+  expect(verified({ ...good, steps: [open, step("TYPE", { value: "wifi" }), done] })).toBe(true)
+  expect(verified({ ...good, steps: [open, step("TYPE"), done] })).toBe(false)
+  for (const op of ["KEY", "HOME", "DRAG", "PINCH_IN", "ASK_CONFIRM"]) expect(verified({ ...good, steps: [open, step(op), done] })).toBe(false)
+  expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Send" }), done] })).toBe(false)
+  expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Delete" }), done] })).toBe(false)
+  expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Post" }), done] })).toBe(false)
+  expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Pay" }), done] })).toBe(false)
+  expect(verified({ ...good, goal: "Show the software version" })).toBe(true)
+  expect(firstOpenApp(good)).toBe("Settings")
+})
+
+test("a found row is tapped across where the learned run tapped, or on a wide row's label", () => {
+  const shot = { width: 1000, height: 2000 } as never
+  const box = [0, 500, 1000, 600]
+  expect(rowPoint({ x: 500, y: 550 }, box, .2, shot)).toEqual({ x: 200, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, box, .9, shot)).toEqual({ x: 880, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, box, .02, shot)).toEqual({ x: 140, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, box, undefined, shot)).toEqual({ x: 220, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, [400, 500, 600, 600], undefined, shot)).toEqual({ x: 500, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, [400, 500, 600, 600], .45, shot)).toEqual({ x: 450, y: 550 })
+  expect(rowPoint({ x: 500, y: 550 }, undefined, .2, shot)).toEqual({ x: 500, y: 550 })
+  expect(rowPoint({ x: 500, y: 700 }, box, .2, shot)).toEqual({ x: 500, y: 700 })
 })
 
 test("compile cannot send a stopped, incomplete, unverified or edited task", async () => {
@@ -37,7 +90,8 @@ test("compile cannot send a stopped, incomplete, unverified or edited task", asy
   } }
   for (const patch of [{ status: "needs" }, { status: "max_steps" }, { status: "stopped" }, { status: "error" },
     { messages: ["changed"] }, { steps: [good.steps[0], { ...good.steps[1], checked: false }] },
-    { steps: [{ ...good.steps[0], failed: true }, good.steps[1]] }, { steps: [{ ...good.steps[0], op: "TYPE" }, good.steps[1]] }]) {
+    { steps: [{ ...good.steps[0], failed: true }, good.steps[1]] }, { steps: [{ ...good.steps[0], op: "TYPE", value: undefined }, good.steps[1]] },
+    { steps: [{ ...good.steps[0], op: "KEY" }, good.steps[1]] }, { goal: "Open Messages and send hello to Alex" }]) {
     const bad = { ...good, ...patch } as RunResult
     expect(verified(bad)).toBe(false)
     await expect(compile(service, bad)).rejects.toThrow()
@@ -157,7 +211,7 @@ test("calculator and scrolling need separate flags, a strong anchor and local ev
   }
 })
 
-test("a saved step the screen moved under is asked again, and a recovery is never retried", async () => {
+test("a saved step the screen moved under is asked again, and a second recovered miss in a row leaves the saved steps", async () => {
   const two: Learned = { ...item, steps: [item.steps[0]!, { ...item.steps[0]!, what: "About" }] }
   const shot = { width: 540, height: 960, base64: "" } as never
   const asked: string[] = []
@@ -171,9 +225,102 @@ test("a saved step the screen moved under is asked again, and a recovery is neve
   expect(replay.undo()).toBe(false)
   expect(await replay.next(shot, "", true)).toHaveProperty("answer")
   expect(asked).toEqual(["General", "General"])
+  // A recovery that cleared the way leaves the step due; a second in a row ends the saved steps.
   reply = { status: "reflex_miss_recovered", action: { op: "TAP", step_text: "Dismiss", point: { x: 100, y: 100 }, present_prob: 1, op_prob: 1 } }
   expect(await replay.next(shot, "", true)).toHaveProperty("answer")
-  expect(replay.undo()).toBe(false)
+  expect(await replay.next(shot, "", true)).toHaveProperty("answer")
   expect(await replay.next(shot, "", true)).toBeUndefined()
-  expect(asked).toEqual(["General", "General", "About"])
+  expect(asked).toEqual(["General", "General", "About", "About"])
+})
+
+test("one recovered miss goes on with the saved steps, and a hit or a skip ahead clears the count", async () => {
+  const three: Learned = { ...item, steps: ["General", "About", "Version"].map(what => ({ ...item.steps[0]!, what })) }
+  const shot = { width: 540, height: 960, base64: "" } as never
+  const asked: string[] = []
+  const replies: object[] = [
+    { status: "reflex_miss_recovered", action: { op: "TAP", step_text: "Tap General", point: { x: 100, y: 100 }, present_prob: 1, op_prob: 1 } },
+    { status: "reflex_hit", advance_step: true, present_prob: .8, action: { op: "TAP", point: { x: 100, y: 100 } } },
+    { status: "reflex_miss_recovered", action: { op: "TAP", step_text: "Close", point: { x: 100, y: 100 }, present_prob: 1, op_prob: 1 } },
+    { status: "reflex_hit", advance_step: true, present_prob: .76, action: { op: "TAP", point: { x: 100, y: 100 } } },
+  ]
+  const replay = new Replay(three, { anchor, flow: async (_, body) => {
+    asked.push((body as { step: { what: string } }).step.what)
+    return replies.shift()!
+  } })
+  for (let i = 0; i < 4; i++) expect(await replay.next(shot, "", true)).toHaveProperty("answer")
+  expect(asked).toEqual(["General", "About", "Version", "Version"])
+  expect((await replay.next(shot, "", true)) as unknown).toEqual({ answer: expect.objectContaining({ op: "DONE" }) })
+})
+
+test("a hit below the service's gate, a mismatched op and an unknown op leave the saved steps", async () => {
+  const shot = { width: 540, height: 960, base64: "" } as never
+  for (const reply of [
+    { status: "reflex_hit", advance_step: true, present_prob: .74, action: { op: "TAP", point: { x: 100, y: 100 } } },
+    { status: "reflex_hit", advance_step: true, present_prob: 1, action: { op: "SWIPE_UP" } },
+    { status: "dynamic_act_executed", advance_step: true, action: { op: "TAP", point: { x: 100, y: 100 }, step_text: "Tap General", present_prob: 1, op_prob: 1 } },
+  ]) expect(await new Replay(item, { anchor, flow: async () => reply }).next(shot, "", true)).toBeUndefined()
+})
+
+test("a step left to the model takes its answer; a typed step only its learned literal", async () => {
+  const shot = { width: 540, height: 960, base64: "" } as never
+  const dynamic: Learned = { ...item, steps: [{ op: "TAP", kind: "dynamic_act" }] }
+  const swipe = { status: "dynamic_act_executed", advance_step: true, action: { op: "SWIPE_DOWN", step_text: "Swipe down", op_prob: .9 } }
+  expect(await new Replay(dynamic, { anchor, flow: async () => swipe }).next(shot, "", true)).toHaveProperty("answer.op", "SWIPE_DOWN")
+  const typed = { status: "dynamic_act_executed", advance_step: true, action: { op: "TYPE", text: "wifi", step_text: "Type wifi", op_prob: 1 } }
+  expect(await new Replay(dynamic, { anchor, flow: async () => typed }).next(shot, "", true)).toBeUndefined()
+  const type: Learned = { ...item, steps: [{ op: "TYPE", kind: "reflex_type", literal: "wifi" }] }
+  let sent: object = {}
+  const reply = (text: string) => async (_: string, body: object) => {
+    sent = body
+    return { status: "reflex_hit", advance_step: true, action: { op: "TYPE", text } }
+  }
+  expect(await new Replay(type, { anchor, flow: reply("wifi") }).next(shot, "", true)).toHaveProperty("answer.text", "wifi")
+  expect((sent as { step: object }).step).not.toHaveProperty("literal")
+  expect(await new Replay(type, { anchor, flow: reply("bluetooth") }).next(shot, "", true)).toBeUndefined()
+  expect(await new Replay({ ...type, steps: [{ op: "TYPE", kind: "reflex_type" }] }, { anchor, flow: reply("wifi") }).next(shot, "", true)).toBeUndefined()
+  for (const op of ["BACK", "SWIPE_LEFT"]) {
+    const fixed: Learned = { ...item, steps: [{ op, kind: "deterministic_op" }] }
+    expect(await new Replay(fixed, { anchor, flow: async () => ({ status: "reflex_hit", advance_step: true, action: { op } }) }).next(shot, "", true)).toHaveProperty("answer.op", op)
+  }
+})
+
+test("a pay, send, post or delete step stops for the person, whatever the service says", async () => {
+  const shot = { width: 540, height: 960, base64: "" } as never
+  for (const what of ["Send", "Pay now", "Post", "Delete", "删除"]) {
+    let sent = 0
+    const replay = new Replay({ ...item, steps: [{ ...item.steps[0]!, what }] }, { anchor, flow: async () => {
+      sent++
+      return { status: "reflex_hit", advance_step: true, present_prob: 1, action: { op: "TAP", point: { x: 100, y: 100 } } }
+    } })
+    expect(await replay.next(shot, "", true)).toEqual({ ask: what })
+    expect(sent).toBe(0)
+  }
+  const dynamic: Learned = { ...item, steps: [{ op: "TAP", kind: "dynamic_act" }] }
+  const send = { status: "dynamic_act_executed", advance_step: true, action: { op: "TAP", step_text: "Tap Send", point: { x: 100, y: 100 }, present_prob: 1, op_prob: 1 } }
+  expect(await new Replay(dynamic, { anchor, flow: async () => send }).next(shot, "", true)).toEqual({ ask: "Tap Send" })
+})
+
+test("after a saved OPEN, the next saved step waits for the app on the screen, not the screen it was opened from", async () => {
+  const two: Learned = { ...item, steps: [{ op: "OPEN", kind: "deterministic_op", app: "Settings" }, item.steps[0]!] }
+  const images: string[] = []
+  let opened = -1, frames = 0
+  const replay = new Replay(two, { anchor, flow: async (_, body) => {
+    const { step, image } = body as { step: Learned["steps"][number]; image: string }
+    images.push(image)
+    if (step.op === "OPEN") return { status: "reflex_hit", advance_step: true, action: { op: "OPEN", app: "Settings" } }
+    return { status: "reflex_hit", advance_step: true, present_prob: 1, action: { op: "TAP", point: { x: 120, y: 400 } } }
+  } })
+  const actor: Actor = { id: "test", locate: anchor, act: async () => readAct({ op: "DONE", step: "done", op_prob: 1 }) }
+  const planner = { id: "test", sees: true, plan: async ({ ask }: { ask: { kind: string } }) => ask.kind === "check" ? "DONE" : "1. Tap General" }
+  // The app draws only on the fifth picture after it was opened.
+  const device = { source: "adb", name: "test", home: async () => {},
+    frame: async () => {
+      const drawn = opened >= 0 && ++frames - opened > 4
+      return png(540, 960, () => drawn ? 255 : 0)
+    },
+    open: async () => { opened = frames },
+    tap: async () => {} } as unknown as Device
+  await run({ actor, planner }, device, { goal: item.goal, replay, mode: "always", maxSteps: 4, pauses: { settle: 0, wait: 0 } })
+  expect(images.length).toBeGreaterThanOrEqual(2)
+  expect(images[1]).not.toBe(images[0])
 })

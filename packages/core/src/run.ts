@@ -1008,6 +1008,8 @@ export async function run(brain: Brain, device: Device, options: RunOptions): Pr
 
 class Loop {
   private replay?: Replay
+  /** The screen a saved OPEN was made from, until the next picture. */
+  private openedSaved?: Shot
   private result: RunResult
   /** The plan the actor is shown, with its steps as written and their tags by place (see finalQuestion): only ever replaced whole. */
   private plan: Tagged = untagged("")
@@ -1631,14 +1633,18 @@ class Loop {
    * After an app was opened, and before a check: pictures until OPENED_STILL looks in a row show the same page,
    * for OPENED_MS at most, and the last one.
    */
-  private async stillShot(shot: Shot): Promise<Shot> {
+  private async stillShot(shot: Shot, before?: Shot): Promise<Shot> {
     const started = Date.now()
     try {
       const every = this.o.pauses ? this.o.pauses.settle : (await this.device.live?.(this.o.signal)) ? OPENED_LIVE_MS : OPENED_LOOK_MS
-      for (let looks = 0, still = 0; looks < OPENED_MS / (this.o.pauses ? OPENED_LOOK_MS : every) && still < OPENED_STILL; looks++) {
+      // `before`: the screen the app was opened from. Still looks at it are not the app (a saved OPEN returns at once,
+      // and the first pictures after it could still be the Home Screen).
+      let away = !before || screenMoved(before, shot) > SAME_PAGE
+      for (let looks = 0, still = 0; looks < OPENED_MS / (this.o.pauses ? OPENED_LOOK_MS : every) && (still < OPENED_STILL || !away); looks++) {
         await Bun.sleep(every)
         const next = await makeShot(await this.device.frame(this.o.signal))
-        still = screenMoved(shot, next) <= SAME_PAGE ? still + 1 : 0
+        away ||= screenMoved(before!, next) > SAME_PAGE
+        still = away && screenMoved(shot, next) <= SAME_PAGE ? still + 1 : 0
         shot = next
       }
       return shot
@@ -2382,7 +2388,8 @@ class Loop {
     // Just opened, an app can show first the picture iOS kept of it from before and redraw a moment later: on our test
     // phone, Calendar showed the week it was left on, a plan was written for it ("Tap 20 in the week row"), and then
     // it went to today's week, where nothing in that plan was.
-    if (this.action?.action === "open") shot = await this.stillShot(shot)
+    if (this.action?.action === "open") shot = await this.stillShot(shot, this.openedSaved)
+    this.openedSaved = undefined
     // A tap that left the screen as it was: one more beat, then a look again before it counts as one that did
     // nothing. On our test Mi Note, Settings > Wallpaper opened only after the picture was read, the tap was taken
     // for one at the bottom edge that changed nothing, and a scroll up was made on the page it had opened.
@@ -2561,6 +2568,7 @@ class Loop {
         if (!this.own && !this.said.length) this.plan = untagged("")
       } else {
         replayed = choice.answer
+        if (replayed.op === "OPEN") this.openedSaved = shot
         this.opensFirst = ""
         if (!this.own) this.plan = untagged(formatPlan([replayed.stepText || this.goal]))
         if (replayed.op === "DONE") this.replay = undefined

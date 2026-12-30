@@ -849,14 +849,18 @@ any, then run `MANINA_FLOWS=1 manina intents learn RUN_ID NAME` on the same comp
 The learn command waits for compilation. Schedules do not learn or replay.
 
 With **both** `MANINA_FLOWS=1` and `MANINA_FLOW_EXACT=1`, CLI and MCP runs can also learn and reuse
-a path on the same phone for the exact app, goal (trimmed and Unicode NFC) and supplied steps.
-Every tap must pass compilation's self-check, with a total pass rate of 1. Typed entries, edits during a task,
-unverified endings and runs whose screen was read again before an action are excluded. See
-[data sent for compilation](data.md).
+a path on the same phone for the exact goal (trimmed and Unicode NFC), supplied steps and app. A goal that names
+no app uses the app the learned run opened. A similar goal (another contact, another order of places) never matches.
+At least half of the taps must pass compilation's self-check, and the rest are left to the model on each run.
+Learned steps can be taps, typing, swipes in any direction and Back. A typed step replays only the exact text the
+learned run typed. Goals and steps that pay, send, post or delete, edits during a task, unverified endings and
+runs whose screen was read again before an action are excluded. See [data sent for compilation](data.md).
 
 The service looks at a fresh picture for each step. A step the screen moved under before it was made is asked
-again. After one inline recovery the ordinary run loop takes over. A step marked as sensitive (sending, posting,
-paying) stops for the person before anything is asked, and so does a request for approval, even with safety off.
+again. One inline recovery goes on with the saved steps; a second in a row hands the run to the ordinary loop. After
+a saved app launch, the next step waits until the app is on the screen. A tap on a found row lands where the learned
+run tapped across it (a label, or a switch at the right). A step that pays, sends, posts or deletes, or is marked as
+sensitive, stops for the person before anything is asked, and so does a request for approval, even with safety off.
 Finishing the saved steps still requires a visual check. Each replayed step records its time as `flow_ms`.
 Two further switches allow local shortcuts on a matching flow. With
 `MANINA_FLOW_KEYPAD=1`, calculator digits 1–9 can use a grid anchored by two model lookups and
