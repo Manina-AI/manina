@@ -130,7 +130,7 @@ const ended = (status: string) => sent().filter((e) => e.event === "run_ended" &
 
 test("a task that is done, with a message that changed it", async () => {
   script = [
-    { step_text: "打开设置 SECRET-SCREEN-TEXT", confidence: 0.91, message: "SECRET-MESSAGE: tell Bob instead" },
+    { op: "OPEN", step_text: "打开设置 SECRET-SCREEN-TEXT", confidence: 0.91, message: "SECRET-MESSAGE: tell Bob instead" },
     { step: "step 2", step_text: "点 Alice 的对话", point: { x: 120, y: 300 }, present_prob: 0.9, confidence: 0.8 },
     { op: "TYPE", step: "step 3", step_text: '输入"hunter2 recipe"' },
     { op: "DONE", step: "done" },

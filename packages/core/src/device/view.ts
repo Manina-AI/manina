@@ -118,7 +118,13 @@ const serving = new Map<string, Serving>()
 const oneShot = new Set<string>()
 /** A reply, or `timedOut` for a picture sent to a helper that was stopped at another's time limit (not sent again). */
 type Answer = { words?: Token[]; error?: string; timedOut?: true }
-type Serving = { child: Subprocess<"pipe", "pipe", "inherit">; waiting: ((answer?: Answer) => void)[]; answered: boolean }
+type Serving = { child: Subprocess<"pipe", "pipe", "inherit">; waiting: ((answer?: Answer) => void)[]; answered: boolean; sent: number }
+/**
+ * Pictures one Mac helper reads before the next picture goes to a new one. On an Intel Mac with macOS 26, Vision's
+ * text reader in one process read a test picture fully 532 times and then returned two Latin guesses for every
+ * picture, with no error (reproduced on our test Mac): typing then saw no keyboard. A new process reads fully again.
+ */
+export const MAC_PICTURES_PER_HELPER = 400
 
 function serve(program: string): Serving {
   const known = serving.get(program)
@@ -126,7 +132,7 @@ function serve(program: string): Serving {
   const child = Bun.spawn([program, "ocr-serve"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
   // Nothing waits for it to end: a command that read a screen exits as it would, and the helper with it (stdin closed).
   child.unref()
-  const one: Serving = { child, waiting: [], answered: false }
+  const one: Serving = { child, waiting: [], answered: false, sent: 0 }
   serving.set(program, one)
   void (async () => {
     let buffer = ""
@@ -201,6 +207,11 @@ function served(program: string, path: string, signal: AbortSignal | undefined, 
     try {
       one.child.stdin.write(JSON.stringify({ path }) + "\n")
       one.child.stdin.flush()
+      // It answers what it was sent, in order, then ends; the next picture starts a new helper.
+      if (process.platform === "darwin" && ++one.sent >= MAC_PICTURES_PER_HELPER && serving.get(program) === one) {
+        serving.delete(program)
+        one.child.stdin.end()
+      }
     } catch {
       one.waiting.splice(one.waiting.indexOf(answered), 1)
       answered()

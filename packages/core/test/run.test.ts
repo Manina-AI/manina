@@ -230,7 +230,7 @@ test("a planner credit refusal stops before another model call", async () => {
 
 test("a plan is followed to done: open by name, tap in device pixels, type the quoted text", async () => {
   const script = [
-    answer({ step_text: "打开设置" }),
+    answer({ op: "OPEN", step_text: "打开设置" }),
     answer({ step: "step 2", step_text: "Tap WLAN", point: { x: 270, y: 585 }, present_prob: 0.9 }),
     answer({ op: "TYPE", step: "step 3", step_text: 'Type "hello"' }),
     answer({ op: "DONE", step: "done" }),
@@ -248,7 +248,7 @@ test("a plan is followed to done: open by name, tap in device pixels, type the q
   expect(result.status).toBe("done")
   expect(did).toEqual(["open 设置", "tap 270 585", "type hello"])
   expect(asked).toEqual(["plan", "check", "type"])
-  expect(result.steps.map((s) => s.op)).toEqual(["TAP", "TAP", "TYPE", "DONE"])
+  expect(result.steps.map((s) => s.op)).toEqual(["OPEN", "TAP", "TYPE", "DONE"])
   // "planning" is said for the plan, not for the text one step types
   expect(events.map((e) => e.type)).toEqual(["planning", "plan", "step", "note", "step", "step", "step", "end"])
 })
@@ -534,7 +534,7 @@ test("a tap whose page opens a moment late is read as soon as the screen changes
 })
 
 test("a step the phone could not do ends the task with the phone's own code, place and retries, and is not a step done", async () => {
-  const actor: Actor = { id: "a", act: async () => answer({ step_text: "打开设置" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "OPEN", step_text: "打开设置" }), locate: async () => ({ point: { x: 0, y: 0 }, on_screen: false, present_prob: 0 }) }
   let stats: RunStats | undefined
   const result = await run({ actor }, noSpotlight().device, { goal: "g", onStats: (s) => (stats = s) })
   expect(result.status).toBe("needs")
@@ -825,7 +825,7 @@ test.each(["failed", "cancelled", "pre-cancelled"])("no further actions after a 
 test("a planned route to Battery opens Settings for that row even if the plan first suggests scrolling", async () => {
   const { device, did } = phone(true, "iphone")
   const planner: Planner = { id: "p", plan: async () => "1. 打开设置\n2. 向上滑\n3. 点电池" }
-  const actor: Actor = { id: "a", act: async () => answer({ step_text: "打开 Settings" }), locate: nowhere }
+  const actor: Actor = { id: "a", act: async () => answer({ op: "OPEN", step_text: "打开 Settings" }), locate: nowhere }
   device.open = async (_, __, next) => { did.push(next ?? "no destination") }
   await run({ actor, planner }, device, { goal: "打开设置，进入电池", maxSteps: 1 })
   expect(did).toEqual(["home", "进入电池"])
@@ -1959,22 +1959,44 @@ test("iPhone: an answer about a picture taken early is not acted on when the scr
 })
 
 // On our test phone, "Open Settings and go to General" named back as the step on General's page: two swipes were
-// made an Open of Settings through the search, back to its first page.
-test("a step naming an app the run opened already is not made an Open again, unless the Home Screen shows", async () => {
+// made an Open of Settings through the search, back to its first page. The actor's own action decides, on any screen.
+test("a step whose words name an app is not made an Open when the actor chose another action", async () => {
   const goal = "Go to General > Keyboard in Settings"
-  const steps = () => [
-    answer({ op: "OPEN", step_text: "Open Settings", app: "Settings" }),
-    ...[1, 2, 3].map(() => answer({ op: "BACK", step_text: "Go back" })),
-    answer({ op: "SWIPE_UP", step_text: "Open Settings and go to General, then Keyboard" }),
-    answer({ op: "DONE", step: "done" }),
-  ]
   for (const home of [false, true]) {
     const { device, did } = phone(true, "iphone")
-    const left = steps()
+    const left = [
+      answer({ op: "OPEN", step_text: "Open Settings", app: "Settings" }),
+      answer({ op: "SWIPE_UP", step_text: "Open Settings and go to General, then Keyboard" }),
+      answer({ op: "DONE", step: "done" }),
+    ]
     const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
     await run({ actor }, { ...device, onHomeScreen: async () => home }, { goal, mode: "always", maxSteps: 8 })
-    expect(did.filter((d) => d === "open Settings")).toHaveLength(home ? 2 : 1)
-    expect(did.includes("swipe up")).toBe(!home)
+    expect(did.filter((d) => d === "open Settings")).toHaveLength(1)
+    expect(did.includes("swipe up")).toBe(true)
+  }
+})
+
+// On our test iPhone 8 Plus, the actor answered a TAP on General's page with the whole goal as the step's text; it was
+// read as an Open of Settings through Spotlight, which did not come up, and the run ended.
+test("a tap whose step repeats the goal is a tap, in English and in Chinese, and a real OPEN still opens", async () => {
+  for (const [goal, echo] of [
+    ["Open Settings, go to General, then open About", "Open Settings, go to General, then open About"],
+    ["打开设置，进入通用，然后打开关于本机", "打开设置，进入通用，然后打开关于本机"],
+  ] as const) {
+    for (const home of [false, true]) {
+      const { device, did } = phone(true, "iphone")
+      const left = [answer({ op: "TAP", step_text: echo, point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+      const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+      const result = await run({ actor }, { ...device, onHomeScreen: async () => home }, { goal, mode: "always", maxSteps: 4 })
+      expect(did).toContain("tap 270 585")
+      expect(did.some((d) => d.startsWith("open"))).toBe(false)
+      expect(result.steps[0]?.op).toBe("TAP")
+    }
+    const { device, did } = phone(true, "iphone")
+    const left = [answer({ op: "OPEN", step_text: echo, app: "Settings" }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    await run({ actor }, device, { goal, mode: "always", maxSteps: 4 })
+    expect(did.filter((d) => d.startsWith("open"))).toHaveLength(1)
   }
 })
 
