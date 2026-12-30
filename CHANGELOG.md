@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+
+## 0.2.64 · 2026-12-30
+
+- [Learned navigation](docs/cli.md#learning-a-navigation-task): on Android phones, a saved intent or a task run
+  again is learned once it ends with a checked DONE, and its next run replays the saved steps with a fresh look at
+  each screen (in about half the time, on our test Redmi). Steps that pay, send, post or delete always stop for the
+  person. On by default for Android only; `MANINA_FLOWS=1` turns it on for iPhones, `MANINA_FLOWS=0` turns it off.
+  An offline command tests replay decisions.
+
 - `manina run` no longer stops for a known first-launch consent sheet, such as the App Store's "Personalised Ads" or the analytics question: it taps the button that shares least ("Not Now", "Don't Share") and goes on. A screen that also asks to sign in, for a password, a payment method or terms, is never answered this way, and the iOS permission alerts (location and the like) still wait for a person.
 - `manina type` on an iPhone: when the keyboard is gone because a sheet closed right after the field was tapped (App Store's "Save Password for Free Items?"), the place last tapped is tapped once more and the keyboard must be seen before anything is typed. If it still is not, the refusal says the field was tapped again.
 - `manina type` on an iPhone password or verification-code field: AirPlay masks such a field and its keyboard, so `type` refused with "no keyboard is on the screen". When the screen shows such a field, the keys now go through the keyboard link without a keyboard in view (ASCII only; the text is never logged). `manina type --hid` sends the keys that way for any field, with no check. `manina iphone input` is listed in `manina --help`.
@@ -15,12 +24,6 @@
   asks again after 0.5 s, 1, 2, 4... up to 15 s. Usage stats: the same failure repeated by any redirected command is
   sent once, with a count, as the `android` and `doctor` checks already were. Checked on our test computer with no
   phone: ten runs in a row took 19 s before (2.1 s each) and 75 s after (0.2, 0.7, 1.1, 2.5, 4.6, 8.9, 17.8, 30 s...).
-
-- [Learned navigation](docs/cli.md#learning-a-navigation-task): on Android phones, a saved intent or a task run
-  again is learned once it ends with a checked DONE, and its next run replays the saved steps with a fresh look at
-  each screen (in about half the time, on our test Redmi). Steps that pay, send, post or delete always stop for the
-  person. On by default for Android only; `MANINA_FLOWS=1` turns it on for iPhones, `MANINA_FLOWS=0` turns it off.
-  An offline command tests replay decisions.
 
 - After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
   It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
