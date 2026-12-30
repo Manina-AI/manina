@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `manina type` on an iPhone: when the keyboard is gone because a sheet closed right after the field was tapped (App Store's "Save Password for Free Items?"), the place last tapped is tapped once more and the keyboard must be seen before anything is typed. If it still is not, the refusal says the field was tapped again.
 - `manina type` on an iPhone password or verification-code field: AirPlay masks such a field and its keyboard, so `type` refused with "no keyboard is on the screen". When the screen shows such a field, the keys now go through the keyboard link without a keyboard in view (ASCII only; the text is never logged). `manina type --hid` sends the keys that way for any field, with no check. `manina iphone input` is listed in `manina --help`.
 - A flow now starts with a single goal such as “Open Settings” or “打开设置”. If the flow requires a specific page, it still checks for that page separately.
 

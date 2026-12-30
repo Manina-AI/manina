@@ -374,6 +374,10 @@ const NOT_PINYIN =
   "if it is up, add Simplified Pinyin under Settings > General > Keyboard > Keyboards"
 const NO_FOCUS =
   "no keyboard is on the screen, so no text field had the focus, and nothing was typed. Tap the field, check with `manina screen` that the keyboard came up, then type again"
+const NO_FOCUS_AGAIN =
+  "no keyboard is on the screen, even after the field you last tapped was tapped again, so no text field had the focus, and nothing was typed. A sheet may be in the way: look with `manina screen`, tap the field, check the keyboard came up, then type again"
+/** How long after a tap the place is tapped again when typing finds no keyboard, in ms. */
+const REFOCUS_WITHIN_MS = 60_000
 /**
  * Said when the pointer of a phone paired before this pairing attempt did not show: nothing is turned away for it,
  * and what was seen is said. `moving`: the screen changed by itself while the pointer was away.
@@ -1810,6 +1814,8 @@ export class IPhone implements Device {
   private homedAt?: { moves: number; time: number }
   /** Where the last aim saw the pointer, in thousandths. */
   private lastAt?: { at: [number, number]; moves: number; time: number }
+  /** Where the last tap clicked, in thousandths: a text field that lost its focus right after (a sheet closing) is tapped again there. */
+  private lastTap?: { at: [number, number]; time: number }
   /** A picture of the pointer standing still, at home or at `from`, from which the next `point` aims. */
   private atHome?: { frame: Uint8Array; moves: number; from?: [number, number] }
 
@@ -3196,6 +3202,7 @@ export class IPhone implements Device {
     if (!there) throw coded(new InputError("nothing was tapped: the pointer could not be seen on the target after aiming again"), "pointer_unseen", "iphone.input")
     await this.islandShut(y, there.frame)
     await this.sendInput("click", signal)
+    if (there) this.lastTap = { at: there.at, time: Date.now() }
   }
 
   /**
@@ -3259,6 +3266,7 @@ export class IPhone implements Device {
     signal?.throwIfAborted()
     await this.input("click")
     this.lastAt = { at: there.at, moves: this.moves, time: Date.now() }
+    this.lastTap = { at: there.at, time: Date.now() }
   }
 
   /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */
@@ -4386,11 +4394,21 @@ export class IPhone implements Device {
     // The keyboard up is the field's focus, seen right before the keys (`focusSeen`): with none seen nothing is typed,
     // so keys never go to whatever the screen changed to.
     // What it was seen on is the keyboard's first look: the screen has not changed since.
-    const focus = await this.focusSeen(keyboardUp)
+    let focus = await this.focusSeen(keyboardUp)
     if (!focus) {
       // A password or code field is masked from the mirrored picture, its keyboard with it: the keys go as they are.
       if (secureField(await this.read())) return await this.typeHid(text, true)
-      throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+      // A sheet that closed right after the field was tapped (App Store's "Save Password") takes the focus with it: the
+      // field is tapped again where it was, once, and the keyboard must be seen before anything is typed.
+      const tapped = this.lastTap
+      if (tapped && Date.now() - tapped.time < REFOCUS_WITHIN_MS) {
+        logLine("typing: no keyboard seen, the last tapped place is tapped again")
+        await this.pointerTapAt(...tapped.at)
+        focus = await this.focusSeen(keyboardUp)
+        if (focus) logLine("typing: the field has the focus again")
+        else if (secureField(await this.read())) return await this.typeHid(text, true)
+        else throw coded(new InputError(NO_FOCUS_AGAIN), "no_focus", "iphone.type")
+      } else throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
     }
     if (/^[\x00-\x7f]*$/.test(text)) {
       if (!(await this.setKeyboard("english", false, undefined, focus))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
