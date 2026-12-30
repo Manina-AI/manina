@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { compile, firstOpenApp, matches, Replay, risky, rowPoint, verified, type Learned } from "../src/learned.ts"
+import { compile, firstOpenApp, matches, Replay, risky, rowPoint, tapLabel, verified, type Learned } from "../src/learned.ts"
 import { type Actor, type Device, type RunResult, readAct, run } from "../src/index.ts"
 import { png } from "./png.ts"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -341,4 +341,15 @@ test("a run that may be learned has its DONE checked by the planner, even when t
     expect(kinds.includes("check")).toBe(learn)
     expect(result.steps.at(-1)?.checked === true).toBe(learn)
   }
+})
+
+test("a learned tap is sent with its own label, and a tap that only repeats the goal is left to the model", () => {
+  const goal = "Open Settings, go to General, then open About"
+  expect(tapLabel('点"我的设备"', "打开设置，进入我的设备")).toBe("我的设备")
+  expect(tapLabel('Tap "General"', goal)).toBe("General")
+  expect(tapLabel("Tap About", goal)).toBe("About")
+  expect(tapLabel("点击全部参数与信息", "打开设置")).toBe("全部参数与信息")
+  expect(tapLabel(goal, goal)).toBeUndefined()
+  expect(tapLabel("Open Settings, go to General, then open About.", goal)).toBeUndefined()
+  expect(tapLabel("Settings, go to General, then open About", goal)).toBeUndefined()
 })

@@ -75,6 +75,20 @@ export function verified(run: RunResult): boolean {
       (s.op !== "TYPE" || !!s.value))
 }
 
+/** A tap step's own label: its quoted words (点"我的设备", Tap "General"), else its words without the verb. */
+const QUOTED = /["“「『]([^"”」』]{1,48})["”」』]/
+const VERB = /^(?:tap|click|press|open|select|choose|go to|点击?|按|打开|进入|选择)\s*/i
+export function tapLabel(text: string, goal: string): string | undefined {
+  const quoted = QUOTED.exec(text)?.[1]?.trim()
+  if (quoted) return quoted
+  const bare = text.trim().replace(VERB, "").replace(/[.。]$/, "").trim()
+  // The actor's step text is sometimes the whole goal again: no label, the step is left to the model.
+  const g = normal(goal).toLowerCase().replace(/[.。]$/, "")
+  const b = bare.toLowerCase()
+  if (!bare || bare.length > 48 || /[,，;；]|\bthen\b|然后|再/.test(bare) || b === g || (b.length > 24 && g.includes(b))) return undefined
+  return bare
+}
+
 export async function compile(client: Service, run: RunResult, intent?: string): Promise<Learned> {
   if (!verified(run) || !/^[\da-f-]+$/i.test(run.id) || process.env.MANINA_NO_REPLAY === "1")
     throw new Error("Learning needs a navigation task with a checked DONE and its step pictures.")
@@ -94,7 +108,9 @@ export async function compile(client: Service, run: RunResult, intent?: string):
       if (!file || !s.at || !s.text) throw new Error("A tap is missing its picture, label or position.")
       const image = await Bun.file(file).bytes()
       const { width, height } = await new Bun.Image(image).metadata()
-      steps.push({ ...base, x: width * s.at.x / 1000, y: height * s.at.y / 1000, image: Buffer.from(image).toString("base64") })
+      const what = tapLabel(s.text, run.goal)
+      const at = { x: width * s.at.x / 1000, y: height * s.at.y / 1000, image: Buffer.from(image).toString("base64") }
+      steps.push(what ? { ...base, what, ...at } : { n: s.n, op: s.op, ...at })
       local.set(s.n, { ox: s.at.x / 1000 })
     } else if (s.op === "TYPE") {
       steps.push({ ...base, text: s.value })
