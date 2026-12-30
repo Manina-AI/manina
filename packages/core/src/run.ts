@@ -2541,7 +2541,9 @@ class Loop {
     }
     const planMs = planning ? Date.now() - captureStart - captureMs : 0
     const actStart = Date.now()
-    keepStepShot(this.result.id, n, shot.base64)
+    // Under the number Step.n will have (without the looks that were no step): a picture read again takes the place of
+    // the one that was still moving, and stepShot(run, step.n) is the picture the step was chosen on.
+    keepStepShot(this.result.id, n - this.free, shot.base64)
     const debug = process.env.MANINA_DEBUG
     if (debug) {
       this.note("history:\n" + historyText(this.history))
