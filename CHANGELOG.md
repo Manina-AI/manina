@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.63 · 2026-12-30
+
 - A script that runs the same command again and again while the phone is missing (no phone, several phones, Bluetooth
   not connected, not mirroring) now waits 0.5 s, 1, 2, 4... up to 30 s before each command exits (with up to a quarter
   more, so scripts started together do not ask together), instead of a flat 2 s. The first check is never delayed, every
@@ -48,6 +50,12 @@
   that stays running could stop recognising after about 500 pictures, with no error, and return a few Latin guesses
   instead, so typing stopped with "no keyboard is on the screen" while the keyboard was showing. A new reader now
   takes over after 400 pictures, once the old one has answered what it was sent.
+
+- The planner is no longer dropped from a run when its request was too large or had a field it refuses. Each field
+  stays within the planner's limits, and a refused request is asked again once without the optional parts and with a
+  smaller picture. Before, the run carried on without a plan.
+- A step that taps where its text repeats the goal ("Open Settings, go to General…") stays a tap. Before, it was
+  turned into opening the app through Spotlight, which fails while that app is already open.
 
 ## 0.2.62 · 2026-12-29
 
