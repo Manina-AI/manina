@@ -43,6 +43,12 @@
   instead, so typing stopped with "no keyboard is on the screen" while the keyboard was showing. A new reader now
   takes over after 400 pictures, once the old one has answered what it was sent.
 
+- The planner is no longer dropped from a run when its request was too large or had a field it refuses. Each field
+  stays within the planner's limits, and a refused request is asked again once without the optional parts and with a
+  smaller picture. Before, the run carried on without a plan.
+- A step that taps where its text repeats the goal ("Open Settings, go to General…") stays a tap. Before, it was
+  turned into opening the app through Spotlight, which fails while that app is already open.
+
 ## 0.2.62 · 2026-12-29
 
 - On iPhone, Bluetooth drags keep their final coordinates through release. When the Zoom menu
