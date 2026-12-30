@@ -559,6 +559,32 @@ test("a password or code field the mirror masks is typed by the keys with no key
     expect(codeOf(await plain.phone.type("你好", undefined, { hid: true }).catch((e: unknown) => e))?.code).toBe("input_invalid")
   }))
 
+test("a field that lost its focus to a sheet closing is tapped again, and typed in only once its keyboard is seen", () =>
+  quick(async () => {
+    const english = [..."qwertyuiopasd"].map((key, i) => token(key, 0.05 * i, 0.7))
+    const run = (answers: boolean) => {
+      const { phone, sent } = fakeIPhone()
+      let up = false
+      const taps: number[][] = []
+      Object.assign(phone, {
+        lastTap: { at: [500, 100], time: Date.now() },
+        read: async () => (up ? english : [token("Notes", 0.1, 0.1)]),
+        pointerTapAt: async (...at: number[]) => void (taps.push(at), (up = answers)),
+      })
+      return { phone, sent, taps }
+    }
+    const back = run(true)
+    await back.phone.type("hello").catch(() => {}) // the fake screen never shows the text read back
+    expect(back.taps).toEqual([[500, 100]])
+    expect(back.sent).toContain("type hello")
+    // Still no keyboard after the second tap: a clear refusal, nothing typed.
+    const gone = run(false)
+    const error = await gone.phone.type("hello").catch((e: unknown) => e)
+    expect(codeOf(error)?.code).toBe("no_focus")
+    expect(String(error)).toContain("tapped again")
+    expect(gone.sent).toEqual([])
+  }))
+
 test("type puts emoji and new lines inside the text in through this Mac's clipboard, a new line at the end still as Return; on a PC it types as before", async () => {
   const sleep = spyOn(Bun, "sleep").mockImplementation(async () => {})
   try {
