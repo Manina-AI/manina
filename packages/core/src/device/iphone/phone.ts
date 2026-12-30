@@ -259,6 +259,9 @@ const FAR_IN_A_ROW = 3
  * and 3.4 measured on our test 13 Pro, 2.9 to 3.1 learned over its keypad's taps).
  */
 const FAST_FROM = 250
+/** What the model is asked for where Screen Mirroring's button is not read by its icon or its label. */
+const MIRROR_TILE = "the Screen Mirroring button in Control Centre (two overlapping rectangles), a square tile"
+
 /** The capsule's button that ends the mirroring, in the phone's English or Chinese. */
 const STOP_MIRRORING = /stop\s*mirroring|停止(?:屏幕)?镜像/i
 /**
@@ -1494,7 +1497,7 @@ export class IPhone implements Device {
       await openControlCentre(hands)
       this.checkSession(session, signal)
       const opened = await this.frame()
-      const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened, signal))
+      const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened, signal)) ?? (await this.locate?.(opened, MIRROR_TILE))
       if (!tile) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: Screen Mirroring not found in Control Centre`), false
       this.checkSession(session, signal)
       await hands.aim(...tile)
@@ -3278,23 +3281,57 @@ export class IPhone implements Device {
     return redShare(png, { left: 0.02, top: 0, right: 0.45, bottom: 0.05 }) > 0.08
   }
 
+  /** Where the Screen Recording button was, in thousandths, when a recording was started with the mirroring paused (`pauseMirroring`). */
+  private pausedRecording?: { spot: [number, number] }
+
+  /** Whether a recording is running: seen by its red indicator, or, with the mirroring paused, as this server began it. */
+  async recordingNow(): Promise<boolean> {
+    return this.pausedRecording ? true : this.mirroring && (await this.recording())
+  }
+
   /**
    * Start (`on`) or stop iOS's Screen Recording from Control Centre: the tile is found by the model on the opened
    * Control Centre and tapped with the pointer, and the red indicator must then be seen (or gone) before this says
    * it worked. Nothing else is tried when it does not: no other way of recording stands in for it.
+   *
+   * iOS refuses to record while the screen is mirrored ("Not available when AirPlay, CarPlay, Restrictions, or screen
+   * mirroring is active"): that is said as it is, unless `pauseMirroring` is given. Then, while the phone still mirrors,
+   * the button's place and the way back to mirroring are read; mirroring is ended from Control Centre, the button is
+   * tapped by place with nothing looked at, and when the recording is stopped (by place again) the phone mirrors again.
    */
-  async setRecording(on: boolean, signal?: AbortSignal): Promise<void> {
+  async setRecording(on: boolean, signal?: AbortSignal, pauseMirroring = false): Promise<void> {
+    if (this.pausedRecording) {
+      if (on) throw coded(new InputError("the screen is being recorded already (it was started with the mirroring paused)"), "input_invalid", "iphone.input")
+      return this.stopPaused(signal)
+    }
+    if (!this.mirroring && !on) throw coded(new InputError("this server did not start a recording with the mirroring paused, and with no mirroring there is no picture to look for the red indicator on"), "input_invalid", "iphone.input")
     if ((await this.recording()) === on) throw coded(new InputError(on ? "the screen is being recorded already (the red indicator is on the status bar)" : "no screen recording is running (no red indicator on the status bar)"), "input_invalid", "iphone.input")
     if (!this.locate) throw coded(new InputError("finding the Screen Recording button needs Manina's model: sign in with `manina login`"), "model_not_connected", "iphone.input")
+    if (on && pauseMirroring) return this.startPaused(signal)
     const tell = on ? "start" : "stop"
+    await this.home(signal)
     await openControlCentre(this.hands())
     const frame = await this.frame()
     signal?.throwIfAborted()
-    const spot = await this.locate(frame, "the Screen Recording button (a filled dot inside a ring), in Control Centre")
+    const spot = await this.locate(frame, "the Screen Recording tile in the Control Centre grid: a rounded square tile with a white ring and a dot inside it (not the round floating AssistiveTouch button at the right edge)")
     if (!spot) throw coded(new InputError(`could not ${tell} the screen recording: no Screen Recording button on Control Centre. Add it under Settings > Control Centre (Screen Recording), then try again`), "text_not_found", "iphone.input")
+    logLine(`iphone:${this.saved.name}: recording button found at ${spot.join(",")} of the picture`)
     await this.tapAt(...spot, signal)
     // Starting counts 3, 2, 1 first; the recording runs on when Control Centre is shut.
     await Bun.sleep(on ? 1500 : 600)
+    let seen: Token[] = []
+    for (let look = 0; look < 4 && on; look++) {
+      seen = await this.textOn(await this.frame()).catch(() => [] as Token[])
+      if (/not\s*available\s*when/i.test(seen.map((t) => t.text).join(" ")) || (await this.recording())) break
+      await Bun.sleep(700)
+    }
+    logLine(`iphone:${this.saved.name}: after the tap the screen reads: ${seen.map((t) => t.text).join(" ").slice(0, 200)}`)
+    const refused = seen.find((t) => /^ok$/i.test(t.text.trim()) && t.top > 0.3)
+    if (on && /not\s*available\s*when/i.test(seen.map((t) => t.text).join(" "))) {
+      if (refused) await this.tapAt(Math.round(((refused.left + refused.right) / 2) * 1000), Math.round(((refused.top + refused.bottom) / 2) * 1000), signal).catch(() => {})
+      await this.input("home")
+      throw coded(new InputError('iOS does not record the screen while it is mirrored: it says "Not available when AirPlay, CarPlay, Restrictions, or screen mirroring is active". Nothing was recorded. `--pause-mirroring` ends the mirroring for the recording and starts it again after (nothing can be looked at in between)'), "phone_couldnt", "iphone.input")
+    }
     await this.input("home")
     for (let look = 0; look < 14; look++) {
       await Bun.sleep(700)
@@ -3302,6 +3339,64 @@ export class IPhone implements Device {
       if ((await this.recording()) === on) return
     }
     throw coded(new InputError(`could not ${tell} the screen recording: the red indicator ${on ? "did not appear" : "did not go"} on the status bar. Look with \`manina iphone shot FILE\``), "phone_couldnt", "iphone.input")
+  }
+
+  /** Control Centre opened with nothing looked at and the button tapped at its place. */
+  private async tapRecordBlind(spot: [number, number]): Promise<void> {
+    const hands = this.hands()
+    await this.input("home")
+    await Bun.sleep(900)
+    await openControlCentre(hands)
+    await hands.aim(...spot)
+    await this.input("click")
+    await Bun.sleep(1500)
+    await this.input("home")
+  }
+
+  private async startPaused(signal?: AbortSignal): Promise<void> {
+    if (!this.mirroring) throw coded(new InputError("--pause-mirroring needs the phone to mirror now (it is read while it does)"), "input_invalid", "iphone.input")
+    if (!this.saved.wayBack) await this.learnWayBack(signal)
+    if (!this.saved.wayBack) throw coded(new InputError("nothing was changed: the way back to mirroring (Screen Mirroring and this receiver in Control Centre) could not be read, so mirroring could not be started again after the recording"), "phone_couldnt", "iphone.input")
+    const hands = this.hands()
+    await this.home(signal)
+    await openControlCentre(hands)
+    signal?.throwIfAborted()
+    const opened = await this.frame()
+    const found = await this.locate!(opened, "the Screen Recording tile in the Control Centre grid: a rounded square tile with a white ring and a dot inside it (not the round floating AssistiveTouch button at the right edge)")
+    if (!found) throw coded(new InputError("could not start the screen recording: no Screen Recording button on Control Centre. Add it under Settings > Control Centre (Screen Recording), then try again"), "text_not_found", "iphone.input")
+    const spot = found
+    const tile = mirrorIcon(await this.gray(opened)) ?? tileOf(await this.textOn(opened)) ?? (await this.locate!(opened, MIRROR_TILE))
+    if (!tile) throw coded(new InputError("nothing was changed: Screen Mirroring was not found in Control Centre"), "text_not_found", "iphone.input")
+    await hands.aim(...tile)
+    await this.input("click")
+    await Bun.sleep(1500)
+    const words = await this.textOn(await this.frame())
+    // A reader that gives each word alone (Windows' does) has "Stop" and "Mirroring" on the same line.
+    const first = words.find((t) => /^stop$/i.test(t.text.trim()) && t.top > 0.5)
+    const second = first && words.find((t) => /^mirroring$/i.test(t.text.trim()) && Math.abs(t.top - first.top) < 0.02 && t.left > first.left)
+    const stop = words.find((t) => STOP_MIRRORING.test(t.text)) ?? (first && second ? { left: first.left, right: second.right, top: first.top, bottom: first.bottom, text: "Stop Mirroring" } : undefined)
+    if (!stop) throw coded(new InputError("nothing was changed: the Stop Mirroring button was not read on the Screen Mirroring list"), "text_not_found", "iphone.input")
+    // The click ends the picture: what the tap says afterwards of a picture gone is the mirroring ending, as asked.
+    await this.tapAt(Math.round(((stop.left + stop.right) / 2) * 1000), Math.round(((stop.top + stop.bottom) / 2) * 1000), signal).catch((error) => {
+      if (codeOf(error)?.code !== "mirroring_lost") throw error
+    })
+    logLine(`iphone:${this.saved.name}: recording with the mirroring paused: Stop Mirroring tapped`)
+    for (let i = 0; i < 20 && this.mirroring; i++) await Bun.sleep(500)
+    if (this.mirroring) throw coded(new InputError("could not pause the mirroring: the phone still mirrors after Stop Mirroring was tapped"), "phone_couldnt", "iphone.input")
+    await this.tapRecordBlind(spot)
+    logLine(`iphone:${this.saved.name}: recording with the mirroring paused: the button tapped at ${spot.join(",")}`)
+    this.pausedRecording = { spot }
+  }
+
+  private async stopPaused(signal?: AbortSignal): Promise<void> {
+    const { spot } = this.pausedRecording!
+    signal?.throwIfAborted()
+    await this.tapRecordBlind(spot)
+    this.pausedRecording = undefined
+    // The recording ends with a banner and a file in Photos; the way back is the one read before.
+    await Bun.sleep(1500)
+    const back = await this.mirrorBack()
+    if (!back.ok) throw coded(new InputError(`the recording was stopped, but mirroring did not start again (${back.step}): choose ${this.listed} under Screen Mirroring on the phone`), "phone_couldnt", "iphone.input")
   }
 
   /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */

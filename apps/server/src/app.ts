@@ -578,12 +578,12 @@ export function createApp(options: AppOptions) {
   // Held like any other use of the iPhone, so it waits for a run or a command on it (409). It is not verified:
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
   app.post("/iphone/record", async (c) => {
-    const { op, phone } = recordBody.parse(await jsonBody(c))
+    const { op, phone, pauseMirroring } = recordBody.parse(await jsonBody(c))
     const name = phones.named(iphoneFor(c, phone))
     using _ = await runs.hold({ id: iphoneId(name) })
     const iphone = phones.iphone(name)
-    if (op !== "status") await iphone.setRecording(op === "start", c.req.raw.signal)
-    return c.json({ ok: true, recording: await iphone.recording() })
+    if (op !== "status") await iphone.setRecording(op === "start", c.req.raw.signal, pauseMirroring)
+    return c.json({ ok: true, recording: await iphone.recordingNow() })
   })
   app.post("/iphone/input", async (c) => {
     const { line, phone } = inputBody.parse(await jsonBody(c))

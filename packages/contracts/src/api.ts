@@ -393,7 +393,7 @@ export const awakeBody = z.object({ phone: z.string().optional(), minutes: z.num
  * it: while a run or a direct command has the iPhone, it is refused with 409 and code `busy`, and nothing is sent.
  */
 /** iOS's own Screen Recording: start it, stop it, or whether it runs (`manina iphone record`). */
-export const recordBody = z.object({ op: z.enum(["start", "stop", "status"]), phone: z.string().optional() })
+export const recordBody = z.object({ op: z.enum(["start", "stop", "status"]), phone: z.string().optional(), pauseMirroring: z.boolean().optional() })
 export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
 
 /**

@@ -7,10 +7,14 @@ import { nativePath } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
-export const RECORD_USAGE = `manina iphone record OUT.mp4 [--native | --capture] [--seconds N] [--usb UDID] [--phone iphone:NAME]
+export const RECORD_USAGE = `manina iphone record OUT.mp4 [--native | --capture] [--pause-mirroring] [--seconds N] [--usb UDID] [--phone iphone:NAME]
   --native    (the default) iOS's own Screen Recording: started from Control Centre, seen to run, stopped, and its original
               file copied from Photos over USB (a Mac; --usb UDID is the full USB identifier). It fails with a reason
               when any step does not work: nothing else is recorded in its place.
+  --pause-mirroring
+              iOS does not record while the screen is mirrored, and --native says so and stops. With this, the mirroring is
+              ended for the recording (nothing can be looked at, and no manina run can see the screen, until it ends)
+              and started again when it is stopped; the buttons are tapped by the places read before.
   --capture   the mirrored picture at 5 frames a second written to an mp4 (needs ffmpeg); lower quality, no USB.
   --seconds N record for N seconds; without it, until Ctrl-C.`
 
@@ -44,7 +48,7 @@ export function probe(file: string): { duration: number; fps: number; frames: nu
 }
 
 export async function record(api: Connection, out: Output, args: string[]): Promise<void> {
-  const a = parse(args, { native: true, capture: true, seconds: "value", usb: "value", phone: "value" }, RECORD_USAGE, true)
+  const a = parse(args, { native: true, capture: true, "pause-mirroring": true, seconds: "value", usb: "value", phone: "value" }, RECORD_USAGE, true)
   const [file] = a.rest
   if (!file || a.rest.length !== 1 || (a.flag("native") && a.flag("capture"))) throw new UsageError(RECORD_USAGE)
   const secondsArg = a.value("seconds")
@@ -58,18 +62,18 @@ export async function record(api: Connection, out: Output, args: string[]): Prom
   if (seconds !== undefined) setTimeout(interrupt, seconds * 1000).unref()
   try {
     if (a.flag("capture")) await capture(api, out, file, phone, stop.signal)
-    else await native(api, out, file, phone, a.value("usb"), stop.signal)
+    else await native(api, out, file, phone, a.value("usb"), a.flag("pause-mirroring"), stop.signal)
   } finally {
     process.off("SIGINT", interrupt)
   }
 }
 
-async function native(api: Connection, out: Output, file: string, phone: string | undefined, usb: string | undefined, stop: AbortSignal) {
+async function native(api: Connection, out: Output, file: string, phone: string | undefined, usb: string | undefined, pause: boolean, stop: AbortSignal) {
   if (process.platform !== "darwin") throw new Error("native recording copies the file out of Photos over USB, which needs a Mac with the iPhone on its cable: use --capture here")
   if (!usb || !/^(?:[a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$/i.test(usb)) throw new UsageError("--usb UDID: give the iPhone's full USB identifier (on the cable to this Mac)")
   const since = Math.floor(Date.now() / 1000) - 2
   out.say("Starting iOS Screen Recording from Control Centre…")
-  await api.post("/iphone/record", { op: "start", phone })
+  await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true }) })
   out.say("Recording. " + (stop.aborted ? "" : "Ctrl-C stops it."))
   const began = Date.now()
   await wait(24 * 3600_000, stop)
