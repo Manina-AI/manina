@@ -17,6 +17,7 @@ import { addingTap, irreversibleTap } from "./irreversible.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
+import { consentSheet } from "./consent.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
 import { destination, emptyTimeZone, inSettings, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
@@ -673,6 +674,8 @@ const OUT_WITH_OWN_STEPS =
   "the planner is out for today (2,000 plans a day), so it can't check the screen against the goal"
 
 /** Steps in a row with nothing done on the phone before a run is taken to be stuck. */
+/** First-launch sheets a run answers by itself before it stops doing so (each one is one tap). */
+const CONSENTS_PER_RUN = 5
 const IDLE_LIMIT = 5
 
 /**
@@ -2348,6 +2351,9 @@ class Loop {
     await opening.done.catch(() => {})
   }
 
+  /** First-launch sheets answered so far in this run (`consentSheet`). */
+  private consents = 0
+
   private async step(n: number): Promise<boolean> {
     const captureStart = Date.now()
     this.timing = {}
@@ -2396,6 +2402,18 @@ class Loop {
     const captureMs = Date.now() - captureStart
     this.current = shot
     this.o.onShot?.(shot)
+    // A first-launch consent sheet (App Store's Personalised Ads) is answered with its least-sharing button, and the run goes on.
+    if (this.consents < CONSENTS_PER_RUN) {
+      const sheet = consentSheet((await this.screenTokens(shot)) ?? [])
+      if (sheet) {
+        this.consents++
+        this.note(`a first-launch question on the screen: "${sheet.label}" tapped, the run goes on`)
+        await this.device.tap(...toDevice(shot, sheet.x * shot.width, sheet.y * shot.height), this.o.signal)
+        this.record(tapAction(sheet.x * shot.width, sheet.y * shot.height, shot.width, shot.height))
+        await this.settle()
+        return true
+      }
+    }
     // Read alongside the model when possible. A route needs the title before it can choose the due line.
     if (this.visits.pages.length) this.visits.observe(await this.screenTokens(shot) ?? [])
     else if (this.last && destination(this.goal)) void this.screenTokens(shot)
