@@ -844,18 +844,21 @@ trying Manina without one. With several kinds connected, `--phone android[:SERIA
 All switches below are off by default. Set them in the **local server's** environment before starting it.
 With `MANINA_FLOWS=1`, run a saved intent with `manina intents run NAME`. A successful navigation with
 a checked DONE can compile in the background. The next invocation of that intent can use the saved steps.
-To learn from an earlier checked run instead, first save its exact goal without custom steps, then run
-`MANINA_FLOWS=1 manina intents learn RUN_ID NAME` on the same computer. Use the full ID from history.
+To learn from an earlier checked run instead, first save its exact goal, with the same steps if the run had
+any, then run `MANINA_FLOWS=1 manina intents learn RUN_ID NAME` on the same computer. Use the full ID from history.
 The learn command waits for compilation. Schedules do not learn or replay.
 
 With **both** `MANINA_FLOWS=1` and `MANINA_FLOW_EXACT=1`, CLI and MCP runs can also learn and reuse
 a path on the same phone for the exact app, goal (trimmed and Unicode NFC) and supplied steps.
-Every tap must pass compilation's self-check, with a total pass rate of 1. Typed entries, edits during a task
-and unverified endings are excluded. See [data sent for compilation](data.md).
+Every tap must pass compilation's self-check, with a total pass rate of 1. Typed entries, edits during a task,
+unverified endings and runs whose screen was read again before an action are excluded. See
+[data sent for compilation](data.md).
 
-The service looks at a fresh picture for each step. After one inline recovery the ordinary run loop takes
-over. A request for approval stops for the person, even with safety off. Finishing the saved steps still
-requires a visual check. Two further switches allow local shortcuts on a matching flow. With
+The service looks at a fresh picture for each step. A step the screen moved under before it was made is asked
+again. After one inline recovery the ordinary run loop takes over. A step marked as sensitive (sending, posting,
+paying) stops for the person before anything is asked, and so does a request for approval, even with safety off.
+Finishing the saved steps still requires a visual check. Each replayed step records its time as `flow_ms`.
+Two further switches allow local shortcuts on a matching flow. With
 `MANINA_FLOW_KEYPAD=1`, calculator digits 1–9 can use a grid anchored by two model lookups and
 checked against visible digits. With `MANINA_FLOW_SCROLL=1`, repeated upward swipes in Settings
 can stop when the target appears. Its tap still needs a model lookup. Leave both off for service-only replay.
