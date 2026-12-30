@@ -37,9 +37,14 @@ function reserve(file: string) {
 
 /** What ffprobe says of a video, when it is installed: duration, frame rate, frames, and the largest gap between frame times. */
 export function probe(file: string): { duration: number; fps: number; frames: number; maxGap: number } | undefined {
-  const run = Bun.spawnSync(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-show_entries", "stream=avg_frame_rate,duration", "-of", "json", file])
+  let run: ReturnType<typeof Bun.spawnSync>
+  try {
+    run = Bun.spawnSync(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-show_entries", "stream=avg_frame_rate,duration", "-of", "json", file])
+  } catch {
+    return undefined
+  }
   if (run.exitCode !== 0) return undefined
-  const data = JSON.parse(run.stdout.toString()) as { frames?: { pts_time?: string }[]; streams?: { avg_frame_rate: string; duration?: string }[] }
+  const data = JSON.parse(run.stdout!.toString()) as { frames?: { pts_time?: string }[]; streams?: { avg_frame_rate: string; duration?: string }[] }
   const times = (data.frames ?? []).map((f) => Number(f.pts_time)).filter(Number.isFinite).sort((a, b) => a - b)
   const [n, d] = (data.streams?.[0]?.avg_frame_rate ?? "0/1").split("/").map(Number)
   let maxGap = 0
@@ -59,27 +64,40 @@ export async function record(api: Connection, out: Output, args: string[]): Prom
   const stop = new AbortController()
   const interrupt = () => stop.abort()
   process.once("SIGINT", interrupt)
-  if (seconds !== undefined) setTimeout(interrupt, seconds * 1000).unref()
+  // --seconds counts from the recording running (starting takes seconds), not from the command.
+  const after = () => seconds !== undefined && setTimeout(interrupt, seconds * 1000).unref()
   try {
-    if (a.flag("capture")) await capture(api, out, file, phone, stop.signal)
-    else await native(api, out, file, phone, a.value("usb"), a.flag("pause-mirroring"), stop.signal)
+    if (a.flag("capture")) (after(), await capture(api, out, file, phone, stop.signal))
+    else await native(api, out, file, phone, a.value("usb"), a.flag("pause-mirroring"), stop.signal, after)
   } finally {
     process.off("SIGINT", interrupt)
   }
 }
 
-async function native(api: Connection, out: Output, file: string, phone: string | undefined, usb: string | undefined, pause: boolean, stop: AbortSignal) {
+async function native(api: Connection, out: Output, file: string, phone: string | undefined, usb: string | undefined, pause: boolean, stop: AbortSignal, after: () => unknown) {
   if (process.platform !== "darwin") throw new Error("native recording copies the file out of Photos over USB, which needs a Mac with the iPhone on its cable: use --capture here")
   if (!usb || !/^(?:[a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$/i.test(usb)) throw new UsageError("--usb UDID: give the iPhone's full USB identifier (on the cable to this Mac)")
   const since = Math.floor(Date.now() / 1000) - 2
   out.say("Starting iOS Screen Recording from Control Centre…")
   await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true }) })
+  after()
   out.say("Recording. " + (stop.aborted ? "" : "Ctrl-C stops it."))
   const began = Date.now()
   await wait(24 * 3600_000, stop)
   out.say("Stopping…")
   const ended = Date.now()
-  await api.post("/iphone/record", { op: "stop", phone })
+  // A command of yours still using the phone (a tap sent while it records) holds the stop for a moment: asked again.
+  let stopped: { warning?: string } | undefined
+  for (let tries = 0; ; tries++) {
+    try {
+      stopped = await api.post<{ warning?: string }>("/iphone/record", { op: "stop", phone })
+      break
+    } catch (error) {
+      if (tries >= 30 || !/another manina command is using this phone/.test(String(error instanceof Error ? error.message : error))) throw error
+      await Bun.sleep(2000)
+    }
+  }
+  if (stopped?.warning) out.say("Warning: " + stopped.warning)
   // Photos saves the video a moment after it is stopped: listed until it shows, 20 s at most.
   let newest: { path: string; mtime: number; size: number } | undefined
   for (let look = 0; look < 10 && !newest; look++) {
@@ -89,7 +107,7 @@ async function native(api: Connection, out: Output, file: string, phone: string 
     const rows = listed.stdout.toString().split("\n").filter(Boolean).map((l) => l.split("\t")).map(([path, mtime, size]) => ({ path: path!, mtime: Number(mtime), size: Number(size) }))
     newest = rows.sort((x, y) => y.mtime - x.mtime)[0]
   }
-  if (!newest) throw new Error("the recording was stopped, but no new video showed in Photos over USB within 20 s. Nothing else was recorded in its place; look in the Photos app")
+  if (!newest) throw new Error("the recording was stopped, but no new video showed in Photos over USB within 20 s. Nothing else was recorded in its place. The recording may still be running: look at the phone (the Screen Recording button in Control Centre) and the Photos app")
   out.say(`Copying ${newest.path} (${newest.size} bytes) from Photos…`)
   const part = join(mkdtempSync(join(tmpdir(), "manina-record-")), "out" + (newest.path.toUpperCase().endsWith(".MOV") ? ".mov" : ".mp4"))
   const fd = openSync(part, "wx", 0o600)
@@ -126,18 +144,21 @@ async function capture(api: Connection, out: Output, file: string, phone: string
   const query = phone ? "?" + new URLSearchParams({ phone }) : ""
   out.say("Capturing the mirrored picture at 5 frames a second…" + (stop.aborted ? "" : " Ctrl-C stops it."))
   let n = 0
-  for (const begin = Date.now(); !stop.aborted; ) {
+  const begin = Date.now()
+  for (; !stop.aborted; ) {
     const picture = await api.bytes("/iphone/frame" + query)
     writeFileSync(join(dir, `f${String(n++).padStart(6, "0")}.jpg`), picture)
-    await wait(begin + n * 200 - Date.now(), stop)
+    await wait(Math.max(0, begin + n * 200 - Date.now()), stop)
   }
   if (n < 2) throw new Error("fewer than two pictures were captured")
+  // The pictures come at 5 a second when the phone answers in time, fewer when it does not: played as often as they were taken.
+  const rate = n / ((Date.now() - begin) / 1000)
   const tmp = file + "." + randomBytes(4).toString("hex") + ".part.mp4"
-  const run = Bun.spawnSync(["ffmpeg", "-v", "error", "-framerate", "5", "-i", join(dir, "f%06d.jpg"), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-c:v", "libx264", tmp])
+  const run = Bun.spawnSync(["ffmpeg", "-v", "error", "-framerate", rate.toFixed(3), "-i", join(dir, "f%06d.jpg"), "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-c:v", "libx264", tmp])
   rmSync(dir, { recursive: true, force: true })
   if (run.exitCode !== 0) throw new Error("ffmpeg could not write the video: " + run.stderr.toString().trim())
   reserve(file)
   linkSync(tmp, file)
   unlinkSync(tmp)
-  out.print({ file, frames: n, mode: "capture" }, `Saved ${file} (${n} frames at 5 fps, from the mirrored picture)`)
+  out.print({ file, frames: n, fps: Number(rate.toFixed(2)), mode: "capture" }, `Saved ${file} (${n} frames, ${rate.toFixed(1)} fps asked 5, from the mirrored picture)`)
 }

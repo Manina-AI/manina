@@ -582,8 +582,8 @@ export function createApp(options: AppOptions) {
     const name = phones.named(iphoneFor(c, phone))
     using _ = await runs.hold({ id: iphoneId(name) })
     const iphone = phones.iphone(name)
-    if (op !== "status") await iphone.setRecording(op === "start", c.req.raw.signal, pauseMirroring)
-    return c.json({ ok: true, recording: await iphone.recordingNow() })
+    const warning = op === "status" ? undefined : await iphone.setRecording(op === "start", c.req.raw.signal, pauseMirroring)
+    return c.json({ ok: true, recording: await iphone.recordingNow(), ...(warning && { warning }) })
   })
   app.post("/iphone/input", async (c) => {
     const { line, phone } = inputBody.parse(await jsonBody(c))

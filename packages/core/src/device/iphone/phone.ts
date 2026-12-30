@@ -3299,7 +3299,7 @@ export class IPhone implements Device {
    * the button's place and the way back to mirroring are read; mirroring is ended from Control Centre, the button is
    * tapped by place with nothing looked at, and when the recording is stopped (by place again) the phone mirrors again.
    */
-  async setRecording(on: boolean, signal?: AbortSignal, pauseMirroring = false): Promise<void> {
+  async setRecording(on: boolean, signal?: AbortSignal, pauseMirroring = false): Promise<string | undefined> {
     if (this.pausedRecording) {
       if (on) throw coded(new InputError("the screen is being recorded already (it was started with the mirroring paused)"), "input_invalid", "iphone.input")
       return this.stopPaused(signal)
@@ -3307,7 +3307,7 @@ export class IPhone implements Device {
     if (!this.mirroring && !on) throw coded(new InputError("this server did not start a recording with the mirroring paused, and with no mirroring there is no picture to look for the red indicator on"), "input_invalid", "iphone.input")
     if ((await this.recording()) === on) throw coded(new InputError(on ? "the screen is being recorded already (the red indicator is on the status bar)" : "no screen recording is running (no red indicator on the status bar)"), "input_invalid", "iphone.input")
     if (!this.locate) throw coded(new InputError("finding the Screen Recording button needs Manina's model: sign in with `manina login`"), "model_not_connected", "iphone.input")
-    if (on && pauseMirroring) return this.startPaused(signal)
+    if (on && pauseMirroring) return void (await this.startPaused(signal))
     const tell = on ? "start" : "stop"
     await this.home(signal)
     await openControlCentre(this.hands())
@@ -3378,7 +3378,8 @@ export class IPhone implements Device {
     if (!stop) throw coded(new InputError("nothing was changed: the Stop Mirroring button was not read on the Screen Mirroring list"), "text_not_found", "iphone.input")
     // The click ends the picture: what the tap says afterwards of a picture gone is the mirroring ending, as asked.
     await this.tapAt(Math.round(((stop.left + stop.right) / 2) * 1000), Math.round(((stop.top + stop.bottom) / 2) * 1000), signal).catch((error) => {
-      if (codeOf(error)?.code !== "mirroring_lost") throw error
+      // Whatever the tap says of the connection after its click is the ending of the mirroring; if it did not end, the wait below says so.
+      logLine(`iphone:${this.saved.name}: Stop Mirroring tap: ${error instanceof Error ? error.message.slice(0, 120) : String(error)}`)
     })
     logLine(`iphone:${this.saved.name}: recording with the mirroring paused: Stop Mirroring tapped`)
     for (let i = 0; i < 20 && this.mirroring; i++) await Bun.sleep(500)
@@ -3388,15 +3389,17 @@ export class IPhone implements Device {
     this.pausedRecording = { spot }
   }
 
-  private async stopPaused(signal?: AbortSignal): Promise<void> {
+  private async stopPaused(signal?: AbortSignal): Promise<string | undefined> {
     const { spot } = this.pausedRecording!
     signal?.throwIfAborted()
     await this.tapRecordBlind(spot)
     this.pausedRecording = undefined
     // The recording ends with a banner and a file in Photos; the way back is the one read before.
     await Bun.sleep(1500)
-    const back = await this.mirrorBack()
-    if (!back.ok) throw coded(new InputError(`the recording was stopped, but mirroring did not start again (${back.step}): choose ${this.listed} under Screen Mirroring on the phone`), "phone_couldnt", "iphone.input")
+    const back = await this.mirrorBack().catch((): { ok: false; step: string } => ({ ok: false, step: "error" }))
+    // The recording is made and kept either way: what is not restored is said, not made into a failure.
+    if (!back.ok) this.doubtWayBack()
+    if (!back.ok) return `the recording was stopped, but mirroring did not start again (${back.step}): choose ${this.listed} under Screen Mirroring on the phone`
   }
 
   /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */
