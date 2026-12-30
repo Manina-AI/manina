@@ -3870,22 +3870,17 @@ class Loop {
       if (typeof next === "boolean") return next
       d = next
     }
-    // A step "打开X" naming an app we know always goes through Open (Spotlight on iPhone, the launcher on
-    // Android), whatever op the actor picked: tapping for it on the Home Screen loops. Not twice in a row for
-    // the same app.
-    let app = appFromStep(text)
+    // The actor's action decides: an OPEN is opened by the app its step names, and a TAP stays a TAP, whatever its
+    // step's words are. The actor echoes the whole goal as the text of a tap now and then ("Open Settings, go to
+    // General" on General's page), and read as an Open that went to Spotlight and ended the run (on our test iPhone
+    // 8 Plus, 7 of 8 runs of such a goal).
+    let app = d.kind === "open" ? appFromStep(text) : ""
     // Opened just now (at most two actions ago) and asked for again: the app is in front, on a page it was left on
     // that the actor does not take for it (on the real phone, TikTok on its photo picker: opened six times, to
     // the step limit). Once a run the planner is told so, and writes the way on from this screen.
     // The name it was opened by may be the planner's (an app Manina has no list of): the step's text names it.
     // By any name it goes by: 相册 opened and "打开 Photos" asked for is the same app.
     const reopened = Boolean(this.lastOpen) && this.acted - this.openedAt <= 2 && (app ? sameApp(this.lastOpen, app) : d.kind === "open" && (text.toLowerCase().includes(this.lastOpen.toLowerCase()) || sameApp(namedApp(text), this.lastOpen)))
-    // Not for an app this run opened already, unless the Home Screen shows: the actor names the app it is in as the
-    // step it does (on our test 13 Pro, "Open Settings and go to General" on General's page, two swipes turned into
-    // Spotlight and back to the start).
-    const forced = app && d.kind !== "type" && d.kind !== "open" && !reopened && (!this.openedApps.has(app.toLowerCase()) || (await this.device.onHomeScreen?.().catch(() => false)))
-    if (forced) this.rewrote(answer.op, "OPEN", `the step names ${app}`)
-    if (forced || (app && d.kind === "open")) d = { kind: "open" }
     // The person's own steps are never written again, so the same app was opened again and again over the page it
     // was on (on our test 13 Pro, "Open Photos" 40 times over the photo it had opened, until the step limit). The
     // screen is checked against the goal once; asked for again after that, the run is handed back.
