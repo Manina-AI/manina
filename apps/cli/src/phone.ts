@@ -3,6 +3,7 @@ import type { Acted, ActRequest, DeviceList, Found, Screen } from "@manina/contr
 import { coded, writePrivate } from "@manina/core"
 import { phoneSummary, ServerError } from "@manina/client"
 import { parse, UsageError } from "./args.ts"
+import { backoffMs } from "./backoff.ts"
 import { modelPhone, phoneUsed, screenFile, screenNow, screenParagraph } from "./tasks.ts"
 import { MODEL_UNUSABLE, noteUnusable, NOT_READY, unusableLine, type Output } from "./output.ts"
 
@@ -192,13 +193,14 @@ export const WAIT_READY = { seconds: 60, most: 600 }
  * Until the phone can be used (`POST /phones/ready`, which makes it ready as any command does: Bluetooth linked
  * again, mirroring chosen again), saying once each thing it still lacks. A server before the route: its phone list.
  */
-async function waitReady(api: Connection, out: Output, given: string | undefined, chosen: string | undefined, poll = 1000): Promise<void> {
+const WAIT_READY_CAP_MS = 15_000
+async function waitReady(api: Connection, out: Output, given: string | undefined, chosen: string | undefined, poll = 1000, random = Math.random): Promise<void> {
   const seconds = given === undefined ? WAIT_READY.seconds : Number(given)
   if (!(seconds > 0 && seconds <= WAIT_READY.most)) throw new UsageError(USAGE.wait)
   const started = performance.now()
   const deadline = started + seconds * 1000
   let said = ""
-  for (;;) {
+  for (let tries = 1; ; tries++) {
     let lacks: string
     const ready = (phone: string) => {
       const waited = Math.round((performance.now() - started) / 100) / 10
@@ -217,8 +219,10 @@ async function waitReady(api: Connection, out: Output, given: string | undefined
       else throw error
     }
     if (lacks !== said) out.say(`waiting: ${(said = lacks)}`)
-    if (performance.now() + poll >= deadline) throw coded(new Error(`after ${seconds} s the phone is still not ready: ${lacks}`), "timeout", "cli")
-    await Bun.sleep(poll)
+    // 0.5 s, 1, 2, 4... up to 15 s between asks; the last ask is made at the deadline, not skipped.
+    const left = deadline - performance.now()
+    if (left <= 0) throw coded(new Error(`after ${seconds} s the phone is still not ready: ${lacks}`), "timeout", "cli")
+    await Bun.sleep(Math.min(left, poll > 0 ? backoffMs(tries, WAIT_READY_CAP_MS, random) : 0))
   }
 }
 

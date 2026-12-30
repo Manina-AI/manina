@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A script that runs the same command again and again while the phone is missing (no phone, several phones, Bluetooth
+  not connected, not mirroring) now waits 0.5 s, 1, 2, 4... up to 30 s before each command exits (with up to a quarter
+  more, so scripts started together do not ask together), instead of a flat 2 s. The first check is never delayed, every
+  check still runs, and `manina` says once on stderr when the waits begin and once when they end. `manina wait --ready`
+  asks again after 0.5 s, 1, 2, 4... up to 15 s. Usage stats: the same failure repeated by any redirected command is
+  sent once, with a count, as the `android` and `doctor` checks already were. Checked on our test computer with no
+  phone: ten runs in a row took 19 s before (2.1 s each) and 75 s after (0.2, 0.7, 1.1, 2.5, 4.6, 8.9, 17.8, 30 s...).
+
 - After Bluetooth pairing, `manina iphone pair` points straight to the receiver to select in Control Centre.
   It distinguishes a new keyboard connecting from an old pairing reconnecting, and waits for the first picture
   once the receiver accepts a connection.

@@ -89,7 +89,7 @@ type PendingCheck = {
   failure_stage?: Props<"cli_command">["failure_stage"]
 }
 
-const CHECKS = ["android", "doctor", "doctor_ended"] as const
+const CHECKS = ["android", "doctor", "doctor_ended", "other"] as const
 
 /** Group only repeated, redirected status checks. Keep each change in the doctor report even when the
  * command's first failure stays the same. The exact comparison stays local and excludes elapsed time. */
@@ -98,11 +98,11 @@ function updateChecks(state: State, check: Check | undefined, at: number, event:
   let duplicate = false
   let changed = false
   const current = event === "doctor_ended" && check === "doctor" ? "doctor_ended"
-    : event === "cli_command" && check === props.command && props.via === "cli" ? check : undefined
+    : event === "cli_command" && props.via === "cli" && (check === props.command || (check === "other" && props.command !== "android" && props.command !== "doctor")) ? check : undefined
   const { failure_code, failure_stage } = props as Props<"cli_command">
   const failed = current === "doctor_ended"
     ? props.ready === false && [props.phone, props.bluetooth, props.iphone, props.mirroring].includes("fail")
-    : props.ok === false && failure_stage !== "phones.ready" &&
+    : props.ok === false && !(failure_stage === "phones.ready" && failure_code === "bluetooth_not_connected") &&
       ["bluetooth_not_connected", "no_phone", "several_phones", "not_mirroring"].includes(failure_code ?? "")
   for (const name of CHECKS) {
     const previous = state.checks?.[name]
