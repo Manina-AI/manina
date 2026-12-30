@@ -58,6 +58,7 @@ const event = commandStat(args, { code, ms, failed: ran.failed, run: runFailure(
 if (event) noteCommand(args, { ...event, hint: hintSaid() })
 flush()
 await written
-const delay = event && !process.stdout.isTTY ? pollDelay(event, sub) : 0
+const { delay, say } = event && !process.stdout.isTTY ? pollDelay(event, sub) : { delay: 0, say: undefined }
+if (say) console.error(`manina: ${say}`)
 if (delay) await Bun.sleep(delay)
 process.exit(code)

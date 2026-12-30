@@ -266,6 +266,22 @@ test("scripted status repeats are counted across processes, preserving changes, 
   expect(state().checks).toBeUndefined()
 })
 
+test("other redirected commands failing on the same missing phone again are one event and a count, a different command is its own", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const miss = { ...failed, via: "cli", command: "screen", failure_code: "several_phones", failure_stage: "phones.ready" }
+  for (let i = 0; i < 5; i++, now += 2000) s.track("cli_command", { ...miss, ms: i }, "other")
+  s.track("cli_command", { ...miss, command: "tap" }, "other")
+  s.flush()
+  const events = s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event))
+  expect(events.map(e => [e.event, e.properties.command ?? e.properties.check, e.properties.repeats])).toEqual([
+    ["cli_command", "screen", undefined],
+    ["check_retries", "other", 4],
+    ["cli_command", "tap", undefined],
+  ])
+})
+
 test("continuous scripted doctor failures keep the first failure and report counts each minute", () => {
   let now = Date.now()
   const s = stats({ now: () => now })
