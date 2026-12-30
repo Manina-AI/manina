@@ -36,6 +36,18 @@ export interface Learned {
   steps: Instruction[]
 }
 
+/**
+ * Saved steps: on by default for Android phones (measured on our test Redmi), and with MANINA_FLOWS=1 on any other phone;
+ * MANINA_FLOWS=0 turns them off everywhere. `source` is the phone's kind ("adb" for Android); none means a person's own
+ * explicit command (`intents learn`), on unless turned off.
+ */
+export function flowsOn(source?: string): boolean {
+  const flag = process.env.MANINA_FLOWS
+  return flag === "1" || (flag !== "0" && (source === undefined || source === "adb"))
+}
+/** Exact free-form repeats too: on with flows, unless MANINA_FLOW_EXACT=0. */
+export const exactOn = (source?: string) => flowsOn(source) && process.env.MANINA_FLOW_EXACT !== "0"
+
 type Service = Pick<Client, "flow" | "anchor">
 const normal = (goal: string) => goal.trim().normalize("NFC")
 

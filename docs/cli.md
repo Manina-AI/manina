@@ -839,35 +839,41 @@ is driven and what is missing. The Android emulator works the same way.
 trying Manina without one. With several kinds connected, `--phone android[:SERIAL]`, `--phone iphone` or
 `--phone simulator[:UDID]` says which one (`iphone:NAME` among several iPhones).
 
-## Learning a navigation task (experimental)
+## Learning a navigation task
 
-All switches below are off by default. Set them in the **local server's** environment before starting it.
-With `MANINA_FLOWS=1`, run a saved intent with `manina intents run NAME`. A successful navigation with
-a checked DONE can compile in the background. The next invocation of that intent can use the saved steps.
-To learn from an earlier checked run instead, first save its exact goal, with the same steps if the run had
-any, then run `MANINA_FLOWS=1 manina intents learn RUN_ID NAME` on the same computer. Use the full ID from history.
-The learn command waits for compilation. Schedules do not learn or replay.
+Manina can learn the way through a task it has finished and checked, and reuse it the next time the same task runs on
+the same phone. It is **on by default for Android phones**; `MANINA_FLOWS=1` turns it on for iPhones and other phones
+as well (not yet the default there), and `MANINA_FLOWS=0` turns it off everywhere. Set these in the **local
+server's** environment before starting it. `MANINA_FLOW_EXACT=0` keeps saved intents only (no free-form repeats).
 
-With **both** `MANINA_FLOWS=1` and `MANINA_FLOW_EXACT=1`, CLI and MCP runs can also learn and reuse
-a path on the same phone for the exact goal (trimmed and Unicode NFC), supplied steps and app. A goal is learned
-when it runs again (it is in this computer's history for that phone); that run's DONE is checked by the planner even
-when the model is sure, and the run after it can use the saved steps. A task run once is never learned. A goal that names
-no app uses the app the learned run opened. A similar goal (another contact, another order of places) never matches.
-At least half of the taps must pass compilation's self-check, and the rest are left to the model on each run.
-Learned steps can be taps, typing, swipes in any direction and Back. A typed step replays only the exact text the
-learned run typed. Goals and steps that pay, send, post or delete, edits during a task, unverified endings and
-runs whose screen was read again before an action are excluded. See [data sent for compilation](data.md).
+**Saved intents.** Run one with `manina intents run NAME`. A successful run with a checked DONE compiles in the
+background, and the next run of that intent can use the saved steps. To learn from an earlier checked run instead,
+first save its exact goal, with the same steps if the run had any, then run `manina intents learn RUN_ID NAME` on
+the same computer. Use the full ID from history. The learn command waits for compilation. Schedules do not learn or
+replay.
 
-The service looks at a fresh picture for each step. A step the screen moved under before it was made is asked
-again. One inline recovery goes on with the saved steps; a second in a row hands the run to the ordinary loop. After
-a saved app launch, the next step waits until the app is on the screen. A tap on a found row lands where the learned
-run tapped across it (a label, or a switch at the right). A step that pays, sends, posts or deletes, or is marked as
-sensitive, stops for the person before anything is asked, and so does a request for approval, even with safety off.
+**Repeated tasks.** CLI and MCP runs also learn and reuse a path on the same phone for the exact goal (trimmed and
+Unicode NFC), supplied steps and app. A goal is learned when it runs again (it is in this computer's history for that
+phone); that run's DONE is checked by the planner even when the model is sure, and the run after it can use the
+saved steps. A task run once is never learned. A goal that names no app uses the app the learned run opened. A
+similar goal (another contact, another order of places) never matches. At least half of the taps must pass
+compilation's self-check, and the rest are left to the model on each run. Learned steps can be taps, typing, swipes
+in any direction and Back. A typed step replays only the exact text the learned run typed. Goals and steps that pay,
+send, post or delete, edits during a task, unverified endings and runs whose screen was read again before an action
+are excluded. See [data sent for compilation](data.md).
+
+The service looks at a fresh picture for each step, and every step that is not replayed is chosen by the model as
+usual. A step the screen moved under before it was made is asked again. One inline recovery goes on with the saved
+steps; a second in a row hands the run to the ordinary loop. After a saved app launch, the next step waits until the
+app is on the screen. A tap on a found row lands where the learned run tapped across it (a label, or a switch at the
+right). A step that pays, sends, posts or deletes, or is marked as sensitive, stops for the person before anything
+is asked, and so does a request for approval, even with safety off. To forget every learned path, remove
+`learned-intents.json` from the config dir.
 Finishing the saved steps still requires a visual check. Each replayed step records its time as `flow_ms`.
 Two further switches allow local shortcuts on a matching flow. With
 `MANINA_FLOW_KEYPAD=1`, calculator digits 1–9 can use a grid anchored by two model lookups and
 checked against visible digits. With `MANINA_FLOW_SCROLL=1`, repeated upward swipes in Settings
-can stop when the target appears. Its tap still needs a model lookup. Leave both off for service-only replay.
+can stop when the target appears. Its tap still needs a model lookup. Both stay off by default.
 
 For the offline regression gate, run these separately. A failure returns a nonzero exit status.
 Use the development split to change the policy. Use the blind split only for evaluation.

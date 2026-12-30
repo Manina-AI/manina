@@ -353,3 +353,24 @@ test("a learned tap is sent with its own label, and a tap that only repeats the 
   expect(tapLabel("Open Settings, go to General, then open About.", goal)).toBeUndefined()
   expect(tapLabel("Settings, go to General, then open About", goal)).toBeUndefined()
 })
+
+test("flows are on by default on Android only; MANINA_FLOWS=1 adds other phones, MANINA_FLOWS=0 turns them all off", async () => {
+  const { flowsOn, exactOn } = await import("../src/learned.ts")
+  const old = [process.env.MANINA_FLOWS, process.env.MANINA_FLOW_EXACT]
+  try {
+    delete process.env.MANINA_FLOWS
+    delete process.env.MANINA_FLOW_EXACT
+    expect([flowsOn("adb"), flowsOn("iphone"), flowsOn("simulator"), exactOn("adb"), exactOn("iphone")]).toEqual([true, false, false, true, false])
+    process.env.MANINA_FLOWS = "1"
+    expect([flowsOn("iphone"), exactOn("iphone")]).toEqual([true, true])
+    process.env.MANINA_FLOW_EXACT = "0"
+    expect([flowsOn("adb"), exactOn("adb")]).toEqual([true, false])
+    process.env.MANINA_FLOWS = "0"
+    expect([flowsOn("adb"), flowsOn(), exactOn("adb")]).toEqual([false, false, false])
+  } finally {
+    for (const [i, name] of ["MANINA_FLOWS", "MANINA_FLOW_EXACT"].entries()) {
+      if (old[i] === undefined) delete process.env[name]
+      else process.env[name] = old[i]
+    }
+  }
+})

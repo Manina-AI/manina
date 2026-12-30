@@ -1,6 +1,6 @@
 import { cutGoal, DEFAULT_MODE, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, compile, learned, remember, repeated, verified, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, compile, exactOn, flowsOn, learned, remember, repeated, verified, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -240,8 +240,7 @@ export class Runs {
     // What it says while it goes, after how many steps, kept with it; the lines the server logs meanwhile start with its short id.
     const notes: RunNote[] = []
     let stepsSoFar = 0
-    const enabled = process.env.MANINA_FLOWS === "1" && origin.way === "run" &&
-      (request.intentId || process.env.MANINA_FLOW_EXACT === "1") &&
+    const enabled = flowsOn(device.source) && origin.way === "run" && (request.intentId || exactOn(device.source)) &&
       brain.actor.id === "manina" && brain.planner?.id === "manina" && process.env.MANINA_NO_REPLAY !== "1"
     const service = enabled && account() ? new Client(Session.load()) : undefined
     const replay = service && learned(service, request.goal, device.name, request.intentId, request.steps)
