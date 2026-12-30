@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { showsScreen } from "../src/device/iphone/bonjour.ts"
-import { aimAtReceiver, listedNow, mirrorBack, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
+import { aimAtReceiver, assistiveControlItem, assistiveMenuOpen, controlCentreOpen, listedNow, mirrorBack, openControlCentre, rowOf, type Hands, type WayBack } from "../src/device/iphone/remirror.ts"
 
 const ME = "02:aa:bb:cc:dd:ee"
 const WAY: WayBack = { tile: [300, 470], row: [500, 610], alone: true }
@@ -151,4 +151,35 @@ test("with a view of the screen, Screen Mirroring's button is aimed at where it 
   expect(await mirrorBack(WAY, ME, hands)).toMatchObject({ ok: true })
   expect(sent).toContain("aim 390,405")
   expect(sent).not.toContain("aim 300,470")
+})
+
+const word = (text: string, left: number, top: number) => ({ text, left, right: left + 0.2, top, bottom: top + 0.02 })
+
+test("Control Centre is told from an app and from AssistiveTouch's menu by the labels on the picture", () => {
+  expect(controlCentreOpen([word("Settings", 0.4, 0.1), word("Focus", 0.2, 0.55)])).toBe(true)
+  expect(controlCentreOpen([word("Screen", 0.2, 0.4), word("Mirroring", 0.2, 0.42)])).toBe(true)
+  expect(controlCentreOpen([word("Settings", 0.4, 0.1), word("Wallpaper", 0.2, 0.2)])).toBe(false)
+  const menu = [word("Notification", 0.4, 0.58), word("Center", 0.4, 0.6), word("Custom", 0.1, 0.7), word("Device", 0.6, 0.7), word("Gestures", 0.1, 0.8), word("Control", 0.6, 0.82), word("Center", 0.6, 0.84), word("Home", 0.4, 0.88)]
+  expect(assistiveMenuOpen(menu)).toBe(true)
+  expect(controlCentreOpen(menu)).toBe(false)
+  expect(assistiveMenuOpen([word("Notification", 0.4, 0.2), word("Settings", 0.4, 0.1)])).toBe(false)
+})
+
+test("AssistiveTouch's Control Center item is read as one line or as two words, and tapped a little above its label's middle", () => {
+  const two = [word("Gestures", 0.1, 0.8), word("Control", 0.6, 0.82), word("Center", 0.6, 0.84)]
+  expect(assistiveControlItem(two)).toEqual([700, 820])
+  expect(assistiveControlItem([word("Control Center", 0.6, 0.82)])).toEqual([700, 820])
+  expect(assistiveControlItem([word("Control", 0.6, 0.82), word("Center", 0.1, 0.84)])).toBeUndefined()
+  expect(assistiveControlItem([word("Notification Center", 0.4, 0.6)])).toBeUndefined()
+})
+
+test("a phone that opens Control Centre its own way (a picture checks it) is not pulled from the corner by the blind gesture", async () => {
+  const sent: string[] = []
+  const hands = { input: async (l: string) => void sent.push(l), aim: async () => void sent.push("aim"), sleep: async () => {}, openCentre: async () => void sent.push("own way") }
+  await openControlCentre(hands)
+  expect(sent).toEqual(["own way"])
+  sent.length = 0
+  await openControlCentre({ ...hands, openCentre: undefined })
+  expect(sent[0]).toBe("aim")
+  expect(sent).toContain("press")
 })

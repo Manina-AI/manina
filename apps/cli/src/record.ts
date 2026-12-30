@@ -107,7 +107,17 @@ async function native(api: Connection, out: Output, file: string, phone: string 
   if (!usb || !/^(?:[a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$/i.test(usb)) throw new UsageError("--usb UDID: give the iPhone's full USB identifier (on the cable to this Mac)")
   const since = Math.floor(Date.now() / 1000) - 2
   out.say("Starting iOS Screen Recording from Control Centre…")
-  await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true, usb: true }) })
+  // With the mirroring paused, the server looks at the phone through pictures taken here over USB: from the start (Control
+  // Centre is opened and checked by them, also by AssistiveTouch's menu when the pull from the corner does nothing).
+  const feeding = new AbortController()
+  const feed = pause ? sendPictures(api, usb, phone, feeding.signal) : undefined
+  try {
+    await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true, usb: true }) })
+  } catch (error) {
+    feeding.abort()
+    await feed
+    throw error
+  }
   after()
   out.say("Recording. " + (stop.aborted ? "" : "Ctrl-C stops it."))
   const began = Date.now()
@@ -117,8 +127,6 @@ async function native(api: Connection, out: Output, file: string, phone: string 
   // A command of yours still using the phone (a tap sent while it records) holds the stop for a moment: asked again.
   let stopped: { warning?: string } | undefined
   // With the mirroring paused, the phone's list of receivers is looked at through pictures over this cable while it is chosen again.
-  const feeding = new AbortController()
-  const feed = pause ? sendPictures(api, usb, phone, feeding.signal) : undefined
   try {
     for (let tries = 0; ; tries++) {
       try {

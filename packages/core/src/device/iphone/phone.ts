@@ -14,7 +14,7 @@ import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airp
 import { endStaleReceivers } from "./others.ts"
 import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.ts"
 import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
-import { aimAtReceiver, listedNow, mirrorBack, mirrorIcon, openControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
+import { aimAtReceiver, assistiveControlItem, assistiveMenuOpen, controlCentreOpen, listedNow, mirrorBack, mirrorIcon, openControlCentre, pullControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
 import { absolute, gesture, orientation, zoomMenu } from "./touch.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
@@ -77,6 +77,11 @@ interface Saved {
   ways?: { home?: HomeWay; back?: BackWay }
   /** Where Screen Mirroring and this phone's receiver are in Control Centre, read while it mirrored (`learnWayBack`). */
   wayBack?: WayBack
+  /**
+   * How Control Centre opens on this phone, as seen on a picture: `assistive` when the pull from the screen's top
+   * right corner opened nothing and AssistiveTouch's menu did (iOS 16 on a phone with a Home button), and where its button is.
+   */
+  centre?: { via: "assistive"; button?: [number, number] }
   /** Minutes the phone is kept from locking after it was last used (`manina iphone awake`); 0: never. Absent: AWAKE_MINUTES. */
   awake?: number
 }
@@ -260,6 +265,16 @@ const FAR_IN_A_ROW = 3
  */
 const FAST_FROM = 250
 /** What the model is asked for where Screen Mirroring's button is not read by its icon or its label. */
+/** What the model is asked for to find AssistiveTouch's floating button (the pointer's small dot is not it). */
+const AT_BUTTON = "the AssistiveTouch floating button: a translucent dark-grey rounded square, about a seventh of the screen's width, with a lighter circle ring inside, pinned to the left or right screen edge (NOT the small plain dark-grey dot, which is the mouse pointer)"
+
+/**
+ * How much a pixel must differ, between two pictures over USB, to count as the pointer arriving. Pictures over the cable
+ * are not compressed, so a still screen differs by nothing, and the pointer is a dark disc that shows by only a few
+ * levels on the dark Screen Mirroring list (6 on an iPhone 8 Plus), far under what a mirrored video needs.
+ */
+const USB_STEP = 3
+
 const MIRROR_TILE = "the Screen Mirroring button in Control Centre (two overlapping rectangles), a square tile"
 
 /** The capsule's button that ends the mirroring, in the phone's English or Chinese. */
@@ -1389,11 +1404,78 @@ export class IPhone implements Device {
         await this.input(`move ${x0 + Math.floor((x * width) / 1000)} ${Math.floor((y * height) / 1000)} 10`)
         await Bun.sleep(150)
       },
+      openCentre: () => this.openCentre(),
       mirroring: () => this.mirroring,
       contactedSince: (since) => this.heardAt >= since,
       receivers: () => receiversNow(() => browseAirPlay(1500, this.lanAddress)),
       sleep: (ms) => Bun.sleep(ms),
       now: () => Date.now(),
+    }
+  }
+
+  /** A picture of the screen now, with its words: the mirrored one, or (a recording with the mirroring paused) one over USB. None when neither is to be had. */
+  private async centreLook(): Promise<(() => Promise<{ frame: Uint8Array; words: Token[] }>) | undefined> {
+    if (!this.mirroring && !this.usbLooks) return undefined
+    return async () => {
+      const frame = this.mirroring ? await this.frame() : await this.pictureOverUsb()
+      return { frame, words: await this.textOn(frame) }
+    }
+  }
+
+  /**
+   * Control Centre opened, and seen to be: the pull from the top right corner first (as `pullControlCentre`), and when
+   * a picture shows it did not open, AssistiveTouch's menu > Control Center, each click aimed after the picture. A
+   * way that worked is kept (`centre`) and tried first next time. With no picture to look at, the pull alone, as before.
+   */
+  private async openCentre(): Promise<void> {
+    const raw = { ...this.hands(), openCentre: undefined }
+    const look = await this.centreLook()
+    if (!look) return pullControlCentre(raw)
+    const tag = `iphone:${this.saved.name}`
+    const seen = async () => look().then((l) => l, (error) => (logLine(`${tag}: no picture to check Control Centre by (${error instanceof Error ? error.message : error})`), undefined))
+    if (this.saved.centre?.via !== "assistive") {
+      await pullControlCentre(raw)
+      const now = await seen()
+      if (!now || controlCentreOpen(now.words)) return
+      logLine(`${tag}: the pull from the top right opened no Control Centre (read: ${now.words.map((t) => t.text.trim()).filter(Boolean).join(" | ").slice(0, 160)}): AssistiveTouch menu > Control Center`)
+    }
+    const click = async (x: number, y: number) => {
+      await raw.aim(x, y)
+      await Bun.sleep(1500)
+      await this.input("click")
+      await Bun.sleep(1500)
+    }
+    // Where AssistiveTouch's button is: kept, then read by the model off the picture, then where iOS puts it first (the right edge, 65% down).
+    const atEdge = (b?: [number, number]) => (b && (b[0] <= 200 || b[0] >= 800) ? b : undefined)
+    let button = this.saved.centre?.button
+    const tried: string[] = []
+    for (let attempt = 0; attempt < 4; attempt++) {
+      let now = await seen()
+      if (!now) return
+      if (controlCentreOpen(now.words)) return
+      if (!assistiveMenuOpen(now.words)) {
+        if (!button) button = ([928, 650] as [number, number])
+        if (tried.includes(button.join())) button = atEdge(await this.locate?.(now.frame, AT_BUTTON).catch(() => undefined))
+        if (!button || tried.includes(button.join())) return logLine(`${tag}: AssistiveTouch's button not found on the picture`)
+        tried.push(button.join())
+        logLine(`${tag}: AssistiveTouch button at ${button.join(",")}`)
+        await click(...button)
+        now = await seen()
+        if (!now || !assistiveMenuOpen(now.words)) {
+          logLine(`${tag}: AssistiveTouch menu did not open after the click at ${button.join(",")}`)
+          button = undefined
+          continue
+        }
+      }
+      const item = assistiveControlItem(now.words)
+      if (!item) return logLine(`${tag}: Control Center not read in AssistiveTouch's menu`)
+      await click(...item)
+      now = await seen()
+      if (now && controlCentreOpen(now.words)) {
+        if (this.saved.centre?.via !== "assistive" || this.saved.centre.button?.join() !== button?.join()) this.save({ centre: { via: "assistive", ...(button && { button }) } })
+        return logLine(`${tag}: Control Centre opened by AssistiveTouch`)
+      }
+      logLine(`${tag}: AssistiveTouch's Control Center was tapped and Control Centre did not show`)
     }
   }
 
@@ -1455,7 +1537,7 @@ export class IPhone implements Device {
       // With no picture to be had, the row is tapped by the place learned (and the mirroring read back), as with no cable.
       const blind = this.saved.wayBack && (this.saved.wayBack.alone || rowJustRead) ? this.saved.wayBack.row : undefined
       hands.aimRow = async (name) => {
-        const aimed = await this.scrollToRow(name, hands).then(() => aimAtReceiver(hands, () => this.lookUsb(name))).catch(async (error) => {
+        const aimed = await this.scrollToRow(name, hands).then(() => aimAtReceiver(hands, () => this.lookUsb(name), USB_STEP)).catch(async (error) => {
           logLine(`iphone:${this.saved.name}: no picture over USB (${error instanceof Error ? error.message : error})${blind ? ": the row is tapped by its place" : ""}`)
           return blind ? (await hands.aim(...blind), await hands.sleep(1500), true) : false
         })
@@ -1499,16 +1581,21 @@ export class IPhone implements Device {
       if (row) return
       const title = words.find((t) => /^mirroring$|screen mirroring|屏幕镜像/i.test(t.text.trim()) && t.top < 0.5)
       if (!title) return
-      await hands.aim(500, Math.round((title.bottom + 0.21) * 1000))
-      await Bun.sleep(1500)
-      await hands.input("press")
-      try {
-        for (let i = 0; i < 8; i++) await hands.input("move 0 -30 4")
-      } finally {
-        await hands.input("release")
-      }
-      await Bun.sleep(1000)
+      await this.drawListUp(hands, title)
     }
+  }
+
+  /** The Screen Mirroring list drawn up with the pointer, as a finger would (it shows three rows and a half). */
+  private async drawListUp(hands: Hands, title: Token): Promise<void> {
+    await hands.aim(500, Math.round((title.bottom + 0.21) * 1000))
+    await Bun.sleep(1500)
+    await hands.input("press")
+    try {
+      for (let i = 0; i < 8; i++) await hands.input("move 0 -30 4")
+    } finally {
+      await hands.input("release")
+    }
+    await Bun.sleep(1000)
   }
 
   /**
@@ -1587,8 +1674,17 @@ export class IPhone implements Device {
       await this.input("click")
       await Bun.sleep(1500)
       this.checkSession(session, signal)
-      const labels = await this.textOn(await this.frame(), signal)
-      const row = rowOf(labels, this.listed)
+      let labels = await this.textOn(await this.frame(), signal)
+      let row = rowOf(labels, this.listed)
+      // A long list (other receivers on the network) has this one below the rows shown: drawn up, read again (up to four times).
+      for (let draws = 0; !row && draws < 4; draws++) {
+        const title = labels.find((t) => /^mirroring$|screen mirroring|屏幕镜像/i.test(t.text.trim()) && t.top < 0.5)
+        if (!title) break
+        await this.drawListUp(hands, title)
+        this.checkSession(session, signal)
+        labels = await this.textOn(await this.frame(), signal)
+        row = rowOf(labels, this.listed)
+      }
       if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list (read: ${labels.map((t) => t.text.trim()).filter(Boolean).join(" | ").slice(0, 300)})`), false
       const receivers = await hands.receivers()
       const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
@@ -3468,7 +3564,14 @@ export class IPhone implements Device {
     logLine(`iphone:${this.saved.name}: recording with the mirroring paused: Stop Mirroring tapped`)
     for (let i = 0; i < 20 && this.mirroring; i++) await Bun.sleep(500)
     if (this.mirroring) throw coded(new InputError("could not pause the mirroring: the phone still mirrors after Stop Mirroring was tapped"), "phone_couldnt", "iphone.input")
-    await this.tapRecordBlind(spot)
+    // From here on nothing is mirrored: Control Centre is looked at through the pictures the command takes over USB.
+    this.usbLooks = usb
+    try {
+      await this.tapRecordBlind(spot)
+    } catch (error) {
+      this.usbLooks = false
+      throw error
+    }
     logLine(`iphone:${this.saved.name}: recording with the mirroring paused: the button tapped at ${spot.join(",")}`)
     this.pausedRecording = { spot, rowJustRead, usb }
   }
@@ -3476,11 +3579,14 @@ export class IPhone implements Device {
   private async stopPaused(signal?: AbortSignal): Promise<string | undefined> {
     const { spot, rowJustRead, usb } = this.pausedRecording!
     signal?.throwIfAborted()
-    await this.tapRecordBlind(spot)
+    this.usbLooks = usb
+    await this.tapRecordBlind(spot).catch((error) => {
+      this.usbLooks = false
+      throw error
+    })
     this.pausedRecording = undefined
     // The recording ends with a banner and a file in Photos; the way back is the one read before.
     await Bun.sleep(1500)
-    this.usbLooks = usb
     const back = await this.mirrorBack(rowJustRead).catch((): { ok: false; step: string } => ({ ok: false, step: "error" }))
     this.usbLooks = false
     // The tap is blind: it is read back once the picture is there. The red indicator still on means it missed; the button

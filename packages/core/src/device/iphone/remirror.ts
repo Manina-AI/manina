@@ -51,6 +51,8 @@ export interface Hands {
    * a phone that does not mirror shows.
    */
   findTile?(): Promise<[number, number] | undefined>
+  /** Opens Control Centre with a picture to check it by (the phone's own way: `IPhone.openCentre`); absent: the pointer's pull alone. */
+  openCentre?(): Promise<void>
   sleep(ms: number): Promise<void>
   now(): number
 }
@@ -64,7 +66,13 @@ export const MIRROR_WAIT_MS = 12_000
  * Control Centre opened by the pointer: pressed at the top right corner and drawn down. The same from an app, the
  * Home Screen and the Lock Screen.
  */
-export async function openControlCentre(hands: Pick<Hands, "input" | "aim" | "sleep">): Promise<void> {
+export async function openControlCentre(hands: Pick<Hands, "input" | "aim" | "sleep" | "openCentre">): Promise<void> {
+  if (hands.openCentre) return hands.openCentre()
+  return pullControlCentre(hands)
+}
+
+/** The pull alone, nothing looked at. */
+export async function pullControlCentre(hands: Pick<Hands, "input" | "aim" | "sleep">): Promise<void> {
   await hands.aim(940, 4)
   await hands.input("press")
   try {
@@ -76,6 +84,27 @@ export async function openControlCentre(hands: Pick<Hands, "input" | "aim" | "sl
 }
 
 // The text reader takes a small x beside a digit for the multiplication sign ("Manina x3" read "Manina ×3").
+/** Whether these words are Control Centre's (its fixed tiles' labels), not an app's. */
+export function controlCentreOpen(words: Token[]): boolean {
+  return words.some((t) => t.top > 0.05 && /^(focus|screen mirroring|mirroring|do not disturb|屏幕镜像|专注|勿扰模式|螢幕鏡像輸出|專注)$/i.test(t.text.trim()))
+}
+
+/** Whether these words are the AssistiveTouch menu's (its top level: Notification Center, Custom, Device, Gestures, Control Center, Home). */
+export function assistiveMenuOpen(words: Token[]): boolean {
+  const has = (re: RegExp) => words.some((t) => re.test(t.text.trim()))
+  return has(/^notification(\s*cent(er|re))?$/i) && (has(/^gestures$/i) || has(/^custom$/i) || has(/^device$/i))
+}
+
+/**
+ * The AssistiveTouch menu's Control Center item: its label read as one line, or as "Control" with "Center" under it
+ * (a reader that gives each word alone does that). The middle of the label, a little up (the icon is above it).
+ */
+export function assistiveControlItem(words: Token[]): [number, number] | undefined {
+  const one = words.find((t) => /^control\s*cent(er|re)$/i.test(t.text.trim()))
+  const first = one ?? words.find((t) => /^control$/i.test(t.text.trim()) && words.some((u) => /^cent(er|re)$/i.test(u.text.trim()) && u.top >= t.top && u.top - t.top < 0.06 && Math.abs((u.left + u.right) / 2 - (t.left + t.right) / 2) < 0.1))
+  return first && [Math.round(((first.left + first.right) / 2) * 1000), Math.round(((first.top + first.bottom) / 2 - 0.01) * 1000)]
+}
+
 const plain = (s: string) => s.normalize("NFC").toLowerCase().replace(/×/g, "x").replace(/\s+/g, "")
 
 /**
@@ -103,7 +132,7 @@ export function rowOf(tokens: Token[], receiver: string): [number, number] | und
 }
 
 /** When iOS highlights the adjacent row, aim once more, then check the name and position again before clicking. */
-export async function aimAtReceiver(hands: Hands, look: () => Promise<{ gray: Gray; row: [number, number] | undefined }>): Promise<boolean> {
+export async function aimAtReceiver(hands: Hands, look: () => Promise<{ gray: Gray; row: [number, number] | undefined }>, step?: number): Promise<boolean> {
   await hands.input("home")
   await hands.sleep(250)
   const before = await look()
@@ -117,7 +146,7 @@ export async function aimAtReceiver(hands: Hands, look: () => Promise<{ gray: Gr
     const after = await look()
     if (hands.mirroring() || !after.row || Math.abs(after.row[0] - x) > 10 || Math.abs(after.row[1] - y) > 6) return false
     if (width !== after.gray.width || height !== after.gray.height) return false
-    const at = pointerAt(before.gray, after.gray, 700, y)
+    const at = pointerAt(before.gray, after.gray, 700, y, undefined, step)
     if (at) return Math.abs(at[1] - y) < 17
     // iOS can highlight an entire row instead of showing the pointer disc.
     const changed = (line: number) => {

@@ -12,12 +12,12 @@ function near({ width: w, height: h }: Gray, x: number, y: number, reach = Math.
  * taken with the pointer in the top left corner and one taken after it moved. Undefined when what differs
  * is not the pointer.
  */
-export function pointerAt(before: Gray, after: Gray, x: number, y: number, away?: [number, number]): [number, number] | undefined {
+export function pointerAt(before: Gray, after: Gray, x: number, y: number, away?: [number, number], step = STEP): [number, number] | undefined {
   if (before.width !== after.width || before.height !== after.height) return undefined
   // The video's compression shifts the edges of text the pointer sits beside by a little: when that makes what
   // differs too wide for the pointer, it is looked for again among the pixels that differ by much (the disc itself).
-  const found = discNear(before, after, x, y, STEP, away)
-  return found.wide ? discNear(before, after, x, y, 34, away).at : found.at
+  const found = discNear(before, after, x, y, step, away)
+  return found.wide ? discNear(before, after, x, y, Math.max(34, step), away).at : found.at
 }
 
 /**

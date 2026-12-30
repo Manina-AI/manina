@@ -389,3 +389,17 @@ test("asked to, an iPhone's wait ends once the screen changed and then held stil
   const still = await settle(undefined, true)
   expect([still.said, still.ms >= 530]).toEqual(["still", true])
 })
+
+test("over USB (uncompressed) a dark pointer that differs by a few levels is found with a small step, not with the video's", () => {
+  const dim = (discs: [number, number, number][]) => {
+    const s = screen(discs, 60)
+    for (let i = 0; i < s.data.length; i++) if (s.data[i] === 200) s.data[i] = 66
+    return s
+  }
+  const before = dim([HOME])
+  const after = dim([[250, 530, 21]])
+  expect(pointerAt(before, after, 500, 500)).toBeUndefined()
+  const seen = pointerAt(before, after, 500, 500, undefined, 3)!
+  expect(Math.abs(seen[0] - (250 / 480) * 1000)).toBeLessThan(3)
+  expect(Math.abs(seen[1] - (530 / 1040) * 1000)).toBeLessThan(3)
+})
