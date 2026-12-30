@@ -3,6 +3,7 @@
 //   manina-helper radio --own  the same, asking for Bluetooth as Manina.app and not as the app that started the server
 //   manina-helper video        decodes the mirrored H.264 and hands out the current picture as a JPEG
 //   manina-helper ocr PICTURE  the text on a picture, with where each word is
+//   manina-helper usbshot OUT.jpg  one picture of the iPhone's screen over its USB cable (not while it mirrors)
 import Foundation
 
 /**
@@ -32,8 +33,9 @@ case "radio":
 case "video": runVideo()
 case "ocr" where arguments.count == 2: runOCR(arguments.last!)
 case "ocr-serve": serveOCR()
+case "usbshot" where arguments.count == 2: runUsbShot(arguments.last!)
 case "sim" where arguments.count == 2: runSim(arguments.last!)
 default:
-  FileHandle.standardError.write(Data("usage: manina-helper radio | video | ocr PICTURE | ocr-serve | sim UDID\n".utf8))
+  FileHandle.standardError.write(Data("usage: manina-helper radio | video | ocr PICTURE | ocr-serve | sim UDID | usbshot OUT.jpg\n".utf8))
   exit(2)
 }

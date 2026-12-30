@@ -143,3 +143,12 @@ test("a name the text reader gives with a multiplication sign is the same receiv
   const t = (text: string, top: number) => ({ text, left: 0.3, right: 0.7, top, bottom: top + 0.03 })
   expect(rowOf([t("Manina ×3", 0.6)], "Manina x3")).toEqual([500, 615])
 })
+
+test("with a view of the screen, Screen Mirroring's button is aimed at where it is seen now, not where it was learned while mirroring", async () => {
+  const { hands, sent } = phone({ after: 3000 })
+  hands.findTile = async () => [390, 405]
+  hands.aimRow = async () => (hands.aim(...WAY.row), true)
+  expect(await mirrorBack(WAY, ME, hands)).toMatchObject({ ok: true })
+  expect(sent).toContain("aim 390,405")
+  expect(sent).not.toContain("aim 300,470")
+})

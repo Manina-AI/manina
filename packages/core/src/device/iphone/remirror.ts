@@ -45,6 +45,12 @@ export interface Hands {
   receivers(): Promise<Receiver[]>
   /** With an independent view of the screen, aim at the current row and verify the pointer before clicking. */
   aimRow?(name: string): Promise<boolean>
+  /**
+   * With an independent view of the screen, where Screen Mirroring's button is on Control Centre now, in thousandths.
+   * The one learned while the phone mirrored is another button (a wide one, with the receiver's name) than the one
+   * a phone that does not mirror shows.
+   */
+  findTile?(): Promise<[number, number] | undefined>
   sleep(ms: number): Promise<void>
   now(): number
 }
@@ -184,31 +190,44 @@ export async function mirrorBack(way: WayBack | undefined, identity: string, han
   // `rowJustRead`: the row was read in this phone's list moments ago (a recording with the mirroring paused), so it is
   // trusted beside other receivers too, as long as the network still lists the same ones.
   if (!hands.aimRow && (!(way.alone || rowJustRead) || !same)) return end("list_changed")
-  await hands.input(MENU)
-  await hands.sleep(700)
-  if (hands.mirroring()) return back
-  await openControlCentre(hands)
-  if (hands.mirroring()) return back
-  await hands.aim(...way.tile)
-  if (hands.mirroring()) return back
-  await hands.input("click")
-  await hands.sleep(1500)
-  if (hands.mirroring()) return back
-  if (hands.aimRow) {
-    if (!(await hands.aimRow(mine.name))) {
-      if (hands.mirroring()) return back
-      await hands.input(MENU)
-      return end("unverified")
+  const choose = async (): Promise<Remirrored> => {
+    await hands.input(MENU)
+    await hands.sleep(700)
+    if (hands.mirroring()) return back
+    await openControlCentre(hands)
+    if (hands.mirroring()) return back
+    await hands.aim(...((await hands.findTile?.().catch(() => undefined)) ?? way.tile))
+    // iOS 16 takes a click right after a move as the pointer arriving only: it clicks once the pointer has settled.
+    await hands.sleep(1500)
+    if (hands.mirroring()) return back
+    await hands.input("click")
+    await hands.sleep(1500)
+    if (hands.mirroring()) return back
+    if (hands.aimRow) {
+      if (!(await hands.aimRow(mine.name))) {
+        if (hands.mirroring()) return back
+        await hands.input(MENU)
+        return end("unverified")
+      }
+    } else {
+      await hands.aim(...way.row)
+      await hands.sleep(1500)
     }
-  } else {
-    await hands.aim(...way.row)
+    if (hands.mirroring()) return back
+    const tapped = hands.now()
+    await hands.input("click")
+    while (!hands.mirroring() && hands.now() - tapped < MIRROR_WAIT_MS) await hands.sleep(250)
+    if (hands.mirroring()) return { ok: true, ms: hands.now() - started }
+    const reached = hands.contactedSince(tapped)
+    await hands.input(MENU)
+    return end(reached ? "not_let_in" : "not_chosen")
   }
-  if (hands.mirroring()) return back
-  const tapped = hands.now()
-  await hands.input("click")
-  while (!hands.mirroring() && hands.now() - tapped < MIRROR_WAIT_MS) await hands.sleep(250)
-  if (hands.mirroring()) return { ok: true, ms: hands.now() - started }
-  const reached = hands.contactedSince(tapped)
-  await hands.input(MENU)
-  return end(reached ? "not_let_in" : "not_chosen")
+  // With no picture of the list, the row is tapped by the place learned, and the mirroring read back: not chosen is tried
+  // once more (a tap can miss the row), never more. With one, the row is looked at and checked before it is tapped.
+  let result: Remirrored = end("not_chosen")
+  for (let attempt = 0; attempt < (hands.aimRow ? 1 : 2); attempt++) {
+    result = await choose()
+    if (result.ok || result.step !== "not_chosen") return result
+  }
+  return result
 }

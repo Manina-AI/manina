@@ -3,7 +3,7 @@ import { closeSync, linkSync, lstatSync, mkdtempSync, openSync, readFileSync, rm
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Connection } from "@manina/client"
-import { nativePath } from "@manina/core"
+import { iphoneHost, nativePath } from "@manina/core"
 import { parse, UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
 
@@ -74,12 +74,40 @@ export async function record(api: Connection, out: Output, args: string[]): Prom
   }
 }
 
+/**
+ * While a recording is stopped with the mirroring paused, the server asks for pictures of the phone's screen (it has
+ * none of its own then, and its computer may not hold the cable): each is taken here over USB and handed over.
+ * A picture that cannot be taken is left out; the server then goes on without it.
+ */
+async function sendPictures(api: Connection, usb: string, phone: string | undefined, stop: AbortSignal): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), "manina-usbshot-"))
+  const file = join(dir, "screen.jpg")
+  try {
+    let png: string | undefined
+    while (!stop.aborted) {
+      const answer = await api.post<{ take: boolean }>("/iphone/record/picture", { phone, ...(png && { png }) }, stop).catch(() => undefined)
+      png = undefined
+      if (!answer) break
+      if (!answer.take) continue
+      try {
+        // MANINA_USBSHOT: a program of the test bench that takes `UDID OUT.jpg` (several phones on one cable hub cannot be told apart by the helper).
+        const own = process.env.MANINA_USBSHOT
+        const run = Bun.spawn(own ? [own, usb, file] : [nativePath(iphoneHost()!.helper), "usbshot", file], { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: 25_000 })
+        if ((await run.exited) === 0) png = readFileSync(file).toString("base64")
+      } catch {}
+      if (!png) await Bun.sleep(1000)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 async function native(api: Connection, out: Output, file: string, phone: string | undefined, usb: string | undefined, pause: boolean, stop: AbortSignal, after: () => unknown) {
   if (process.platform !== "darwin") throw new Error("native recording copies the file out of Photos over USB, which needs a Mac with the iPhone on its cable: use --capture here")
   if (!usb || !/^(?:[a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$/i.test(usb)) throw new UsageError("--usb UDID: give the iPhone's full USB identifier (on the cable to this Mac)")
   const since = Math.floor(Date.now() / 1000) - 2
   out.say("Starting iOS Screen Recording from Control Centre…")
-  await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true }) })
+  await api.post("/iphone/record", { op: "start", phone, ...(pause && { pauseMirroring: true, usb: true }) })
   after()
   out.say("Recording. " + (stop.aborted ? "" : "Ctrl-C stops it."))
   const began = Date.now()
@@ -88,14 +116,22 @@ async function native(api: Connection, out: Output, file: string, phone: string 
   const ended = Date.now()
   // A command of yours still using the phone (a tap sent while it records) holds the stop for a moment: asked again.
   let stopped: { warning?: string } | undefined
-  for (let tries = 0; ; tries++) {
-    try {
-      stopped = await api.post<{ warning?: string }>("/iphone/record", { op: "stop", phone })
-      break
-    } catch (error) {
-      if (tries >= 30 || !/another manina command is using this phone/.test(String(error instanceof Error ? error.message : error))) throw error
-      await Bun.sleep(2000)
+  // With the mirroring paused, the phone's list of receivers is looked at through pictures over this cable while it is chosen again.
+  const feeding = new AbortController()
+  const feed = pause ? sendPictures(api, usb, phone, feeding.signal) : undefined
+  try {
+    for (let tries = 0; ; tries++) {
+      try {
+        stopped = await api.post<{ warning?: string }>("/iphone/record", { op: "stop", phone })
+        break
+      } catch (error) {
+        if (tries >= 30 || !/another manina command is using this phone/.test(String(error instanceof Error ? error.message : error))) throw error
+        await Bun.sleep(2000)
+      }
     }
+  } finally {
+    feeding.abort()
+    await feed
   }
   if (stopped?.warning) out.say("Warning: " + stopped.warning)
   // Photos saves the video a moment after it is stopped: listed until it shows, 20 s at most.

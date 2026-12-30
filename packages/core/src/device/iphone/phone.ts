@@ -1444,11 +1444,93 @@ export class IPhone implements Device {
     const hands = this.hands()
     const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
     if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
+    // Or the pictures the recording command takes over its USB cable (it holds the cable, which can be on another computer).
+    else if (this.usbLooks) {
+      hands.findTile = async () => {
+        const frame = await this.pictureOverUsb()
+        const tile = mirrorIcon(await this.gray(frame)) ?? tileOf(await this.textOn(frame)) ?? (await this.locate?.(frame, MIRROR_TILE))
+        logLine(`iphone:${this.saved.name}: Screen Mirroring on the picture over USB: ${tile ? tile.join(",") : "not found"}`)
+        return tile
+      }
+      // With no picture to be had, the row is tapped by the place learned (and the mirroring read back), as with no cable.
+      const blind = this.saved.wayBack && (this.saved.wayBack.alone || rowJustRead) ? this.saved.wayBack.row : undefined
+      hands.aimRow = async (name) => {
+        const aimed = await this.scrollToRow(name, hands).then(() => aimAtReceiver(hands, () => this.lookUsb(name))).catch(async (error) => {
+          logLine(`iphone:${this.saved.name}: no picture over USB (${error instanceof Error ? error.message : error})${blind ? ": the row is tapped by its place" : ""}`)
+          return blind ? (await hands.aim(...blind), await hands.sleep(1500), true) : false
+        })
+        logLine(`iphone:${this.saved.name}: receiver row ${aimed ? "aimed at" : "not confirmed"}`)
+        return aimed
+      }
+    }
     const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
     const done = await mirrorBack(way, this.saved.identity, hands, rowJustRead)
     // The list stays open over the screen once mirroring started: closed, looking at the picture now.
     if (done.ok && done.ms) await this.closeList().catch(() => {})
     return done
+  }
+
+  /** While a recording with the mirroring paused is on and its command sends pictures of the phone's screen over USB (`usbPicture`). */
+  private usbLooks = false
+  private pictureAsk?: (png: Uint8Array) => void
+  private askWake?: () => void
+
+  /** One picture over USB, asked for from the recording command, and where this receiver's row is on it. */
+  private pictureOverUsb(): Promise<Uint8Array> {
+    return new Promise<Uint8Array>((resolve, reject) => {
+      const timer = setTimeout(() => ((this.pictureAsk = undefined), reject(new Error("no picture over USB"))), 30_000)
+      this.pictureAsk = (png) => (clearTimeout(timer), resolve(png))
+      this.askWake?.()
+    })
+  }
+
+  private async lookUsb(name: string): Promise<{ gray: Gray; row: [number, number] | undefined; words: Token[] }> {
+    const frame = await this.pictureOverUsb()
+    const words = await this.textOn(frame)
+    const row = rowOf(words, name)
+    logLine(`iphone:${this.saved.name}: picture over USB for the receiver row: "${name}" ${row ? `at ${row.join(",")}` : `not read (read: ${words.map((t) => t.text.trim()).filter(Boolean).join(" | ").slice(0, 300)})`}`)
+    return { gray: await this.gray(frame), row, words }
+  }
+
+  /** The list shows three rows and a half: with the receiver not in them, the list is drawn up (as a finger would), up to six times. */
+  private async scrollToRow(name: string, hands: Hands): Promise<void> {
+    for (let scrolls = 0; scrolls < 6; scrolls++) {
+      const { row, words } = await this.lookUsb(name)
+      if (row) return
+      const title = words.find((t) => /^mirroring$|screen mirroring|屏幕镜像/i.test(t.text.trim()) && t.top < 0.5)
+      if (!title) return
+      await hands.aim(500, Math.round((title.bottom + 0.21) * 1000))
+      await Bun.sleep(1500)
+      await hands.input("press")
+      try {
+        for (let i = 0; i < 8; i++) await hands.input("move 0 -30 4")
+      } finally {
+        await hands.input("release")
+      }
+      await Bun.sleep(1000)
+    }
+  }
+
+  /**
+   * The recording command's call while it stops a recording: it hands over the picture it was asked for (if any) and
+   * hears whether another is wanted, waiting a few seconds for the next ask. Without `take`, it asks again.
+   */
+  async usbPicture(png?: Uint8Array, signal?: AbortSignal): Promise<{ take: boolean }> {
+    if (png && this.pictureAsk) {
+      const give = this.pictureAsk
+      this.pictureAsk = undefined
+      give(png)
+    }
+    if (!this.pictureAsk) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 8000)
+        const end = () => (clearTimeout(timer), resolve())
+        this.askWake = end
+        signal?.addEventListener("abort", end, { once: true })
+      })
+      this.askWake = undefined
+    }
+    return { take: this.pictureAsk !== undefined }
   }
 
   /** An optional, local WebDriverAgent screenshot on a wired test phone. No input goes through it. */
@@ -3283,7 +3365,7 @@ export class IPhone implements Device {
   }
 
   /** Where the Screen Recording button was, in thousandths, when a recording was started with the mirroring paused (`pauseMirroring`). */
-  private pausedRecording?: { spot: [number, number]; rowJustRead: boolean }
+  private pausedRecording?: { spot: [number, number]; rowJustRead: boolean; usb: boolean }
 
   /** Whether a recording is running: seen by its red indicator, or, with the mirroring paused, as this server began it. */
   async recordingNow(): Promise<boolean> {
@@ -3300,7 +3382,7 @@ export class IPhone implements Device {
    * the button's place and the way back to mirroring are read; mirroring is ended from Control Centre, the button is
    * tapped by place with nothing looked at, and when the recording is stopped (by place again) the phone mirrors again.
    */
-  async setRecording(on: boolean, signal?: AbortSignal, pauseMirroring = false): Promise<string | undefined> {
+  async setRecording(on: boolean, signal?: AbortSignal, pauseMirroring = false, usb = false): Promise<string | undefined> {
     if (this.pausedRecording) {
       if (on) throw coded(new InputError("the screen is being recorded already (it was started with the mirroring paused)"), "input_invalid", "iphone.input")
       return this.stopPaused(signal)
@@ -3308,7 +3390,7 @@ export class IPhone implements Device {
     if (!this.mirroring && !on) throw coded(new InputError("this server did not start a recording with the mirroring paused, and with no mirroring there is no picture to look for the red indicator on"), "input_invalid", "iphone.input")
     if ((await this.recording()) === on) throw coded(new InputError(on ? "the screen is being recorded already (the red indicator is on the status bar)" : "no screen recording is running (no red indicator on the status bar)"), "input_invalid", "iphone.input")
     if (!this.locate) throw coded(new InputError("finding the Screen Recording button needs Manina's model: sign in with `manina login`"), "model_not_connected", "iphone.input")
-    if (on && pauseMirroring) return void (await this.startPaused(signal))
+    if (on && pauseMirroring) return void (await this.startPaused(signal, usb))
     const tell = on ? "start" : "stop"
     await this.home(signal)
     await openControlCentre(this.hands())
@@ -3354,7 +3436,7 @@ export class IPhone implements Device {
     await this.input("home")
   }
 
-  private async startPaused(signal?: AbortSignal): Promise<void> {
+  private async startPaused(signal?: AbortSignal, usb = false): Promise<void> {
     if (!this.mirroring) throw coded(new InputError("--pause-mirroring needs the phone to mirror now (it is read while it does)"), "input_invalid", "iphone.input")
     // Read again now, whatever was kept: the row is tapped blind when the recording ends, so it must be where the list is now.
     const rowJustRead = await this.learnWayBack(signal)
@@ -3388,17 +3470,19 @@ export class IPhone implements Device {
     if (this.mirroring) throw coded(new InputError("could not pause the mirroring: the phone still mirrors after Stop Mirroring was tapped"), "phone_couldnt", "iphone.input")
     await this.tapRecordBlind(spot)
     logLine(`iphone:${this.saved.name}: recording with the mirroring paused: the button tapped at ${spot.join(",")}`)
-    this.pausedRecording = { spot, rowJustRead }
+    this.pausedRecording = { spot, rowJustRead, usb }
   }
 
   private async stopPaused(signal?: AbortSignal): Promise<string | undefined> {
-    const { spot, rowJustRead } = this.pausedRecording!
+    const { spot, rowJustRead, usb } = this.pausedRecording!
     signal?.throwIfAborted()
     await this.tapRecordBlind(spot)
     this.pausedRecording = undefined
     // The recording ends with a banner and a file in Photos; the way back is the one read before.
     await Bun.sleep(1500)
+    this.usbLooks = usb
     const back = await this.mirrorBack(rowJustRead).catch((): { ok: false; step: string } => ({ ok: false, step: "error" }))
+    this.usbLooks = false
     // The tap is blind: it is read back once the picture is there. The red indicator still on means it missed; the button
     // is tapped again then, never otherwise (a tap on a recording that has ended would start a new one).
     for (let retry = 0; retry < 3 && back.ok && (await this.recording().catch(() => false)); retry++) {
