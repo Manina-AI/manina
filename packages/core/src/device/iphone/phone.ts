@@ -8,7 +8,7 @@ import { ocr, type Token } from "../view.ts"
 import { chineseName, IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
 import { logLine } from "../../log.ts"
-import { grayFromPng, pngOfRows, type Gray } from "../../pixels.ts"
+import { grayFromPng, pngOfRows, redShare, type Gray } from "../../pixels.ts"
 import { isMacroJiggle } from "../../shot.ts"
 import { AIR_OFF, AirPlay, type AirPlayEvent, type AirPlayOptions } from "./airplay.ts"
 import { endStaleReceivers } from "./others.ts"
@@ -3267,6 +3267,41 @@ export class IPhone implements Device {
     await this.input("click")
     this.lastAt = { at: there.at, moves: this.moves, time: Date.now() }
     this.lastTap = { at: there.at, time: Date.now() }
+  }
+
+  /**
+   * Whether iOS's own Screen Recording is running: its red pill behind the clock, at the top left of the picture (the
+   * indicator iOS draws on the status bar while it records).
+   */
+  async recording(): Promise<boolean> {
+    const png = await new Bun.Image(await this.frame()).resize(300, 650, { fit: "fill" }).png({ compressionLevel: 0 }).bytes()
+    return redShare(png, { left: 0.02, top: 0, right: 0.45, bottom: 0.05 }) > 0.08
+  }
+
+  /**
+   * Start (`on`) or stop iOS's Screen Recording from Control Centre: the tile is found by the model on the opened
+   * Control Centre and tapped with the pointer, and the red indicator must then be seen (or gone) before this says
+   * it worked. Nothing else is tried when it does not: no other way of recording stands in for it.
+   */
+  async setRecording(on: boolean, signal?: AbortSignal): Promise<void> {
+    if ((await this.recording()) === on) throw coded(new InputError(on ? "the screen is being recorded already (the red indicator is on the status bar)" : "no screen recording is running (no red indicator on the status bar)"), "input_invalid", "iphone.input")
+    if (!this.locate) throw coded(new InputError("finding the Screen Recording button needs Manina's model: sign in with `manina login`"), "model_not_connected", "iphone.input")
+    const tell = on ? "start" : "stop"
+    await openControlCentre(this.hands())
+    const frame = await this.frame()
+    signal?.throwIfAborted()
+    const spot = await this.locate(frame, "the Screen Recording button (a filled dot inside a ring), in Control Centre")
+    if (!spot) throw coded(new InputError(`could not ${tell} the screen recording: no Screen Recording button on Control Centre. Add it under Settings > Control Centre (Screen Recording), then try again`), "text_not_found", "iphone.input")
+    await this.tapAt(...spot, signal)
+    // Starting counts 3, 2, 1 first; the recording runs on when Control Centre is shut.
+    await Bun.sleep(on ? 1500 : 600)
+    await this.input("home")
+    for (let look = 0; look < 14; look++) {
+      await Bun.sleep(700)
+      signal?.throwIfAborted()
+      if ((await this.recording()) === on) return
+    }
+    throw coded(new InputError(`could not ${tell} the screen recording: the red indicator ${on ? "did not appear" : "did not go"} on the status bar. Look with \`manina iphone shot FILE\``), "phone_couldnt", "iphone.input")
   }
 
   /** The phone for a client that chooses its own actions. Back finds no arrow with a model (`goBack`). */

@@ -26,6 +26,11 @@ int AMDeviceCreateHouseArrestService(const void *device, NSString *app, NSDictio
     return 0;
 }
 int AFCConnectionClose(void *connection) { return 0; }
+int AMDeviceStartService(const void *d, CFStringRef s, int *fd, void *o) { return 1; }
+int AFCConnectionOpen(int fd, uint32_t t, void **c) { return 1; }
+int AFCDirectoryOpen(void *c, const char *p, void **d) { return 1; }
+int AFCDirectoryRead(void *c, void *d, char **e) { return 1; }
+int AFCDirectoryClose(void *c, void *d) { return 0; }
 int AFCFileInfoOpen(void *connection, const char *path, void **info) {
     if (strcmp(path, "/Documents/clip.mov") && strcmp(path, "/Documents/sample.bin")) return 1;
     struct stat st;

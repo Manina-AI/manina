@@ -13,6 +13,23 @@ export interface Gray {
  * Bun.Image writes.
  */
 export function grayFromPng(png: Uint8Array): Gray {
+  return decodePng(png).gray
+}
+
+/** The share of pixels that are strongly red (the red pill of iOS's screen recording) in the box of the picture (fractions). */
+export function redShare(png: Uint8Array, box: { left: number; top: number; right: number; bottom: number }): number {
+  const { gray, red } = decodePng(png)
+  let count = 0
+  let total = 0
+  for (let y = Math.floor(box.top * gray.height); y < Math.ceil(box.bottom * gray.height); y++)
+    for (let x = Math.floor(box.left * gray.width); x < Math.ceil(box.right * gray.width); x++) {
+      total++
+      if (red[y * gray.width + x]) count++
+    }
+  return total ? count / total : 0
+}
+
+function decodePng(png: Uint8Array): { gray: Gray; red: Uint8Array } {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
   if (view.getUint32(0) !== 0x89504e47) throw new Error("not a PNG")
   let width = 0
@@ -35,6 +52,7 @@ export function grayFromPng(png: Uint8Array): Gray {
   const raw = inflateSync(Buffer.concat(idat))
   const stride = width * channels
   const data = new Uint8Array(width * height)
+  const red = new Uint8Array(width * height)
   let prev = new Uint8Array(stride)
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)]!
@@ -58,10 +76,11 @@ export function grayFromPng(png: Uint8Array): Gray {
     for (let x = 0; x < width; x++) {
       const i = x * channels
       data[y * width + x] = channels < 3 ? row[i]! : (row[i]! * 299 + row[i + 1]! * 587 + row[i + 2]! * 114) / 1000
+      if (channels >= 3 && row[i]! > 170 && row[i + 1]! < 90 && row[i + 2]! < 90) red[y * width + x] = 1
     }
     prev = row
   }
-  return { width, height, data }
+  return { gray: { width, height, data }, red }
 }
 
 const CRC = Array.from({ length: 256 }, (_, n) => {

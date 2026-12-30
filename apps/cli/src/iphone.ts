@@ -8,6 +8,7 @@ import { unusableLine, type Output } from "./output.ts"
 import { pair } from "./pair.ts"
 import { TAP_HINT } from "./phone.ts"
 import { phoneUsed } from "./tasks.ts"
+import { record, RECORD_USAGE } from "./record.ts"
 
 const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
@@ -17,6 +18,7 @@ manina iphone confirm-zoom [NAME]   confirm you checked the physical display at 
 manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
+manina iphone record OUT.mp4 [--native | --capture] [--seconds N] [--usb UDID]   record the screen to an mp4 (native: iOS's own Screen Recording; --capture: the mirror at 5 fps)
 manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
 manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
                               how far the pointer travels on each iPhone, and where that comes from (Manina measures
@@ -28,7 +30,7 @@ manina iphone awake [NAME] [MINUTES | off]
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const SUBCOMMANDS = ["pair", "status", "confirm-zoom", "rename", "shot", "input", "forget", "pointer", "awake"]
+const SUBCOMMANDS = ["pair", "status", "confirm-zoom", "rename", "shot", "input", "record", "forget", "pointer", "awake"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -193,6 +195,8 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     // Read off a picture, the next tap would be at a place: how to act on it through the model is said here too.
     const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
     out.print({ file, bytes: picture.length, ...(next && { next }) }, `Wrote ${file}${next ? `\n${next}` : ""}`)
+  } else if (sub === "record") {
+    await record(api, out, rest)
   } else if (sub === "input") {
     // --phone only before the command: what follows is sent as it is, flags and all.
     const at = rest[0] === "--phone" ? 2 : rest[0]?.startsWith("--phone=") ? 1 : 0

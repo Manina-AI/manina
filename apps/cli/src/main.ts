@@ -60,6 +60,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   iphone confirm-zoom [NAME]       resume input after checking 1.0× on the iPhone itself
   iphone pointer [NAME] [measure]  how far the pointer travels on each iPhone: measured by Manina (docs: phones.md)
   iphone shot FILE                 the mirrored screen now
+  iphone record OUT.mp4 [--capture]  record the screen to an mp4: iOS's own Screen Recording copied from Photos (a Mac, --usb UDID),
+                                   or --capture: the mirrored picture at 5 fps (needs ffmpeg). Never one in place of the other.
   iphone input [--phone P] COMMAND one raw keyboard or pointer command (click, move DX DY, key cmd+space, type TEXT, ...)
   android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots
   android setup                    adb not installed: download Google's platform-tools (adb) for Manina, then the phone's steps
@@ -190,6 +192,7 @@ const WAY_IN = new Map<string, Way>([
   ["find", "phone"],
   ["iphone shot", "phone"],
   ["iphone input", "phone"],
+  ["iphone record", "phone"],
   ...PHONE_COMMANDS.map((name) => [name, "phone"] as const),
 ])
 const wayIn = (command = "", sub = "") => WAY_IN.get(`${command} ${sub}`) ?? WAY_IN.get(command)

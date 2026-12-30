@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, recordBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   isFinalStep,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
@@ -577,6 +577,14 @@ export function createApp(options: AppOptions) {
   })
   // Held like any other use of the iPhone, so it waits for a run or a command on it (409). It is not verified:
   // setup and pairing scripts send it to see whether the keyboard reaches the phone at all.
+  app.post("/iphone/record", async (c) => {
+    const { op, phone } = recordBody.parse(await jsonBody(c))
+    const name = phones.named(iphoneFor(c, phone))
+    using _ = await runs.hold({ id: iphoneId(name) })
+    const iphone = phones.iphone(name)
+    if (op !== "status") await iphone.setRecording(op === "start", c.req.raw.signal)
+    return c.json({ ok: true, recording: await iphone.recording() })
+  })
   app.post("/iphone/input", async (c) => {
     const { line, phone } = inputBody.parse(await jsonBody(c))
     const name = phones.named(iphoneFor(c, phone))
