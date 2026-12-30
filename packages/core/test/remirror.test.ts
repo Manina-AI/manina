@@ -131,3 +131,15 @@ test("receivers that show a screen, by the TXT records seen on our network, and 
   expect(showsScreen("0x4A7FDFD5,0xBC157FDE", "AudioAccessory5,1")).toBe(false)
   expect(showsScreen(undefined, undefined)).toBeUndefined()
 })
+
+test("a row read just now (a recording with the mirroring paused) is tapped beside other receivers, while the network lists the same ones", async () => {
+  const way: WayBack = { ...WAY, alone: false, listed: listedNow(listed.slice(0, 2)) }
+  expect(await mirrorBack(way, ME, phone({ after: 0, receivers: listed.slice(0, 2) }).hands)).toMatchObject({ ok: false, step: "list_changed" })
+  expect(await mirrorBack(way, ME, phone({ after: 1000, receivers: listed.slice(0, 2) }).hands, true)).toMatchObject({ ok: true })
+  expect(await mirrorBack(way, ME, phone({ after: 0, receivers: listed }).hands, true)).toMatchObject({ ok: false, step: "list_changed" })
+})
+
+test("a name the text reader gives with a multiplication sign is the same receiver", () => {
+  const t = (text: string, top: number) => ({ text, left: 0.3, right: 0.7, top, bottom: top + 0.03 })
+  expect(rowOf([t("Manina ×3", 0.6)], "Manina x3")).toEqual([500, 615])
+})

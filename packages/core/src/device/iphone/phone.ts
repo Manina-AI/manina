@@ -1438,14 +1438,14 @@ export class IPhone implements Device {
    * Choose this phone's receiver again on the phone, where mirroring stopped and Bluetooth is connected (`mirrorBack`).
    * Mirroring again, what Control Centre left open is closed. Whoever calls this holds the phone.
    */
-  async mirrorBack(): Promise<Remirrored> {
+  async mirrorBack(rowJustRead = false): Promise<Remirrored> {
     if (this.pictureIdle()) await this.checkPicture()
     if (this.mirroring) return { ok: true, ms: 0 }
     const hands = this.hands()
     const port = process.env[`MANINA_WDA_PORT_${this.saved.name.toUpperCase().replace(/-/g, "_")}`]
     if (port) hands.aimRow = (name) => this.aimReceiver(name, port, hands).catch(() => false)
     const way = this.saved.owner && !this.saved.pending && this.travelNow().from !== "default" ? this.saved.wayBack : undefined
-    const done = await mirrorBack(way, this.saved.identity, hands)
+    const done = await mirrorBack(way, this.saved.identity, hands, rowJustRead)
     // The list stays open over the screen once mirroring started: closed, looking at the picture now.
     if (done.ok && done.ms) await this.closeList().catch(() => {})
     return done
@@ -1507,7 +1507,7 @@ export class IPhone implements Device {
       this.checkSession(session, signal)
       const labels = await this.textOn(await this.frame(), signal)
       const row = rowOf(labels, this.listed)
-      if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list`), false
+      if (!row) return logLine(`iphone:${this.saved.name}: way back to mirroring not learned: "${this.listed}" not read in the Screen Mirroring list (read: ${labels.map((t) => t.text.trim()).filter(Boolean).join(" | ").slice(0, 300)})`), false
       const receivers = await hands.receivers()
       const another = labels.some((t) => t.top > row[1] / 1000 + 0.02 && t.top < row[1] / 1000 + 0.058 && t.left > 0.15 && t.text.trim())
       // The phone's own list showed this row alone; what the network listed beside it is kept to compare with later.
@@ -3273,16 +3273,17 @@ export class IPhone implements Device {
   }
 
   /**
-   * Whether iOS's own Screen Recording is running: its red pill behind the clock, at the top left of the picture (the
-   * indicator iOS draws on the status bar while it records).
+   * Whether iOS's own Screen Recording is running: its red pill behind the clock at the top left of the picture, or, on a
+   * phone with a Dynamic Island, right of the island (the indicator iOS draws on the status bar while it records).
    */
   async recording(): Promise<boolean> {
     const png = await new Bun.Image(await this.frame()).resize(300, 650, { fit: "fill" }).png({ compressionLevel: 0 }).bytes()
-    return redShare(png, { left: 0.02, top: 0, right: 0.45, bottom: 0.05 }) > 0.08
+    // On a phone with a Dynamic Island the red pill is right of the island, not behind the clock.
+    return redShare(png, { left: 0.02, top: 0, right: 0.45, bottom: 0.05 }) > 0.08 || redShare(png, { left: 0.66, top: 0.02, right: 0.78, bottom: 0.055 }) > 0.04
   }
 
   /** Where the Screen Recording button was, in thousandths, when a recording was started with the mirroring paused (`pauseMirroring`). */
-  private pausedRecording?: { spot: [number, number] }
+  private pausedRecording?: { spot: [number, number]; rowJustRead: boolean }
 
   /** Whether a recording is running: seen by its red indicator, or, with the mirroring paused, as this server began it. */
   async recordingNow(): Promise<boolean> {
@@ -3355,7 +3356,8 @@ export class IPhone implements Device {
 
   private async startPaused(signal?: AbortSignal): Promise<void> {
     if (!this.mirroring) throw coded(new InputError("--pause-mirroring needs the phone to mirror now (it is read while it does)"), "input_invalid", "iphone.input")
-    if (!this.saved.wayBack) await this.learnWayBack(signal)
+    // Read again now, whatever was kept: the row is tapped blind when the recording ends, so it must be where the list is now.
+    const rowJustRead = await this.learnWayBack(signal)
     if (!this.saved.wayBack) throw coded(new InputError("nothing was changed: the way back to mirroring (Screen Mirroring and this receiver in Control Centre) could not be read, so mirroring could not be started again after the recording"), "phone_couldnt", "iphone.input")
     const hands = this.hands()
     await this.home(signal)
@@ -3386,17 +3388,25 @@ export class IPhone implements Device {
     if (this.mirroring) throw coded(new InputError("could not pause the mirroring: the phone still mirrors after Stop Mirroring was tapped"), "phone_couldnt", "iphone.input")
     await this.tapRecordBlind(spot)
     logLine(`iphone:${this.saved.name}: recording with the mirroring paused: the button tapped at ${spot.join(",")}`)
-    this.pausedRecording = { spot }
+    this.pausedRecording = { spot, rowJustRead }
   }
 
   private async stopPaused(signal?: AbortSignal): Promise<string | undefined> {
-    const { spot } = this.pausedRecording!
+    const { spot, rowJustRead } = this.pausedRecording!
     signal?.throwIfAborted()
     await this.tapRecordBlind(spot)
     this.pausedRecording = undefined
     // The recording ends with a banner and a file in Photos; the way back is the one read before.
     await Bun.sleep(1500)
-    const back = await this.mirrorBack().catch((): { ok: false; step: string } => ({ ok: false, step: "error" }))
+    const back = await this.mirrorBack(rowJustRead).catch((): { ok: false; step: string } => ({ ok: false, step: "error" }))
+    // The tap is blind: it is read back once the picture is there. The red indicator still on means it missed; the button
+    // is tapped again then, never otherwise (a tap on a recording that has ended would start a new one).
+    for (let retry = 0; retry < 3 && back.ok && (await this.recording().catch(() => false)); retry++) {
+      logLine(`iphone:${this.saved.name}: the recording is still running after the stop tap: tapping the button again (${retry + 1})`)
+      await this.tapRecordBlind(spot)
+      await Bun.sleep(1500)
+    }
+    if (back.ok && (await this.recording().catch(() => false))) return "the recording may still be running: the red indicator is still on the status bar after three taps on the button"
     // The recording is made and kept either way: what is not restored is said, not made into a failure.
     if (!back.ok) this.doubtWayBack()
     if (!back.ok) return `the recording was stopped, but mirroring did not start again (${back.step}): choose ${this.listed} under Screen Mirroring on the phone`

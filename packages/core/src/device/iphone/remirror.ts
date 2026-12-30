@@ -69,7 +69,8 @@ export async function openControlCentre(hands: Pick<Hands, "input" | "aim" | "sl
   await hands.sleep(1200)
 }
 
-const plain = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, "")
+// The text reader takes a small x beside a digit for the multiplication sign ("Manina x3" read "Manina ×3").
+const plain = (s: string) => s.normalize("NFC").toLowerCase().replace(/×/g, "x").replace(/\s+/g, "")
 
 /**
  * This receiver's row in the Screen Mirroring list read off the screen, in thousandths: the text that is its name
@@ -168,7 +169,7 @@ export async function receiversNow(browse: () => Promise<Receiver[]>): Promise<R
 }
 
 /** Wake the phone, open the list, and wait for this receiver to report a new session. */
-export async function mirrorBack(way: WayBack | undefined, identity: string, hands: Hands): Promise<Remirrored> {
+export async function mirrorBack(way: WayBack | undefined, identity: string, hands: Hands, rowJustRead = false): Promise<Remirrored> {
   const started = hands.now()
   const end = (step: RemirrorStep): Remirrored => ({ ok: false, step, ms: hands.now() - started })
   const back = { ok: true, ms: 0 } as const
@@ -180,7 +181,9 @@ export async function mirrorBack(way: WayBack | undefined, identity: string, han
   if (receivers.some((r) => r !== mine && plain(r.name) === plain(mine.name))) return end("unverified")
   // Blind, the row is trusted only where the phone's list showed it alone and the network lists what it listed then.
   const same = way.listed ? listedNow(receivers).join("|") === way.listed.join("|") : receivers.length === 1
-  if (!hands.aimRow && (!way.alone || !same)) return end("list_changed")
+  // `rowJustRead`: the row was read in this phone's list moments ago (a recording with the mirroring paused), so it is
+  // trusted beside other receivers too, as long as the network still lists the same ones.
+  if (!hands.aimRow && (!(way.alone || rowJustRead) || !same)) return end("list_changed")
   await hands.input(MENU)
   await hands.sleep(700)
   if (hands.mirroring()) return back

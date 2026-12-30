@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `manina iphone record`: the red recording indicator is now also looked for right of the Dynamic Island (on our test iPhone 15 it was never seen there, so a started recording was reported as not started and a stop as "not running"). With `--pause-mirroring`: the way back to mirroring is read again just before the pause, and its row is trusted beside other receivers for that one return (before, mirroring did not come back and said `list_changed`); "Manina x3" read as "Manina ×3" by the text reader is the same name; and a stop tap that missed is noticed when the picture is back (the red indicator still on) and the button is tapped again, up to three times. Choosing the receiver blind can still miss on our iPhone X (iOS 16.7): it is then said as a warning, as before.
+
 ## 0.2.64 · 2026-12-30
 
 - [Learned navigation](docs/cli.md#learning-a-navigation-task): on Android phones, a saved intent or a task run
