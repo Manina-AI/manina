@@ -18,7 +18,7 @@ import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { destination, emptyTimeZone, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
+import { destination, emptyTimeZone, inSettings, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -1250,6 +1250,8 @@ class Loop {
   private backward = 0
   /** Turns of the loop that were no step: the ends of plans done in order that the run went on from. */
   private free = 0
+  /** An open that failed for want of Spotlight was made again from the Home Screen (once a run). */
+  private homeRetry = false
   /** The step's picture was taken as soon as the screen stood still after a change (`settle`, early). */
   private earlyShot = false
   /** Such a picture was found moved before its answer was acted on (a sliding banner): from then on every settle waits the whole time. */
@@ -4044,6 +4046,18 @@ class Loop {
       // an actor with no step text gets the name from the planner only above. No phone action has intervened.
       if (kind === "open" && this.auto && this.lastOpen && this.acted === this.openedAt && sameApp(value, this.lastOpen)) return this.checkInstead(shot, step, "reopen", `${value} is already open and the plan asks for it again`)
       step.value = value
+      // An app asked for that is in front already: not opened again. Spotlight cannot be brought up from inside an app
+      // at times (on our test iPhone 8 Plus, "Open Settings" as a plan's first line, on Settings' own page, ended
+      // the run), and nothing is gained by it: the next step goes on from this screen. Only for Settings, read from its
+      // text; when unsure, it is opened as before.
+      if (kind === "open" && this.device.source === "iphone" && /^(?:settings|\u8bbe\u7f6e)$/i.test(value.trim()) && inSettings((await this.screenTokens(shot)) ?? [])) {
+        this.note(`${value} is in front already: not opened again`)
+        this.record({ action: "open", app: value })
+        this.lastOpen = value
+        this.openedAt = this.acted
+        this.openedApps.add(value.toLowerCase())
+        return true
+      }
       // A text typed once already in this run, and the screen shows it: it is in the field, and is not typed again
       // (on our test PC, a read-back that missed 玥 said "not confirmed", and the text went in twice).
       if (kind === "type" && !this.focus && this.typedTexts.has(value) && (await this.device.shows?.(value, signal).catch(() => false))) {
@@ -4058,7 +4072,20 @@ class Loop {
           next = /^(?:打开设置|open settings)(?:[，,]\s*|\s+(?:and|then)\s+)(.+)$/i.exec(this.o.goal.trim())?.[1]
         }
         if (this.opening && (kind !== "open" || !sameApp(this.opening.app, value))) await this.dropOpening()
-        const said = await (kind === "type" ? this.device.type(value, signal) : this.opening ? this.openHeld(next) : this.device.open(value, signal, next))
+        const opened = () => (kind === "type" ? this.device.type(value, signal) : this.opening ? this.openHeld(next) : this.device.open(value, signal, next))
+        let said: string | void
+        try {
+          said = await opened()
+        } catch (error) {
+          // Spotlight would not come up (inside an app, on an iPhone): the Home Screen, and the open once more from
+          // there, before the run is handed back. Once a run, and not for an open held for the next step.
+          if (this.stopped || kind !== "open" || this.opening || this.homeRetry || codeOf(error)?.code !== "spotlight_failed") throw error
+          this.homeRetry = true
+          this.note(`Spotlight did not come up for ${value}: the Home Screen, and once more from there`)
+          await this.device.home(signal).catch(() => {})
+          await this.settle()
+          said = await opened()
+        }
         if (typeof said === "string") this.note(said)
         if (kind === "type" && typeof said === "string" && said) step.unconfirmed = said
       } catch (error) {

@@ -2192,3 +2192,42 @@ test("a read-only tap on an iPhone switch is stopped even when the model only sa
     }
   }
 })
+
+// On our test iPhone 8 Plus, a plan whose first line was "Open Settings" ran on Settings' own page: the open went
+// through Spotlight, which does not come up inside an app, and the run ended. An app in front is not opened again.
+const word = (text: string, left: number, top: number) => ({ text, left, right: left + 0.04 * text.length, top, bottom: top + 0.03 })
+const settingsRoot = (title: string, rows: string[]) => [word(title, 0.42, 0.04), ...rows.map((row, i) => word(row, 0.2, 0.2 + 0.07 * i))]
+const homeScreen = [word("Calendar", 0.3, 0.8), word("Settings", 0.6, 0.8), word("Photos", 0.3, 0.6)]
+
+test("an Open of Settings is skipped when Settings is in front, in English and in Chinese, and not when it is not", async () => {
+  const cases: [string, string, ReturnType<typeof word>[], boolean][] = [
+    ["Open Settings, go to General, then open About", "Open Settings", settingsRoot("Settings", ["General", "Control Center", "Accessibility"]), true],
+    ["\u6253\u5f00\u8bbe\u7f6e\uff0c\u8fdb\u5165\u901a\u7528", "\u6253\u5f00\u8bbe\u7f6e", settingsRoot("\u8bbe\u7f6e", ["\u901a\u7528", "\u63a7\u5236\u4e2d\u5fc3", "\u8f85\u52a9\u529f\u80fd"]), true],
+    ["Open Settings, go to General", "Open Settings", homeScreen, false],
+  ]
+  for (const [goal, step, tokens, skipped] of cases) {
+    const { device, did } = phone(true, "iphone")
+    const left = [answer({ op: "OPEN", step_text: step, app: step.includes("Settings") ? "Settings" : "\u8bbe\u7f6e" }), answer({ op: "TAP", step_text: "Tap General", point: { x: 270, y: 585 }, present_prob: 0.9 }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    await run({ actor }, { ...device, texts: async () => tokens }, { goal, mode: "always", maxSteps: 6 })
+    expect(did.some((d) => d.startsWith("open"))).toBe(!skipped)
+    expect(did).toContain("tap 270 585")
+  }
+})
+
+test("an Open that fails for want of Spotlight is made again from the Home Screen, once; failing again, the run ends as before", async () => {
+  for (const twice of [false, true]) {
+    const { device, did } = phone(true, "iphone")
+    let opens = 0
+    const open = async (app: string) => {
+      did.push("open " + app)
+      if (twice || opens++ === 0) throw coded(new InputError("Spotlight did not come up"), "spotlight_failed", "iphone.open", { retries: 2 })
+    }
+    const left = [answer({ op: "OPEN", step_text: "Open Calendar", app: "Calendar" }), answer({ op: "DONE", step: "done" })]
+    const actor: Actor = { id: "a", locate: nowhere, act: async () => left.shift() ?? answer({ op: "DONE", step: "done" }) }
+    const result = await run({ actor }, { ...device, open }, { goal: "Open Calendar", mode: "always", maxSteps: 4 })
+    expect(did.filter((d) => d === "open Calendar")).toHaveLength(2)
+    expect(did).toContain("home")
+    expect(result.status).toBe(twice ? "needs" : "done")
+  }
+})

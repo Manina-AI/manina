@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { destination, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
+import { destination, inSettings, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
 import { clientCapabilities } from "../src/manina/socket.ts"
 import { makeShot } from "../src/shot.ts"
 import { png } from "./png.ts"
@@ -87,4 +87,15 @@ test("AirPlay & Handoff requires the renamed page title and Handoff control on n
   expect(hasTitle([page], "AirPlay & Handoff")).toBe(false)
   expect(hasTitle([word("General"), word(page.text, 0.25), control], "AirPlay & Handoff")).toBe(false)
   expect(hasTitle([word("AirPlay & Handoff")], "AirPlay & Handoff")).toBe(true)
+})
+
+test("Settings is told from its own text: its root, one of its pages, in two languages; not the Home Screen", () => {
+  const word = (text: string, left: number, top: number) => ({ text, left, right: left + 0.04 * text.length, top, bottom: top + 0.03 })
+  const root = (title: string, rows: string[]) => [word(title, 0.42, 0.04), ...rows.map((row, i) => word(row, 0.2, 0.2 + 0.07 * i))]
+  expect(inSettings(root("Settings", ["General", "Control Center", "Accessibility"]))).toBe(true)
+  expect(inSettings(root("\u8bbe\u7f6e", ["\u901a\u7528", "\u63a7\u5236\u4e2d\u5fc3", "\u8f85\u52a9\u529f\u80fd"]))).toBe(true)
+  expect(inSettings([word("Settings", 0.05, 0.04), word("General", 0.42, 0.04), word("About", 0.2, 0.2)])).toBe(true)
+  expect(inSettings([word("Calendar", 0.3, 0.8), word("Settings", 0.6, 0.8), word("General", 0.2, 0.5)])).toBe(false)
+  expect(inSettings([word("Settings", 0.42, 0.04), word("Wallpaper", 0.2, 0.3)])).toBe(false)
+  expect(inSettings([])).toBe(false)
 })

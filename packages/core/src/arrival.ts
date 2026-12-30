@@ -60,6 +60,23 @@ export function emptyTimeZone(words: Token[]): boolean {
     w.left > row.right && Math.abs(mid(w) - mid(row)) < 0.012 && /\p{L}{2}/u.test(w.text)))
 }
 
+/**
+ * Whether the screen is the iPhone's Settings app, read from its text only: its root list (two of its rows, a centered
+ * title), or a page of it (the parent's name as the back link at the top left, with a title). Not the Home Screen,
+ * where "Settings" is an icon label far from the top, and not Spotlight. Unsure is false.
+ */
+export function inSettings(words: Token[]): boolean {
+  const top = words.filter(w => mid(w) < 0.14)
+  const name = (w: Token) => /^(?:settings|\u8bbe\u7f6e)$/i.test(clean(w.text))
+  const title = top.some(w => name(w) && Math.abs((w.left + w.right) / 2 - 0.5) < 0.12)
+  const rows = ["General", "Control Center", "Display & Brightness", "Accessibility", "Privacy & Security", "\u901a\u7528", "\u63a7\u5236\u4e2d\u5fc3", "\u8f85\u52a9\u529f\u80fd"]
+    .filter(row => matches(words.filter(w => mid(w) > 0.14 && w.left < 0.45), row, label).length > 0).length
+  if (title && rows >= 2) return true
+  const back = top.some(w => name(w) && w.left < 0.25 && (w.left + w.right) / 2 < 0.3)
+  const heading = top.some(w => !name(w) && Math.abs((w.left + w.right) / 2 - 0.5) < 0.12 && /\p{L}{3}/u.test(w.text))
+  return back && heading
+}
+
 /** Only explicit destinations. A label in a parent list does not establish a visit. */
 export function destination(goal: string): string | undefined {
   const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?([^.,\n]+)/i.exec(goal)
