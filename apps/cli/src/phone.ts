@@ -20,7 +20,7 @@ const USAGE: Record<(typeof PHONE_COMMANDS)[number], string> = {
   swipe: "manina swipe up|down|left|right [--phone P]",
   back: "manina back [--phone P]",
   home: "manina home [--phone P]",
-  type: 'manina type "TEXT" [--phone P]',
+  type: 'manina type "TEXT" [--hid] [--phone P]',
   paste: 'manina paste "TEXT" [--phone P]',
   wait: 'manina wait "TEXT" [--gone] [--timeout SECONDS] [--phone P]\nmanina wait --ready [--timeout SECONDS] [--phone P]   until the phone is paired, linked and mirroring (60 s unless --timeout, at most 600)',
 }
@@ -88,7 +88,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
   }
   if (command === "wait") return wait(api, out, args)
   if (command === "tap" && args.some((arg) => arg === "--text" || arg.startsWith("--text="))) return tapText(api, out, args)
-  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : command === "drag" ? { phone: "value", hold: "value", slider: true, scroll: true } : { phone: "value" }, usage)
+  const a = parse(args, command === "press" ? { phone: "value", for: "value" } : command === "drag" ? { phone: "value", hold: "value", slider: true, scroll: true } : command === "type" ? { phone: "value", hid: true } : { phone: "value" }, usage)
   const chosen = a.value("phone")
   if (chosen === "") throw new UsageError(usage)
   let body: ActRequest
@@ -126,7 +126,8 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = { op: command, phone: chosen }
   } else {
     if (a.rest.length === 0) throw new UsageError(usage)
-    body = { op: command === "paste" ? "paste" : "type", text: a.rest.join(" "), phone: chosen }
+    const hid = command === "type" && (a as ReturnType<typeof parse<{ phone: "value"; hid: true }>>).flag("hid")
+    body = command === "paste" ? { op: "paste", text: a.rest.join(" "), phone: chosen } : { op: "type", text: a.rest.join(" "), ...(hid ? { hid: true } : {}), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
   phoneUsed(true)

@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, secureField, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
@@ -536,6 +536,27 @@ test("ASCII is read back after it is typed; with no keyboard seen and nothing sh
     const typed = typist({ cycle: ["english", "pinyin"] })
     await typed.phone.type("see you at 10")
     expect(typed.state.field).toBe("see you at 10")
+  }))
+
+test("a password or code field the mirror masks is typed by the keys with no keyboard in view; --hid does it for any field", () =>
+  quick(async () => {
+    expect(secureField([token("Enter Verification Code", 0.1, 0.2)])).toBe(true)
+    expect(secureField([token("Notes", 0.1, 0.1)])).toBe(false)
+    const masked = fakeIPhone()
+    let typed = false
+    Object.assign(masked.phone, { read: async () => [token(typed ? "••••••" : "Apple ID Password", 0.1, 0.2)] })
+    const input = masked.phone["input"].bind(masked.phone)
+    Object.assign(masked.phone, { input: async (line: string) => (line.startsWith("type ") && (typed = true), input(line)) })
+    expect(await masked.phone.type("secret1")).toBeUndefined()
+    expect(masked.sent).toContain("type secret1")
+    // No such field on the screen: nothing is typed. With --hid the keys go anyway; never non-ASCII.
+    const plain = fakeIPhone()
+    Object.assign(plain.phone, { read: async () => [token("Notes", 0.1, 0.1)] })
+    expect(codeOf(await plain.phone.type("hello").catch((e: unknown) => e))?.code).toBe("no_focus")
+    expect(plain.sent).toEqual([])
+    expect(await plain.phone.type("hello", undefined, { hid: true })).toContain("no check")
+    expect(plain.sent).toContain("type hello")
+    expect(codeOf(await plain.phone.type("你好", undefined, { hid: true }).catch((e: unknown) => e))?.code).toBe("input_invalid")
   }))
 
 test("type puts emoji and new lines inside the text in through this Mac's clipboard, a new line at the end still as Return; on a PC it types as before", async () => {
