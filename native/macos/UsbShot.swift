@@ -21,7 +21,10 @@ func runUsbShot(_ out: String) -> Never {
     exit(1)
   }
   func screens() -> [AVCaptureDevice] {
-    AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .muxed, position: .unspecified).devices
+    // `.external` is macOS 14's name for what macOS 13 calls `.externalUnknown`.
+    var kind = AVCaptureDevice.DeviceType.externalUnknown
+    if #available(macOS 14.0, *) { kind = .external }
+    return AVCaptureDevice.DiscoverySession(deviceTypes: [kind], mediaType: .muxed, position: .unspecified).devices
   }
   // The screen shows up a moment after the phone is plugged in or has stopped mirroring.
   var found: [AVCaptureDevice] = []
