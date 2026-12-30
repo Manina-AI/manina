@@ -124,9 +124,15 @@ Connect your iPhone
     ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
 ```
 
-Sau khi ghép nối, hãy bật AssistiveTouch trên iPhone trước khi bắt đầu Phản chiếu màn hình (tắt **Settings → Accessibility → Touch → AssistiveTouch → Always Show Menu** để ẩn nút nổi khi con trỏ Bluetooth đang kết nối).
+Sau khi ghép nối, hãy bật **Settings → Accessibility → Zoom** (Cài đặt → Trợ năng → Thu phóng), để độ phóng ở **1.0×** và ẩn Bộ điều khiển thu phóng (Zoom Controller). Bắt đầu Phản chiếu màn hình. Manina gửi các thao tác của mô hình dưới dạng chạm mà không cần nút AssistiveTouch.
+Hãy kiểm tra độ phóng trên chính điện thoại. Màn hình phản chiếu có thể trông bình thường trong khi điện thoại đang phóng to.
+Manina có thể thu nhỏ lại khi thấy menu Zoom tiếng Anh có mục **Zoom Out** lúc kết nối.
+Nếu không, hãy chọn Zoom Out trên điện thoại nếu đang bị phóng to. Manina không bao giờ tự bật Zoom giúp bạn.
+Nếu lần chạm đầu tiên không có tác dụng thấy được sau một giây, Manina sẽ ghi nhớ phương án dự phòng dùng con trỏ cho iPhone này.
+Nó thử lại một lần chạm thông thường bằng con trỏ nếu trang vẫn đứng yên tại chỗ.
+Hãy bật **Accessibility → Touch → AssistiveTouch** (Trợ năng → Cảm ứng → AssistiveTouch) cho con trỏ. Nếu `manina doctor` báo ghép nối cũ, hãy quên máy tính trong cài đặt Bluetooth và ghép nối lại để bật cảm ứng.
 Nếu Bluetooth đang tắt hoặc chưa được cấp quyền trên Mac, Cài đặt hệ thống sẽ mở đúng mục đó. Trong mục Bluetooth, iPhone liệt kê máy tính theo tên riêng của nó (tên của Mac hoặc PC, không phải "Manina"), và các bước hướng dẫn nói rõ phải chạm vào tên nào và chọn bộ thu nào trong Phản chiếu màn hình. PC Windows cũng hỏi: hãy chấp nhận mã trên PC. Điện thoại và máy tính ở cùng một mạng Wi-Fi.
-Ghép nối chỉ cần một lần; sau đó, Manina có thể dùng điện thoại bất cứ khi nào nó đang phản chiếu, và dòng chữ dưới khung sẽ hiện `iPhone ready`, hoặc cho biết còn thiếu gì và bước tiếp theo là gì.
+Ghép nối chỉ cần một lần; sau đó, Manina có thể dùng điện thoại bất cứ khi nào nó đang phản chiếu, và dòng chữ dưới khung sẽ hiện `iPhone ready`, hoặc cho biết còn thiếu gì và bước tiếp theo là gì. Sau khi đã ghép nối, iPhone tự kết nối lại qua Bluetooth: những ngày sau chỉ cần bắt đầu Phản chiếu màn hình, và đừng đụng vào Settings → Bluetooth (máy tính có thể vẫn nằm ở đó trong mục Other Devices; chạm vào chỉ hiện "Pairing took too long", còn ghép nối vẫn hoạt động). Bộ thu của Manina ("Manina NAME") chỉ xuất hiện trong Phản chiếu màn hình khi `manina iphone pair` đã chạy (trước lần ghép nối đầu tiên) hoặc khi máy chủ của Manina đang chạy; tên riêng của Mac ở đó là bộ thu của macOS, không phải của Manina.
 Hoạt động với iPhone không có nút Home (iPhone X trở lên). Để thêm một iPhone khác, chạy `manina iphone pair TÊN`, rồi dùng `--phone iphone:TÊN` ([xem thêm](docs/cli.md#pairing-an-iphone)).
 
 ### Android
