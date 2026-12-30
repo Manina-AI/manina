@@ -4,9 +4,9 @@
 
 <h1>manina</h1>
 
-**AI 操控真机，开箱即用。**
+**让 Claude Code、Codex 或任何 AI Agent 控制真实的 iPhone 或安卓手机。**
 
-用 Manina 自研手机模型控制一台或多台真实手机——登录即可自己使用，也能通过 `manina skill install` 交给 Claude Code、Codex 等 AI Agent 调用。
+不需要 Mac，不越狱，不用板子：Manina CLI 在 Windows 或 macOS 上运行，用 Manina 自研手机模型控制一台或多台真实手机。可以自己用，也能通过 `manina skill install` 或 `manina mcp` 交给你的 AI Agent。
 
 **[托管 API 与价格 → manina.ai/llm](https://manina.ai/zh/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-top-api)**：发一张手机截图和一句话，100~300 ms 返回该点哪里。每 1,000 次调用 $0.30，符合条件的新账号送 $0.10 额度。[浏览器在线试玩](https://manina.ai/zh/llm?utm_source=github&utm_medium=readme&utm_content=manina-zh-intro)。
 
