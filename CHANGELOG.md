@@ -3,6 +3,7 @@
 ## Unreleased
 
 ## 0.2.63 · 2026-12-30
+
 - A script that runs the same command again and again while the phone is missing (no phone, several phones, Bluetooth
   not connected, not mirroring) now waits 0.5 s, 1, 2, 4... up to 30 s before each command exits (with up to a quarter
   more, so scripts started together do not ask together), instead of a flat 2 s. The first check is never delayed, every
