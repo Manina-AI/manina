@@ -461,7 +461,9 @@ export const actBody = z.discriminatedUnion("op", [
   z.object({ op: z.literal("swipe"), direction: z.enum(["up", "down", "left", "right"]), phone: z.string().optional() }),
   z.object({ op: z.literal("back"), phone: z.string().optional() }),
   z.object({ op: z.literal("home"), phone: z.string().optional() }),
-  z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), phone: z.string().optional() }),
+  // `hid`: the keys go to the phone as they are, with no check that a keyboard is on the screen (a password or code field
+  // is masked from the mirrored picture, keyboard included).
+  z.object({ op: z.literal("type"), text: z.string().min(1).max(2000), hid: z.boolean().optional(), phone: z.string().optional() }),
   // iPhone from a Mac: through this Mac's clipboard and Universal Clipboard, then Cmd+V. Refused elsewhere (422,
   // `unsupported`).
   z.object({ op: z.literal("paste"), text: z.string().min(1).max(2000), phone: z.string().optional() }),

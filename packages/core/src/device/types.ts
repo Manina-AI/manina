@@ -23,6 +23,11 @@ export class NoEffectError extends UnsupportedError {
 export type Box = { left: number; top: number; right: number; bottom: number }
 
 /** The phone a task runs on. Coordinates are the frame's own pixels. */
+/** `hid` (iPhone): send the keys with no check for a keyboard on the screen, for a field the mirrored picture masks. */
+export interface TypeOptions {
+  hid?: boolean
+}
+
 export interface Device {
   readonly name: string
   /** Stable per phone: one run at a time holds it. */
@@ -123,7 +128,7 @@ export interface Device {
    */
   shows?(text: string, signal?: AbortSignal): Promise<boolean>
   /** A note when the text went in but could not all be confirmed on the screen (an iPhone on a PC). */
-  type(text: string, signal?: AbortSignal): Promise<string | void>
+  type(text: string, signal?: AbortSignal, options?: TypeOptions): Promise<string | void>
   /**
    * iPhone from a Mac: the text put on the Mac's clipboard, pasted into the field that has the focus with Cmd+V once
    * Universal Clipboard has carried it, and read back; a note as `type` gives one.

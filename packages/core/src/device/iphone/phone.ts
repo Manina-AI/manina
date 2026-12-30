@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
-import { swipePath, UnsupportedError, NoEffectError, type Box, type Device, type DirectDevice, type Settled } from "../types.ts"
+import { swipePath, UnsupportedError, NoEffectError, type Box, type Device, type DirectDevice, type Settled, type TypeOptions } from "../types.ts"
 import { ocr, type Token } from "../view.ts"
 import { chineseName, IOS_APPS, IOS_ENGLISH, spotlightName } from "../../apps.ts"
 import { configDir, writePrivate } from "../../paths.ts"
@@ -4204,12 +4204,12 @@ export class IPhone implements Device {
    * is in. Nothing is typed unless all of it can be: what no key makes would otherwise be left out of a text
    * that reads as done.
    */
-  async type(text: string): Promise<string | undefined> {
+  async type(text: string, _signal?: AbortSignal, options?: TypeOptions): Promise<string | undefined> {
     this.typing = true
     // Not the text itself: a password is typed here too. The Chinese parts are named in the lines that follow.
     logLine(`typing ${[...text].length} characters`)
     try {
-      return await this.typeText(text)
+      return await (options?.hid ? this.typeHid(text, false) : this.typeText(text))
     } catch (error) {
       logLine(`typing failed: ${codeOf(error)?.code ?? "error"}`)
       throw error
@@ -4343,6 +4343,24 @@ export class IPhone implements Device {
     return false
   }
 
+  /**
+   * Keys sent with no keyboard in view: the field is a password or code field the mirrored picture masks (`secure`: the
+   * screen was seen to show one), or the caller said so (`--hid`). The text is never named in a log line or an answer.
+   * ASCII only: a secure field takes no pinyin, and no key is checked against a keyboard that cannot be seen.
+   */
+  private async typeHid(text: string, secure: boolean): Promise<string | undefined> {
+    text = text.replace(/\r\n?/g, "\n")
+    if (!/^[\x20-\x7e\n\t]*$/.test(text)) throw coded(new InputError("a field with no keyboard in view takes ASCII text only: no other character was typed"), "input_invalid", "iphone.type")
+    logLine(`typing ${[...text].length} characters by the keyboard link, ${secure ? "a password or code field on the screen" : "asked with --hid"}, no keyboard checked`)
+    await this.keys(text)
+    if (!secure) return "sent by the keyboard link with no check that a field had the focus. Look with `manina screen`"
+    await Bun.sleep(600)
+    // The field's dots, or the digits of a code, are what the screen can show of it.
+    const tokens = await this.read()
+    if (asciiSeen(tokens, text) && secureField(tokens)) return undefined
+    return "typed into a password or code field with no keyboard in view, and the field could not be read back (iOS hides what is typed). Look with `manina screen`"
+  }
+
   private async typeText(text: string): Promise<string | undefined> {
     text = text.replace(/\r\n?/g, "\n").normalize("NFC")
     const { pieces, dropped } = runs(text)
@@ -4369,7 +4387,11 @@ export class IPhone implements Device {
     // so keys never go to whatever the screen changed to.
     // What it was seen on is the keyboard's first look: the screen has not changed since.
     const focus = await this.focusSeen(keyboardUp)
-    if (!focus) throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+    if (!focus) {
+      // A password or code field is masked from the mirrored picture, its keyboard with it: the keys go as they are.
+      if (secureField(await this.read())) return await this.typeHid(text, true)
+      throw coded(new InputError(NO_FOCUS), "no_focus", "iphone.type")
+    }
     if (/^[\x00-\x7f]*$/.test(text)) {
       if (!(await this.setKeyboard("english", false, undefined, focus))) throw coded(new InputError(NOT_ENGLISH), "keyboard_not_english", "iphone.keyboard")
       await this.keys(text)
@@ -5039,6 +5061,15 @@ export function keyboardUp(tokens: Token[]): boolean {
   // Keyboards with no letter keys to read, by their own names (on our test 13 Pro: a voice keyboard).
   if (tokens.some((t) => t.top > 0.55 && /^(?:Typeless|Tap to speak|Grammarly)$/i.test(t.text.trim()))) return true
   return new Set(tokens.filter((t) => t.top > 0.55 && /^[0-9]$/.test(t.text.trim())).map((t) => t.text.trim())).size >= 6
+}
+
+/**
+ * A password or verification-code field on the screen: dots where its text is, or the words of such a sheet. AirPlay
+ * masks secure content, so the keyboard of such a field is not in the mirrored picture; used only with none seen.
+ */
+export function secureField(tokens: Token[]): boolean {
+  if (tokens.some((t) => /[•●∙·*]{3,}/.test(t.text.replace(/\s/g, "")))) return true
+  return /\b(?:password|passcode|verification code|security code|one-time code|enter (?:the )?(?:\d-digit )?code)\b/i.test(tokens.map((t) => t.text).join(" "))
 }
 
 /** The last word of ASCII text, the one read back: what came before it may have scrolled out of the field. */

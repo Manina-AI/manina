@@ -60,6 +60,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   iphone confirm-zoom [NAME]       resume input after checking 1.0× on the iPhone itself
   iphone pointer [NAME] [measure]  how far the pointer travels on each iPhone: measured by Manina (docs: phones.md)
   iphone shot FILE                 the mirrored screen now
+  iphone input [--phone P] COMMAND one raw keyboard or pointer command (click, move DX DY, key cmd+space, type TEXT, ...)
   android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots
   android setup                    adb not installed: download Google's platform-tools (adb) for Manina, then the phone's steps
   android pair HOST:PORT CODE      Wi-Fi (Android 11+): pair with the code from Wireless debugging; then android connect HOST:PORT
@@ -115,7 +116,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    share list | share delete NAME | share index NAME on|off
   swipe up|down|left|right         move the content that way
   back | home
-  type "TEXT"                      into the field that has the keyboard
+  type "TEXT" [--hid]              into the field that has the keyboard. A password or code field is masked from the
+                                   mirrored picture, keyboard included: it is typed by the keyboard link without one in
+                                   view (never logged); --hid does that for any field, with no check
   paste "TEXT"                     into that field through this Mac's clipboard, when type cannot: iPhone from a Mac on
                                    its Apple ID; waits 6 s for the phone, taps iOS's Allow Paste, puts the clipboard's text back
   wait "TEXT" [--gone] [--timeout S]   until TEXT is on the screen (--gone: until it is not), 10 s at most unless --timeout

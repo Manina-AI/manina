@@ -841,7 +841,7 @@ export function createApp(options: AppOptions) {
       const note = await device.paste(body.text)
       if (note) return c.json({ ok: true, phone, note })
     } else {
-      const note = await device.type(body.text)
+      const note = await device.type(body.text, undefined, body.hid ? { hid: true } : undefined)
       if (note) return c.json({ ok: true, phone, note })
     }
     return c.json({ ok: true, phone })
