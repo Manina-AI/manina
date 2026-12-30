@@ -6,6 +6,7 @@ import type { Token } from "./device/view.ts"
 import { formatPlan, planLines, readAct, type ActResult, type Point } from "./act.ts"
 import { goalApp } from "./apps.ts"
 import { configDir, writePrivate } from "./paths.ts"
+import { listRuns } from "./history.ts"
 import { stepShot, stepShotCount } from "./replay.ts"
 import type { Client } from "./manina/client.ts"
 import type { Shot } from "./shot.ts"
@@ -127,6 +128,15 @@ function saved(): Learned[] {
 export function remember(item: Learned) {
   const rest = saved().filter(s => s.intent !== item.intent || s.phone !== item.phone || s.plan !== item.plan || normal(s.goal) !== normal(item.goal))
   writePrivate(file(), JSON.stringify([item, ...rest].slice(0, 100)))
+}
+
+/** The same goal ran on this phone before (in the local history): a free-form task is learned from its repeat only. */
+export function repeated(goal: string, phone: string): boolean {
+  try {
+    return listRuns(500).some(r => r.phone === phone && normal(r.goal) === normal(goal))
+  } catch {
+    return false
+  }
 }
 
 export function learned(client: Service, goal: string, phone: string, intent?: string, plan?: string) {

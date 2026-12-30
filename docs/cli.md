@@ -849,7 +849,9 @@ any, then run `MANINA_FLOWS=1 manina intents learn RUN_ID NAME` on the same comp
 The learn command waits for compilation. Schedules do not learn or replay.
 
 With **both** `MANINA_FLOWS=1` and `MANINA_FLOW_EXACT=1`, CLI and MCP runs can also learn and reuse
-a path on the same phone for the exact goal (trimmed and Unicode NFC), supplied steps and app. A goal that names
+a path on the same phone for the exact goal (trimmed and Unicode NFC), supplied steps and app. A goal is learned
+when it runs again (it is in this computer's history for that phone); that run's DONE is checked by the planner even
+when the model is sure, and the run after it can use the saved steps. A task run once is never learned. A goal that names
 no app uses the app the learned run opened. A similar goal (another contact, another order of places) never matches.
 At least half of the taps must pass compilation's self-check, and the rest are left to the model on each run.
 Learned steps can be taps, typing, swipes in any direction and Back. A typed step replays only the exact text the

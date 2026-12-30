@@ -324,3 +324,21 @@ test("after a saved OPEN, the next saved step waits for the app on the screen, n
   expect(images.length).toBeGreaterThanOrEqual(2)
   expect(images[1]).not.toBe(images[0])
 })
+
+test("a run that may be learned has its DONE checked by the planner, even when the model is sure", async () => {
+  const kinds: string[] = []
+  const sure = readAct({ op: "DONE", step: "done", op_prob: 1, done_verified_prob: 1 })
+  const actor: Actor = { id: "test", locate: anchor, act: async () => sure }
+  const planner = { id: "test", sees: true, plan: async ({ ask }: { ask: { kind: string } }) => {
+    kinds.push(ask.kind)
+    return ask.kind === "check" ? "DONE" : "1. Look at General"
+  } }
+  const device = { source: "adb", name: "test", home: async () => {}, frame: async () => png(540, 960, () => 0) } as unknown as Device
+  for (const learn of [false, true]) {
+    kinds.length = 0
+    const result = await run({ actor, planner }, device, { goal: "Open Settings and view General", learn, mode: "always", maxSteps: 3, pauses: { settle: 0, wait: 0 } })
+    expect(result.status).toBe("done")
+    expect(kinds.includes("check")).toBe(learn)
+    expect(result.steps.at(-1)?.checked === true).toBe(learn)
+  }
+})

@@ -93,6 +93,8 @@ export type { RunCalls, RunEvent, RunResult, RunStatus, Step } from "@manina/con
 
 export interface RunOptions {
   replay?: Replay
+  /** The run may be learned as a flow: its DONE is checked by the planner even when the model is sure (only a checked DONE is learned). */
+  learn?: boolean
   /** The run's id; one is made when absent. */
   id?: string
   goal: string
@@ -3899,7 +3901,7 @@ class Loop {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
       // the planner not asked (on our test phone, two of every three planner calls were this check).
       // Not after a drag whose end was not read back: a drag let go short looks much like one let go where asked.
-      const sure = !this.dueDone && !this.own && !this.dragUnread ? trustedDone(answer, this.goal) : undefined
+      const sure = !this.dueDone && !this.own && !this.dragUnread && !this.o.learn ? trustedDone(answer, this.goal) : undefined
       if (sure) {
         this.note("Manina's model is sure the screen shows the goal reached")
         return this.done(step, sure)
