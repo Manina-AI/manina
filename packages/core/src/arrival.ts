@@ -64,8 +64,9 @@ export function emptyTimeZone(words: Token[]): boolean {
 export function destination(goal: string): string | undefined {
   const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?([^.,\n]+)/i.exec(goal)
   const page = /\b(?:show|open|go to)\s+(?:the )?([^.,\n]+?)\s+page\b/i.exec(goal)
-  const child = /(?:\u6253\u5f00|\u8fdb\u5165).+?(?:\u7136\u540e|\u518d|>)\s*(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)\s*([^\u3002\uff0c,\n]+)/.exec(goal)
-  const title = path?.[1] ?? page?.[1] ?? child?.[1]
+  const child = /(?:\u6253\u5f00|\u8fdb\u5165).+?(?:(?:\u7136\u540e|\u518d)\s*(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)|>\s*(?:(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)\s*)?)([^\u3002\uff0c,\n]+)/.exec(goal)
+  // A chain "Settings > General > About" ends on its last place.
+  const title = (path?.[1] ?? page?.[1] ?? child?.[1])?.split(/\s*>\s*/).pop()
   if (!title) return
   const name = clean(title.replace(/^the /i, "").replace(/^.*\b(?:on|in) the /i, "")
     .replace(/ (?:and (?:stay|stop|leave)|without |page\b).*$/i, "")
