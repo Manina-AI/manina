@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { makeView, newText, ocr, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
+import { MAC_PICTURES_PER_HELPER, makeView, newText, ocr, OutsideError, toFrame, viewSize, VIEW_MAX } from "../src/device/view.ts"
 import { png } from "./png.ts"
 
 test("a frame no longer than the limit is shown as it is, a longer one shrunk to it", () => {
@@ -82,6 +82,20 @@ read -r none && exit 4`)
   expect((await ocr(program, Uint8Array.of(51))).map((word) => word.text)).toEqual(["Again"])
   expect(readFileSync(program + ".serving", "utf8")).toBe("started\nstarted\n")
 })
+
+test.skipIf(process.platform !== "darwin")("a Mac helper reads a set number of pictures, then a new one reads the next", async () => {
+  // Each helper answers with its process id and notes every picture it was sent.
+  const program = helper(`[ "$1" = ocr-serve ] || exit 3
+while read -r line; do echo "$line" >> "$0.sent"; echo "{\\"words\\":[{\\"text\\":\\"$$\\",\\"left\\":0,\\"top\\":0,\\"right\\":1,\\"bottom\\":1}]}"; done`)
+  const count = MAC_PICTURES_PER_HELPER * 2 + 1
+  const read = await Promise.all(Array.from({ length: count }, (_, i) => ocr(program, Uint8Array.of(i % 256))))
+  const by = read.map((words) => words[0]!.text)
+  const runs = [by.slice(0, MAC_PICTURES_PER_HELPER), by.slice(MAC_PICTURES_PER_HELPER, -1), by.slice(-1)]
+  expect(runs.map((run) => new Set(run).size)).toEqual([1, 1, 1])
+  expect(new Set(runs.map((run) => run[0])).size).toBe(3)
+  // Each picture went to one helper, once.
+  expect(readFileSync(program + ".sent", "utf8").trim().split("\n")).toHaveLength(count)
+}, 30_000)
 
 
 

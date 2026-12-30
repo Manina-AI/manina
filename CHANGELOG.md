@@ -36,10 +36,10 @@
   long runs are kept, where the file is to delete it, and where the program's versions and adb take room.
 - iPhone pointer calibration waits for a delayed first move and detects a phone resting sideways.
   Landscape touch can use the measured side, and Calculator checks the result above the scientific keys.
-- Mac: reading the screen's text keeps working in a long session. On macOS 26 the text reader that stays running
-  could stop recognising after about 500 pictures and return a few Latin guesses instead, so typing stopped with
-  "no keyboard is on the screen" while the keyboard was showing. That picture is now read again by a fresh reader,
-  and a new one takes over.
+- Mac: reading the screen's text keeps working in a long session. On an Intel Mac with macOS 26 the text reader
+  that stays running could stop recognising after about 500 pictures, with no error, and return a few Latin guesses
+  instead, so typing stopped with "no keyboard is on the screen" while the keyboard was showing. A new reader now
+  takes over after 400 pictures, once the old one has answered what it was sent.
 
 ## 0.2.62 · 2026-12-29
 

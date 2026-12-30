@@ -201,10 +201,8 @@ The text on one picture (a JPEG file), for reading the keyboard's language and t
 - Simplified Chinese and English, without language correction: a corrected word is a wrong candidate.
 - On macOS 27 and later, if the accurate reader fails (for example, `TextRecognition.CRImageReaderError 1`),
   Vision tries the same picture at the accurate level with revision 2, which also reads Chinese and English.
-- When the accurate reader fails in `ocr-serve` (after revision 2 on macOS 27), it answers `{"error": ...}`: the
-  server reads that picture with a fresh `ocr` process and starts a new `ocr-serve` for the next. A reader that has
-  run a while can fail every picture after that (on macOS 26 after about 500).
-- A single `ocr` falls back to the fast reader last, which reads Latin text only.
+  If both fail in `ocr-serve`, the server retries the picture with a fresh `ocr` process.
+  On all macOS versions the last fallback is the fast reader, which reads Latin text only.
 - On failure: a line on stderr, exit 1.
 
 On Windows it is Windows.Media.Ocr, with the Simplified Chinese recognizer when it is installed (Settings > Time &
@@ -216,7 +214,10 @@ one entry as on a Mac. The picture is read at twice its size, which reads a mirr
 
 `ocr` for one picture after another in one process. Starting a process and Windows' OCR for each picture takes
 about half the time of a read. On macOS this keeps Vision warm with the same recognition settings.
-The server starts it at its first read and keeps it running (`ocr` in `view.ts`).
+The server starts it at its first read and keeps it running (`ocr` in `view.ts`). On a Mac, after 400 pictures
+it closes that helper's input, so the helper answers what it was sent and ends, and the next picture starts a new
+one: on an Intel Mac with macOS 26 one process read a test picture fully 532 times and then returned two Latin
+guesses for every picture, with no error.
 A cancelled read returns immediately. Its reply is discarded, but its deadline still applies. A read that takes
 over 30 seconds stops the helper, and the next read starts another. One that ended before it answered
 (a helper built before this command) is not started again: each picture is read by `ocr` as before.
