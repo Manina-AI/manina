@@ -127,7 +127,18 @@ export class Connection {
   async *events(runId: string, signal?: AbortSignal): AsyncGenerator<ServerEvent> {
     const res = await this.fetch(`/runs/${runId}/events`, { signal })
     if (!res.ok || !res.body) throw new ServerError(this.note ? `couldn't follow the run (${this.note})` : "couldn't follow the run", res.status)
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+    yield* this.sent<ServerEvent>(res)
+  }
+
+  /** What a POST answers as server-sent events, one after the other until it ends (a live session's ticks). */
+  async *stream<T = any>(path: string, body: unknown, signal?: AbortSignal): AsyncGenerator<T> {
+    const res = await this.fetch(path, { method: "POST", body: JSON.stringify(body), signal })
+    if (!res.ok || !res.body) throw await refusal(res, this.note)
+    yield* this.sent<T>(res)
+  }
+
+  private async *sent<T>(res: Response): AsyncGenerator<T> {
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ""
     try {
       for (;;) {

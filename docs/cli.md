@@ -939,6 +939,144 @@ manina intents run "Quick note" --set text="Buy milk" --json
   step needed) or `error`. The exit code is 0 only for `done`. The usage stats count the command alone.
 - **n8n.** The [n8n template](https://n8n.io/workflows/25207-post-instagram-reels-and-tiktok-videos-from-iphone-with-manina-ai/) posts a video to Instagram Reels or TikTok from your iPhone with a flow like this ([Setup guide](https://manina.ai/docs/n8n)).
 
+## Live steps
+
+Some screens need fingers kept down and moving: a video's timeline, a slider, a map, a drag onto a folder, a game's
+joystick and its fire button. `manina live` runs such a screen from a recipe. Manina's model is asked where the
+recipe's things are several times a second, and between its answers two pointers stay on them. Nothing in the CLI
+knows an app: a recipe names things in words and says what each pointer does with them. Live steps are off unless
+you run one: no other command, flow or run uses them. iPhone only (Bluetooth touch, see
+[How the iPhone is driven](#how-the-iphone-is-driven)).
+
+**Experimental.** Live steps are new: a recipe's fields and the rules below may change between releases, and a
+session is only as good as the model's answers on that screen. Try a recipe with a short `--seconds` first.
+
+```sh
+manina live check recipe.json                    # check a recipe's form; the phone is not touched
+manina live learn "Scrub video" draft.json       # look at 6 pictures, keep what stays put, save as an intent
+manina live learn "Scrub video" draft.json --seconds 30 --replace   # a recipe with no `until`; over an intent of that name
+manina live run "Scrub video" --seconds 20       # run it; Ctrl-C lifts both pointers
+manina live run recipe.json --seconds 60 --side left
+```
+
+| Option | |
+|---|---|
+| `--seconds N` | how long a session runs at most. With none, it runs until the screen shows the recipe's `until`, or Ctrl-C |
+| `--side left\|right` | which side of a landscape picture the top of the phone is on. The mirrored picture does not say, and the same app can come up on either side: a wrong side lands every touch mirrored through the middle |
+| `--phone P` | the phone, as for every other command |
+| `--json` | one line per tick and one for the end, instead of the three lines redrawn in place |
+
+A recipe:
+
+```json
+{
+  "version": 1,
+  "app": "Maps",
+  "targets": { "pin": "the red pin" },
+  "at": { "centre": [0.5, 0.45] },
+  "pointers": [ { "id": 1, "drag": { "anchor": "pin", "to": "centre", "stop": 0.03 } } ],
+  "until": "the red pin is in the middle of the map",
+  "rate": 4
+}
+```
+
+- **`targets`** (1 to 8): things the model is asked for on every look, each in up to 200 characters. A recipe always
+  has one: it does nothing without the model.
+- **`at`**: places of things that do not move, 0..1 of the picture. `manina live learn` writes them: it takes 6
+  pictures 0.3 s apart with nothing done, and a target found at the same place in most of them is kept here and no
+  longer asked for. A target the model does not find is said, so its words can be changed before anything is
+  touched.
+- **`ask`** (up to 4): questions for the planner, which sees the picture and is asked beside the looks, one call at
+  a time. It answers a direction (`up`, `down`, `left`, `right`, `up-left`, `up-right`, `down-left`, `down-right`),
+  a point, the name of one of the targets (the model then follows that thing look by look), or `none`; it may add a
+  one-line note to itself, which it gets back with the next question. The planner says where to go; the model and
+  the pointers do the moving. It is asked only when there is a reason, since each question is a planner call:
+  it has not answered yet; no rule has anything to act on; a lever pushes and the view does not move; what the model
+  sees has changed (a thing came into sight or went); or its last answer is `askEvery` seconds old. An answer stands
+  until the next one, twice `askEvery` (and at least 20 s) at most.
+- **`askEvery`** (1 to 600, 10 by default): seconds after which the planner is asked again although nothing called
+  for it. Lower for a screen that changes fast, higher where the way seldom changes.
+- **`pointers`**: rules for pointer `1` and `2`. For each pointer, the first rule whose things are in sight is done.
+
+  | Rule | Does |
+  |---|---|
+  | `{ "id": 1, "hold": T, "when": U }` | stays down on T and moves with it. `when` (optional): only while U is in sight too |
+  | `{ "id": 1, "drag": { "anchor": A, "to": T, "stop": 0.03 } }` | picks A up, carries it to T and lets go within `stop` of it |
+  | `{ "id": 1, "drag": { "anchor": A, "from": F, "to": T } }` | a lever: down on A, pushed in the direction from F to T. `gain` (`1` or `-1`: the other way), `reach` (how far it is pushed, 0.06 of the width by default), `stop` (rests while F and T are this near), `clear` (keeps this far from where the ground under F ends, judged from the picture) |
+  | `{ "id": 2, "tap": T, "every": 800, "when": U }` | taps T when it comes into sight, or every `every` ms while it is there |
+  | `{ "pinch": T, "scale": 1.5 }` | both pointers on T, moved apart (`scale` over 1) or together |
+- **`until`**: what ends the session, in words. The planner is asked beside the looks, every `untilEvery` seconds.
+  A picture that stands still is judged once as it stands and then not again until it changes.
+- **`untilEvery`** (1 to 600, 5 by default): seconds between two looks for `until`. Each is a planner call.
+- **`rate`**: looks a second asked for (0.5 to 15, as fast as answers come by default).
+- **`ttl`** (0.3 to 30): seconds the pointers stay down after the model's last answer when no newer one comes. When
+  not said: 1 s, or three times as long as its answers have been taking when that is longer, 3 s at most (a model
+  that answers every 0.6 s is not late after 1 s; one that slows to 3 s an answer does not leave a lever pushed for
+  9 s). A screen that is that slow and still wants its pointers held says so with `ttl`.
+- **`side`**: `left` or `right`, as `--side`.
+- **`goal`**, **`app`**: said to the planner with each question.
+
+What keeps a session safe:
+- Pointers lift when the model is late with its answer (`ttl` above), and at once when a session ends: at `until`,
+  after `--seconds`, on Ctrl-C, on any error, and when the picture turns between portrait and landscape (the app was
+  left). The lift does not wait for a look or a planner call that is still on its way; those are given up.
+- A touch that cannot be sent ends the session, and nothing of it goes on behind: no look, no planner call.
+- With none of the recipe's `targets` in sight on a look, no rule acts: nothing is pressed at a place that was only
+  learned (`at`) on a screen that shows none of the recipe's things (another app, a window over it, a call).
+- A session ends when the screen is no longer the recipe's: the planner says so twice in a row, or answers three
+  times in a row with something that is no answer to the recipe's question (a window came up over the app). Each
+  `ask` question is counted on its own.
+- A session ends with the reason when the account refuses a call (out of credit, signed out, a limit).
+- A lever that moves nothing is not pushed on: after three looks with the view at the same place, that direction is
+  left alone for 2.5 s and the push goes round.
+- A planner call that has not answered after 25 s is given up and asked again.
+- On the server, a finger with no update for 3 s is lifted. That lift needs no picture and waits for no check, so it
+  goes out when mirroring was lost. A lift that did not get through is sent again after 1 s, then after twice as long
+  each time, up to every 30 s, until one does: it is never given up. While the phone is not listening no lift is
+  queued, so other commands for the phone do not wait behind one, and these lifts do not count the phone as used.
+  A server that stops lifts first and tries no more.
+- A session touches only what its rules name, where the model finds it. It has no step of its own for a sign-in, a
+  purchase or a permission window: word the targets so that such a window does not match them, and give the recipe
+  an `ask` so that the session ends when one comes up.
+
+```
+$ manina live run recipe.json --seconds 40
+●  Live mode: Maps. Pointers stay down while the model keeps answering.
+LIVE 00:12  5.1 looks/s  model 162 ms  61 calls
+     pointer 1  drag  pin (0.48, 0.44)
+     pointer 2  up
+■  Live ended: the screen shows what it ran until. 12.4 s, 63 model calls.
+```
+
+Endings: `the screen shows what it ran until`, `time is up`, `stopped`, `the screen is no longer the one this began
+on` (the picture turned, or what the planner said of the screen), or the error. The exit code is 0 unless it ended
+with an error.
+
+**In a flow** ([Intents as steps](#intents-as-steps)): `{ "do": "live", "seconds": 40, "recipe": { ... } }` is one
+step, between ordinary `tap`, `see` and `run` steps. A flow runs with no one watching, so a live step in it needs an
+end of its own: `seconds`, or an `until` in its recipe; a flow with neither is refused. `manina live learn NAME FILE`
+saves a flow with that one step (`--seconds N` when the recipe has no `until`), and does not write over an intent
+of that name that already has a flow unless `--replace` is given. `manina live run` by hand may have neither: it then
+runs until Ctrl-C.
+A flow without a live step reads and runs exactly as before; a Manina from before live steps refuses a flow that has
+one when it loads it, it does not run half of it. A server that is still running from before them answers
+`manina live run`, `manina live learn` and `manina iphone touch` with "the server is older than this command: run
+`manina serve --restart`"; everything else goes on as before with it.
+
+**Cost**: nothing new is billed. Each look is one locate call per target and each planner question (`ask`, `until`)
+one planner call, billed as those calls are today. For the looks: targets × looks a second × 60 is the locate calls a
+minute, so three targets at 2 looks a second are 360 calls, $0.11 a minute at $0.0003 a call. A planner call is a
+call of its own beside the looks, which is why the planner is asked only for a reason (see `ask` above) and `until`
+is checked every `untilEvery` seconds. Measured on our test
+phone with a recipe of three targets, one `ask` and an `until`, `askEvery` 5 and `untilEvery` 10: about 7 planner
+questions and 6 `until` checks a minute, and about 2 looks a second answered from our test network. Set `--seconds`,
+`rate`, `askEvery` and `untilEvery` with that in mind. An account's daily planner allowance counts these calls too,
+and a session ends with the reason when the account refuses one.
+
+**Two fingers by hand**: `manina iphone touch 1 0.2 0.8 2 0.9 0.8` puts pointer 1 and 2 down (places are 0..1 of
+the mirrored picture), `manina iphone touch 1 0.3 0.8` moves pointer 1 while 2 stays, `manina iphone touch 1 up 2 up`
+lifts them. A pointer with no update for 3 s is lifted.
+
 ## Receive one file on a Mac
 
 `manina receive` copies a named document over USB without opening a server. The Mac packages include the
@@ -979,6 +1117,7 @@ If the reader is missing, reinstall the complete Mac package using the same inst
 | `send "MESSAGE" [--run ID]`<br>`ask ["QUESTION"] [--run ID]`<br>`stop [--run ID]`<br>`runs` | change what a running task is doing; how far it is, or an answer about it; stop it (exit 1 when it had already ended or was already stopping: nothing was stopped); the runs going on now, with their ids |
 | `skydive [--no-open]` | open the local [Skydive page](skydive.md#the-phone-page) for text and voice control of an iPhone or Android phone. With `--no-open`, give the private file to open in a browser |
 | `skydive "TASK" [--phone P] [--most N]`<br>`skydive send "TEXT" [--phone P]`<br>`skydive stop [--phone P]`<br>`skydive check` | the task given to ChatGPT's Skydive, which watches the screen as video and acts on it itself, with no plan and no model of Manina's; say more to the session going on; stop it; say whose ChatGPT sign-in a session would use, starting nothing. Experimental, on a ChatGPT account (`manina login openai-codex`, or the Codex CLI's sign-in): [skydive.md](skydive.md). Exit 0 when it ends `finished` or `idle` |
+| `live check FILE`<br>`live learn NAME FILE [--seconds N] [--replace] [--phone P]`<br>`live run NAME\|FILE [--seconds N] [--side left\|right] [--phone P]` | [live steps](#live-steps): a recipe run on a screen that needs fingers kept down and moving. `check` reads a recipe's form, `learn` finds what stays put and saves the recipe as an intent, `run` keeps two pointers on what the model finds until the recipe's `until`, N seconds or Ctrl-C. iPhone only |
 | `find "WHAT" [--tap] [--phone P]` | where one thing is on the screen now; `--tap` taps it, then prints the text on the screen after the tap and the file of its picture (`screen`, `picture` in `--json`) |
 | `screen [FILE] [--text [--places]]`<br>`tap X Y`<br>`tap --text "LABEL"`<br>`press X Y [--for MS]`<br>`drag X Y TO_X TO_Y [--hold MS] [--slider\|--scroll]`<br>`swipe up\|down\|left\|right`<br>`back`, `home`<br>`type "TEXT" [--hid]`<br>`paste "TEXT"`<br>`wait "TEXT" [--gone] [--timeout S]`<br>`wait --ready [--timeout S]` | the phone for whoever looks at its screen and decides themselves (a coding agent, a script, you): a picture of the screen (at most 1560 pixels on its long side; `--text` lists the text on it, read on this computer, after a line on acting through `find --tap` or `run` (in the 30 minutes after a command found the model could not be used, signed out or out of credit, a line on the account and `manina auth` instead); `--places` adds where each piece is, and `--json` always has it; on an iPhone `--json` also has `frameAgeMs`, the ms since the phone last sent a new picture, which grows while the screen stands still: a picture whose age is longer than the time since your last action is from before it. When the phone has sent neither a picture nor its heartbeat for 8 s while mirroring, the picture may be old: `stale: true` and `warning` in `--json`, a `warning:` line otherwise), and one thing done on it. `tap X Y`, `press`, `drag` and `swipe` end with a line naming `run` and `find --tap` for the next step (`next` in `--json`). On an iPhone, `tap X Y` returns `sent: true` with `pointerConfirmed: true` in `--json` on success. If it cannot confirm the aim, it fails with `pointer_unseen` without clicking. Places are that picture's pixels. `tap --text` taps the piece of text that reads LABEL: signed in, Manina-4B-Lite finds it (as `find --tap`, billed as one); without the account, or when the model does not find it, the server reads the screen until the label stands still; on Android it reads it once more right before the tap, and on iPhone it clicks only once one picture shows the pointer inside the label's box, the label read again on it, all while it holds the phone; on iPhone, `drag` presses, holds (300 ms), moves, finds what it carries on the screen and brings it onto TO_X TO_Y, and lets go; `wait` looks until TEXT is on the screen, or with `--gone` until it is not (10 s unless `--timeout`); `wait --ready` waits until the phone can be used (paired, linked over Bluetooth, mirroring: 60 s unless `--timeout`, at most 600), making it ready as any command that uses it does (Bluetooth reached for, mirroring chosen again) and saying once each thing it still lacks. A command refused because the phone is not ready says `manina wait --ready` as `next` in `--json` (not paired: `manina iphone pair` first). No model is asked (but by `tap --text` when signed in), nothing is written to the history, and a phone a run is driving is left alone. All take `--phone`; with several phones it has to be said except for `tap --text`, and `iphone:any` is refused (a place on the screen is one phone's). To type text starting with `--`, use `manina type -- "--example"`. On an iPhone, `type` first checks that a keyboard is on the screen; a password or verification-code field is masked from the mirrored picture, keyboard included, so when the screen shows such a field and no keyboard, `type` sends the keys through the keyboard link as they are, ASCII only and not read back (iOS hides the text), and the text is never written to the log or the answer. `--hid` sends the keys that way for any field, with no check at all: the field must already have the focus. `screen --text`, `tap --text` and `wait` need the computer's helper (Mac or Windows) |
 | `storyboard --steps FILE.json [--out OUT.png\|OUT.svg] [--title TEXT] [--cols N] [--lang auto\|en\|zh]`<br>`storyboard IMG1 IMG2 ... [--out ...]`<br>`storyboard --runs N [--out ...]` | one picture of a task's steps side by side, for a person to look back at: each step's screenshot in a card, with its tap (a red circle) or drag (an amber arrow) drawn on it, its title and note under it. Made on this computer from files only: no phone, server or model. FILE.json is `{"title": "...", "steps": [{"image": "1.png", "title": "...", "note": "...", "action": "tap", "x": 360, "y": 820}, ...]}`; `action` is `tap` (`x`, `y`), `drag` (`x`, `y`, `toX`, `toY`), `stop`, `done` or `info`; places are pixels of that step's screenshot (as `screen` gives them); image paths are from the folder FILE.json is in. Labels are in Chinese when the titles or notes have Chinese, else English (`--lang` decides). Written to `storyboard.png` unless `--out`; a PNG needs `rsvg-convert` (`brew install librsvg`), else the SVG is written next to it and the command says so. `--runs N` makes it from the last N runs on this computer, oldest first, with no file to write: each step on the picture of the screen it was chosen on (kept for 3 days, see [data.md](data.md)), its tap where it went, and the goal under each run's first step; a typed text is not shown |
@@ -994,6 +1133,7 @@ If the reader is missing, reinstall the complete Mac package using the same inst
 | `safety [on\|off]` | the [safety stop](#what-it-asks-before-doing): on (the default), a run stops before it pays, places an order or deletes what the goal does not ask to delete; off, it stops for nothing |
 | `android [status] [--phone android:SERIAL]`<br>`android setup`<br>`android pair HOST:PORT CODE`<br>`android connect HOST:PORT`<br>`android disconnect [HOST:PORT]` | an Android phone: whether it takes input, video or screenshots, how taps arrive; adb downloaded for Manina when there is none; pairing, connecting and disconnecting over Wi-Fi (a wrapper over `adb pair`, `adb connect` and `adb disconnect`) |
 | `iphone pair\|status\|forget [NAME]`<br>`iphone rename OLD NEW`<br>`iphone shot FILE [--phone iphone:NAME]`<br>`iphone input [--phone iphone:NAME] COMMAND` | the iPhones, from a Mac or a Windows PC; NAME is one of several (`pair NAME` with none paired yet names the first). `rename` keeps the receiver it mirrors to, and is refused while a run or a command has the phone. `iphone input` waits for no one: while a run or another command has that iPhone it is refused as busy |
+| `iphone touch [--phone iphone:NAME] [--side left\|right] FINGER X Y \| FINGER up ...` | two fingers moved on their own (`FINGER` is `1` or `2`; `X Y` are 0..1 of the mirrored picture): one can stay down and drag while the other taps. `-` reads JSON lines from standard input. A finger with no update for 3 s is lifted. See [live steps](#live-steps) |
 | `skill install\|uninstall [claude] [codex] [--force]`<br>`skill install\|uninstall --to DIR [--force]`<br>`skill show` | [give the phone to your coding agent](../README.md#use-it-from-a-coding-agent): puts the skill where the agent reads skills (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move it; with no `CLAUDE_CONFIG_DIR`, Claude Code's goes into `~/.claude` and each `~/.claude-*` profile folder), or takes it out again; prints it. Use `--to DIR` instead of naming agents for a custom destination. A forced install can overwrite an existing skill. Uninstall only removes files Manina installed |
 | `mcp` | the commands above as an MCP server on stdin and stdout, for an agent that takes one (`claude mcp add manina -- manina mcp`); `--phone P` (or `MANINA_PHONE=P`) holds the session to that phone: see [mcp.md](mcp.md) |
 | `telemetry [on\|off]` | [usage stats](data.md#usage-stats): whether they are sent, or turn them on or off |

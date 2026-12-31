@@ -23,9 +23,10 @@ type Contact = { id: 1 | 2; at: Point }
 
 // AirPlay gives us the frame dimensions, but no indication of which side is up.
 // Landscape left means the top of the phone is on the left of the picture.
-export function orientation(width: number, height: number, side?: "left" | "right"): Orientation {
+export function orientation(width: number, height: number, side?: "left" | "right", asked?: "left" | "right"): Orientation {
   if (width <= height) return "portrait"
-  return (process.env.MANINA_IPHONE_LANDSCAPE ?? side) === "right" ? "landscape-right" : "landscape-left"
+  // What the caller says about this picture comes first, then the environment's override, then what was measured.
+  return (asked ?? process.env.MANINA_IPHONE_LANDSCAPE ?? side) === "right" ? "landscape-right" : "landscape-left"
 }
 
 /** Frame pixels to the digitizer's fixed portrait axes, including both screen edges. */
@@ -94,4 +95,26 @@ export async function gesture(
       await send(touchFrame(contacts, "clear"))
     }
   }
+}
+
+/** One finger of a live touch: down (3) at a place, lifting there (2), or idle (0). */
+export type LiveSlot = { id: 1 | 2; at: Point; flags: 0 | 2 | 3 }
+
+/**
+ * A report for two fingers that move and lift on their own: one can stay down while the other taps. An idle slot
+ * takes the coordinates of the other one, as in `touchFrame`; Contact Count is the fingers down or lifting.
+ */
+export function liveFrame(slots: readonly [LiveSlot, LiveSlot]): Uint8Array {
+  const bytes = new Uint8Array(13)
+  const view = new DataView(bytes.buffer)
+  for (const [i, slot] of slots.entries()) {
+    const at = slot.flags ? slot.at : slots[1 - i]!.flags ? slots[1 - i]!.at : slot.at
+    if (!at.every(n => Number.isInteger(n) && n >= 0 && n <= 10000)) throw new InputError("invalid touch position")
+    bytes[6 * i] = slot.flags
+    bytes[6 * i + 1] = slot.id
+    view.setUint16(6 * i + 2, at[0], true)
+    view.setUint16(6 * i + 4, at[1], true)
+  }
+  bytes[12] = slots.filter(s => s.flags).length
+  return bytes
 }

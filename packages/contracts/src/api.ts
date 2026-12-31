@@ -3,6 +3,7 @@
 
 import { z } from "zod"
 import { MODES, type RunResult, type RunStatus, type Step } from "./run.ts"
+import { liveRecipe } from "./live.ts"
 import { completeSchedule, type Config, type DeviceInfo, type Intent, type ModelInfo, type ProviderInfo, type Schedule } from "./things.ts"
 
 /** GET /health */
@@ -397,6 +398,21 @@ export const recordBody = z.object({ op: z.enum(["start", "stop", "status"]), ph
 /** POST /iphone/record/picture: the recording command's USB pictures of the phone's screen, as the server asks for them (`take`). */
 export const recordPictureBody = z.object({ phone: z.string().optional(), png: z.string().optional() })
 export const inputBody = z.object({ line: z.string().min(1), phone: z.string().optional() })
+/** POST /live: a live recipe run on an iPhone (live.ts), its ticks and its end as server-sent events. */
+export const liveBody = z.object({ recipe: liveRecipe, phone: z.string().optional(), seconds: z.number().positive().optional(), side: z.enum(["left", "right"]).optional() })
+
+/**
+ * Live touch: each finger (1 or 2) down or moved to x, y (0..1 of the mirrored frame), or lifted. `side` says which
+ * side of a landscape picture the top of the phone is on, when the caller knows it: the picture alone does not tell.
+ */
+export const touchBody = z.object({
+  side: z.enum(["left", "right"]).optional(),
+  fingers: z.array(z.union([
+    z.object({ id: z.union([z.literal(1), z.literal(2)]), x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+    z.object({ id: z.union([z.literal(1), z.literal(2)]), up: z.literal(true) }),
+  ])).min(1).max(2),
+  phone: z.string().optional(),
+})
 
 /**
  * POST /iphone/pointer: set an iPhone's pointer travel by hand ("x0 width height" in `move` units, as MANINA_POINTER

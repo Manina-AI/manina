@@ -10,6 +10,7 @@ import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
 import { FIX } from "./start.ts"
 import { approveFlow, findFlow, listFlows, removeFlow, runFlow, saveFlow, type FlowIntent } from "./flow.ts"
+import { runLive } from "./live.ts"
 
 export function readSteps(spec?: string): string {
   if (!spec) return ""
@@ -631,6 +632,7 @@ async function flowCommand(api: Connection, out: Output, intent: FlowIntent, arg
       // Unattended: nobody answers "not sure" on the way. Approval and final steps are the gate.
       run: (task) => follow(api, out, { ...task, phone: o.phone, mode: o.mode ?? "auto" }),
       sleep: (ms) => Bun.sleep(ms),
+      live: (recipe, seconds) => runLive(api, out, recipe, { seconds, phone: o.phone }),
     },
   })
   const failed = result.steps.find((s) => !s.ok)

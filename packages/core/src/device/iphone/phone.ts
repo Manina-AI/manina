@@ -16,7 +16,7 @@ import { canKeep, keepReceiver, keptReceiver, stamp, type Stamp } from "./keep.t
 import { browseAirPlay, lookAirPlay, seenAs, type Seen } from "./bonjour.ts"
 import { aimAtReceiver, assistiveControlItem, assistiveMenuOpen, controlCentreOpen, listedNow, mirrorBack, mirrorIcon, openControlCentre, pullControlCentre, receiversNow, rowOf, tileOf, type Hands, type Remirrored, type WayBack } from "./remirror.ts"
 import { iphoneHost, listedName, nativePath, THIS_COMPUTER } from "./host.ts"
-import { absolute, gesture, orientation, zoomMenu } from "./touch.ts"
+import { absolute, gesture, liveFrame, orientation, zoomMenu, type LiveSlot } from "./touch.ts"
 import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
@@ -90,6 +90,14 @@ interface Saved {
 export const AWAKE_MINUTES = 10
 /** How often the pointer is nudged then, in ms: under iOS's shortest Auto-Lock (30 s). */
 const AWAKE_EVERY_MS = 20_000
+/** A live finger with no update for this long is lifted (a client gone away leaves nothing pressed). */
+const LIVE_IDLE_MS = 3000
+/**
+ * A live finger's lift that did not get through is sent again this soon, then after twice as long each time, up to
+ * every LIVE_AGAIN_MAX_MS, until one does. It is never given up: a finger left down is worse than a try every 30 s.
+ */
+const LIVE_AGAIN_MS = 1000
+const LIVE_AGAIN_MAX_MS = 30_000
 
 /**
  * Whether the pointer is nudged now to keep the phone from locking: it mirrors and listens, it was used (a command, a
@@ -1334,6 +1342,9 @@ export class IPhone implements Device {
     clearInterval(this.pairingCheck)
     // Nothing is left held on the phone (a button down stayed down after the server ended): after the command in
     // hand, a second and a half at most. The Mac helper sends the same again as it ends.
+    clearTimeout(this.liveIdle)
+    if (this.radio.status.ready && this.liveDown().length) await Promise.race([this.liftLive().catch(() => {}), Bun.sleep(1500)])
+    clearTimeout(this.liveIdle)
     if (this.radio.status.ready) await Promise.race([this.input("reset").catch(() => {}), Bun.sleep(1500)])
     const pid = keep && canKeep() && this.mirroring && this.airStamp ? this.air.pid : undefined
     const kept = pid ? keepReceiver(this.saved.identity, pid, this.airOptions!.program, this.airStamp!) : undefined
@@ -3362,6 +3373,111 @@ export class IPhone implements Device {
     await this.checkZoom()
     guard()
     throw coded(new NoEffectError("No visible response to touch. This action was not repeated. Check the result and 1.0× on the iPhone itself before continuing with the AssistiveTouch pointer."), "no_effect", "iphone.input")
+  }
+
+  /** Where each live finger is down now, in report units; and the frame's size and side, looked up once a second. */
+  private fingersDown: { 1?: readonly [number, number]; 2?: readonly [number, number] } = {}
+  private liveShape?: { at: number; size: readonly [number, number]; turn: ReturnType<typeof orientation>; side?: "left" | "right" }
+  private liveIdle?: ReturnType<typeof setTimeout>
+  /**
+   * Fingers with no update for the first are lifted; a lift that did not get through is sent again after the second,
+   * then after twice as long each time, up to the third.
+   */
+  private liveWaits: readonly [idle: number, again: number, most: number] = [LIVE_IDLE_MS, LIVE_AGAIN_MS, LIVE_AGAIN_MAX_MS]
+  /** Lifts that did not get through, in a row. */
+  private liftTries = 0
+
+  /**
+   * Live touch (`POST /iphone/touch`): each finger is put down, moved or lifted on its own, at once, so one can hold
+   * and drag while the other taps (a game's joystick and its fire button). Places are 0..1 of the mirrored frame.
+   * Fingers left down with no update for LIVE_IDLE_MS are lifted, so a client that went away leaves none pressed.
+   */
+  async liveTouch(fingers: readonly { id: 1 | 2; x?: number; y?: number; up?: boolean }[], side?: "left" | "right"): Promise<{ down: number[]; turn: string }> {
+    // A lift needs no picture and waits for no check: where each finger is down is kept in report units. It has to
+    // go out when mirroring was lost or a check is running, which is when a finger is most likely to be left down.
+    // A lift with nothing down has nothing to save: it is checked as any touch is, and sent only when one may be.
+    const lifting = fingers.every(f => f.up)
+    if (!lifting || !this.liveDown().length) {
+      if (!this.touching) throw coded(new InputError("this iPhone takes no touch input: pair it again for touch (see `manina doctor`)"), "input_invalid", "iphone.input")
+      this.requireScale()
+    }
+    if (!lifting && (!this.liveShape || Date.now() - this.liveShape.at > 1000 || this.liveShape.side !== side)) {
+      const { width, height } = await new Bun.Image(await this.frame()).metadata()
+      this.liveShape = { at: Date.now(), size: [width, height], turn: orientation(width, height, this.measuredSide, side), side }
+    }
+    const owner = this.saved.owner
+    const shape = this.liveShape
+    const before = { ...this.fingersDown }
+    for (const f of fingers) {
+      if (f.up) delete this.fingersDown[f.id]
+      else if (shape && f.x !== undefined && f.y !== undefined) this.fingersDown[f.id] = absolute([f.x * (shape.size[0] - 1), f.y * (shape.size[1] - 1)], shape.size, shape.turn)
+    }
+    const slots = ([1, 2] as const).map((id): LiveSlot => {
+      const now = this.fingersDown[id]
+      const was = before[id]
+      if (now) return { id, at: now, flags: 3 }
+      return { id, at: was ?? [0, 0], flags: was ? 2 : 0 }
+    }) as [LiveSlot, LiveSlot]
+    const send = (bytes: Uint8Array) => this.radio.report(4, bytes, () => {
+      if (!owner || this.radio.status.phone !== owner) throw new InputError("the iPhone changed during a touch")
+    })
+    const next = this.busy.then(async () => {
+      // A lift is not a use of the phone: the server's own lifts would else keep it awake for as long as they are tried.
+      this.lastInput = Date.now()
+      if (!lifting) this.usedAt = this.lastInput
+      await send(liveFrame(slots))
+      if (slots.some(s => s.flags === 2)) {
+        await Bun.sleep(12)
+        await send(liveFrame(slots.map(s => (s.flags === 2 ? { ...s, flags: 0 } : s)) as [LiveSlot, LiveSlot]))
+      }
+    })
+    this.busy = next.catch(() => {})
+    clearTimeout(this.liveIdle)
+    try {
+      await next
+    } catch (error) {
+      // The phone may have either state. A finger that was down, or was to go down, counts as down: it is lifted
+      // from its last place as soon as a report gets through, and is not forgotten here while the phone has it.
+      this.fingersDown = { ...before, ...this.fingersDown }
+      this.liftLater(this.again())
+      throw error
+    }
+    this.liftTries = 0
+    this.liftLater(this.liveWaits[0])
+    return { down: this.liveDown(), turn: shape?.turn ?? "portrait" }
+  }
+
+  private liveDown(): (1 | 2)[] {
+    return ([1, 2] as const).filter(id => this.fingersDown?.[id])
+  }
+
+  /** How long until the next try of a lift that did not get through: twice as long each time, up to the most. */
+  private again(): number {
+    return Math.min(this.liveWaits[1] * 2 ** this.liftTries++, this.liveWaits[2])
+  }
+
+  /**
+   * After `ms` with no update, every live finger still down is lifted by the server itself; a lift that fails is
+   * tried again (`liveTouch`, `again`). Not after the phone was stopped.
+   */
+  private liftLater(ms: number): void {
+    clearTimeout(this.liveIdle)
+    if (this.airStopped || !this.liveDown().length) return
+    this.liveIdle = setTimeout(() => {
+      // A phone that was forgotten has no link a lift could go over, and what it held went with the link.
+      if (!this.saved.owner) return void (this.fingersDown = {})
+      // Not listening now: a report would wait for the link with every other command for the phone behind it, so
+      // none is queued and the next try looks again.
+      if (!this.radio.status.phone) return this.liftLater(this.again())
+      void this.liftLive().catch(() => {})
+    }, ms)
+    this.liveIdle.unref?.()
+  }
+
+  /** Every live finger lifted, with no picture and no check. */
+  private async liftLive(): Promise<void> {
+    const down = this.liveDown()
+    if (down.length) await this.liveTouch(down.map(id => ({ id, up: true })))
   }
 
   /** Tap at a place given in thousandths of the screen. */

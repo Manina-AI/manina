@@ -98,6 +98,35 @@ export function screenMoved(before: Shot, after: Shot): number {
 }
 
 /**
+ * How much two looks show a different place, for a view that scrolls or a camera that follows: their difference
+ * under the best small slide (a shake, a step of a few pixels), over the difference of the later one from itself
+ * slid a third of the way across, which is what another place looks like. Near 0: the same place, whatever flickers,
+ * flies or shakes on it; toward 1: somewhere else.
+ */
+export function viewChanged(before: Gray, after: Gray): number {
+  const [a, b, w, h] = [before.data, after.data, before.width, before.height]
+  if (a.length !== b.length || !a.length) return 1
+  const [top, mx, my] = [Math.ceil(h * 0.04), Math.round(w * 0.09), Math.round(h * 0.09)]
+  let best = Infinity
+  // Every third pixel each way: a ninth of the work, the same answer on pictures this small.
+  for (let sy = -my; sy <= my; sy++) for (let sx = -mx; sx <= mx; sx++) {
+    let [sum, count] = [0, 0]
+    for (let y = Math.max(top, top + sy); y < Math.min(h, h + sy); y += 3) for (let x = Math.max(0, sx); x < Math.min(w, w + sx); x += 3) {
+      sum += Math.abs(a[y * w + x]! - b[(y - sy) * w + x - sx]!)
+      count++
+    }
+    best = Math.min(best, sum / Math.max(1, count))
+  }
+  let [self, count] = [0, 0]
+  const [ox, oy] = [Math.round(w / 3), Math.round(h / 3)]
+  for (let y = top; y < h; y += 3) for (let x = 0; x < w; x += 3) {
+    self += Math.abs(b[y * w + x]! - b[(top + ((y - top + oy) % (h - top))) * w + ((x + ox) % w)]!)
+    count++
+  }
+  return self > 0 ? best / (self / count) : 0
+}
+
+/**
  * Whether two frames differ only by distributed in-place micro-jiggle (e.g. Home Screen edit mode where icons wobble
  * ±1-2 px inside their cells while macro layout stands still): fine pixel edges change across >= 4 cells on >= 2 rows,
  * yet every macro cell conserves its mean luminance (no slide, scroll, modal or page transition).
