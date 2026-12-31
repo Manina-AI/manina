@@ -473,8 +473,9 @@ export const EVENTS = {
    * whether any AirPlay sender reached the receiver in the window (`contacted`; the first from `manina iphone
    * pair`, "unknown" without it; the firewall from it too, else as the server found it). Not paired: whether any Bluetooth central connected or asked to pair in the window.
    * Bluetooth not usable: what the helper said of it (RADIO_STATES). "stopped": the server stopped meanwhile. Paired, not connected: whether the iPhone held a
-   * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
-   * neither was said ("other").
+   * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or,
+   * neither said, how far the sitting got: the keyboard connected and dropped ("dropped"), a central came and never
+   * took the keyboard ("no_keyboard"), no central came ("no_contact"); "other" is from builds before these.
    * Always: whether `manina iphone pair` drew its QR code, and whether the iPhone opened the page behind it (`qr`;
    * "not_shown" without the command); and what the whole sitting saw, whatever was missing: a Bluetooth central
    * (`bluetooth_seen`), an AirPlay sender (`contacted`), mirroring (`mirrored`), whether the phone had not paired before
@@ -484,7 +485,7 @@ export const EVENTS = {
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten", "stopped"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
-    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]), qr: word(QR_STATES),
+    bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "dropped", "no_keyboard", "no_contact", "other"]), qr: word(QR_STATES),
     mirrored: word(["yes", "no"]), first: boolean, windows: number,
   },
   /**

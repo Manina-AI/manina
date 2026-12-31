@@ -178,9 +178,13 @@ function radioState(said: string): RadioState {
   return "other"
 }
 
-/** Why a paired iPhone was not connected, as the radio said it: a link it held unused, an old pairing of this computer's. */
-export function linkState(stage: string): "unused" | "old_bond" | "other" {
-  return isUnusedLink(stage) ? "unused" : isOldBond(stage) ? "old_bond" : "other"
+/**
+ * Why a paired iPhone was not connected: as the radio said it (a link it held unused, an old pairing of this
+ * computer's), else how far the sitting got: its keyboard connected and dropped, a central came and never took the
+ * keyboard, or no central came at all.
+ */
+export function linkState(stage: string, sat: { keyboard: boolean; bluetoothSeen: boolean }): "unused" | "old_bond" | "dropped" | "no_keyboard" | "no_contact" {
+  return isUnusedLink(stage) ? "unused" : isOldBond(stage) ? "old_bond" : sat.keyboard ? "dropped" : sat.bluetoothSeen ? "no_keyboard" : "no_contact"
 }
 
 /** What `manina iphone pair` found on its computer while the phone did not mirror (POST /iphone/pair/hold). */
@@ -246,7 +250,7 @@ export class IPhoneWatch {
    * A window that runs out is not the end of the sitting yet: the guide opens it again by itself, and a person runs
    * `manina iphone pair` again; within REOPEN_MS that is the same pairing, said once when it ends.
    */
-  private sitting = { windows: 0, bluetoothSeen: false, contacted: false, mirrored: false, first: false }
+  private sitting = { windows: 0, bluetoothSeen: false, contacted: false, mirrored: false, keyboard: false, first: false }
   /** The window ran out at this time, with what was missing then: the sitting ends REOPEN_MS later unless reopened. */
   private ranOut?: { at: number; lacking: Missing }
   private facts: ToldFacts = {}
@@ -303,7 +307,7 @@ export class IPhoneWatch {
     }
     this.pairing = this.now()
     this.facts = {}
-    this.sitting = { windows: 1, bluetoothSeen: false, contacted: false, mirrored: false, first: !this.status().paired }
+    this.sitting = { windows: 1, bluetoothSeen: false, contacted: false, mirrored: false, keyboard: false, first: !this.status().paired }
     stat("pairing_started", {})
   }
 
@@ -335,7 +339,7 @@ export class IPhoneWatch {
     const why =
       lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? this.windowSaw().firewall ?? "unknown" }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
-      : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
+      : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "", this.sitting) }
       : {}
     // What the sitting saw is said whatever was missing: a first pairing mirrors before it pairs, so a phone that never
     // mirrored also ends `not_paired`, and only `mirrored` and `contacted` tell the two apart.
@@ -352,6 +356,7 @@ export class IPhoneWatch {
     this.sitting.bluetoothSeen ||= seen.bluetoothSeen
     this.sitting.contacted ||= seen.contacted
     this.sitting.mirrored ||= this.status().mirroring
+    this.sitting.keyboard ||= this.status().keyboard
   }
 
   /** Manina began or ended a try to choose the receiver again. */

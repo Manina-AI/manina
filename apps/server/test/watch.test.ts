@@ -203,7 +203,9 @@ test("a pairing that times out says why: what the pair command found, whether a 
   expect(ended({ paired: false, keyboard: false, mirroring: true }, { contacted: true, bluetoothSeen: false })).toEqual(sat({ missing: "not_paired", contacted: "yes", mirrored: "yes", first: true }))
   expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual(sat({ missing: "bluetooth_error", radio: "no_adapter", first: true, mirrored: "yes" }))
   expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual(sat({ missing: "bluetooth_not_connected", link: "unused", mirrored: "yes" }))
-  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual(sat({ missing: "bluetooth_not_connected", link: "other", mirrored: "yes" }))
+  // Neither said by the radio: how far the sitting got.
+  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual(sat({ missing: "bluetooth_not_connected", link: "no_contact", mirrored: "yes" }))
+  expect(ended({ keyboard: false }, { contacted: false, bluetoothSeen: true })).toMatchObject({ link: "no_keyboard" })
 })
 
 test("this computer's Bluetooth off: said as off with what turns it on, and asked again soon after it waits as well", async () => {
