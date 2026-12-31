@@ -87,16 +87,18 @@ export function verified(run: RunResult): boolean {
       (s.op !== "TYPE" || !!s.value))
 }
 
+const OPPOSITE: Record<string, string> = { SWIPE_UP: "SWIPE_DOWN", SWIPE_DOWN: "SWIPE_UP", SWIPE_LEFT: "SWIPE_RIGHT", SWIPE_RIGHT: "SWIPE_LEFT" }
 const MOVE = (op: string) => op !== "WAIT" && op !== "CHECK" && op !== "DONE"
 
 /**
  * The steps without their detours: a tap (and what was done on the page it opened) followed by BACK is a way in and out
- * again, so both go. A BACK with nothing to leave (right after the app opens, or after typing) stays. Repeated taps of
+ * again, so both go; so does a swipe straight undone by the opposite swipe (up then down). A BACK with nothing to leave (right after the app opens, or after typing) stays. Repeated taps of
  * the same label are left alone: a calculator's keys and a tab bar legitimately repeat.
  */
 export function prune<T extends { op: string }>(steps: T[]): T[] {
   const kept: T[] = []
   for (const s of steps) {
+    if (OPPOSITE[s.op] && kept.at(-1)?.op === OPPOSITE[s.op]) { kept.pop(); continue }
     if (s.op === "BACK") {
       const at = kept.findLastIndex(k => k.op === "TAP")
       if (at >= 0) { kept.length = at; continue }

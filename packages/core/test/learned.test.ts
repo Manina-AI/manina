@@ -388,6 +388,10 @@ test("prune cuts a way in and out again: a tap, what was done on its page, then 
   expect(ops("OPEN", "TAP", "BACK", "TAP", "TAP")).toEqual(["OPEN", "TAP", "TAP"])
   expect(ops("OPEN", "TAP", "SWIPE_UP", "BACK", "TAP")).toEqual(["OPEN", "TAP"])
   expect(ops("OPEN", "TAP", "TAP", "BACK", "BACK", "TAP")).toEqual(["OPEN", "TAP"])
+  // Swipes up and down again inside a page (reproduced on our test iPhone 15) are a wander, one swipe on is not.
+  expect(ops("OPEN", "TAP", "SWIPE_UP", "SWIPE_UP", "SWIPE_DOWN", "SWIPE_DOWN", "TAP")).toEqual(["OPEN", "TAP", "TAP"])
+  expect(ops("OPEN", "TAP", "SWIPE_UP", "SWIPE_UP", "TAP")).toHaveLength(5)
+  expect(clean(task(path("TAP", "SWIPE_UP", "SWIPE_DOWN", "TAP")))).toBe(false)
   // Nothing to leave: kept. Repeated keys (a calculator's 7 + 7, a tab bar) are not a loop.
   expect(ops("OPEN", "BACK", "TAP")).toEqual(["OPEN", "BACK", "TAP"])
   expect(ops("OPEN", "TAP", "TAP", "TAP", "TAP", "TAP")).toHaveLength(6)
