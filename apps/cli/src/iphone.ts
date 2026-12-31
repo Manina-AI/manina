@@ -4,6 +4,7 @@ import { BLUETOOTH_NAME, listedName, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
+import { older } from "./live.ts"
 import { unusableLine, type Output } from "./output.ts"
 import { pair } from "./pair.ts"
 import { TAP_HINT } from "./phone.ts"
@@ -19,6 +20,10 @@ manina iphone status [NAME]   every iPhone, or the one named
 manina iphone shot FILE [--phone iphone:NAME]       the mirrored screen now, as a JPEG
 manina iphone input [--phone iphone:NAME] COMMAND   one keyboard or pointer command: click, move DX DY, home, key cmd+space, type TEXT, ...
 manina iphone record OUT.mp4 [--native | --capture] [--seconds N] [--usb UDID]   record the screen to an mp4 (native: iOS's own Screen Recording; --capture: the mirror at 5 fps)
+manina iphone touch [--phone iphone:NAME] [--side left|right] FINGER X Y | FINGER up ...
+                              live touch with two fingers on their own (1 and 2; X Y are 0..1 of the mirrored frame): one
+                              can stay down and drag while the other taps; JSON lines on stdin with -. --side: which side
+                              of a landscape picture the top of the phone is on (the picture alone does not tell)
 manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
 manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
                               how far the pointer travels on each iPhone, and where that comes from (Manina measures
@@ -30,7 +35,7 @@ manina iphone awake [NAME] [MINUTES | off]
 /** "iphone:NAME" for a name given, or nothing: the only iPhone. */
 const named = (name?: string) => (name === undefined ? undefined : `iphone:${name}`)
 
-const SUBCOMMANDS = ["pair", "status", "confirm-zoom", "rename", "shot", "input", "record", "forget", "pointer", "awake"]
+const SUBCOMMANDS = ["pair", "status", "confirm-zoom", "rename", "shot", "input", "touch", "record", "forget", "pointer", "awake"]
 
 const FROM: Record<string, string> = {
   env: "from the environment",
@@ -206,6 +211,37 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     // Raw keys and pointer moves, for setup: the answer stays "ok" for scripts, and an agent hears the model's way.
     out.print({ ok: true }, "ok")
     if (out.aside) out.say(RAW_HINT)
+  } else if (sub === "touch") {
+    const at = rest[0] === "--phone" ? 2 : rest[0]?.startsWith("--phone=") ? 1 : 0
+    const phone = at === 2 ? rest[1] : at === 1 ? rest[0]!.slice("--phone=".length) : undefined
+    let words = rest.slice(at)
+    let side: string | undefined
+    if (words[0] === "--side") [side, words] = [words[1], words.slice(2)]
+    else if (words[0]?.startsWith("--side=")) [side, words] = [words[0].slice("--side=".length), words.slice(1)]
+    if (!words.length || phone === "" || (side !== undefined && side !== "left" && side !== "right")) throw new UsageError(USAGE)
+    if (words[0] === "-") {
+      // One update per line, as {"fingers":[{"id":1,"x":0.2,"y":0.7}]}, sent as it comes: a client's live stream.
+      try {
+        for await (const line of console) {
+          if (!line.trim()) continue
+          const { fingers } = JSON.parse(line) as { fingers: unknown }
+          const answer = await api.post("/iphone/touch", { fingers, phone, side }).catch(older)
+          out.print(answer, JSON.stringify(answer))
+        }
+      } catch (error) {
+        // A line that cannot be read or sent ends the stream: both fingers are lifted first, so none stays down behind it.
+        await api.post("/iphone/touch", { fingers: [{ id: 1, up: true }, { id: 2, up: true }], phone, side }).catch(() => {})
+        throw error
+      }
+      return 0
+    }
+    const fingers: ({ id: number; up: true } | { id: number; x: number; y: number })[] = []
+    for (let i = 0; i < words.length; ) {
+      const id = Number(words[i])
+      if (words[i + 1] === "up") fingers.push({ id, up: true }), (i += 2)
+      else fingers.push({ id, x: Number(words[i + 1]), y: Number(words[i + 2]) }), (i += 3)
+    }
+    out.print(await api.post("/iphone/touch", { fingers, phone, side }).catch(older), "ok")
   } else throw new UsageError(`unknown iphone command "${sub}"${hint(sub, SUBCOMMANDS, "iphone ")}\n${USAGE}`)
   return 0
 }

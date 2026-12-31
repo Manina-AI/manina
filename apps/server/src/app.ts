@@ -2,11 +2,11 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { liveBody, actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, touchBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
-  isFinalStep,
+  isFinalStep, live,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, codeOf, forget, frameThumb, screenMoved, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, codeOf, forget, frameThumb, screenMoved, screenChanged, viewChanged, playing, learnLive, guidePoint, guideContext, openAround, logLine, LEARN, type LearnLook, type LiveAim, askReason, askState, judgeUntil, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
@@ -600,6 +600,223 @@ export function createApp(options: AppOptions) {
       throw error instanceof InputError ? coded(error, "input_invalid", "iphone.input") : error
     })
     return c.json({ ok: true })
+  })
+
+  // Live touch for a client that decides itself many times a second (a game): no model, no history, not verified.
+  // Held for the request only, like input; fingers left down are lifted by the phone after a few seconds alone.
+  app.post("/iphone/touch", async (c) => {
+    const { fingers, phone, side } = touchBody.parse(await jsonBody(c))
+    const name = phones.named(iphoneFor(c, phone))
+    using _ = await runs.hold({ id: iphoneId(name) })
+    const started = performance.now()
+    const { down, turn } = await phones.iphone(name).liveTouch(fingers, side).catch((error) => {
+      throw error instanceof InputError ? coded(error, "input_invalid", "iphone.input") : error
+    })
+    return c.json({ ok: true, down, turn, ms: Math.round(performance.now() - started) })
+  })
+
+  /**
+   * One look of a live session: the picture now, and where the model puts each named thing on it (0..1 of it).
+   */
+  const liveLook = async (iphone: ReturnType<Phones["iphone"]>, brain: Awaited<ReturnType<RunDeps["resolveBrain"]>>, things: Record<string, string>, signal?: AbortSignal) => {
+    const shot = await makeShot(await iphone.frame())
+    const names = Object.keys(things)
+    const texts = names.map(n => things[n]!)
+    const locateMany = brain.actor.locateMany?.bind(brain.actor)
+    if (!locateMany) throw coded(new InputError("live mode needs Manina's model as the actor (`manina model actor manina`)"), "model_not_connected", "server")
+    const found = await locateMany({ shot, texts, signal })
+    if (!found || found.length !== names.length) throw new Error("the model did not answer for several things at once")
+    const points = Object.fromEntries(names.map((n, i) => {
+      const hit = found![i]!
+      return [n, { x: hit.point.x / shot.width, y: hit.point.y / shot.height, confidence: hit.present_prob, sure: hit.on_screen }]
+    }))
+    return { shot, points }
+  }
+
+  // Live mode (packages/core/src/live.ts): the model asked where the recipe's targets are again and again, two
+  // pointers kept on them in between. Ticks and the end are server-sent events; the phone is held meanwhile.
+  app.post("/live", async (c) => {
+    const { recipe, phone, seconds, side } = liveBody.parse(await jsonBody(c))
+    const name = phones.named(iphoneFor(c, phone))
+    const iphone = phones.iphone(name)
+    const brain = await deps.resolveBrain()
+    const held = await runs.hold({ id: iphoneId(name) })
+    // Where the planner says to go (the recipe's `ask`): asked beside the calls, never waited for, again when its
+    // last answer is GUIDE_MS old and none is on the way. An answer stands until the next one, GUIDE_TTL_MS at most.
+    const GUIDE_MS = 1000
+    // The planner is asked only when there is a reason (askReason in live.ts: each question is a planner call), or
+    // when its last answer is ASK_EVERY_MS old (the recipe's `askEvery`). An answer stands twice that long at most.
+    const ASK_EVERY_MS = (recipe.askEvery ?? 10) * 1000
+    const GUIDE_TTL_MS = Math.max(20_000, 2 * ASK_EVERY_MS)
+    const why = askState()
+    // What the pointers were given to do for the answer before (the session's last tick).
+    let lastAims: LiveAim[] | undefined
+    // A planner call that has not answered after GUIDE_WAIT_MS is given up and the planner is asked again on the
+    // next look: one call that hangs must not be the last one (answers take 3-17 s; this is five times the usual).
+    const GUIDE_WAIT_MS = 25_000
+    const guide = { calls: 0, asking: false, askedAt: 0, points: {} as Record<string, { x: number; y: number; dx?: number; dy?: number; thing?: string; at: number }>, said: {} as Record<string, string[]>, moved: [] as number[] }
+    // How much of the picture changes from one look to the next, since the planner's last answer: under STILL of
+    // it on average, the pointers are getting nowhere, and the planner is told so with its next question.
+    const STILL = 0.05
+    // Between two looks: under LOOK_STILL of the picture changed means nothing on it moved (measured on our test
+    // phone, on a scrolling screen: 0 to 0.01 standing, 0.05 and more moving).
+    const LOOK_STILL = 0.02
+    let lastShot: Awaited<ReturnType<typeof makeShot>> | undefined
+    let untilShot: Awaited<ReturnType<typeof makeShot>> | undefined
+    const untilState = { settled: false }
+    let lookMoved = 1
+    // A view that scrolls (a camera that follows): pushed against something, it keeps showing the same place while
+    // things on it still flicker, fly and shake, so the picture is not still. The look is set against the one
+    // PLACE_MS before: under SAME_PLACE the view has not gone anywhere (measured on our test phone, looks 1.0-1.4 s apart:
+    // 0.05-0.40 standing or stuck, 0.39-0.80 walking). Only on a screen whose view has been seen to change place.
+    const PLACE_MS = 1200
+    const SAME_PLACE = 0.38
+    const views: { at: number; thumb: Awaited<ReturnType<typeof makeShot>>["thumb"] }[] = []
+    let [scrolls, samePlace] = [false, false]
+    // Things the planner may name as where to go: asked for on every look, and not what a lever is pushed from.
+    const levers = new Set(recipe.pointers.flatMap(p => ("drag" in p && p.drag.from ? [p.drag.from] : [])))
+    const nameable = Object.keys(recipe.targets).filter(name => !levers.has(name))
+    // The planner says twice in a row that the screen is not the task's (another app, the Home Screen): the session
+    // ends and every pointer lifts, so nothing is pressed on a screen the recipe was not written for.
+    // The same when it answers OFF_ANSWERS times in a row with something that is no answer to the recipe's question
+    // (steps for another screen: a window came up over the app): the recipe has nothing to say about that screen.
+    const OFF_ANSWERS = 3
+    // Counted for each question of the recipe on its own: two questions answered on one look are one look.
+    const lost: Record<string, number> = {}
+    const off: Record<string, number> = {}
+    let stop: (() => void) | undefined
+    // Why the session was ended from here, said with its end.
+    let ended: string | undefined
+    // The account refuses the planner (no credit, signed out, a limit): it will refuse the next call too, and the
+    // pointers would stay down with nowhere to go. The session ends with that reason, as when a look is refused.
+    const REFUSALS = new Set(["out_of_credit", "signed_out", "plan_limit", "account_not_open", "account_unavailable"])
+    let refused: unknown
+    const askPlanner = (shot: Awaited<ReturnType<typeof makeShot>>, sight: string, signal?: AbortSignal) => {
+      lookMoved = lastShot ? screenMoved(lastShot, shot) : 1
+      const now = Date.now()
+      const earlier = views.findLast(v => now - v.at >= PLACE_MS)
+      const place = earlier ? viewChanged(earlier.thumb, shot.thumb) : undefined
+      views.push({ at: now, thumb: shot.thumb })
+      while (views.length > 1 && now - views[1]!.at >= PLACE_MS) views.shift()
+      if (place !== undefined && place >= 0.5) scrolls = true
+      samePlace = scrolls && place !== undefined && place < SAME_PLACE
+      if (recipe.ask && lastShot) guide.moved.push(lookMoved)
+      lastShot = shot
+      if (!recipe.ask || !brain.planner?.sees || guide.asking || Date.now() - guide.askedAt < GUIDE_MS) return
+      const reason = askReason(why, { still: lookMoved < LOOK_STILL || samePlace, sight, aims: lastAims }, ASK_EVERY_MS, now)
+      if (!reason) return
+      guide.asking = true
+      guide.askedAt = Date.now()
+      const moved = guide.moved.length < 3 || guide.moved.reduce((a, b) => a + b, 0) / guide.moved.length >= STILL
+      guide.moved = []
+      void Promise.all(Object.entries(recipe.ask).map(async ([thing, words]) => {
+        guide.calls++
+        const asked = Date.now()
+        const waited = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(GUIDE_WAIT_MS)])
+        const goal = `The screen shows: a live screen${recipe.goal ? ` (the task: ${recipe.goal})` : ""}. Question: ${words}${guideContext(guide.said[thing] ?? [], moved)} Answer DONE: and one of up, down, left, right, up-left, up-right, down-left, down-right, or none${nameable.length ? `, or one of these names when you see that thing and it is where to go: ${nameable.join(", ")}` : ""}; then NOTE: and one short line to yourself for the next look (what you are heading for, where you have already been)`
+        const answer = await brain.planner!.plan({ goal, shot, runId: crypto.randomUUID(), ask: { kind: "check", why: "done" }, signal: waited })
+        lost[thing] = /^\s*(?:\d+\.\s*)?NEEDS\b/i.test(answer) ? (lost[thing] ?? 0) + 1 : 0
+        if (lost[thing]! >= 2) {
+          ended = "the planner says the screen is not the task's"
+          logLine(`live: ended, ${ended}: ${answer.trim().replace(/\s+/g, " ").slice(0, 120)}`)
+          return stop?.()
+        }
+        off[thing] = lost[thing] || /DONE\s*[:：]/i.test(answer) ? 0 : (off[thing] ?? 0) + 1
+        if (off[thing]! >= OFF_ANSWERS) {
+          ended = "the planner has no answer to the recipe's question on this screen"
+          logLine(`live: ended, ${ended}: ${answer.trim().replace(/\s+/g, " ").slice(0, 120)}`)
+          return stop?.()
+        }
+        guide.said[thing] = [...(guide.said[thing] ?? []), answer].slice(-6)
+        why.answeredAt = Date.now()
+        const point = guidePoint(answer, shot.frameWidth / shot.frameHeight, nameable)
+        if (point) guide.points[thing] = { ...point, at: Date.now() }
+        else delete guide.points[thing]
+        logLine(`live: the planner on "${thing}" (${Date.now() - asked} ms, asked because ${reason}${moved ? "" : ", picture still"}): ${answer.trim().replace(/\s+/g, " ").slice(0, 200)}`)
+      })).catch(error => {
+        if (REFUSALS.has(codeOf(error)?.code ?? "")) refused = error
+        logLine(`live: the planner did not answer (${error instanceof Error ? error.message.slice(0, 80) : "error"})${refused ? ": the session ends" : "; asked again on the next look"}`)
+      }).finally(() => (guide.asking = false))
+    }
+    return streamSSE(c, async (stream) => {
+      const controller = new AbortController()
+      stream.onAbort(() => controller.abort())
+      stop = () => controller.abort()
+      const say = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
+      try {
+        const end = await live(recipe, {
+          see: async (recipe, signal) => {
+            if (refused) throw refused
+            const { shot, points } = await liveLook(iphone, brain, recipe.targets, signal)
+            askPlanner(shot, Object.keys(points).filter(n => points[n]!.sure).sort().join(","), signal)
+            // A thing the planner named is where the model sees it on this look; not seen, there is no way this look.
+            const guided = Object.entries(guide.points).filter(([, p]) => Date.now() - p.at < GUIDE_TTL_MS).flatMap(([n, p]) => {
+              if (!p.thing) return [[n, { x: p.x, y: p.y, confidence: 1, ...(p.dx === undefined ? {} : { dx: p.dx, dy: p.dy }) }] as const]
+              const found = points[p.thing]
+              return found?.sure ? [[n, { x: found.x, y: found.y, confidence: found.confidence }] as const] : []
+            })
+            const seen = { ...Object.fromEntries(Object.entries(points).map(([n, p]) => [n, p.sure ? p : undefined])), ...Object.fromEntries(guided) }
+            // For a lever that keeps clear of where its ground ends: how far the ground reaches around its `from`.
+            const aspect = shot.frameWidth / shot.frameHeight
+            const open: Record<string, number[]> = {}
+            for (const pointer of recipe.pointers) {
+              if (!("drag" in pointer) || pointer.drag.clear === undefined || !pointer.drag.from || open[pointer.drag.from]) continue
+              const from = seen[pointer.drag.from] ?? (recipe.at?.[pointer.drag.from] ? { x: recipe.at[pointer.drag.from]![0], y: recipe.at[pointer.drag.from]![1] } : undefined)
+              if (from) open[pointer.drag.from] = openAround(shot.thumb, from.x, from.y, aspect)
+            }
+            return {
+              points: seen, still: lookMoved < LOOK_STILL || samePlace, ...(Object.keys(open).length ? { open } : {}),
+              width: shot.frameWidth, height: shot.frameHeight, ...(recipe.ask ? { planner: guide.calls } : {}),
+            }
+          },
+          touch: async (pointers) => void (await iphone.liveTouch(pointers, side ?? recipe.side)),
+          // Beside the calls: the planner that sees the screen says whether it shows the recipe's `until`.
+          // Each look for it is a planner call, so a picture that stands still is judged once as it stands and not
+          // again: the "no" before it may have been said of a picture still on its way there (a banner coming in).
+          done: brain.planner?.sees
+            ? async (until, signal) => {
+                const shot = await makeShot(await iphone.frame())
+                if (!judgeUntil(untilState, untilShot !== undefined && !screenChanged(untilShot, shot))) return false
+                untilShot = shot
+                return isDonePlan(await brain.planner!.plan({ goal: `The screen shows: ${until}`, shot, runId: crypto.randomUUID(), ask: { kind: "check", why: "done" }, signal }).catch((error) => {
+                  // The account refuses the planner: said with the session's end, as for an `ask` question.
+                  if (REFUSALS.has(codeOf(error)?.code ?? "")) refused = error
+                  // No answer: a picture that stands still is asked about again.
+                  untilState.settled = false
+                  throw error
+                }))
+              }
+            : undefined,
+        }, { seconds, signal: controller.signal, onTick: (tick) => ((lastAims = tick.aims), void say("tick", { type: "tick", ...tick })) })
+        await say("end", { type: "end", ...end, ...(ended && end.why === "aborted" ? { why: "lost", error: ended } : {}) })
+      } catch (error) {
+        await say("end", { type: "end", why: "error", error: error instanceof Error ? error.message : String(error) })
+      } finally {
+        // Whatever ended it: no look, planner call or pointer of this session goes on after it.
+        controller.abort()
+        held[Symbol.dispose]()
+      }
+    })
+  })
+
+  // Learning a live recipe (live-learn.ts): a few pictures in a row with nothing done, the model asked on each where
+  // the draft's things are. Nothing is touched.
+  app.post("/live/learn", async (c) => {
+    const { recipe: draft, phone } = liveBody.parse(await jsonBody(c))
+    const name = phones.named(iphoneFor(c, phone))
+    const iphone = phones.iphone(name)
+    const brain = await deps.resolveBrain()
+    using _ = await runs.hold({ id: iphoneId(name) })
+    const looks: LearnLook[] = []
+    let before: Awaited<ReturnType<typeof makeShot>> | undefined
+    const started = Date.now()
+    for (let n = 0; n < LEARN.frames; n++) {
+      if (n) await Bun.sleep(LEARN.apartMs)
+      const { shot, points } = await liveLook(iphone, brain, draft.targets, c.req.raw.signal)
+      looks.push({ points, moved: before !== undefined && playing(before.thumb, shot.thumb), aspect: shot.frameWidth / shot.frameHeight })
+      before = shot
+    }
+    return c.json({ ...learnLive(draft, looks), calls: looks.length, ms: Date.now() - started })
   })
 
   // The phone for whoever looks at its screen and decides themselves: a picture, and one thing done at a time.

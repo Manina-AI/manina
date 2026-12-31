@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { liveRecipe, type LiveRecipe } from "./live.ts"
 
 /**
  * An intent as a list of steps (`manina intents run NAME --phase P`): the inputs it takes, the screen it starts
@@ -12,6 +13,8 @@ export type FlowStep =
   | { do: "type"; text: string; check?: string }
   | { do: "paste"; text: string; check?: string }
   | { do: "use"; intent: string; phase: string }
+  /** A live recipe (live.ts): two pointers kept on what the model finds, until its `until` shows or for `seconds`. */
+  | { do: "live"; recipe: LiveRecipe; seconds?: number }
 
 const what = z.string().trim().min(1).max(200)
 const check = what.optional()
@@ -26,6 +29,7 @@ export const flowStep: z.ZodType<FlowStep> = z.lazy(() =>
     z.object({ do: z.literal("type"), text: z.string().min(1).max(2000), check }).strict(),
     z.object({ do: z.literal("paste"), text: z.string().min(1).max(2000), check }).strict(),
     z.object({ do: z.literal("use"), intent: z.string().min(1), phase: name }).strict(),
+    z.object({ do: z.literal("live"), recipe: liveRecipe, seconds: z.number().positive().optional() }).strict(),
   ]),
 )
 
@@ -34,7 +38,7 @@ export const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g
 
 /** The texts of a step that take `{{input}}`, with the step it hands on to. */
 export const stepTexts = (step: FlowStep): string[] =>
-  step.do === "run" ? [step.goal, step.steps ?? "", step.check ?? ""] : step.do === "type" || step.do === "paste" ? [step.text, step.check ?? ""] : step.do === "use" ? [] : [step.what, step.check ?? "", ...(step.do === "tap" && step.then ? stepTexts(step.then) : [])]
+  step.do === "run" ? [step.goal, step.steps ?? "", step.check ?? ""] : step.do === "type" || step.do === "paste" ? [step.text, step.check ?? ""] : step.do === "use" || step.do === "live" ? [] : [step.what, step.check ?? "", ...(step.do === "tap" && step.then ? stepTexts(step.then) : [])]
 
 const finals = (step: FlowStep): boolean => step.do === "tap" && (Boolean(step.final) || (step.then ? finals(step.then) : false))
 
@@ -57,6 +61,10 @@ export const flowSchema = z
         // A publish, send or payment: only after a person approved the phase before it.
         if (finals(step) && (approved < 0 || at <= approved)) ctx.addIssue({ code: "custom", path, message: "a final step goes only in a phase after the approval phase" })
         if (step.do === "tap" && step.then && step.check) ctx.addIssue({ code: "custom", path, message: "a tap with then is checked by its then step: give the check there" })
+        // A flow runs with no one watching: a live step in it has an end of its own.
+        for (let live: FlowStep | undefined = step; live; live = live.do === "tap" ? live.then : undefined) {
+          if (live.do === "live" && live.seconds === undefined && !live.recipe.until) ctx.addIssue({ code: "custom", path, message: "a live step needs `seconds`, or an `until` in its recipe: it would never end" })
+        }
         for (const text of stepTexts(step)) {
           for (const [, input] of text.matchAll(PLACEHOLDER)) if (!flow.inputs[input!]) ctx.addIssue({ code: "custom", path, message: `{{${input}}} is no input of this flow` })
         }

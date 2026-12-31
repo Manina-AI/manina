@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { flowSchema, PLACEHOLDER, stepTexts, type Acted, type Flow, type FlowStep, type Found, type RunStatus } from "@manina/contracts"
+import { flowSchema, PLACEHOLDER, stepTexts, type Acted, type Flow, type FlowStep, type Found, type LiveRecipe, type RunStatus } from "@manina/contracts"
 import { configDir, writePrivate } from "@manina/core"
 import { UsageError } from "./args.ts"
 
@@ -84,6 +84,8 @@ export interface FlowPhone {
   check(text: string): Promise<{ yes: boolean; why: string } | undefined>
   run(task: { goal: string; steps?: string; maxSteps: number }): Promise<{ status: RunStatus; text?: string }>
   sleep(ms: number): Promise<void>
+  /** A live session (live.ts): how it ended; a flow run by something that has no live mode leaves it out. */
+  live?(recipe: LiveRecipe, seconds?: number): Promise<{ why: "until" | "seconds" | "aborted" | "lost" | "error"; error?: string; calls?: number; ms?: number }>
 }
 
 /** Look again up to 3 times, 1.5 s apart; a check waits 1.5 s before it looks. */
@@ -244,6 +246,14 @@ export async function runFlow(o: { intent: FlowIntent; phase?: string; set: Reco
       return (await checked(s.check)) ? "" : `${s.check} not seen after ${s.do === "paste" ? "pasting" : "typing"}`
     }
     if (s.do === "use") return ""
+    if (s.do === "live") {
+      if (!phone.live) return "live steps are not run here"
+      // With an `until` the step is done when the screen shows it; with only seconds, when they are over.
+      const end = await phone.live(s.recipe, s.seconds)
+      if (end.why === "until" || (end.why === "seconds" && !s.recipe.until)) return ""
+      if (end.why === "lost") return `live ended: the screen was no longer the one it began on${end.error ? ` (${end.error})` : ""}`
+      return end.why === "seconds" ? `"${s.recipe.until}" not seen in ${s.seconds} s` : end.why === "error" ? `live failed: ${end.error}` : "live was stopped"
+    }
     const what = fill(s.what)
     if (s.do === "see") {
       if (!(await look(what, s.tries ?? LOOK.times))) return s.optional ? "" : `${what} not seen`
