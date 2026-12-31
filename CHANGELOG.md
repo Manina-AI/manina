@@ -18,6 +18,20 @@
   did nothing, because Windows kept that device's pairing after the iPhone forgot the PC. Forgetting the phone, and the
   next pairing window, now remove Windows' pairing of a device that was turned away too (reproduced on our test PC and
   iPhone 15).
+- `manina iphone pair` that ended with the iPhone paired but not mirroring said the iPhone was not let in until the
+  window opened again, and to pair again. Since a paired iPhone that never mirrored is let in after the window, it
+  now says there is no need to pair again, and what to choose under Screen Mirroring.
+- Pairing over Bluetooth: "not listed? go back and open Bluetooth again" is shown under the step from the start
+  instead of after a wait; on Windows also "nothing happens when you tap it? tap it again". On our test PC and iPhone
+  the first page opened missed the PC in 3 of 21 runs (2 listed it on the next page), and the first tap went
+  unanswered in 6 of 20; in the 8 runs that went back and tapped again as these lines now say, all 8 paired.
+  Paired but not connected now says to tap the computer's name under Settings → Bluetooth if it says Not Connected.
+- A new Bluetooth device whose pointer did not show on the picture was turned away at its second miss, a few seconds
+  after it paired: on our test PC the iPhone that mirrored was turned away 19 s after its keyboard subscribed, and
+  could not pair again until it was forgotten. A miss now turns a new device away only once its pointer has been
+  missing for 20 s, and each miss is logged with what the picture did.
+- Usage stats: `pairing_ended` for a phone paired but not connected says how far it got when the helper said nothing
+  more (`link`: "dropped", "no_keyboard" or "no_contact").
 - Usage stats: a pairing window the guide opens again within a minute is the same pairing, sent once with what any of
   its windows saw. `pairing_ended` adds `windows`, `first` and `mirrored`, and sends `bluetooth_seen` and `contacted`
   whatever was missing.

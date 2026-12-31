@@ -255,7 +255,7 @@ export function render(v: PairView, st: Style): string[] {
   const first = v.first ?? firstPairing(s)
   const bluetoothStep = (n: number) => [
     `${n}  ${mark(pairing?.mark, reconnect ? (action === "linking" ? linking(v) : pairing.what) : `Settings → Bluetooth → tap ${st.name(bluetooth)} → Pair`)}`,
-    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(v.mac?.windows ? `      ${windowsRow(bluetooth)} Look under Other Devices, or My Devices if paired before.` : `      Under Other Devices, or ${macOwnRow(v.mac)}. Not names like Manina04 (ESP32 boards).`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
+    ...(reconnect ? [] : pairing?.mark === "done" ? (s.mirroring ? [] : [st.dim(`      Paired: it links again by itself. Nothing to tap in Bluetooth (${here(v.mac)} may still show under Other Devices; tapping it only says “Pairing took too long”).`)]) : [st.dim(v.mac?.windows ? `      ${windowsRow(bluetooth)} Look under Other Devices, or My Devices if paired before.` : `      Under Other Devices, or ${macOwnRow(v.mac)}. Not names like Manina04 (ESP32 boards).`), st.dim(v.mac?.windows ? `      Not listed, or nothing happens when you tap it? Go back, open Bluetooth again near this PC and tap it again: it can take two or three tries.` : `      Not listed? Go back, then open Bluetooth again near this Mac: a page opened earlier may not list it.`), ...(v.mac?.windows ? [] : [st.dim(`      An iPhone on this Mac's Apple Account needs no tap: it connects by itself in a few seconds (tapping it there only says “Pairing took too long”).`)])]),
     // The helper accepts the pairing on the PC by itself. With Windows Settings open, the PC is listed twice under the
     // same name (its own Bluetooth beside Manina's keyboard): the server closes Settings as the window opens, and it is
     // to stay closed.
@@ -552,13 +552,12 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     : !status.paired
       ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits, on the iPhone, ${status.mirroring ? "" : `choose “${status.receiver}” under Control Centre → Screen Mirroring, then `}tap “${listedAs(status, mac, BLUETOOTH_NAME)}” under Settings → Bluetooth.`
       : !status.keyboard
-        ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, then run \`${retry}\` again.`
+        ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, and in Settings → Bluetooth tap “${listedAs(status, mac, BLUETOOTH_NAME)}” if it says Not Connected, then run \`${retry}\` again.`
         : status.mirroringLost === "no_picture"
           ? `Run \`${retry}\` again. ${mirrorHint({ status, mac }, plain)}`
-        : status.pointerSeen && status.phoneIp
-          // A phone this computer knows (its device checked, its address kept) is let in after the window too.
-          ? `The pairing window closed before mirroring. iphone:${status.name} is already known to ${here(mac)}, so there is no need to pair again: ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone, ")}`
-        : `The pairing window closed before mirroring, and the iPhone is not let in until it opens again: run \`${retry}\`, then ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone: ")}`
+        // A paired phone is let in after the window too: one this computer knows at its address, one that never
+        // mirrored as the first sender to choose the receiver.
+        : `The pairing window closed before mirroring. iphone:${status.name} is paired with ${here(mac)}, so there is no need to pair again: ${mirrorHint({ status, mac }, plain).replace(/^Bluetooth is connected, but the iPhone is not mirroring\. On the iPhone: /, "on the iPhone, ")}`
   return pairFailed(out, status, code, said)
 }
 

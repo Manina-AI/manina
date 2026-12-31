@@ -193,7 +193,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
             what: `Settings → Bluetooth → ${name} → Pair`,
             mark: "todo",
             aside: [
-              pc ? `${windowsRow(name)} Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone.` : `or ${macOwnRow(mac)}; an iPhone on this Mac's Apple Account connects by itself, with no tap`,
+              pc ? `${windowsRow(name)} Keep Windows Settings closed to avoid a second listing. Tap Pair on the iPhone. Not listed, or nothing happens when you tap it? Go back, open Bluetooth again and tap it again` : `or ${macOwnRow(mac)}; an iPhone on this Mac's Apple Account connects by itself, with no tap; not listed? go back and open Bluetooth again`,
               // An iPhone that was paired with this computer before hides it from Settings → Bluetooth while the old
               // entry is under AssistiveTouch's devices: said from the start, not after the wait.
               ...(s?.pairedBefore ? [`not listed? forget ${name} first under Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices`] : []),
