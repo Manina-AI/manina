@@ -244,7 +244,7 @@ test("the first phone's window closes with nothing paired: its receiver is no lo
   expect(main.log.admitted).toContain("stopped")
 })
 
-test("a new device in the window: a first miss of its pointer is only 'not yet'; the second turns it away and gives the phone back its own", async () => {
+test("a new device in the window: a miss of its pointer is only 'not yet' for 20 s; a miss after that turns it away and gives the phone back its own", async () => {
   write(MAIN)
   // The phone's own device does not listen (out of range): another that paired in the window takes its place.
   const main = phone("main", { listening: null })
@@ -255,6 +255,10 @@ test("a new device in the window: a first miss of its pointer is only 'not yet';
   main.listen("X")
   expect(await main.fake.verify(true)).toBe(false)
   expect([main.log.denied, main.fake.saved.pending, main.fake.status().stage]).toEqual([[], "X", expect.stringContaining("did not show on the picture yet: looking again")])
+  // Missed again soon after (a phone that has just paired may bond again first): still only "not yet".
+  expect(await main.fake.verify(true)).toBe(false)
+  expect(main.log.denied).toEqual([])
+  await Bun.sleep(20_000)
   expect(await main.fake.verify(true)).toBe(false)
   expect(main.log.denied).toEqual(["X"])
   expect(raw()).toMatchObject({ owner: "A", denied: ["X"] })

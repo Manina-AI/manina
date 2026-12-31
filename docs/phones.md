@@ -337,8 +337,9 @@ runs on two phones go at once and two on one phone do not.
   (before, the receiver was opened to any sender, which also cut off the picture); the timed check every two seconds
   looks only at a device new in this window, never at the one the phone had (that one is checked as it mirrors or at
   its first use, as always), and takes the phone as a task does, so it waits for a task or a command and never moves the pointer
-  under it; and a pointer it does not see on a new device is only "not yet" the first time, turned away the second
-  (the first frames after a device bonds may not show it). A new device turned away gives the phone back the device
+  under it; and a pointer it does not see on a new device is only "not yet" until it has been missing for 20 s, turned away
+  at the next miss after that (the first frames after a device bonds may not show it; on our test PC two quick misses
+  turned away the iPhone that mirrored, 19 s after its keyboard subscribed). A new device turned away gives the phone back the device
   it had. A check at first use turns a new device away at once. A new device is kept as `pending` beside the
   `owner`, in iphone.json too, until its pointer is seen: only then is it the owner. Reports go to it only for its own
   check (or when the phone has no other), so what a run holds never starts going to it. Only a pending device is

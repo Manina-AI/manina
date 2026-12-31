@@ -200,6 +200,11 @@ const PAIR_AFTER_MIRROR_MS = 120_000
  */
 const LOOK_MS = 5_000
 /**
+ * A new device's pointer missing from the picture is looked for again until this long after the first miss: on our
+ * test PC two misses within the first seconds turned away the iPhone that mirrored, 19 s after its keyboard subscribed.
+ */
+const MISS_SPAN_MS = 20_000
+/**
  * How long a mirroring session may go before its first picture a decoder can start at: the phone sends one at the
  * session's start; after this long without one, no picture is coming.
  */
@@ -727,7 +732,7 @@ export class IPhone implements Device {
   /** Gives the receiver back when the sender that `arriving` names begins no session (`LOOK_MS`). */
   private looking?: ReturnType<typeof setTimeout>
   /** How many timed checks (`verify`) looked at this device and session: two at most, the second can turn it away. */
-  private tried?: { key: string; n: number }
+  private tried?: { key: string; n: number; since: number }
   /**
    * Set by whoever holds the phones: a check this phone makes by itself (while it pairs) takes the phone like any
    * other use of it, so it never moves the pointer while a task or a command does.
@@ -2572,9 +2577,10 @@ export class IPhone implements Device {
     const key = `${device}|${this.session}`
     if (this.checked === key) return true
     if (timed) {
-      const n = this.tried?.key === key ? this.tried.n + 1 : 1
+      const same = this.tried?.key === key
+      const n = same ? this.tried!.n + 1 : 1
       if (n > 2) return false
-      this.tried = { key, n }
+      this.tried = { key, n, since: same ? this.tried!.since : Date.now() }
     }
     const sender = this.sender
     const accept = () => {
@@ -2669,9 +2675,14 @@ export class IPhone implements Device {
       this.checkNote = pointerHidden(this.saved.name, moving, still && !moving)
       throw coded(new InputError(this.checkNote), "pointer_unseen", "phones.ready")
     }
-    if (this.radio.status.phone === device && timed && this.tried?.n === 1) {
-      this.checkNote = `the pointer of Bluetooth device ${deviceShown(device)} did not show on the picture yet: looking again`
-      return false
+    if (this.radio.status.phone === device && timed && this.tried) {
+      logLine(`iphone:${this.saved.name}: the pointer of Bluetooth device ${deviceShown(device)} did not show (look ${this.tried.n}, ${Math.round((Date.now() - this.tried.since) / 1000)} s after the first; picture ${moving ? "moving" : still ? "still" : "changed"})`)
+      // Not long enough missing yet: the next timed check is a second look again.
+      if (this.tried.n === 1 || Date.now() - this.tried.since < MISS_SPAN_MS) {
+        this.tried.n = 1
+        this.checkNote = `the pointer of Bluetooth device ${deviceShown(device)} did not show on the picture yet: looking again`
+        return false
+      }
     }
     if (this.radio.status.phone === device) {
       // A new device not seen to be the phone that mirrors is turned away; the one the phone has stays its own.
