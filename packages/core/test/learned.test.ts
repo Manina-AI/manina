@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
-import { compile, firstOpenApp, matches, Replay, risky, rowPoint, tapLabel, verified, type Learned } from "../src/learned.ts"
+import { clean, compile, firstOpenApp, matches, prune, remember, Replay, risky, rowPoint, shortest, tapLabel, verified, type Learned } from "../src/learned.ts"
 import { type Actor, type Device, type RunResult, readAct, run } from "../src/index.ts"
 import { png } from "./png.ts"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { saveRun } from "../src/history.ts"
 import { join } from "node:path"
 
 const item: Learned = { goal: "Open Settings and view General", app: "Settings", phone: "test", rate: 1, id: "fixture",
@@ -373,4 +374,75 @@ test("flows are on by default on Android only; MANINA_FLOWS=1 adds other phones,
       else process.env[name] = old[i]
     }
   }
+})
+
+// Learning only from clean runs: a way in and out again, a second launch or a much longer path than the shortest known is never learned.
+const mv = (op: string, n: number, more = {}) => ({ op, n, act_ms: 0, capture_ms: 0, ...(op === "TAP" && { text: `Tap "Row ${n}"`, at: { x: 500, y: 400 } }), ...more })
+const open = (n = 1) => mv("OPEN", n, { value: "Settings" })
+const done = (n: number) => ({ op: "DONE", n, checked: true, capture_ms: 0, act_ms: 0 })
+const path = (...ops: string[]): RunResult["steps"] => [open(), ...ops.map((op, i) => mv(op, i + 2)), done(ops.length + 2)]
+const task = (steps: RunResult["steps"], id = "b1"): RunResult => ({ ...good, id, steps })
+
+test("prune cuts a way in and out again: a tap, what was done on its page, then BACK", () => {
+  const ops = (...list: string[]) => prune(list.map(op => ({ op }))).map(s => s.op)
+  expect(ops("OPEN", "TAP", "BACK", "TAP", "TAP")).toEqual(["OPEN", "TAP", "TAP"])
+  expect(ops("OPEN", "TAP", "SWIPE_UP", "BACK", "TAP")).toEqual(["OPEN", "TAP"])
+  expect(ops("OPEN", "TAP", "TAP", "BACK", "BACK", "TAP")).toEqual(["OPEN", "TAP"])
+  // Nothing to leave: kept. Repeated keys (a calculator's 7 + 7, a tab bar) are not a loop.
+  expect(ops("OPEN", "BACK", "TAP")).toEqual(["OPEN", "BACK", "TAP"])
+  expect(ops("OPEN", "TAP", "TAP", "TAP", "TAP", "TAP")).toHaveLength(6)
+  expect(prune(path("TAP", "TAP"))).toHaveLength(4)
+})
+
+test("clean: a direct run is learned, a detour is not", () => {
+  expect(clean(task(path("TAP", "TAP")))).toBe(true)
+  expect(clean(task(path("TAP", "BACK", "TAP", "TAP")))).toBe(false)
+  expect(clean(task([open(), mv("TAP", 2), mv("TAP", 3), open(4), mv("TAP", 5), done(6)]))).toBe(false)
+  expect(clean(task(path("TAP", "TAP")), 3)).toBe(true)
+  expect(clean(task(path("TAP", "TAP", "TAP")), 3)).toBe(true) // one more than the shortest is noise
+  expect(clean(task(path("TAP", "TAP", "TAP", "TAP", "TAP", "TAP", "TAP", "TAP")), 4)).toBe(false) // our test phone's 9 against 4
+  expect(clean(task(path("TAP", "TAP", "TAP", "TAP", "TAP", "TAP", "TAP", "TAP")), 20)).toBe(true)
+  expect(clean({ ...task(path("TAP", "TAP")), status: "needs" })).toBe(false)
+  // A calculator pressed in a row is not a detour.
+  expect(clean(task(path("TAP", "TAP", "TAP", "TAP", "TAP", "TAP")))).toBe(true)
+})
+
+test("the shortest known run comes from the history and the saved flows, never from the run itself", () => {
+  expect(shortest(good.goal, good.phone)).toBeUndefined()
+  saveRun(task(path("TAP", "TAP", "TAP", "TAP"), "c1"))
+  saveRun(task(path("TAP", "TAP"), "c2"))
+  saveRun(task(path("TAP", "BACK", "TAP"), "c3")) // a detour is never the reference
+  saveRun({ ...task(path("TAP"), "c4"), status: "needs" })
+  expect(shortest(good.goal, good.phone)).toBe(3)
+  expect(shortest(good.goal, good.phone, "c2")).toBe(5)
+  expect(shortest(good.goal, "other phone")).toBeUndefined()
+})
+
+test("a shorter flow replaces a longer one, a longer one never replaces a shorter, unless the person asks", () => {
+  const long = { ...item, goal: "remember me", id: "long", steps: [...item.steps, ...item.steps, ...item.steps] }
+  const short = { ...long, id: "short", steps: item.steps }
+  const learnedIds = () => (JSON.parse(readFileSync(join(process.env.MANINA_CONFIG_DIR!, "learned-intents.json"), "utf8")) as Learned[]).map(l => l.id)
+  remember(long)
+  expect(learnedIds()).toEqual(["long"])
+  remember(short)
+  expect(learnedIds()).toEqual(["short"])
+  remember(long)
+  expect(learnedIds()).toEqual(["short"])
+  remember(long, true)
+  expect(learnedIds()).toEqual(["long"])
+})
+
+test("compile learns without a way in and out again", async () => {
+  const folder = join(process.env.MANINA_CONFIG_DIR!, "replay", "d1")
+  mkdirSync(folder, { recursive: true })
+  const run = task([open(), mv("TAP", 2), mv("BACK", 3), mv("TAP", 4), done(5)], "d1")
+  for (const n of [1, 2, 3, 4, 5]) writeFileSync(join(folder, `${n}.jpg`), png(100, 100))
+  let sent: { n: number }[] = []
+  const service = { anchor, flow: async (_: string, body: { steps: { n: number }[] }) => {
+    sent = body.steps
+    return { id: "fixture", flow: { schema: "CompiledReflexFlow.v1", steps: body.steps.map(s => ({ kind: "reflex_locate", op: "TAP", source_step_n: s.n })) }, stats: { self_check_pass_rate: 1 } }
+  } }
+  await compile(service as never, run)
+  expect(sent.map(s => s.n)).toEqual([1, 4])
+  rmSync(folder, { recursive: true, force: true })
 })

@@ -1,6 +1,6 @@
 import { cutGoal, DEFAULT_MODE, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, compile, exactOn, flowsOn, learned, remember, repeated, verified, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, clean, compile, exactOn, flowsOn, learned, remember, repeated, shortest, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -298,7 +298,7 @@ export class Runs {
         // Kept with the run, for `manina feedback` to say.
         if (outcome && result.status !== "done") result.failure = outcome.failure_code
         saveRun(result)
-        if (service && learn && verified(result)) {
+        if (service && learn && clean(result, shortest(result.goal, result.phone, result.id))) {
           // A failure here can only leave the next run on its ordinary path.
           setImmediate(() => void compile(service, result, request.intentId).then(remember).catch(() => {
             logLine("Could not compile the completed task.")

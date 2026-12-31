@@ -87,6 +87,54 @@ export function verified(run: RunResult): boolean {
       (s.op !== "TYPE" || !!s.value))
 }
 
+const MOVE = (op: string) => op !== "WAIT" && op !== "CHECK" && op !== "DONE"
+
+/**
+ * The steps without their detours: a tap (and what was done on the page it opened) followed by BACK is a way in and out
+ * again, so both go. A BACK with nothing to leave (right after the app opens, or after typing) stays. Repeated taps of
+ * the same label are left alone: a calculator's keys and a tab bar legitimately repeat.
+ */
+export function prune<T extends { op: string }>(steps: T[]): T[] {
+  const kept: T[] = []
+  for (const s of steps) {
+    if (s.op === "BACK") {
+      const at = kept.findLastIndex(k => k.op === "TAP")
+      if (at >= 0) { kept.length = at; continue }
+    }
+    kept.push(s)
+  }
+  return kept
+}
+
+/** Actions a run took, without waits, checks and the final DONE. */
+export const moves = (run: Pick<RunResult, "steps">) => run.steps.filter(s => MOVE(s.op)).length
+
+/**
+ * The fewest actions a done run of this goal on this phone took, from the saved flow and the local history (the run
+ * `except` excluded), or undefined when there is none yet.
+ */
+export function shortest(goal: string, phone: string, except?: string): number | undefined {
+  const counts: number[] = []
+  try {
+    for (const r of listRuns(500)) {
+      if (r.id !== except && r.phone === phone && normal(r.goal) === normal(goal) && r.status === "done" && r.steps.length > 1 &&
+          r.steps.every(s => !s.failed && !s.unconfirmed && !s.by) && prune(r.steps).length === r.steps.length) counts.push(moves(r))
+    }
+    for (const s of saved()) if (s.phone === phone && normal(s.goal) === normal(goal)) counts.push(s.steps.length)
+  } catch {}
+  return counts.length ? Math.min(...counts) : undefined
+}
+
+/**
+ * A run worth learning from: verified, and no detour: no way in and out again (a tap then BACK), no second app launch,
+ * and not clearly longer than the shortest known run of the same task (`best`, its action count).
+ */
+export function clean(run: RunResult, best?: number): boolean {
+  if (!verified(run)) return false
+  if (prune(run.steps).length !== run.steps.length || run.steps.filter(s => s.op === "OPEN").length > 1) return false
+  return best === undefined || moves(run) < best + Math.max(2, Math.ceil(best / 4))
+}
+
 /** A tap step's own label: its quoted words (点"我的设备", Tap "General"), else its words without the verb. */
 const QUOTED = /["“「『]([^"”」』]{1,48})["”」』]/
 const VERB = /^(?:tap|click|press|open|select|choose|go to|点击?|按|打开|进入|选择)\s*/i
@@ -109,7 +157,8 @@ export async function compile(client: Service, run: RunResult, intent?: string):
   const app = goalApp(run.goal) || firstOpenApp(run) || ""
   const steps = []
   const local = new Map<number, Pick<Instruction, "ox" | "literal">>()
-  for (const s of run.steps) {
+  // A custom plan keeps its own steps; any other run is learned without its ways in and out again.
+  for (const s of run.planner === "own" ? run.steps : prune(run.steps)) {
     if (s.op === "WAIT" || s.op === "CHECK" || s.op === "DONE") continue
     const base = { n: s.n, op: s.op, plan_step: s.text }
     if (s.op === "OPEN") {
@@ -153,8 +202,11 @@ function saved(): Learned[] {
   return []
 }
 
-export function remember(item: Learned) {
-  const rest = saved().filter(s => s.intent !== item.intent || s.phone !== item.phone || s.plan !== item.plan || normal(s.goal) !== normal(item.goal))
+/** Saves a flow for its goal and phone; a shorter one already saved for them stays, unless `force` (a person's own choice). */
+export function remember(item: Learned, force = false) {
+  const same = (s: Learned) => s.intent === item.intent && s.phone === item.phone && s.plan === item.plan && normal(s.goal) === normal(item.goal)
+  if (!force && saved().some(s => same(s) && s.steps.length < item.steps.length)) return
+  const rest = saved().filter(s => !same(s))
   writePrivate(file(), JSON.stringify([item, ...rest].slice(0, 100)))
 }
 

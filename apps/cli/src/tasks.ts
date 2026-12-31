@@ -534,7 +534,7 @@ export async function intents(api: Connection, out: Output, args: string[]): Pro
       throw new UsageError("Choose a local run with exactly this saved goal and the intent's own steps, if it has any.")
     }
     const item = await compile(new Client(Session.load()), run, intent.id)
-    remember(item)
+    remember(item, true)
     out.print({ title: intent.title, steps: item.steps.length, rate: item.rate }, `Learned ${item.steps.length} steps for ${intent.title} on this computer.`)
   } else if (sub === "add" || sub === "save") {
     const a = parse(rest, { steps: "value", every: "value", daily: "value", weekly: "value", platform: "value", off: true, flow: "value" }, INTENTS_USAGE)
