@@ -260,7 +260,7 @@ test("scripted status repeats are counted across processes, preserving changes, 
   expect(check(true)).toEqual([["check_retries", 2], ["cli_command", undefined]])
   expect(check()).toEqual([["cli_command", undefined]])
   expect(check()).toEqual([])
-  now += 10_000
+  now += 50_000
   expect(check()).toEqual([["check_retries", 1], ["cli_command", undefined]])
   fresh().setOff(true)
   expect(state().checks).toBeUndefined()
@@ -318,4 +318,33 @@ test("a tap at x, y says whether the help, doctor or the model came before it, u
   s.setOff(true)
   expect(s.recall(tap, signedIn)).toEqual({})
   expect(state().session).toBeUndefined()
+})
+
+test("a scripted check that backs off past ten seconds is one event and a count a minute", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const miss = { ...failed, via: "cli", command: "screen", failure_code: "several_phones", failure_stage: "phones.ready" }
+  // The waits poll.ts makes: 0.5 s doubling up to its cap, jitter included.
+  for (const wait of [0, 500, 1000, 2000, 4000, 8000, 16000, 30000, 37000]) {
+    now += wait
+    s.track("cli_command", { ...miss, ms: wait }, "other")
+  }
+  s.flush()
+  expect(s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.repeats])).toEqual([["cli_command", undefined], ["check_retries", 6]])
+})
+
+test("an agent's tool calls that fail on the same missing phone again are one event and a count, as scripted ones are", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const miss = { ...failed, via: "mcp", command: "tap", failure_code: "several_phones", failure_stage: "phones.pick" }
+  for (let i = 0; i < 6; i++, now += 3000) s.track("cli_command", { ...miss, ms: i })
+  s.track("cli_command", { ...miss, command: "screen" })
+  s.flush()
+  expect(s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.command ?? e.properties.check, e.properties.repeats])).toEqual([
+    ["cli_command", "tap", undefined],
+    ["check_retries", "other", 5],
+    ["cli_command", "screen", undefined],
+  ])
 })

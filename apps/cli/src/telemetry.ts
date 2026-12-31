@@ -19,7 +19,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { compiled } from "@manina/server"
-import type { Check } from "./poll.ts"
+import { POLL_CAP_MS, type Check } from "./poll.ts"
 import { howInstalled } from "./update.ts"
 import { base, configDir, FUNNEL, type InstallWord, funnelSteps, invalid, setStatsOffHere, setStatsSink, span, statsHeldOff, statsOffByEnv, writePrivate, type EventName, type Props, type Value } from "@manina/core"
 
@@ -89,7 +89,19 @@ type PendingCheck = {
   failure_stage?: Props<"cli_command">["failure_stage"]
 }
 
+/**
+ * Two failures this far apart are still one repeat. It is longer than the most a scripted check waits between
+ * tries (POLL_CAP_MS and a quarter more for jitter, poll.ts), so a check that backs off is still grouped.
+ */
+const REPEAT_MS = POLL_CAP_MS * 1.25 + 5000
+
 const CHECKS = ["android", "doctor", "doctor_ended", "other"] as const
+
+/** A tool call of an agent is no redirected command, but it repeats the same way: grouped like one. */
+function mcpCheck(event: EventName, props: Record<string, Value>): Check | undefined {
+  if (event !== "cli_command" || props.via !== "mcp") return undefined
+  return props.command === "android" || props.command === "doctor" ? props.command : "other"
+}
 
 /** Group only repeated, redirected status checks. Keep each change in the doctor report even when the
  * command's first failure stays the same. The exact comparison stays local and excludes elapsed time. */
@@ -98,7 +110,7 @@ function updateChecks(state: State, check: Check | undefined, at: number, event:
   let duplicate = false
   let changed = false
   const current = event === "doctor_ended" && check === "doctor" ? "doctor_ended"
-    : event === "cli_command" && props.via === "cli" && (check === props.command || (check === "other" && props.command !== "android" && props.command !== "doctor")) ? check : undefined
+    : event === "cli_command" && (props.via === "cli" || props.via === "mcp") && (check === props.command || (check === "other" && props.command !== "android" && props.command !== "doctor")) ? check : undefined
   const { failure_code, failure_stage } = props as Props<"cli_command">
   const failed = current === "doctor_ended"
     ? props.ready === false && [props.phone, props.bluetooth, props.iphone, props.mirroring].includes("fail")
@@ -106,7 +118,7 @@ function updateChecks(state: State, check: Check | undefined, at: number, event:
       ["bluetooth_not_connected", "no_phone", "several_phones", "not_mirroring"].includes(failure_code ?? "")
   for (const name of CHECKS) {
     const previous = state.checks?.[name]
-    const recent = previous && at >= previous.at && at - previous.at < 10_000
+    const recent = previous && at >= previous.at && at - previous.at < REPEAT_MS
     const recovered = (event === "iphone_connected" && name !== "android") || (event === "phone_used" && props.acted === true)
     if (name !== current && recent && !recovered) continue
     const signature = name === current && failed ? JSON.stringify(props, (key, value) => key === "ms" ? undefined : value) : undefined
@@ -392,7 +404,7 @@ export function makeStats(options: { key: string; deliver: (body: string) => voi
             repeat = counts[kind]++ > 0
             counts.at = at
           }
-          const polls = updateChecks(state, check, at, event, properties)
+          const polls = updateChecks(state, check ?? mcpCheck(event, properties), at, event, properties)
           repeat ||= polls.duplicate
           summaries = polls.summaries
           if (file.repairedId || steps.length || day || missing || changed || polls.changed) write({ ...state, funnel: [...done, ...steps], ...(day ? { day: today } : {}) })

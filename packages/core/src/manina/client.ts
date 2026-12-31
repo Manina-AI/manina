@@ -470,6 +470,14 @@ export class Client {
         refused = undefined
         res = await this.send(method, path, body, token, both, key, to.region, to.via)
       }
+      // A 401 on a token that was fine a moment ago: renewed once and sent again, so a stale token is not a failed call.
+      if (res.status === 401 && !both.aborted) {
+        const renewed = await this.session.renewed(both)
+        if (renewed) {
+          await res.text().catch(() => "")
+          res = await this.send(method, path, body, renewed, both, key, to.region, to.via)
+        }
+      }
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)

@@ -82,6 +82,18 @@ export class Session {
   }
 
   /**
+   * The API refused the token in hand (401: renewed on the server's side, or the clock is off): drop it and take a new
+   * one. Undefined when this session cannot renew (a fixed test token); a revoked sign-in throws SignedOutError.
+   */
+  async renewed(signal?: AbortSignal): Promise<string | undefined> {
+    if (!this.account.refresh) return undefined
+    issued.delete(this.key())
+    this.idToken = ""
+    this.expires = 0
+    return this.token(signal)
+  }
+
+  /**
    * Said when this computer cannot reach where this sign-in is renewed (the site; Google's token service only for a
    * Google or Apple sign-in saved by an older version): runs still start until the token in hand runs out, within the
    * hour, and then none does. Undefined when it is reachable, whatever it answers. The site is asked for its home
