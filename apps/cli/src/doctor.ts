@@ -388,9 +388,9 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
   if (turnedAway(s)) checks.push(pointerRefusedCheck())
   else if (!s.paired && isOldBond(s.stage)) {
     // Windows held a pairing the iPhone lost: said plainly, with what was done about it.
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Bluetooth → ${s.keyboardName ?? listedName()} → Pair${NOT_LISTED}` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}: ${s.stage}`, next: `run \`manina iphone pair\`, then on the iPhone: Settings → Accessibility → Zoom on at 1.0×, Control Centre → Screen Mirroring → ${s.receiver}, and Settings → Bluetooth → ${s.keyboardName ?? listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.paired) {
-    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Bluetooth → ${s.keyboardName ?? listedName()} → Pair${NOT_LISTED}` })
+    checks.push({ name: "iphone", ok: false, saw: `not paired with ${THIS_COMPUTER}`, next: `run \`manina\` and type /connect (or \`manina iphone pair\`), then on the iPhone: Settings → Accessibility → Zoom on at 1.0×, Control Centre → Screen Mirroring → ${s.receiver}, and Settings → Bluetooth → ${s.keyboardName ?? listedName()} → Pair${NOT_LISTED}` })
   } else if (!s.keyboard && s.inputLost) {
     // Connected over Bluetooth, but what was sent did not move the pointer on the picture (the server tries a new helper itself).
     checks.push({ name: "iphone", ok: false, saw: `paired, but its pointer does not move: ${s.stage}`, next: "on the iPhone, turn Bluetooth off and on (Settings → Bluetooth), or restart the server with `manina serve --restart`" })

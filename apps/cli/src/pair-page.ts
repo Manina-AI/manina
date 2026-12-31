@@ -135,10 +135,10 @@ b { color: var(--ink); }
 <h1>Pair this iPhone</h1>
 <p class="sub">Do these on this iPhone. Each step is ticked here when <span class="here">${escapeHtml(s.here)}</span> sees it done.</p>
 <ol>
-${step("pair", s.pair, 1, `Settings → Bluetooth → tap <b class="bluetooth">${escapeHtml(s.bluetooth)}</b> → Pair`)}
-${step("assistive", s.assistive, 2, `Settings → Accessibility → Zoom on at 1.0×<div class="note">Check the iPhone itself. If magnified, choose Zoom Out. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. For the pointer fallback, turn on AssistiveTouch under Accessibility → Touch.</div>`)}
-${step("wifi", true, 3, `Same Wi-Fi as <span class="here">${escapeHtml(s.here)}</span><div class="note">This page came from it over Wi-Fi.</div>`)}
-${step("mirroring", s.mirroring, 4, `Control Centre → Screen Mirroring → <b class="receiver">${escapeHtml(s.receiver)}</b><div class="mirror">${TILE}<span class="note">Swipe down from the top-right corner; it is this tile.</span></div>`)}
+${step("assistive", s.assistive, 1, `Settings → Accessibility → Zoom on at 1.0×<div class="note">Check the iPhone itself. If magnified, choose Zoom Out. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. For the pointer fallback, turn on AssistiveTouch under Accessibility → Touch. Do this before Bluetooth.</div>`)}
+${step("wifi", true, 2, `Same Wi-Fi as <span class="here">${escapeHtml(s.here)}</span><div class="note">This page came from it over Wi-Fi.</div>`)}
+${step("mirroring", s.mirroring, 3, `Control Centre → Screen Mirroring → <b class="receiver">${escapeHtml(s.receiver)}</b><div class="mirror">${TILE}<span class="note">Swipe down from the top-right corner; it is this tile.</span></div>`)}
+${step("pair", s.pair, 4, `Settings → Bluetooth → tap <b class="bluetooth">${escapeHtml(s.bluetooth)}</b> → Pair`)}
 </ol>
 <p id="status"></p>
 </main>

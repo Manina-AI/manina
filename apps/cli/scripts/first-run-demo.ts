@@ -24,8 +24,8 @@ const signedIn = () => seconds(signInAt) >= 5
 function devices(): DeviceList {
   const at = seconds(pairAt)
   if (at < 0) return { devices: [], problems: [], mac: { app: "Terminal" } }
-  const keyboard = at >= 10
-  const mirroring = at >= 17
+  const mirroring = at >= 10
+  const keyboard = at >= 17
   const iphone: IPhoneStatus = {
     name: "main",
     receiver: "Manina",
@@ -35,7 +35,7 @@ function devices(): DeviceList {
     keyboard,
     stage: "",
     mirroring,
-    pointerSeen: mirroring,
+    pointerSeen: keyboard && mirroring,
     model: "iPhone 15 Pro",
     phoneIp: null,
     pairingSeconds: Math.max(0, Math.round(180 - at)),
@@ -70,7 +70,7 @@ const api = {
       if (!body?.turns?.length) return { tool: "phones" }
       return devices().devices.some((d) => d.state === "device")
         ? { answer: "Nothing is in the way: the iPhone has paired, listens to the keyboard and pointer, and mirrors. Type a goal. (demo: this answer is played back)" }
-        : { answer: "The iPhone has not finished connecting.\n1. On the iPhone: Settings → Bluetooth → Manina → Pair.\n2. Settings → Accessibility → Touch → AssistiveTouch on.\n3. Control Centre → Screen Mirroring → Manina, on the same Wi-Fi as this Mac.\n(demo: this answer is played back)" }
+        : { answer: "The iPhone has not finished connecting.\n1. On the iPhone: Settings → Accessibility → Zoom on at 1.0×.\n2. Control Centre → Screen Mirroring → Manina, on the same Wi-Fi as this Mac.\n3. Settings → Bluetooth → Manina → Pair.\n(demo: this answer is played back)" }
     }
     if (path === "/auth/manina/login") {
       signInAt = Date.now()
@@ -126,7 +126,7 @@ pitfall("Windows asks for an administrator once, for the firewall: turned down, 
 say()
 say(bold("Now in the interface below:"))
 say("  1. Press Enter to sign in. (Or type a goal first, as a hasty user would: it leads to the sign-in too.)")
-say("  2. The sign-in “happens” by itself after 5 seconds; the phone pairs and mirrors by itself in about 17 more.")
+say("  2. The sign-in “happens” by itself after 5 seconds; the phone mirrors and pairs by itself in about 17 more.")
 say("  3. While the phone connects, type /diagnose: Manina's model runs a check here and says what to do.")
 say("  4. Type a goal, such as: Open Settings and go to Wi-Fi. Esc twice stops it. Ctrl+D leaves.")
 say()
@@ -142,7 +142,7 @@ say(dim("  Connect an iPhone"))
 pitfall("The Mac asks for Bluetooth and Accessibility for the terminal: System Settings opens there. Allowed and it still asks? `manina serve --stop`, then open manina again.")
 pitfall("In Settings → Bluetooth the entry may carry the Mac's name, not “Manina”.")
 pitfall("The window to pair is three minutes: it now opens again by itself while the steps are shown.")
-pitfall("AssistiveTouch goes on before Screen Mirroring: a phone whose pointer never shows is turned away, and Enter lets it in again.")
+pitfall("Zoom (or AssistiveTouch) goes on before Bluetooth: a phone whose touch or pointer never shows is turned away, and Enter lets it in again.")
 pitfall("“Manina” is not listed under Screen Mirroring: the iPhone and the computer are not on the same Wi-Fi.")
 pitfall("Still stuck after the steps: /diagnose (or `manina doctor --ask`) has Manina's model run the checks and say what to do.")
 pitfall("After the phone was locked or the server started again, Screen Mirroring is chosen again on the phone; the pairing is kept.")

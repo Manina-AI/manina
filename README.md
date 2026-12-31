@@ -109,7 +109,8 @@ Welcome to Manina   step 2 of 3
 
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   advances automatically
-         ⠋ iPhone: Settings → Bluetooth → Manina-ABCD → Pair  (click Connect on the Mac when asked)
+         ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+         ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -131,8 +132,13 @@ Use `/connect` to see it again or `manina iphone pair` for the full checklist.
 
 ```
 Connect your iPhone
-    ⠋ iPhone: Settings → Bluetooth → Manina-ABCD → Pair  (click Connect on the Mac when asked)
+    ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+    ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
 ```
+
+The first time, do three things on the iPhone in this order: turn on Zoom, start Screen Mirroring, then pair under
+**Settings → Bluetooth**. Bluetooth is last because Manina checks its touch as soon as it connects, and an iPhone
+without Zoom or AssistiveTouch can be turned away.
 
 For touch, open **Settings → Accessibility → Zoom** on the iPhone. Use the lowest **Maximum Zoom Level**,
 enable **Show While Mirroring** where available and hide **Zoom Controller**. Turn on Zoom and check **1.0×**

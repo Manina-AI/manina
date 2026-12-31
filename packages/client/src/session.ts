@@ -520,7 +520,7 @@ export class Session {
     this.set({ connect: { ...this.view.connect, steps: guideSteps(steps, list?.mac), stuck } })
     // The window to pair ran out while the steps are still read: it is opened again, a few times, without /connect.
     const status = device?.iphone
-    if (now?.key === "pair" && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && this.reopened < 3 && !this.reopening) {
+    if ((now?.key === "pair" || now?.key === "mirroring") && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && this.reopened < 3 && !this.reopening) {
       this.reopened++
       this.reopening = true
       void this.api.post("/iphone/pair", { phone: this.connectFor ?? device.id }).catch(() => {}).finally(() => (this.reopening = false))

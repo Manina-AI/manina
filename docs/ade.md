@@ -13,8 +13,8 @@ account that is not signed in, not the way to work: it misses more often and cos
 
 1. Install the command line ([README](../README.md#install)): `npm i -g manina`, `brew install Manina-AI/tap/manina`,
    or the install script.
-2. Sign in and connect the phone, in a terminal: `manina login`, then `manina iphone pair` (iPhone: Bluetooth once,
-   then Screen Mirroring) or USB debugging for Android ([Connect a phone](../README.md#connect-a-phone)). An agent
+2. Sign in and connect the phone, in a terminal: `manina login`, then `manina iphone pair` (iPhone: Zoom on,
+   Screen Mirroring, then Bluetooth once) or USB debugging for Android ([Connect a phone](../README.md#connect-a-phone)). An agent
    cannot do these for you.
 3. Check, in the same terminal:
 

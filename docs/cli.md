@@ -92,13 +92,16 @@ scanned with the iPhone's Camera, it opens the same four steps in Safari, ticked
 computer serves that page itself, on its local network address, at an address made for this pairing that stops
 working when the command ends; nothing goes through Manina's servers, and the page shows only the two names to
 choose. That the page opens says the iPhone is on this computer's Wi-Fi, and the terminal says so; a QR code up for
-a minute with Bluetooth connected and the page never opened says the iPhone is likely on another network. With
+a minute with no mirroring and the page never opened says the iPhone is likely on another network. With
 `--json`, piped, NO_COLOR or TERM=dumb, or in a window too short for the code and the block together, it prints the
 page's address as one line instead (on stderr); with a server on another computer, or on Windows, neither. The page is served on
 the address the receiver is announced on. Each step says
-where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. It shows the Zoom setting
-alongside mirroring so you can turn it on first. A hint appears after 5 seconds waiting for mirroring or 20 seconds
-for other steps. `manina iphone pair` names exactly what to choose: the name the iPhone shows
+where (Mac, PC or iPhone) and the exact menu path. The guide advances automatically. The first time, the
+iPhone's steps are Zoom, Screen Mirroring, then Bluetooth, so that a Wi-Fi or firewall problem shows before anything
+is paired; done in another order they work too, as long as Zoom or AssistiveTouch is on before both are connected.
+An iPhone paired before links again over Bluetooth by itself and only has to mirror. The guide shows the Zoom setting
+beside mirroring and Bluetooth until touch was checked. A hint appears after 20 seconds on a step, or 5 seconds
+waiting for a paired iPhone to mirror. `manina iphone pair` names exactly what to choose: the name the iPhone shows
 under Bluetooth, and the receiver as the local network lists it now (Bonjour renames it "Manina (2)" when another
 computer there announced "Manina" first), with the names beside it not to choose (this Mac's own AirPlay, another
 computer running Manina, this computer's other phones). It refuses to pair while another Manina (another version or
@@ -110,7 +113,7 @@ paired, the window to pair opens with them: for three minutes a phone may pair (
 waiting, the window stays open up to ten minutes, and closes 15 seconds after the command stops, or three minutes
 after it opened when that is later), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
-mirrored: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
+mirrored, and one that starts mirroring late has two minutes to pair: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
 by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
 nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
 the second.
@@ -126,7 +129,18 @@ the second.
    when it is not clicked soon ("pairing took too long"). With it, the same is said without the bell, as the click
    can miss (System Events not allowed; the button's name in each language is read from macOS's own strings). Only the standalone
    `manina iphone pair` command opens the optional Accessibility pane.
-3. **iPhone: Settings > Bluetooth**: tap the exact name in the guide, then Pair. Windows uses the PC name.
+3. For touch, open **Settings > Accessibility > Zoom**. Set **Maximum Zoom Level** to its lowest,
+   turn on **Show While Mirroring** if available and hide **Zoom Controller**. Turn on Zoom.
+   Check **1.0×** on the iPhone itself before and after starting mirroring. If magnified, choose **Zoom Out**.
+   A full picture in the mirror can hide magnification on the physical display.
+   Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
+   report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
+   Do this before Bluetooth: the check that follows it can turn away an iPhone with neither Zoom nor AssistiveTouch on.
+4. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
+   as the computer. Bluetooth pairing does not start Screen Mirroring. Open Control Centre by swiping down from the
+   top right (up from the bottom with a Home button), tap the two overlapping rectangles and select the receiver.
+   Once it accepts the connection, the guide waits briefly for the first picture before suggesting network checks.
+5. **iPhone: Settings > Bluetooth**: tap the exact name in the guide, then Pair. Windows uses the PC name.
    Skip other entries such as "Manina" even if that is the receiver in Screen Mirroring. On a Mac the keyboard
    advertises a name like "Manina-ABCD". Some iPhones show only "Mac". If several appear, pause the other nearby
    copies of Manina and reopen Bluetooth before choosing. An iPhone that
@@ -145,16 +159,6 @@ the second.
    Mac, reopen Bluetooth settings and pair again while `manina iphone pair` is running. The first attempt
    may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
    failing, try the other. Confirm only a request from your Mac.
-4. For touch, open **Settings > Accessibility > Zoom**. Set **Maximum Zoom Level** to its lowest,
-   turn on **Show While Mirroring** if available and hide **Zoom Controller**. Turn on Zoom.
-   Check **1.0×** on the iPhone itself before and after starting mirroring. If magnified, choose **Zoom Out**.
-   A full picture in the mirror can hide magnification on the physical display.
-   Model actions use touch without AssistiveTouch. If the phone still has an older Bluetooth
-   report map, forget the computer under Bluetooth and pair again. `manina doctor` reports the input mode.
-5. **iPhone: Control Centre > Screen Mirroring > Manina** (or the name `manina iphone pair` prints), on the same Wi-Fi
-   as the computer. Bluetooth pairing does not start Screen Mirroring. Open Control Centre by swiping down from the
-   top right (up from the bottom with a Home button), tap the two overlapping rectangles and select the receiver.
-   Once it accepts the connection, the guide waits briefly for the first picture before suggesting network checks.
 
 On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
 macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
@@ -191,7 +195,7 @@ the side for touch, including on a phone without AssistiveTouch.
 
 When pairing by pointer, if Manina cannot see the Bluetooth pointer on the picture, it turns the phone away, and the steps say so:
 `/connect` (or `manina iphone pair`) then lets it in again by itself (it forgets the phone, starts its Bluetooth
-helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone once it has paired.
+helper again and opens the window to pair), and Screen Mirroring is chosen again on the phone before it pairs.
 `manina doctor` lists what to check first: AssistiveTouch, then a still screen, then another device on the same Apple
 Account. Only a phone pairing now can be turned away: one paired before keeps its pairing when its pointer is hidden
 (a menu or sheet over the screen, a moving picture), and the command says what it saw and what to close.

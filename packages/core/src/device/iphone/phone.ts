@@ -191,6 +191,8 @@ const deviceShown = (id: string) => (id.includes("#") ? id.slice(-17) : id.slice
  * Control Centre → Screen Mirroring): after the window, a phone not yet mirrored is not let in.
  */
 const MIRROR_AFTER_PAIR_MS = 120_000
+/** The other way round: a phone that starts mirroring late in its first pairing has this long to pair over Bluetooth. */
+const PAIR_AFTER_MIRROR_MS = 120_000
 /**
  * How long a sender from a new address, outside the window, has to begin a session (a phone that was chosen does
  * within a second or two) before the next one is waited for: a device that only lists the receivers holds it no longer.
@@ -998,13 +1000,13 @@ export class IPhone implements Device {
     // Its own device stays saved until this one is seen to be the phone that mirrors (`check`). It is no longer
     // remembered as a forgotten phone's (`save`).
     this.save({ pending: id })
-    this.openFor(MIRROR_AFTER_PAIR_MS)
+    if (!this.mirroring) this.openFor(MIRROR_AFTER_PAIR_MS)
   }
 
-  /** The window stays open at least `ms` more while the phone does not mirror. */
+  /** The window, when open, stays open at least `ms` more. */
   private openFor(ms: number) {
     const until = Date.now() + ms
-    if (!this.pairingUntil || this.mirroring || until <= this.pairingUntil) return
+    if (!this.pairingUntil || until <= this.pairingUntil) return
     this.closeAt(until)
   }
 
@@ -1783,6 +1785,7 @@ export class IPhone implements Device {
       this.decodable = false
       this.session++
       this.video.reset()
+      if (event.on && !this.saved.owner && !this.saved.pending) this.openFor(PAIR_AFTER_MIRROR_MS)
       if (!event.on) {
         this.selectedAt = 0
         this.model = ""

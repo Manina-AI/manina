@@ -103,7 +103,8 @@ Welcome to Manina   step 2 of 3
 
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   advances automatically
-         ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+         ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+         ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -121,10 +122,12 @@ Dùng `/connect` để xem lại, hoặc `manina iphone pair` để xem danh sá
 
 ```
 Connect your iPhone
-    ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+    ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+    ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
 ```
 
-Sau khi ghép nối, hãy bật **Settings → Accessibility → Zoom** (Cài đặt → Trợ năng → Thu phóng), để độ phóng ở **1.0×** và ẩn Bộ điều khiển thu phóng (Zoom Controller). Bắt đầu Phản chiếu màn hình. Manina gửi các thao tác của mô hình dưới dạng chạm mà không cần nút AssistiveTouch.
+Lần đầu tiên, hãy làm theo thứ tự này trên iPhone: bật Zoom, bắt đầu Phản chiếu màn hình, cuối cùng mới ghép nối trong **Settings → Bluetooth**. Bluetooth đứng cuối vì Manina kiểm tra thao tác chạm ngay khi kết nối, và iPhone không bật Zoom hoặc AssistiveTouch có thể bị từ chối.
+Để dùng thao tác chạm, hãy bật **Settings → Accessibility → Zoom** (Cài đặt → Trợ năng → Thu phóng), để độ phóng ở **1.0×** và ẩn Bộ điều khiển thu phóng (Zoom Controller). Manina gửi các thao tác của mô hình dưới dạng chạm mà không cần nút AssistiveTouch.
 Hãy kiểm tra độ phóng trên chính điện thoại. Màn hình phản chiếu có thể trông bình thường trong khi điện thoại đang phóng to.
 Manina có thể thu nhỏ lại khi thấy menu Zoom tiếng Anh có mục **Zoom Out** lúc kết nối.
 Nếu không, hãy chọn Zoom Out trên điện thoại nếu đang bị phóng to. Manina không bao giờ tự bật Zoom giúp bạn.

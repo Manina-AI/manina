@@ -107,7 +107,8 @@ Welcome to Manina   step 2 of 3
 
     ✓ 1  Sign in               you@example.com
     ⠋ 2  Connect your iPhone   advances automatically
-         ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+         ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+         ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -123,10 +124,13 @@ iPhone 需要一台 Mac，或者一台带蓝牙的 Windows 电脑（大多数笔
 
 ```
 Connect your iPhone
-    ⠋ iPhone: Settings → Bluetooth → Alex’s MacBook Air → Pair  (click Connect on the Mac when asked)
+    ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
+    ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
 ```
 
-配对后，在 iPhone 上打开 **设置 → 辅助功能 → 缩放**，将最大缩放级别调至最低，打开“镜像时显示”（如有），隐藏缩放控制器。在开启屏幕镜像前后，都请确认真屏为 **1.0×**。Manina 会把模型决定的操作作为触控发送，无需辅助触控悬浮按钮。请直接在手机上确认画面没有放大，镜像画面可能始终显示正常大小。
+首次配对时，在 iPhone 上按这个顺序操作：先打开缩放，再开启屏幕镜像，最后到 **设置 → 蓝牙** 配对。蓝牙放在最后，是因为一连上 Manina 就会检查触控，没开缩放或辅助触控的手机可能被拒绝。
+
+使用触控时，请打开 **设置 → 辅助功能 → 缩放**，将最大缩放级别调至最低，打开“镜像时显示”（如有），隐藏缩放控制器。在开启屏幕镜像前后，都请确认真屏为 **1.0×**。Manina 会把模型决定的操作作为触控发送，无需辅助触控悬浮按钮。请直接在手机上确认画面没有放大，镜像画面可能始终显示正常大小。
 
 若手机画面已放大，请在手机上选择“缩小”。若输入暂停，关闭缩放菜单，在手机上确认已恢复 **1.0×** 后再运行 `manina iphone confirm-zoom`。Manina 不会替你开启缩放。
 
