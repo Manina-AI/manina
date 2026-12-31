@@ -14,7 +14,7 @@ import { UnsupportedError, type Device } from "./device/types.ts"
 import { BUSY_WAIT_MS, busyWait, isBusy, LOOKS_AGAIN, sleep } from "./busy.ts"
 import { describeFailure, unreachable, UnreachableError } from "./failure.ts"
 import { addingTap, irreversibleTap } from "./irreversible.ts"
-import type { Replay } from "./learned.ts"
+import { learnable, type Replay } from "./learned.ts"
 import { keepStepShot } from "./replay.ts"
 import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
@@ -2094,7 +2094,8 @@ class Loop {
 
   /** Only the planner's ordered keypad lines can be sent together. */
   private keysTyped(): boolean {
-    return Boolean(this.device.keypad) && !this.keysRefused && this.keypadPlan && this.inOrder && !this.own
+    // A run being learned taps its keys one by one: keys pressed together are no steps of their own, and such a run is never learned.
+    return Boolean(this.device.keypad) && !this.keysRefused && this.keypadPlan && this.inOrder && !this.own && !(this.o.learn && learnable(this.result.steps))
   }
 
   /** Try the model's consecutive keys. Only advance the plan after a visible response. */
@@ -3901,7 +3902,7 @@ class Loop {
       // Sure the goal is reached, for a goal that only goes somewhere or reads something: done on the model's word,
       // the planner not asked (on our test phone, two of every three planner calls were this check).
       // Not after a drag whose end was not read back: a drag let go short looks much like one let go where asked.
-      const sure = !this.dueDone && !this.own && !this.dragUnread && !this.o.learn ? trustedDone(answer, this.goal) : undefined
+      const sure = !this.dueDone && !this.own && !this.dragUnread && !(this.o.learn && learnable(this.result.steps)) ? trustedDone(answer, this.goal) : undefined
       if (sure) {
         this.note("Manina's model is sure the screen shows the goal reached")
         return this.done(step, sure)

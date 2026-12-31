@@ -113,6 +113,21 @@ export function prune<T extends { op: string }>(steps: T[]): T[] {
 export const moves = (run: Pick<RunResult, "steps">) => run.steps.filter(s => MOVE(s.op)).length
 
 /**
+ * Whether steps went anywhere after the app opened. A run that only launched the app got there because the app (Settings
+ * opens on the page it was left on) already showed the goal: it says nothing of the way, so it is neither learned nor the
+ * shortest known run. One such run, as the bar, kept every real run of the goal from being learned.
+ */
+export const navigates = (steps: readonly { op: string }[]) => steps.some(s => MOVE(s.op) && s.op !== "OPEN")
+
+/**
+ * A run still on its way to being learned: no detour so far, no second launch, nothing failed, and no step taken by a person.
+ * What only a learnable run needs (its DONE checked by the planner, its keys tapped one by one) is not spent on one that is not.
+ */
+export const learnable = (steps: Pick<RunResult["steps"][number], "op" | "by" | "failed" | "unconfirmed">[]) =>
+  prune(steps).length === steps.length && steps.filter(s => s.op === "OPEN").length <= 1 &&
+  steps.every(s => !s.by && !s.failed && !s.unconfirmed)
+
+/**
  * The fewest actions a done run of this goal on this phone took, from the saved flow and the local history (the run
  * `except` excluded), or undefined when there is none yet.
  */
@@ -120,10 +135,10 @@ export function shortest(goal: string, phone: string, except?: string): number |
   const counts: number[] = []
   try {
     for (const r of listRuns(500)) {
-      if (r.id !== except && r.phone === phone && normal(r.goal) === normal(goal) && r.status === "done" && r.steps.length > 1 &&
+      if (r.id !== except && navigates(r.steps) && r.phone === phone && normal(r.goal) === normal(goal) && r.status === "done" && r.steps.length > 1 &&
           r.steps.every(s => !s.failed && !s.unconfirmed && !s.by) && prune(r.steps).length === r.steps.length) counts.push(moves(r))
     }
-    for (const s of saved()) if (s.phone === phone && normal(s.goal) === normal(goal)) counts.push(s.steps.length)
+    for (const s of saved()) if (s.phone === phone && normal(s.goal) === normal(goal) && navigates(s.steps)) counts.push(s.steps.length)
   } catch {}
   return counts.length ? Math.min(...counts) : undefined
 }
@@ -133,7 +148,7 @@ export function shortest(goal: string, phone: string, except?: string): number |
  * and not clearly longer than the shortest known run of the same task (`best`, its action count).
  */
 export function clean(run: RunResult, best?: number): boolean {
-  if (!verified(run)) return false
+  if (!verified(run) || !navigates(run.steps)) return false
   if (prune(run.steps).length !== run.steps.length || run.steps.filter(s => s.op === "OPEN").length > 1) return false
   return best === undefined || moves(run) < best + Math.max(2, Math.ceil(best / 4))
 }
@@ -208,7 +223,8 @@ function saved(): Learned[] {
 /** Saves a flow for its goal and phone; a shorter one already saved for them stays, unless `force` (a person's own choice). */
 export function remember(item: Learned, force = false) {
   const same = (s: Learned) => s.intent === item.intent && s.phone === item.phone && s.plan === item.plan && normal(s.goal) === normal(item.goal)
-  if (!force && saved().some(s => same(s) && s.steps.length < item.steps.length)) return
+  if (!force && !navigates(item.steps)) return
+  if (!force && saved().some(s => same(s) && navigates(s.steps) && s.steps.length < item.steps.length)) return
   const rest = saved().filter(s => !same(s))
   writePrivate(file(), JSON.stringify([item, ...rest].slice(0, 100)))
 }

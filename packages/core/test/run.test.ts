@@ -1,3 +1,4 @@
+import { verified } from "../src/learned.ts"
 import { calculatorDisplay } from "../src/calculator.ts"
 import { expect, spyOn, test } from "bun:test"
 import { acted, ApiError, keyboardKey, Client, coded, finalQuestion, maninaBrain, planLines, Session, InputError, isFinalStep, readAct, run as runTask, type Actor, type Device, type Planner, type RunEvent, type RunStats } from "../src/index.ts"
@@ -1252,6 +1253,26 @@ test("iPhone: an ignored keyboard batch falls through to the chosen tap in the s
   expect(result.status).toBe("done")
   expect(shown).toEqual(keys.map((key) => `1. Tap "${key}"`))
   expect(did).toEqual(["tap 30 800", "keypad 123+456=", ...keys.slice(1).map((_, i) => `tap ${80 + 50 * i} 800`)])
+})
+
+test("iPhone: a run being learned taps a keypad's keys one by one (keys pressed together are never learned), and one that already detoured still presses them together", async () => {
+  const keys = ["AC", ..."12+34="]
+  const plan = keys.map((key, i) => `${i + 1}. Tap "${key}"`).join("\n")
+  const actor: Actor = {
+    id: "a",
+    act: async ({ plan }) => answer({ step_text: plan.slice(3), point: { x: 30 + 50 * keys.indexOf(plan.split('"')[1]!), y: 800 }, present_prob: 1 }),
+    locate: nowhere,
+  }
+  const planner: Planner = { id: "p", sees: true, plan: async ({ ask }) => (ask.kind === "check" ? "DONE" : plan) }
+  const learning = phone(true, "iphone")
+  learning.device.keypad = async (keys) => void learning.did.push("keypad " + keys)
+  learning.device.texts = async () => [display("46")]
+  const result = await run({ actor, planner }, learning.device, { goal: "12+34", maxSteps: 12, learn: true })
+  expect(result.status).toBe("done")
+  expect(learning.did.some((d) => d.startsWith("keypad"))).toBe(false)
+  expect(result.steps.some((s) => s.keyed)).toBe(false)
+  expect(result.steps.filter((s) => s.op === "TAP")).toHaveLength(keys.length)
+  expect(verified(result)).toBe(true)
 })
 
 test("iPhone: fallback taps the exposed part of an operator under the floating button", async () => {

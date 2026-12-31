@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { clean, compile, firstOpenApp, matches, prune, remember, Replay, risky, rowPoint, shortest, tapLabel, verified, type Learned } from "../src/learned.ts"
+import { clean, compile, learnable, navigates, firstOpenApp, matches, prune, remember, Replay, risky, rowPoint, shortest, tapLabel, verified, type Learned } from "../src/learned.ts"
 import { type Actor, type Device, type RunResult, readAct, run } from "../src/index.ts"
 import { png } from "./png.ts"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -422,6 +422,37 @@ test("the shortest known run comes from the history and the saved flows, never f
   expect(shortest(good.goal, good.phone)).toBe(3)
   expect(shortest(good.goal, good.phone, "c2")).toBe(5)
   expect(shortest(good.goal, "other phone")).toBeUndefined()
+})
+
+test("a run that only opened the app is neither learned nor the shortest known: the app showed the goal already", () => {
+  const onlyOpen = [open(), done(2)]
+  expect(navigates(onlyOpen)).toBe(false)
+  expect(navigates(path("TAP"))).toBe(true)
+  expect(navigates([open(), mv("SWIPE_UP", 2), done(3)])).toBe(true)
+  expect(clean(task(onlyOpen))).toBe(false)
+  expect(clean(task(path("TAP", "TAP")))).toBe(true)
+  // Kept as a run, and put in the saved flows by hand, it is no bar for the real runs after it.
+  const goal = "only opened"
+  saveRun({ ...task(onlyOpen, "o1"), goal })
+  writeFileSync(join(process.env.MANINA_CONFIG_DIR!, "learned-intents.json"), JSON.stringify([{ ...item, goal, phone: good.phone, id: "o2", steps: [{ kind: "deterministic_op", op: "OPEN", app: "Settings" }] }]))
+  expect(shortest(goal, good.phone)).toBeUndefined()
+  saveRun({ ...task(path("TAP", "TAP"), "o3"), goal })
+  expect(shortest(goal, good.phone)).toBe(3)
+  // It is not saved either, and does not stand in the way of a flow that goes somewhere.
+  remember({ ...item, goal, phone: good.phone, id: "o4", steps: [{ kind: "deterministic_op", op: "OPEN", app: "Settings" }] })
+  remember({ ...item, goal, phone: good.phone, id: "o5", steps: [...item.steps, ...item.steps] })
+  expect((JSON.parse(readFileSync(join(process.env.MANINA_CONFIG_DIR!, "learned-intents.json"), "utf8")) as Learned[]).map(l => l.id)).toEqual(["o5"])
+  rmSync(join(process.env.MANINA_CONFIG_DIR!, "learned-intents.json"), { force: true })
+})
+
+test("a run is learnable until it detours, launches twice, fails a step or takes a person's step", () => {
+  const steps = (...ops: string[]) => ops.map((op) => ({ op }))
+  expect(learnable(steps("OPEN", "TAP", "SWIPE_UP", "TAP"))).toBe(true)
+  expect(learnable(steps("OPEN", "TAP", "SWIPE_UP", "SWIPE_DOWN"))).toBe(false)
+  expect(learnable(steps("OPEN", "TAP", "BACK"))).toBe(false)
+  expect(learnable(steps("OPEN", "TAP", "OPEN"))).toBe(false)
+  expect(learnable([{ op: "TAP", failed: true }])).toBe(false)
+  expect(learnable([{ op: "TAP", by: "you" }])).toBe(false)
 })
 
 test("a shorter flow replaces a longer one, a longer one never replaces a shorter, unless the person asks", () => {
