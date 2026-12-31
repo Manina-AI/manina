@@ -40,15 +40,14 @@ export function commands(api: Pick<Connection, "get">): Command[] {
     { name: "help", description: "the commands and the keys" },
     {
       name: "phone",
-      args: "[android[:SERIAL]|iphone[:NAME]|auto]",
+      args: "[android[:SERIAL]|iphone[:NAME]|simulator[:UDID]|auto]",
       description: "the phones, or which one the next task uses",
       complete: async (typed) => {
         if (typed.includes(" ")) return null
         const { devices } = await ask<DeviceList>("/devices").catch(() => ({ devices: [] }) as Pick<DeviceList, "devices">)
         const phones = devices
-          .filter((d) => d.platform !== "simulator")
           .map((d) => {
-            const value = d.platform === "android" ? `android:${d.id}` : d.id
+            const value = d.platform === "iphone" ? d.id : `${d.platform}:${d.id}`
             return { value, label: value, description: [d.name, d.state === "device" ? "" : d.state].filter(Boolean).join(" · ") || undefined }
           })
         return last(typed, [{ value: "auto", label: "auto", description: "the Android phone, else the paired iPhone" }, ...phones])

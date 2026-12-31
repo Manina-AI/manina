@@ -165,7 +165,7 @@ const HELP: [string, string, "terminal"?][] = [
   ["? QUESTION", "ask about it (a chat model of your own answers it)"],
   ["y or n", "answers its questions; before a step that sends, pays, publishes or deletes: the code shown"],
   ["Esc twice, /stop", "stops it"],
-  ["/phone [android[:SERIAL]|iphone[:NAME]|auto]", "the phones, or which one the next task uses"],
+  ["/phone [android[:SERIAL]|iphone[:NAME]|simulator[:UDID]|auto]", "the phones, or which one the next task uses"],
   ["/connect [NAME]", "connect an iPhone to this computer, step by step (Esc hides the steps)"],
   ["/diagnose [WHAT IS WRONG]", "ask Manina's model why the phone does not connect: it runs the checks and says what to do", "terminal"],
   ["/mode [ask|auto|always]", "how much a task does without asking"],
@@ -828,7 +828,7 @@ export class Session {
         return this.stop()
       case "phone": {
         if (rest) {
-          if (!/^(auto|iphone(:\S+)?|android(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone[:NAME] | auto")
+          if (!/^(auto|iphone(:\S+)?|android(:\S+)?|simulator(:\S+)?)$/.test(rest)) return this.say("problem", "/phone android[:SERIAL] | iphone[:NAME] | simulator[:UDID] | auto")
           this.phone = rest === "auto" ? "" : rest
           return this.refresh()
         }

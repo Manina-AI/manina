@@ -10,8 +10,9 @@ export const FIX = {
   linuxIphone: "an iPhone pairs with a Mac or Windows PC: run `manina remote setup` there, then `manina remote connect URL TOKEN` here",
 } as const
 
-/** The end of `manina help` in a terminal: where to start, in two lines. */
+/** The end of `manina help` in a terminal: where to start, what to try with no phone, and what is in the way. */
 export function startHere(platform: string = process.platform): string {
   const phone = platform === "linux" ? "plug in an Android phone with USB debugging on" : "plug in an Android phone with USB debugging on, or `manina iphone pair`"
-  return `\nStart here: ${phone}; then \`manina login\` and \`manina run "Open Settings"\`.\n\`manina doctor\` says what is in the way.\n`
+  const none = platform === "darwin" ? "No phone at hand? Boot an iOS Simulator in Xcode: it is used by itself." : "No phone at hand? Try the Phone-Use LLM on a screenshot: https://manina.ai/llm/screenshot-to-coordinates"
+  return `\nStart here: ${phone}; then \`manina login\` and \`manina run "Open Settings"\`.\n${none}\n\`manina doctor\` says what is in the way.\n`
 }

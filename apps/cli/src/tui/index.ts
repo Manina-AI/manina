@@ -8,7 +8,7 @@
 // comes from the Session.
 
 import { Container, ProcessTerminal, ScrollView, TuiAltScreen, truncateToWidth, visibleWidth, VStack, type Component } from "@earendil-works/pi-tui"
-import { androidStep, clock, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
+import { androidStep, clock, noPhoneYet, escapeKey, Session, shortPhone, STOP_TWICE_MS, type Connection, type ConnectStep, type Connecting, type View } from "@manina/client"
 import { DEFAULT_MODE, VERSION } from "@manina/core"
 import { preferEmail } from "../login-route.ts"
 import { auth, Cancelled } from "../auth.ts"
@@ -90,6 +90,7 @@ export function guideBlock(view: View, width: number, tick: number): string[] {
   if (at === 2 && connect) rows.push(...step(2, "Connect your iPhone", dim("advances automatically")), ...connectRows(connect, width, tick, "         "))
   else if (at === 2) rows.push(...step(2, "Connect your phone", devices?.mac ? `${bold("/connect")}${dim(` shows the steps for an iPhone. ${androidStep(devices)}`)}` : dim(`${androidStep(devices)}: it is seen by itself`)))
   else rows.push(...step(2, "Connect your phone", dim(at === 3 ? (setup?.phone ?? "ready") : "step by step, each one ticks by itself")))
+  if (at === 2) rows.push(...wrap(dim(noPhoneYet(devices)), width, "         ", "         "))
 
   rows.push(...step(3, "Give it a goal", at === 3 ? `type it below${dim(", in a sentence: “Open Settings and go to Wi-Fi”")}` : dim("in a sentence: “Open Settings and go to Wi-Fi”")))
   return rows

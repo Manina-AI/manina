@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- No phone at hand on the first run: the first steps in `manina` and the end of `manina help` now say that a booted
+  iOS Simulator on a Mac is used by itself with no pairing, and where to try the Phone-Use LLM on a screenshot.
+  `/phone simulator[:UDID]` picks a simulator in `manina`, and `/phone` completes simulators too.
 - Pairing an iPhone for the first time now goes Zoom, Screen Mirroring, then Bluetooth, in `manina`, on the web page, in
   `manina iphone pair` and on the page its QR code opens. A Wi-Fi or firewall problem shows before anything is paired.
   An iPhone that starts mirroring late in the window has two minutes to pair. Paired iPhones reconnect as before.

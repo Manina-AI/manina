@@ -105,11 +105,14 @@ Welcome to Manina   step 2 of 3
     ⠋ 2  Connect your iPhone   advances automatically
          ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
          ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
+         No phone at hand? Boot an iOS Simulator in Xcode: it is used by itself, no pairing. Or try the Phone-Use LLM on a screenshot at https://manina.ai/llm/screenshot-to-coordinates
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
 Các tác vụ chạy trên mô hình của chính Manina, tính phí vào tài khoản Manina của bạn ([bảng giá](https://manina.ai/docs/models)). Một tài khoản mới được $0.50 tín dụng đăng ký, dùng trước mọi thứ khác, để bạn thử Manina trước khi trả tiền.
 `manina login` đăng nhập ngoài giao diện, và `manina auth` cho biết những gì đang kết nối.
+
+Chưa có điện thoại trong tay? Trên máy Mac có Xcode, hãy khởi động một Trình mô phỏng iOS (trong Xcode, hoặc `open -a Simulator`): Manina tự dùng nó, không cần ghép đôi ([Trình mô phỏng iOS](#trình-mô-phỏng-ios)). Trên máy tính nào cũng được, hãy thử the Phone-Use LLM với ảnh chụp màn hình của bạn tại [manina.ai/llm/screenshot-to-coordinates](https://manina.ai/llm/screenshot-to-coordinates?utm_source=github&utm_medium=readme&utm_content=manina-vi-no-phone).
 
 ## Kết nối điện thoại
 

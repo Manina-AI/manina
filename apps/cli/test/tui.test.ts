@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { View } from "@manina/client"
-import { Keys } from "../src/tui/index.ts"
+import { guideBlock, Keys } from "../src/tui/index.ts"
 
 const running = (asking?: NonNullable<View["run"]>["asking"]): View => ({
   lines: [],
@@ -42,4 +42,25 @@ test("Ctrl+C on an empty box says how to leave, and a second within a second and
   wait(1000)
   k.ctrlC()
   expect(did).toEqual(["quit"])
+})
+
+test("with no phone yet, the first steps offer a way to start without one: the iOS Simulator only on a Mac", () => {
+  const guide = (windows: boolean): string =>
+    guideBlock(
+      {
+        lines: [],
+        status: "",
+        answering: 0,
+        quit: false,
+        guide: { email: "you@example.com" },
+        devices: { devices: [], problems: [], mac: { app: "Terminal", ...(windows && { windows: true }) } },
+        setup: { phone: "no phone", phoneReady: false, actor: "default", planner: "default", mode: "auto", connected: true },
+      } as View,
+      120,
+      0,
+    ).join("\n")
+  expect(guide(false)).toContain("iOS Simulator")
+  expect(guide(false)).toContain("manina.ai/llm/screenshot-to-coordinates")
+  expect(guide(true)).not.toContain("Simulator")
+  expect(guide(true)).toContain("manina.ai/llm/screenshot-to-coordinates")
 })

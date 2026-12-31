@@ -292,6 +292,14 @@ function lacks(s: IPhoneStatus): string {
   return "not mirroring"
 }
 
+/** Where a first task can go before a phone is connected: a booted iOS Simulator on a Mac, or a screenshot on the web. */
+export const SCREENSHOT_TRY = "https://manina.ai/llm/screenshot-to-coordinates"
+export function noPhoneYet(list?: DeviceList): string {
+  const mac = Boolean(list?.mac) && !list?.mac?.windows
+  const shot = `try the Phone-Use LLM on a screenshot at ${SCREENSHOT_TRY}`
+  return mac ? `No phone at hand? Boot an iOS Simulator in Xcode: it is used by itself, no pairing. Or ${shot}` : `No phone at hand? ${shot[0]!.toUpperCase()}${shot.slice(1)}`
+}
+
 /**
  * The one next step for an Android phone, from what the server listed: adb to install, the phone's prompt to allow,
  * a phone to plug in again, or USB debugging to turn on.
@@ -328,7 +336,7 @@ function summarize(device: DeviceInfo): PhoneSummary {
  */
 export function phoneSummary(list: DeviceList | undefined, chosen = ""): PhoneSummary {
   const devices = list?.devices ?? []
-  const named = chosen ? devices.find((d) => specOf(d) === chosen || d.phone === chosen || (chosen === "iphone" && d.platform === "iphone") || (chosen === "android" && d.platform === "android")) : undefined
+  const named = chosen ? devices.find((d) => specOf(d) === chosen || d.phone === chosen || chosen === d.platform) : undefined
   if (chosen && !named) return { text: chosen, ready: false, any: devices.length > 0 }
   const device = named ?? devices.find(isReady) ?? devices.find((d) => d.platform === "iphone") ?? devices[0]
   if (device) return summarize(device)

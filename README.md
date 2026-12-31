@@ -111,6 +111,7 @@ Welcome to Manina   step 2 of 3
     ⠋ 2  Connect your iPhone   advances automatically
          ! iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring  (check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback)
          ⠋ iPhone: Control Centre → Screen Mirroring → Manina  (on the same Wi-Fi as this Mac)
+         No phone at hand? Boot an iOS Simulator in Xcode: it is used by itself, no pairing. Or try the Phone-Use LLM on a screenshot at https://manina.ai/llm/screenshot-to-coordinates
     · 3  Give it a goal        in a sentence: “Open Settings and go to Wi-Fi”
 ```
 
@@ -119,6 +120,10 @@ accounts get $0.10 signup credit. Manina uses it first. Sign in with `manina log
 `manina auth`. Before [adding credit](https://manina.ai/account/billing?amount=10) ($10 minimum), make sure the
 browser account matches `manina auth`. After payment, check the balance with `manina auth`, inspect the current
 phone screen and retry only the remaining steps.
+
+No phone at hand yet? On a Mac with Xcode, boot an iOS Simulator (from Xcode, or `open -a Simulator`): Manina
+uses it by itself, with no pairing ([iOS Simulator](#ios-simulator)). On any computer, try the Phone-Use LLM on a
+screenshot of your own at [manina.ai/llm/screenshot-to-coordinates](https://manina.ai/llm/screenshot-to-coordinates?utm_source=github&utm_medium=readme&utm_content=manina-en-no-phone).
 
 ## Connect a phone
 
