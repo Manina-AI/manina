@@ -1245,10 +1245,13 @@ export class IPhone implements Device {
     if (next) this.save({ pending: next })
   }
 
-  /** The Bluetooth devices this phone has, is checking, or had when it was forgotten. */
+  /**
+   * The Bluetooth devices this phone has, is checking, turned away, or had when it was forgotten: the ones whose
+   * pairing Windows may still hold (`Host.unpairs`).
+   */
   private ownDevices(): string[] {
     const former = Object.entries(readFile().former).filter(([, name]) => name === this.saved.name).map(([device]) => device)
-    return [...new Set([this.saved.owner, this.saved.pending, ...former].filter((id): id is string => Boolean(id)))]
+    return [...new Set([this.saved.owner, this.saved.pending, ...(this.saved.denied ?? []), ...former].filter((id): id is string => Boolean(id)))]
   }
 
   /** The window is over: only the phone's own device and address are let in. A name that got no phone is let go. */
@@ -1328,8 +1331,10 @@ export class IPhone implements Device {
     this.checkNote = ""
     const others = loadAll().some((p) => p.name !== this.saved.name && (p.owner || p.pending))
     const devices = [this.saved.owner, this.saved.pending].filter((id): id is string => Boolean(id))
-    // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail.
-    this.radio.unpair(devices, "forget")
+    // Windows' own pairing with it goes too (`Host.unpairs`): kept, it would make the phone's next pairing fail. A
+    // device turned away by the pointer check is the phone's too, most likely: kept, the iPhone's taps on Pair did
+    // nothing after it forgot the PC (reproduced on our test PC and iPhone 15).
+    this.radio.unpair([...devices, ...(this.saved.denied ?? [])], "forget")
     this.save({ owner: undefined, pointerOnly: undefined, zoomPending: undefined, pending: undefined, phoneIp: undefined, denied: undefined, mirrors: undefined, wayBack: undefined }, others && !this.first)
     if (devices.length) {
       const stored = readFile()

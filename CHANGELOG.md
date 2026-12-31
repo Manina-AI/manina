@@ -14,6 +14,10 @@
   mirrored once (reproduced on our test iPhone 15 from a Mac: 0 of 5 got a picture before, 5 of 5 after).
 - Windows: opening a pairing window turns Bluetooth on when it is turned off, instead of `manina iphone pair` stopping
   at once (not when Bluetooth is disabled in Device Manager). Reproduced on our test PC.
+- Windows: an iPhone whose Bluetooth device the pointer check had turned away could not pair again: its taps on Pair
+  did nothing, because Windows kept that device's pairing after the iPhone forgot the PC. Forgetting the phone, and the
+  next pairing window, now remove Windows' pairing of a device that was turned away too (reproduced on our test PC and
+  iPhone 15).
 - Usage stats: a pairing window the guide opens again within a minute is the same pairing, sent once with what any of
   its windows saw. `pairing_ended` adds `windows`, `first` and `mirrored`, and sends `bluetooth_seen` and `contacted`
   whatever was missing.

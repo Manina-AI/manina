@@ -359,3 +359,10 @@ test("forgetting removes the computer's own pairing with the phone, and a window
   // Closed, as each test here leaves it: an open window's checks would go on in the test files after this one.
   ;(twelve.fake as any).closeWindow()
 })
+
+test("a device the pointer check turned away loses Windows' pairing when the phone is forgotten, so it can pair again", () => {
+  write({ ...MAIN, denied: ["D"] })
+  const main = phone("main", { listening: null })
+  main.fake.forget()
+  expect(main.log.unpaired).toEqual(["forget A", "forget D"])
+})
