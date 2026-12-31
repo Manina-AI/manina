@@ -225,6 +225,17 @@ test("while `manina iphone pair` waits, the window stays open up to ten minutes;
   ;(main.fake as any).closeWindow()
 }, 20_000)
 
+test("a phone paired over Bluetooth and never mirrored is still let in to mirror after the window closed", () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  ;(main.fake as any).offered("X")
+  ;(main.fake as any).closeWindow()
+  expect(main.log.admitted.at(-1)).toBe("any")
+  ;(main.fake as any).heard({ type: "owner", ip: "192.168.1.20" })
+  expect(main.fake.saved.phoneIp).toBe("192.168.1.20")
+})
+
 test("the first phone's window closes with nothing paired: its receiver is no longer announced", () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })

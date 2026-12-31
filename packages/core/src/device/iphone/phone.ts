@@ -187,8 +187,9 @@ export interface PairingSeen {
 const deviceShown = (id: string) => (id.includes("#") ? id.slice(-17) : id.slice(0, 8))
 
 /**
- * A phone that pairs over Bluetooth late in the window still has this long to be mirrored (AssistiveTouch, then
- * Control Centre → Screen Mirroring): after the window, a phone not yet mirrored is not let in.
+ * A phone that pairs over Bluetooth late in the window keeps it open this much longer, to be mirrored (AssistiveTouch,
+ * then Control Centre → Screen Mirroring). After the window too, the receiver lets in the first phone that mirrors
+ * while this one never has (`firstMirrorDue`).
  */
 const MIRROR_AFTER_PAIR_MS = 120_000
 /** The other way round: a phone that starts mirroring late in its first pairing has this long to pair over Bluetooth. */
@@ -1269,7 +1270,18 @@ export class IPhone implements Device {
       return
     }
     if (this.saved.phoneIp || this.saved.mirrors?.length) this.admitKnown()
+    else if (this.firstMirrorDue()) this.air.admit("any")
     else this.air.close()
+  }
+
+  /**
+   * Paired over Bluetooth, and never mirrored here: no address or AirPlay id to let in, so the first phone that
+   * chooses the receiver is taken as this one, in the window or after it. Turned away after the window, the phone
+   * said only "Unable to Connect" and the server heard nothing (reproduced on our test iPhone 15: paired, the window
+   * closed, then Screen Mirroring chosen).
+   */
+  private firstMirrorDue(): boolean {
+    return Boolean((this.saved.owner || this.saved.pending) && !this.saved.phoneIp && !this.saved.mirrors?.length)
   }
 
   /**
@@ -1748,7 +1760,7 @@ export class IPhone implements Device {
       }
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()
-      if (this.pairingUntil) this.air.admit("any")
+      if (this.pairingUntil || this.firstMirrorDue()) this.air.admit("any")
       else if (this.saved.phoneIp || this.saved.mirrors?.length) this.admitKnown()
     } else if (event.type === "owner") {
       // Another of this computer's iPhones chose this receiver: it is not taken for this one, and the next is waited for.
@@ -1758,7 +1770,7 @@ export class IPhone implements Device {
       if (other) {
         this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.listed}`
         this.air.admit("any")
-      } else if (this.pairingUntil) {
+      } else if (this.pairingUntil || this.firstMirrorDue()) {
         this.selectedAt = Date.now()
         this.save({ phoneIp: event.ip })
       } else {
