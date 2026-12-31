@@ -36,6 +36,10 @@ test("the pair screen names what the iPhone shows under Bluetooth and Screen Mir
   expect(text).toContain("“Manina demo (2)” (another computer running Manina)")
   expect(text).toContain("Same Wi-Fi as this Mac")
   expect(text).toContain("Zoom Controller")
+  // A first pairing: Zoom, Wi-Fi, mirroring, and Bluetooth last.
+  const at = ["Zoom on at", "Same Wi-Fi", "Control Centre → Screen Mirroring", "Settings → Bluetooth → tap"].map((what, i) => text.split("\n").findIndex((line) => line.startsWith(`${i + 1}  `) && line.includes(what)))
+  expect(at.every((line, i) => line > (at[i - 1] ?? 0))).toBe(true)
+  expect(text).toContain("On the iPhone, open Control Centre → Screen Mirroring → tap “Manina demo” (step 3)")
   // The radio's own stages are not repeated as status lines.
   expect(text).not.toContain("subscribed to report")
 })
@@ -156,7 +160,7 @@ test("state: a phone paired before holds the radio while a new name waits", () =
 })
 
 test("state: pairing a second phone while the first stays connected does not blame the first", () => {
-  const text = screen(view(waiting, { otherPhones: [{ receiver: "Manina", name: "main", keyboard: true }], connectedBefore: ["main"] }))
+  const text = screen(view({ ...waiting, mirroring: true }, { otherPhones: [{ receiver: "Manina", name: "main", keyboard: true }], connectedBefore: ["main"] }))
   expect(text).not.toContain("manina iphone forget main")
   expect(text).toContain("Nothing has paired over Bluetooth yet")
 })
@@ -188,6 +192,8 @@ test("TERM=dumb: no redraw, the plain lines once each", () => {
 test("first pairing moves from subscription to receiver selection to the first picture", () => {
   const paired = phone({ keyboard: false })
   expect(pairAction(paired, 1000, 2000)).toBe("linking")
+  // Also when it mirrors already, as on a first pairing, where Bluetooth comes last.
+  expect(pairAction(phone({ keyboard: false, mirroring: true }), 1000, 2000)).toBe("linking")
   expect(pairAction(paired, 1000, 7000)).toBe("reconnect")
   expect(pairAction(paired)).toBe("reconnect")
   expect(pairAction(phone())).toBe("select")

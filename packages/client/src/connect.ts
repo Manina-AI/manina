@@ -18,6 +18,8 @@ export interface ConnectStep {
   aside?: string
   /** A paired iPhone should reconnect without another tap on Pair. */
   reconnect?: boolean
+  /** Mirroring chosen before Bluetooth, on a first pairing: Zoom is set on the way to it. */
+  first?: boolean
   /** The most common cause, said when the step has been waited on for a while. */
   stuck?: string
   /** The System Settings pane that is where this is done. */
@@ -41,7 +43,7 @@ export interface PhoneSummary {
 }
 
 /** How long the step waited on is let be before its most common cause is said, in ms. */
-export const hintAfterMs = (step: ConnectStep) => step.key === "mirroring" ? 5_000 : 20_000
+export const hintAfterMs = (step: ConnectStep) => step.key === "mirroring" && !step.first ? 5_000 : 20_000
 
 /** The Bluetooth helper is older than this Manina (`HELPER_OUTDATED` in the core). */
 const outdated = (bluetooth: string) => bluetooth.startsWith("the Bluetooth helper is older")
@@ -63,6 +65,13 @@ export const keyboardRadioNext = (bluetooth: string) =>
 
 /** The phone was turned away: its pointer did not show on its mirrored picture, so its device was refused. */
 export const turnedAway = (s: Pick<IPhoneStatus, "paired" | "stage">) => !s.paired && s.stage.startsWith("turned away")
+
+/**
+ * A first pairing, until the phone's touch or pointer was checked: Zoom, then mirroring, then Bluetooth. Bluetooth is
+ * last because the check starts by itself as soon as both are there, and turns away a phone that Zoom or AssistiveTouch
+ * is not yet on for. A phone paired before links again by itself, and only has to mirror.
+ */
+export const firstPairing = (s: Pick<IPhoneStatus, "paired" | "pointerSeen"> | undefined) => !s?.paired || s.pointerSeen === false
 
 /** A new pairing attempt failed or the Mac cleared the previous pairing. */
 const retryOnMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone|^Bluetooth pairing failed/.test(s.stage)
@@ -197,13 +206,14 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
                   ? `${name} not listed, or tapping it fails at once? Go back, open Settings → Bluetooth again (the iPhone near ${here}), and tap ${name} again: an old entry for ${here} no longer works.`
                   : `${name} not listed? Go back and open Settings → Bluetooth again on the iPhone, near ${here}: a page opened before Manina started may not list it.`),
           }
-  steps.push(pair)
+  const first = firstPairing(s)
+  if (!first) steps.push(pair)
   const seen = s?.pointerSeen ?? Boolean(s?.keyboard && s.mirroring)
   steps.push({
     key: "assistive",
     where: "iPhone",
     what: "Settings → Accessibility → Zoom on at 1.0×, before mirroring",
-    mark: seen ? "done" : s?.keyboard ? "warn" : "todo",
+    mark: seen ? "done" : s && (s.keyboard || first) ? "warn" : "todo",
     ...(seen ? {} : { aside: "check 1.0× on the iPhone itself, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. Use AssistiveTouch for the pointer fallback" }),
   })
   const receiver = s?.receiver ?? "Manina"
@@ -215,8 +225,12 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     mark: s?.mirroring ? "done" : "todo",
     ...(s?.mirroring ? {} : { aside: (pc ? firewallAside(pc.firewall) : macAside(s, mac)) ?? why ?? `on the same Wi-Fi as ${here}` }),
     ...(!s?.mirroring && !pc && s?.localNetwork === "denied" ? { pane: "local-network" as const } : {}),
-    stuck: `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
+    ...(first && !s?.keyboard ? { first } : {}),
+    stuck: s && !s.paired && !s.pairingSeconds
+      ? "The time to pair is over: /connect opens it again."
+      : `${receiver} not listed? Check that both devices are on the same Wi-Fi, then reopen Screen Mirroring.`,
   })
+  if (first) steps.push(pair)
   // The one waited on now: the first of Bluetooth, pairing and mirroring not done; nothing after one that failed.
   if (!steps.some((step) => step.mark === "now" || step.mark === "fail")) {
     const now = steps.find((step) => (step.key === "pair" || step.key === "mirroring") && step.mark === "todo")
@@ -231,12 +245,11 @@ export const currentStep = (steps: ConnectStep[]) => steps.find((step) => step.m
 /** The live guide advances by itself. Keep the prerequisite for mirroring beside it until the pointer is seen. */
 export function guideSteps(steps: ConnectStep[], mac?: MacState): ConnectStep[] {
   const now = currentStep(steps)
-  if (now?.key === "pair" && now.mark === "now" && now.aside) {
-    if (mac?.windows) return [now]
-    if (mac?.accessibility === false) return [{ ...now, aside: "click Connect on the Mac when asked" }]
-    if (mac?.accessibility) return [{ ...now, aside: "Manina clicks Connect on the Mac when it can; if its prompt stays, click Connect" }]
-  }
-  return steps.filter((step) => step === now || (step.key === "assistive" && step.mark === "warn" && (!now || now.key === "mirroring")))
+  // Zoom is said beside both: once Bluetooth connects, a phone without it is turned away.
+  const shown = steps.filter((step) => step === now || (step.key === "assistive" && step.mark === "warn" && (!now || now.key === "mirroring" || (now.key === "pair" && now.mark === "now"))))
+  if (now?.key !== "pair" || now.mark !== "now" || !now.aside || mac?.windows || mac?.accessibility === undefined) return shown
+  const aside = mac.accessibility ? "Manina clicks Connect on the Mac when it can; if its prompt stays, click Connect" : "click Connect on the Mac when asked"
+  return shown.map((step) => (step === now ? { ...now, aside } : step))
 }
 
 /** Whether every step that can be seen is done: the iPhone is ready. */
@@ -251,10 +264,10 @@ export function iphoneChecks(s: IPhoneStatus, mac?: MacState): Checks {
   if (checks.bluetooth && checks.keyboard && checks.mirroring) return checks
   let next: string
   if (turnedAway(s)) next = "/connect lets it in again: its pointer did not show on the picture (turn AssistiveTouch on first)"
-  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, Settings → Bluetooth → ${listedAs(s, mac)} → Pair`
+  else if (!s.paired && !s.pairingSeconds) next = `/connect, then on the iPhone, turn Zoom on at 1.0× (Settings → Accessibility), choose Control Centre → Screen Mirroring → ${s.receiver}, then Settings → Bluetooth → ${listedAs(s, mac)} → Pair`
   else {
     const step = currentStep(connectSteps(s, mac).filter((step) => step.key !== "accessibility"))
-    next = step ? doNext(step) : "wait a moment"
+    next = !step ? "wait a moment" : step.first ? `on the iPhone, turn Zoom on at 1.0× (Settings → Accessibility), then ${step.what}${step.aside ? ` (${step.aside})` : ""}` : doNext(step)
   }
   return { ...checks, next }
 }

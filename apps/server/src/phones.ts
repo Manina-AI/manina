@@ -85,7 +85,7 @@ export class NotReadyError extends Error {
  */
 export function notPaired(pair = "manina iphone pair", mirroring = false): string {
   const extra = mirroring ? " (mirroring is seen without Bluetooth; to add another iPhone beside an existing one, run `manina iphone pair <name>` and use `--phone iphone:<name>`)" : ""
-  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (the entry to tap in Settings > Bluetooth, then Screen Mirroring), about a minute in all${extra}`
+  return `no iPhone has paired with ${THIS_COMPUTER}: run \`${pair}\` in a terminal. It says each step on the iPhone as it comes (Zoom on, Screen Mirroring, then the entry to tap in Settings > Bluetooth), about a minute in all${extra}`
 }
 
 /** Not mirroring: where on the iPhone to choose this computer's receiver, by its name. */

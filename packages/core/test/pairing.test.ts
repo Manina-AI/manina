@@ -187,6 +187,19 @@ test("a phone that pairs over Bluetooth late in the window still has two minutes
   ;(main.fake as any).closeWindow()
 })
 
+test("a second phone that starts mirroring late in its first window still has two minutes to pair over Bluetooth", async () => {
+  write({ ...MAIN, phones: [{ name: "work", identity: "02:00:00:00:00:03" }] })
+  const work = phone("work", { listening: null, mirroring: false })
+  Object.assign(work.fake, { video: { reset: () => {} } })
+  work.fake.pair()
+  await Bun.sleep(170_000)
+  ;(work.fake as any).heard({ type: "mirror", on: true })
+  await Bun.sleep(60_000)
+  // Past the three minutes its name is kept, and the picture with it.
+  expect([work.log.gone, work.fake.status().pairingSeconds]).toEqual([0, 60])
+  ;(work.fake as any).closeWindow()
+}, 20_000)
+
 test("while `manina iphone pair` waits, the window stays open up to ten minutes; once it stops waiting, the window closes", async () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })

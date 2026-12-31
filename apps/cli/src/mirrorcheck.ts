@@ -6,6 +6,8 @@ import { browseAirPlay, iphoneHost, receiverProgram } from "@manina/core"
 
 /** How long Bluetooth may be connected with no picture before the checks are made, in ms. */
 export const MIRROR_CHECK_MS = 10_000
+/** The same on a first pairing, where mirroring comes before Bluetooth: Zoom is being turned on meanwhile. */
+export const MIRROR_CHECK_FIRST_MS = 45_000
 
 /** What was found on this computer. A check that could not be made is left out. */
 export interface MirrorFacts {
@@ -170,7 +172,7 @@ export function mirrorChecks(f: MirrorFacts): Check[] {
 }
 
 /** The steps as lines under the block. */
-export function mirrorDiagnosis(f: MirrorFacts, seconds: number): string[] {
+export function mirrorDiagnosis(f: MirrorFacts, seconds: number, after = "Bluetooth connected"): string[] {
   const marks = { ok: "✓", bad: "✕", do: "·" }
-  return [`No picture ${seconds} s after Bluetooth connected. Checked on ${f.windows ? "this PC" : "this Mac"}:`, ...mirrorChecks(f).map((c, i) => `  ${i + 1}. ${marks[c.mark]} ${c.text}`)]
+  return [`No picture ${seconds} s after ${after}. Checked on ${f.windows ? "this PC" : "this Mac"}:`, ...mirrorChecks(f).map((c, i) => `  ${i + 1}. ${marks[c.mark]} ${c.text}`)]
 }

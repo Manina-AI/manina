@@ -16,9 +16,9 @@ test("the steps to connect an iPhone, each marked as it stands, and the one thin
   expect(marks(undefined, { app: "Terminal", accessibility: false })).toEqual([
     "now Mac: Bluetooth on, permission given",
     "warn Mac: System Settings → Privacy & Security → Accessibility → turn on Terminal",
-    "todo iPhone: Settings → Bluetooth → Manina → Pair",
     "todo iPhone: Settings → Accessibility → Zoom on at 1.0×, before mirroring",
     "todo iPhone: Control Centre → Screen Mirroring → Manina",
+    "todo iPhone: Settings → Bluetooth → Manina → Pair",
   ])
   const off = iphone({ bluetooth: "powered off", paired: false, keyboard: false, mirroring: false, pointerSeen: false, pairingSeconds: 170 })
   expect(connectSteps(off, { app: "Terminal" })[0]).toMatchObject({ mark: "now", what: "Control Centre → Bluetooth → turn it on", pane: "bluetooth" })
@@ -66,7 +66,7 @@ test("a failed Mac pairing moves the guide from automatic reconnection back to P
 
 test("Windows waits for the keyboard advertisement before asking to pair a new phone", () => {
   const pc = { app: "Terminal", windows: { name: "DESK-7" } }
-  const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, mirroring: false, pairingSeconds: 90 }), pc), pc)[0]?.key
+  const step = (advertising: boolean, paired = false) => guideSteps(connectSteps(iphone({ paired, advertising, keyboard: false, pairingSeconds: 90 }), pc), pc)[0]?.key
   expect(step(false)).toBe("bluetooth")
   expect(step(true)).toBe("pair")
   expect(step(false, true)).toBe("pair")
@@ -78,14 +78,23 @@ test("a Mac that keeps the server off the local network: the mirroring step name
   expect(iphoneChecks(offNetwork, { app: "iTerm" }).next).toContain("Privacy & Security → Local Network → turn on iTerm")
 })
 
-test("the first-run guide waits for Bluetooth before showing the mirroring steps and offers help sooner there", () => {
+test("a first pairing goes Zoom, mirroring, then Bluetooth; a phone paired before only has to mirror", () => {
   const mac = { app: "Terminal", accessibility: false }
   const show = (s?: IPhoneStatus) => guideSteps(connectSteps(s, mac), mac)
+  const now = (s: IPhoneStatus) => show(s).find((step) => step.mark === "now")!
   expect(show().map((s) => s.key)).toEqual(["bluetooth"])
-  const pairing = show(iphone({ paired: false, keyboard: false, pointerSeen: false, mirroring: false, pairingSeconds: 90 }))
-  expect(pairing.map((s) => s.key)).toEqual(["pair"])
-  const mirror = show(iphone({ mirroring: false, pointerSeen: false }))
-  expect(mirror.map((s) => s.key)).toEqual(["assistive", "mirroring"])
-  expect(hintAfterMs(mirror[1]!)).toBe(5000)
-  expect(hintAfterMs(pairing[0]!)).toBe(20000)
+  const fresh = { paired: false, keyboard: false, pointerSeen: false, mirroring: false, pairingSeconds: 90 }
+  expect(show(iphone(fresh)).map((s) => s.key)).toEqual(["assistive", "mirroring"])
+  // Zoom is turned on meanwhile: help is not said after five seconds.
+  expect(hintAfterMs(now(iphone(fresh)))).toBe(20000)
+  expect(iphoneChecks(iphone(fresh), mac).next).toStartWith("on the iPhone, turn Zoom on at 1.0×")
+  // Mirroring: Bluetooth is next, with Zoom still said, since a phone without it is turned away.
+  expect(show(iphone({ ...fresh, mirroring: true })).map((s) => s.key)).toEqual(["assistive", "pair"])
+  // Paired first all the same: mirroring is what is left.
+  expect(now(iphone({ ...fresh, paired: true, keyboard: true })).key).toBe("mirroring")
+  // The window ran out before mirroring: that is said, not the Wi-Fi.
+  expect(now(iphone({ ...fresh, pairingSeconds: 0 })).stuck).toContain("/connect opens it again")
+  const again = show(iphone({ mirroring: false }))
+  expect(again.map((s) => s.key)).toEqual(["mirroring"])
+  expect(hintAfterMs(again[0]!)).toBe(5000)
 })
