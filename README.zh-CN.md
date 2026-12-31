@@ -14,9 +14,9 @@
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
   <a href="https://manina.ai/zh/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-zh-badge"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-manina.ai%2Fllm-111111?style=flat-square" alt="浏览器在线试玩 Manina-4B"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
-  <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
+  <a href="https://huggingface.co/manina-ai/Manina-4B-HD-2.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--2.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-2.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
-  <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile: 96.81%"></a>
+  <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile%20%C2%B7%20HD--1.0-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile, Manina-4B-HD-1.0: 96.81%"></a>
   <img src="https://img.shields.io/badge/iPhone-AirPlay-111111?style=flat-square&logo=apple" alt="iPhone over AirPlay">
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
@@ -68,7 +68,8 @@ Manina 看的是手机屏幕的实时视频，不是截图；动手的是专门�
 | 模型 | 是什么 | 链接 |
 |---|---|---|
 | **Manina&#8209;4B&#8209;Lite&#8209;1.0** | 任务实际运行的模型：实时手机操作的 Locate & Act，由你的 Manina 账号调用。 | [价格](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/zh/llm?ref=github-manina&utm_source=github&utm_medium=readme&utm_content=manina-zh-models) |
-| **Manina&#8209;4B&#8209;HD&#8209;1.0** | 开源权重的 4B grounding 模型，1,280 视觉 token 单次推理：ScreenSpot-v2 mobile **96.81%**。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
+| **Manina&#8209;4B&#8209;HD&#8209;2.0** | 基于 Qwen3.5-4B 的开源权重 4B grounding 模型，覆盖手机、网页和 4K 桌面屏幕，可直接在 `transformers`、vLLM、llama.cpp、Ollama 和 LM Studio 中运行。开启 AutoZoom（两次推理）：ScreenSpot-v2 mobile **95.21%**、OSWorld-G-Refined **76.60%**、ScreenSpot-Pro **70.46%**。官方 GGUF Q4_K_M（2.7 GB）：ScreenSpot-v2 全部 1,272 题 94.34%。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-2.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-2.0-GGUF?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-2.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) |
+| **Manina&#8209;4B&#8209;HD&#8209;1.0** | 开源权重的 4B grounding 模型，1,280 视觉 token 单次推理：ScreenSpot-v2 mobile **96.81%**（arXiv 报告中的数字）。 | [🤗&nbsp;权重](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## 安装
 

@@ -14,9 +14,9 @@
   <a href="https://github.com/Manina-AI/manina/stargazers"><img src="https://img.shields.io/github/stars/Manina-AI/manina?style=flat-square&color=111111&logo=github" alt="GitHub stars"></a>
   <a href="https://manina.ai/llm?utm_source=github&amp;utm_medium=readme&amp;utm_content=manina-vi-badge"><img src="https://img.shields.io/badge/Th%E1%BB%AD%20tr%C3%AAn%20tr%C3%ACnh%20duy%E1%BB%87t-manina.ai%2Fllm-111111?style=flat-square" alt="Thử Manina-4B trên trình duyệt"></a>
   <a href="https://www.npmjs.com/package/manina"><img src="https://img.shields.io/npm/v/manina?style=flat-square&color=111111&logo=npm" alt="npm"></a>
-  <a href="https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--1.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-1.0"></a>
+  <a href="https://huggingface.co/manina-ai/Manina-4B-HD-2.0?utm_source=github&utm_medium=readme_badge&utm_campaign=manina-cli"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20HF-Manina--4B--HD--2.0-111111?style=flat-square" alt="Hugging Face model: Manina-4B-HD-2.0"></a>
   <a href="https://arxiv.org/abs/2612.00985"><img src="https://img.shields.io/badge/arXiv-2612.00985-111111?style=flat-square" alt="arXiv: 2612.00985"></a>
-  <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile: 96.81%"></a>
+  <a href="https://paperswithcode.co/api/v1/papers/2612.00985/leaderboard-badge-link?eval=51835"><img src="https://img.shields.io/badge/ScreenSpot--v2%20mobile%20%C2%B7%20HD--1.0-96.81%25-111111?style=flat-square" alt="ScreenSpot-v2 mobile, Manina-4B-HD-1.0: 96.81%"></a>
   <img src="https://img.shields.io/badge/iPhone-AirPlay-111111?style=flat-square&logo=apple" alt="iPhone over AirPlay">
   <img src="https://img.shields.io/badge/Android-adb-111111?style=flat-square&logo=android" alt="Android over adb">
 </p>
@@ -64,7 +64,8 @@ Manina nhìn vào video trực tiếp của màn hình điện thoại, không p
 | Mô hình | Là gì | Liên kết |
 |---|---|---|
 | **Manina&#8209;4B&#8209;Lite&#8209;1.0** | Mô hình chạy các tác vụ của bạn: Locate & Act cho các bước trực tiếp trên điện thoại, phục vụ qua tài khoản Manina của bạn. | [Bảng giá](https://manina.ai/docs/models?ref=github-manina) · [Playground](https://manina.ai/llm?ref=github-manina) |
-| **Manina&#8209;4B&#8209;HD&#8209;1.0** | Mô hình grounding 4B công khai trọng số, một lượt suy luận với ngân sách thị giác 1.280 token: **96.81%** trên ScreenSpot-v2 mobile. | [🤗&nbsp;Trọng số](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
+| **Manina&#8209;4B&#8209;HD&#8209;2.0** | Mô hình grounding 4B công khai trọng số dựa trên Qwen3.5-4B, cho màn hình điện thoại, web và máy tính 4K. Chạy được trong `transformers`, vLLM, llama.cpp, Ollama và LM Studio. Với AutoZoom (hai lượt): **95.21%** trên ScreenSpot-v2 mobile, **76.60%** trên OSWorld-G-Refined, **70.46%** trên ScreenSpot-Pro. GGUF chính thức Q4_K_M (2,7 GB): 94.34% trên toàn bộ 1.272 mục ScreenSpot-v2. | [🤗&nbsp;Trọng số](https://huggingface.co/manina-ai/Manina-4B-HD-2.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;GGUF](https://huggingface.co/manina-ai/Manina-4B-HD-2.0-GGUF?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-2.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) |
+| **Manina&#8209;4B&#8209;HD&#8209;1.0** | Mô hình grounding 4B công khai trọng số, một lượt suy luận với ngân sách thị giác 1.280 token: **96.81%** trên ScreenSpot-v2 mobile (số liệu trong báo cáo arXiv). | [🤗&nbsp;Trọng số](https://huggingface.co/manina-ai/Manina-4B-HD-1.0?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [🤗&nbsp;Demo](https://huggingface.co/spaces/henryht11111/Manina-4B-HD-1.0-Demo?utm_source=github&utm_medium=readme&utm_campaign=manina-cli) · [📄&nbsp;arXiv](https://arxiv.org/abs/2612.00985) |
 
 ## Cài đặt
 
@@ -192,10 +193,11 @@ Sau một tác vụ từ hai bước trở lên, skill hiển thị một ảnh 
 Gõ dòng này trong Claude Code, không phải trong shell của bạn, sau khi đã cài Manina ở trên. Plugin sẽ cập nhật theo kho mã này.
 
 ```text
-/plugin install manina --marketplace Manina-AI/manina
+/plugin marketplace add Manina-AI/manina
+/plugin install manina@manina-ai
 ```
 
-Trên Claude Code bản cũ hơn: `/plugin marketplace add Manina-AI/manina`, rồi `/plugin install manina@manina-ai` ([xem thêm](docs/claude-plugin.md), tiếng Anh).
+Trên Claude Code 2.1.275 trở lên, một dòng làm cả hai: `/plugin install manina --marketplace Manina-AI/manina` ([xem thêm](docs/claude-plugin.md), tiếng Anh).
 
 </details>
 

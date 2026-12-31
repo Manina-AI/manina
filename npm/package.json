@@ -37,7 +37,13 @@
     "android",
     "iphone",
     "agent",
-    "cli"
+    "cli",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ios",
+    "iphone-automation",
+    "mobile-testing"
   ],
   "repository": {
     "type": "git",

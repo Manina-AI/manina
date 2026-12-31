@@ -7,7 +7,8 @@ read text off the screen or repeat a task in an app with no API. Claude can use 
 The plugin adds the skill `phone` and the MCP server `manina` (it runs `manina mcp`: the same commands as tools,
 [docs/mcp.md](https://github.com/Manina-AI/manina/blob/main/docs/mcp.md)), and no hooks or commands.
 
-Install in Claude Code with `/plugin install manina --marketplace Manina-AI/manina`.
+Install in Claude Code with `/plugin marketplace add Manina-AI/manina`, then `/plugin install manina@manina-ai`. On
+Claude Code 2.1.275 or later one line does both: `/plugin install manina --marketplace Manina-AI/manina`.
 
 ## Before you use it
 
