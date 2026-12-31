@@ -476,12 +476,16 @@ export const EVENTS = {
    * link it did not use (`link`: "unused"), this computer held a pairing the iPhone no longer had ("old_bond"), or
    * neither was said ("other").
    * Always: whether `manina iphone pair` drew its QR code, and whether the iPhone opened the page behind it (`qr`;
-   * "not_shown" without the command).
+   * "not_shown" without the command); and what the whole sitting saw, whatever was missing: a Bluetooth central
+   * (`bluetooth_seen`), an AirPlay sender (`contacted`), mirroring (`mirrored`), whether the phone had not paired before
+   * (`first`), and how many windows it opened (`windows`: one that ran out and was opened again within a minute is the
+   * same pairing, ended once).
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten", "stopped"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
     bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "other"]), qr: word(QR_STATES),
+    mirrored: word(["yes", "no"]), first: boolean, windows: number,
   },
   /**
    * This computer's Bluetooth helper ended by itself, once per server for each way (HELPER_ENDS): how long it had run,

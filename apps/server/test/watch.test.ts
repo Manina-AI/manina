@@ -194,14 +194,16 @@ test("a pairing that times out says why: what the pair command found, whether a 
     const { result, took, ...why } = sent.find(([event]) => event === "pairing_ended")![1]
     return why
   }
-  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule", qr: "opened" })).toEqual({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes", qr: "opened" })
-  expect(ended({ mirroring: false })).toEqual({ missing: "not_mirroring", announced: "unknown", firewall: "unknown", contacted: "no", qr: "not_shown" })
+  const sat = (o: object) => ({ contacted: "no", bluetooth_seen: "no", mirrored: "no", first: false, windows: 1, qr: "not_shown", ...o })
+  expect(ended({ mirroring: false }, { contacted: true, bluetoothSeen: true }, { announced: "yes", firewall: "no_rule", qr: "opened" })).toEqual(sat({ missing: "not_mirroring", announced: "yes", firewall: "no_rule", contacted: "yes", bluetooth_seen: "yes", qr: "opened" }))
+  expect(ended({ mirroring: false })).toEqual(sat({ missing: "not_mirroring", announced: "unknown", firewall: "unknown" }))
   // Opened from the page or by an agent: nothing told, so what the server found of the firewall is said.
   expect(ended({ mirroring: false }, { contacted: false, bluetoothSeen: true, firewall: "no_rule" } as never)).toMatchObject({ firewall: "no_rule", contacted: "no" })
-  expect(ended({ paired: false, keyboard: false, mirroring: false }, { contacted: false, bluetoothSeen: true })).toEqual({ missing: "not_paired", bluetooth_seen: "yes", qr: "not_shown" })
-  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual({ missing: "bluetooth_error", radio: "no_adapter", qr: "not_shown" })
-  expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual({ missing: "bluetooth_not_connected", link: "unused", qr: "not_shown" })
-  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual({ missing: "bluetooth_not_connected", link: "other", qr: "not_shown" })
+  // Not paired yet mirroring (a first pairing mirrors first): what the sitting saw tells it from one that never mirrored.
+  expect(ended({ paired: false, keyboard: false, mirroring: true }, { contacted: true, bluetoothSeen: false })).toEqual(sat({ missing: "not_paired", contacted: "yes", mirrored: "yes", first: true }))
+  expect(ended({ bluetooth: "this PC has no Bluetooth adapter", paired: false })).toEqual(sat({ missing: "bluetooth_error", radio: "no_adapter", first: true, mirrored: "yes" }))
+  expect(ended({ keyboard: false, stage: UNUSED_LINK })).toEqual(sat({ missing: "bluetooth_not_connected", link: "unused", mirrored: "yes" }))
+  expect(ended({ keyboard: false, stage: "reaching the iPhone" })).toEqual(sat({ missing: "bluetooth_not_connected", link: "other", mirrored: "yes" }))
 })
 
 test("this computer's Bluetooth off: said as off with what turns it on, and asked again soon after it waits as well", async () => {
@@ -245,4 +247,31 @@ test("not mirroring with Bluetooth connected: Manina chooses the receiver again 
   expect(await failure(phones.pick("iphone"))).toBe("none")
   expect(tries).toBe(2)
   expect(sent.at(-1)).toEqual(["iphone_recovered", { link: "mirroring", way: "manina", result: "succeeded", failed_step: "none", seconds: 4, attempt: 2 }])
+})
+
+test("a window the guide opens again after it ran out is the same pairing: ended once, with what any window saw", () => {
+  let now = 0
+  let s = status({ paired: false, keyboard: false, mirroring: false, pairingSeconds: 180 })
+  let saw = { contacted: false, bluetoothSeen: true }
+  const watch = new IPhoneWatch(() => s, () => now, () => 0, () => saw)
+  watch.paired()
+  watch.check()
+  // The window runs out, and the guide opens it at once: the phone opening it resets what the window saw.
+  now += 180_000
+  s = { ...s, pairingSeconds: 0 }
+  watch.check()
+  now += 1000
+  s = { ...s, pairingSeconds: 180 }
+  saw = { contacted: false, bluetoothSeen: false }
+  watch.paired()
+  watch.check()
+  // The second runs out too, and nothing opens it again.
+  now += 180_000
+  s = { ...s, pairingSeconds: 0 }
+  watch.check()
+  now += 60_000
+  watch.check()
+  const ends = sent.filter(([event]) => event === "pairing_ended").map(([, p]) => p)
+  expect(sent.filter(([event]) => event === "pairing_started").length).toBe(1)
+  expect(ends).toEqual([expect.objectContaining({ result: "timed_out", missing: "not_paired", bluetooth_seen: "yes", windows: 2, first: true, took: "5_15m" })])
 })

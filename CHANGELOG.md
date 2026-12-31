@@ -8,6 +8,15 @@
 - Pairing an iPhone for the first time now goes Zoom, Screen Mirroring, then Bluetooth, in `manina`, on the web page, in
   `manina iphone pair` and on the page its QR code opens. A Wi-Fi or firewall problem shows before anything is paired.
   An iPhone that starts mirroring late in the window has two minutes to pair. Paired iPhones reconnect as before.
+- An iPhone paired over Bluetooth that had not mirrored yet could not mirror once the pairing window had closed: the
+  iPhone said "Unable to Connect" and nothing reached Manina, while `manina iphone status` said to choose the receiver
+  under Screen Mirroring. The first phone that chooses it is now let in, after the window as in it, until it has
+  mirrored once (reproduced on our test iPhone 15 from a Mac: 0 of 5 got a picture before, 5 of 5 after).
+- Windows: opening a pairing window turns Bluetooth on when it is turned off, instead of `manina iphone pair` stopping
+  at once (not when Bluetooth is disabled in Device Manager). Reproduced on our test PC.
+- Usage stats: a pairing window the guide opens again within a minute is the same pairing, sent once with what any of
+  its windows saw. `pairing_ended` adds `windows`, `first` and `mirrored`, and sends `bluetooth_seen` and `contacted`
+  whatever was missing.
 
 ## 0.2.65 · 2026-12-31
 

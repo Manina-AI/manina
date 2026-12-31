@@ -213,6 +213,12 @@ export const FIRST_LINK_MS = 30_000
 /** No input sent for this long before a link dropped: the phone was idle (it may have slept or locked), in ms. */
 const IDLE_MS = 60_000
 
+/**
+ * A window that ran out and is opened again within this long is the same pairing for the usage stats, in ms: the guide
+ * opens it again at once, up to three times, and a person may run `manina iphone pair` again.
+ */
+export const REOPEN_MS = 60_000
+
 type Link = "mirroring" | "bluetooth"
 
 /**
@@ -235,6 +241,14 @@ export class IPhoneWatch {
   /** Manina is choosing the receiver again (`Phones.mirrorBack`): mirroring that comes back meanwhile is its doing, and said by it. */
   private remirroring = false
   private pairing?: number
+  /**
+   * The sitting so far: windows opened, and what any of them saw (a Bluetooth central, an AirPlay sender, mirroring).
+   * A window that runs out is not the end of the sitting yet: the guide opens it again by itself, and a person runs
+   * `manina iphone pair` again; within REOPEN_MS that is the same pairing, said once when it ends.
+   */
+  private sitting = { windows: 0, bluetoothSeen: false, contacted: false, mirrored: false, first: false }
+  /** The window ran out at this time, with what was missing then: the sitting ends REOPEN_MS later unless reopened. */
+  private ranOut?: { at: number; lacking: Missing }
   private facts: ToldFacts = {}
   private timer?: ReturnType<typeof setInterval>
   private stopped = false
@@ -270,7 +284,8 @@ export class IPhoneWatch {
     if (this.stopped) return
     this.stopped = true
     // A pairing the server's stop cut short says so, and what it still lacked: else it began and never ended.
-    if (this.pairing !== undefined) this.endPairing("stopped", missing(this.status()))
+    if (this.ranOut) this.endPairing("timed_out", this.ranOut.lacking)
+    else if (this.pairing !== undefined) this.endPairing("stopped", missing(this.status()))
     for (const link of ["mirroring", "bluetooth"] as const) {
       if (this.up[link] === undefined) continue
       if (this.down[link]) this.gone(link)
@@ -280,14 +295,20 @@ export class IPhoneWatch {
 
   /** Pairing was opened. Opened again while it is open, it is the same pairing: one start, one end, timed from the first. */
   paired(): void {
-    if (this.pairing !== undefined) return
+    if (this.pairing !== undefined) {
+      // Opened again after it ran out: the same sitting goes on.
+      if (this.ranOut) this.sitting.windows++
+      this.ranOut = undefined
+      return
+    }
     this.pairing = this.now()
     this.facts = {}
+    this.sitting = { windows: 1, bluetoothSeen: false, contacted: false, mirrored: false, first: !this.status().paired }
     stat("pairing_started", {})
   }
 
   forgotten(): void {
-    this.endPairing("forgotten", missing(this.status()))
+    this.endPairing("forgotten", this.ranOut?.lacking ?? missing(this.status()))
   }
 
   /** Stops following without a word of the links: the phone is no longer one of this computer's (forgotten). */
@@ -309,14 +330,28 @@ export class IPhoneWatch {
   private endPairing(result: "succeeded" | "timed_out" | "forgotten" | "stopped", lacking: Missing) {
     if (this.pairing === undefined) return
     const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
+    this.saw()
+    const { windows, bluetoothSeen, contacted, mirrored, first } = this.sitting
     const why =
-      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? this.windowSaw().firewall ?? "unknown", contacted: yes(this.windowSaw().contacted) }
-      : lacking === "not_paired" ? { bluetooth_seen: yes(this.windowSaw().bluetoothSeen) }
+      lacking === "not_mirroring" ? { announced: this.facts.announced ?? "unknown", firewall: this.facts.firewall ?? this.windowSaw().firewall ?? "unknown" }
       : lacking === "bluetooth_error" ? { radio: radioState(this.status().bluetooth) }
       : lacking === "bluetooth_not_connected" ? { link: linkState(this.status().stage ?? "") }
       : {}
-    stat("pairing_ended", { result, missing: lacking, took: span(this.now() - this.pairing), ...why, qr: this.facts.qr ?? "not_shown" })
+    // What the sitting saw is said whatever was missing: a first pairing mirrors before it pairs, so a phone that never
+    // mirrored also ends `not_paired`, and only `mirrored` and `contacted` tell the two apart.
+    const ended = (this.ranOut?.at ?? this.now()) - this.pairing
+    stat("pairing_ended", { result, missing: lacking, took: span(ended), ...why, contacted: yes(contacted), bluetooth_seen: yes(bluetoothSeen), mirrored: yes(mirrored), first, windows, qr: this.facts.qr ?? "not_shown" })
     this.pairing = undefined
+    this.ranOut = undefined
+  }
+
+  /** What the open window saw, added to the sitting's. */
+  private saw() {
+    if (this.pairing === undefined || this.ranOut) return
+    const seen = this.windowSaw()
+    this.sitting.bluetoothSeen ||= seen.bluetoothSeen
+    this.sitting.contacted ||= seen.contacted
+    this.sitting.mirrored ||= this.status().mirroring
   }
 
   /** Manina began or ended a try to choose the receiver again. */
@@ -377,8 +412,15 @@ export class IPhoneWatch {
         } else if (now - down.at >= GONE_MS) this.gone(link)
       }
     }
-    if (s.paired && s.keyboard && s.mirroring) this.endPairing("succeeded", "none")
-    else if (s.pairingSeconds === 0) this.endPairing("timed_out", missing(s))
+    if (s.paired && s.keyboard && s.mirroring) {
+      this.ranOut = undefined
+      this.endPairing("succeeded", "none")
+    } else if (this.ranOut) {
+      if (now - this.ranOut.at >= REOPEN_MS) this.endPairing("timed_out", this.ranOut.lacking)
+    } else if (this.pairing !== undefined && s.pairingSeconds === 0) {
+      this.saw()
+      this.ranOut = { at: now, lacking: missing(s) }
+    } else this.saw()
   }
 }
 
