@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { nativePath, THIS_COMPUTER, type Host } from "./host.ts"
 import { InputError } from "./hid.ts"
 import { forgetResident, launchOutside, noteResident, resident, stamp, type Resident } from "./keep.ts"
+import { describeOthers, otherRadios, type OtherManina } from "./others.ts"
 import { logLine } from "../../log.ts"
 import { coded, type HelperEnd, span, stat } from "../../stats.ts"
 
@@ -101,6 +102,41 @@ async function endRecorded(there: Resident, socket?: Socket<undefined>): Promise
 }
 
 /**
+ * Another Bluetooth helper already runs on this computer (one that stayed after `manina serve --stop keep`, of a
+ * server with another config dir): two advertising the same name make an iPhone's links drop without listening, so
+ * this server never starts a second. A helper of this build that nobody holds is taken over; one of another build is
+ * told to stop; one that cannot be taken or stopped (another server holds it, or it is its server's own child) is
+ * said, with the command that stops it. `taken` is its pipe when this server now has it.
+ */
+export async function takeOverRadios(
+  others: OtherManina[],
+  sha256: string,
+  push: (chunk: Uint8Array) => void,
+  closed: () => void,
+): Promise<{ taken?: { pid: number; socket: string; to: Socket<undefined> }; blocked?: string }> {
+  let taken: { pid: number; socket: string; to: Socket<undefined> } | undefined
+  const left: OtherManina[] = []
+  for (const o of others) {
+    const socket = o.pipe && (process.platform === "win32" && !o.pipe.startsWith("\\\\") ? `\\\\.\\pipe\\${o.pipe}` : o.pipe)
+    if (!socket) {
+      left.push(o)
+      continue
+    }
+    const same = !taken && stamp(o.path)?.sha256 === sha256
+    const quiet = () => {}
+    const s = await reach(socket, o.pid, REACH_MS, same ? push : quiet, same ? closed : quiet)
+    if (s && same) {
+      taken = { pid: o.pid, socket, to: s }
+      logLine(`another Manina's Bluetooth helper (pid ${o.pid}) was already advertising: taken over, not started twice`)
+      continue
+    }
+    if (s) await endRecorded({ pid: o.pid, socket, sha256: "" }, s)
+    if (alive(o.pid)) left.push(o)
+  }
+  return left.length ? { taken, blocked: describeOthers(left, THIS_COMPUTER) } : { taken }
+}
+
+/**
  * The helper that stays between servers (`Host.residentRadio`): the one there is when it is this build, else a new
  * one (another build is told to stop first). One that cannot be reached is replaced by a child of this server's own,
  * as on a Mac. Lines written meanwhile go to whichever it turns out to be. Its log lines come as `log` events.
@@ -131,6 +167,21 @@ function residentHelper(program: string): Helper {
         to = s
         helper.pid = there.pid
       } else await endRecorded(there, s)
+    }
+    if (!to) {
+      // Not this server's to start while another advertises the same name (the unpairing rule would then take the
+      // contest for a lost bond).
+      const found = await takeOverRadios((await otherRadios()).filter((o) => o.pid !== there?.pid), sha256, push, closed)
+      if (found.blocked) {
+        found.taken?.to.end()
+        push(new TextEncoder().encode(JSON.stringify({ event: "error", message: found.blocked }) + "\n"))
+        return closed()
+      }
+      if (found.taken) {
+        noteResident({ pid: found.taken.pid, socket: found.taken.socket, sha256 })
+        to = found.taken.to
+        helper.pid = found.taken.pid
+      }
     }
     if (!to) {
       const name = `manina-radio-${randomBytes(6).toString("hex")}`

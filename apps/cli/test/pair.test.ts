@@ -141,6 +141,8 @@ test("on Windows, a receiver and radio started through WMI (every argument quote
     [900, "receiver", "0.2.6", "02:aa:bb:cc:dd:ee"],
     [901, "radio", "0.2.6", undefined],
   ])
+  // A radio left between servers says its pipe: another server can take it over instead of starting a second.
+  expect(otherManinas(listing, 600).find((o) => o.pid === 901)?.pipe).toBe("\\\\.\\pipe\\manina-radio")
 })
 
 // Each state that keeps a phone from pairing: what is wrong, the one thing to do, and the step ticks once it is fixed.

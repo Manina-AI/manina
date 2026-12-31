@@ -2,8 +2,9 @@ import { afterAll, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { stamp } from "../src/device/iphone/keep.ts"
 import type { Pairing } from "../src/device/iphone/host.ts"
-import { Radio, stopResident, UNUSED_LINK } from "../src/device/iphone/radio.ts"
+import { Radio, stopResident, takeOverRadios, UNUSED_LINK } from "../src/device/iphone/radio.ts"
 
 // A stand-in for the helper's `radio`: it writes down every line it is sent, says phones A and B listen, takes
 // every report, and when a window opens says that A (a phone already) and then C paired. A stand-in started while
@@ -355,6 +356,43 @@ Bun.listen({ unix: process.argv[4], socket: {
     if (config === undefined) delete process.env.MANINA_CONFIG_DIR
     else process.env.MANINA_CONFIG_DIR = config
   }
+}, 20_000)
+
+test("a second server finds another helper already advertising: takes it over (same build), ends it (another build), or says how to stop it", async () => {
+  // The reproduction on our test PC: a server stopped with `keep` leaves its helper, a server of another config dir
+  // does not know it and would start a second one, and the two advertise the same name.
+  const script = (tag: string) => `#!${process.execPath}
+// ${tag}
+Bun.listen({ unix: process.argv[4], socket: { data(s, d) { if (d.toString().includes('"op":"stop"')) process.exit(0) }, close() {} } })
+`
+  const start = async (file: string, tag: string) => {
+    writeFileSync(join(dir, file), script(tag))
+    chmodSync(join(dir, file), 0o755)
+    const socket = join(dir, `${file}.sock`)
+    const child = Bun.spawn([join(dir, file), "radio", "--pipe", socket], { stdout: "ignore", stderr: "ignore" })
+    for (let i = 0; i < 200 && !existsSync(socket); i++) await Bun.sleep(10)
+    return { pid: child.pid, socket, path: join(dir, file), what: "radio" as const, pipe: socket }
+  }
+  writeFileSync(join(dir, "mine"), script("this build"))
+  const sha = stamp(join(dir, "mine"))!.sha256
+  // Same build: reached and kept, not started twice.
+  const same = await start("same-build", "this build")
+  const a = await takeOverRadios([same], sha, () => {}, () => {})
+  expect(a.blocked).toBeUndefined()
+  expect(a.taken?.pid).toBe(same.pid)
+  expect(alive(same.pid)).toBe(true)
+  a.taken!.to.end()
+  process.kill(same.pid)
+  // Another build: told to stop, and nothing is left in the way.
+  const older = await start("older-build", "an older build")
+  const b = await takeOverRadios([older], sha, () => {}, () => {})
+  expect(b).toEqual({ taken: undefined })
+  expect(alive(older.pid)).toBe(false)
+  // One that is its server's own child has no pipe to take: the person is told what to stop.
+  const c = await takeOverRadios([{ pid: process.pid, what: "radio", path: "/x/manina-helper", ppid: 1 }], sha, () => {}, () => {})
+  expect(c.taken).toBeUndefined()
+  expect(c.blocked).toContain(`pid ${process.pid}`)
+  expect(c.blocked).toContain(process.platform === "win32" ? "taskkill" : "kill ")
 }, 20_000)
 
 const alive = (pid: number) => {

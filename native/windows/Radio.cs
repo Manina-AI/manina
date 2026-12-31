@@ -78,6 +78,55 @@ sealed class Radio
     /// dropping for as long as it is near.
     static readonly TimeSpan LostFor = TimeSpan.FromSeconds(60);
 
+    /// A Bluetooth helper that is not this one advertises under this PC's name (one left by `manina serve --stop keep`
+    /// and a second started by a server of another config dir, reproduced on our test PC): the iPhone takes a link
+    /// from either, finds the keyboard not listening and drops it, which is no sign that it lost its pairing. These
+    /// are the radios running now, each told by a file it holds open for as long as it runs.
+    static readonly DateTime StartedAt = DateTime.UtcNow;
+    static readonly string LockPrefix = Path.Combine(Path.GetTempPath(), "manina-radio-");
+    FileStream? myLock = HoldLock();
+    DateTime otherSeen = DateTime.MinValue;
+    readonly HashSet<string> heldSaid = new(StringComparer.OrdinalIgnoreCase);
+    /// How long after the last time another radio was there, or after this one started, drops still say nothing.
+    static readonly TimeSpan HoldFor = TimeSpan.FromMinutes(2);
+
+    static FileStream? HoldLock()
+    {
+        try { return new FileStream($"{LockPrefix}{Environment.ProcessId}.lock", FileMode.Create, FileAccess.Write, FileShare.Read, 1, FileOptions.DeleteOnClose); }
+        catch (Exception e) { Program.Log($"radio lock: {e.Message}"); return null; }
+    }
+
+    /// The pids of the other radios running now.
+    static List<int> OtherRadios()
+    {
+        var found = new List<int>();
+        try
+        {
+            foreach (var f in Directory.GetFiles(Path.GetTempPath(), "manina-radio-*.lock"))
+            {
+                if (!int.TryParse(Path.GetFileNameWithoutExtension(f)["manina-radio-".Length..], out var pid) || pid == Environment.ProcessId) continue;
+                try
+                {
+                    using var p = System.Diagnostics.Process.GetProcessById(pid);
+                    if (p.ProcessName.Equals("manina-helper", StringComparison.OrdinalIgnoreCase)) found.Add(pid);
+                }
+                catch (ArgumentException) { } // gone: the file stayed
+            }
+        }
+        catch (IOException) { }
+        return found;
+    }
+
+    /// Why the pairing must be kept when links dropped without listening, or null when the drops may count: another
+    /// radio runs or ran a moment ago (the contest, not the phone, ended the links), or this one just started.
+    internal static string? HoldBond(TimeSpan helperAge, int others, TimeSpan sinceOther)
+    {
+        if (others > 0) return $"{others} other Bluetooth helper(s) advertise under this PC's name";
+        if (sinceOther < HoldFor) return $"another Bluetooth helper advertised {sinceOther.TotalSeconds:0} s ago";
+        if (helperAge < HoldFor) return $"this helper started {helperAge.TotalSeconds:0} s ago";
+        return null;
+    }
+
     /// Whether `links` links in a row, the first ended `since` ago, all dropped without listening say that the
     /// phone no longer has this PC's pairing: several of them, and over a minute, not only in a quick burst.
     internal static bool BondGone(int links, TimeSpan since) => links >= LostLinks && since >= LostFor;
@@ -292,7 +341,16 @@ sealed class Radio
         lost[id] = lost.GetValueOrDefault(id) + 1;
         if (lost[id] == 1) lostSince[id] = now;
         reachAfter[id] = now.AddSeconds(Math.Min(30, Math.Pow(2, lost[id] - 1)));
+        var others = OtherRadios();
+        if (others.Count > 0) otherSeen = now;
         if (!BondGone(lost[id], now - lostSince[id])) return;
+        if (HoldBond(now - StartedAt, others.Count, now - otherSeen) is { } held)
+        {
+            // The drops so far were not the phone's doing: counted anew once nothing else is in the way.
+            if (heldSaid.Add(held.Split(' ')[0] + id)) Program.Log($"{Short(id)} dropped {lost[id]} links without listening, but the pairing is kept: {held} (pids {string.Join(", ", others)})");
+            lost.Remove(id); lostSince.Remove(id); givenUp.Remove(id);
+            return;
+        }
         // Said for this phone alone: the PC's other phones may be fine.
         Program.Emit(new JsonObject { ["event"] = "setup", ["stage"] = Unbonded, ["id"] = id });
         if (givenUp.Add(id))

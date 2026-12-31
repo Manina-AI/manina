@@ -17,6 +17,8 @@ export interface OtherManina {
   identity?: string
   /** The server that started this helper or receiver, when it is still its parent (`holdingIphone`). */
   server?: number
+  /** A radio left between servers (`radio --pipe X`): X, the pipe name on Windows, the socket path elsewhere. */
+  pipe?: string
 }
 
 /**
@@ -68,7 +70,8 @@ export function otherManinas(listing: string, self: number): OtherManina[] {
     const path = (/^"([^"]+)"/.exec(command)?.[1] ?? command.split(/\s+/)[0])!
     const version = /[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/]*)[\\/]/.exec(command)?.[1]
     const identity = what === "receiver" ? /\s(02(?::[0-9a-f]{2}){5})\s/i.exec(command.replaceAll('"', ""))?.[1]?.toLowerCase() : undefined
-    found.push({ pid, ppid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}) })
+    const pipe = what === "radio" ? /\sradio\s+--pipe\s+(\S+)/i.exec(command.replaceAll('"', ""))?.[1] : undefined
+    found.push({ pid, ppid, what, path, ...(version ? { version } : {}), ...(identity ? { identity } : {}), ...(pipe ? { pipe } : {}) })
   }
   return found
 }
@@ -129,6 +132,16 @@ export async function maninasNow(self = process.pid): Promise<OtherManina[]> {
  */
 export async function versionsRunning(): Promise<string[]> {
   return [...new Set([...(await read()).matchAll(/[\\/]versions[\\/](\d+\.\d+\.\d+[^\\/\s"]*)[\\/]/g)].map((m) => m[1]!))]
+}
+
+/**
+ * The Bluetooth helpers of other servers running now, for a server about to start its own: two helpers advertising
+ * the same name make the iPhone's links drop without listening. None under `bun test` (a developer's own Manina
+ * would answer for the test's).
+ */
+export async function otherRadios(self = process.pid): Promise<OtherManina[]> {
+  if (process.env.NODE_ENV === "test") return []
+  return (await maninasNow(self)).filter((o) => o.what === "radio")
 }
 
 /** How many `manina mcp` run on this computer now: each is an agent's session, open whether or not it is asking. */
