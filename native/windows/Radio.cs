@@ -643,6 +643,22 @@ sealed class Radio
         return State() == 5 && await Advertise();
     }
 
+    /// A window opened while Bluetooth is turned off (Quick Settings, or airplane mode): no phone can pair, and the
+    /// person is about to pair one, so it is turned on, as Windows lets an app do unless "Let apps control device
+    /// radios" is off. Turned off in Device Manager (Disabled) it is left so; the server then says how to turn it on.
+    async Task TurnOn()
+    {
+        if (radio == null || radio.State != RadioState.Off) return;
+        try
+        {
+            var access = await Windows.Devices.Radios.Radio.RequestAccessAsync();
+            if (access != RadioAccessStatus.Allowed) { Program.Log($"Bluetooth is off and Windows does not let Manina turn it on ({access})"); return; }
+            var result = await radio.SetStateAsync(RadioState.On);
+            Program.Log($"Bluetooth was off: turned on for the pairing ({result})");
+        }
+        catch (Exception e) { Program.Log($"Bluetooth is off and could not be turned on: {e.Message}"); }
+    }
+
     int State() => radio?.State switch
     {
         RadioState.On => 5,
@@ -1023,6 +1039,7 @@ sealed class Radio
                     Dropped();
                     if (accepting) foreach (var id in seen.ToList()) RequestPairing(id);
                 }
+                if ((bool?)m["on"] == true) await TurnOn();
                 break;
             case "deny":
                 lock (gate)

@@ -58,7 +58,7 @@ iPhone's status then has `bluetoothOwn`, and the steps name Manina in System Set
 |---|---|
 | `{"op":"init","name":S,"owners":[ID],"accepting":B,"denied":[ID]}` | Start advertising as `name`. `owners` are the phones that paired before; `denied` are devices that must never get reports. Sent once, first. An `init` without `owners` comes from a server from before: see below. |
 | `{"op":"owners","ids":[ID]}` | The phones that are paired from now on (one was forgotten, or another took its place). |
-| `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. |
+| `{"op":"accept","on":B}` | Open or close the window in which a phone that is not an owner may pair. On Windows, opening it turns Bluetooth on when it is turned off (not when it is disabled in Device Manager). |
 | `{"op":"identity","id":ID}` | The operating system knows the phone under this identity too (macOS: from bluetoothd's log). May be ignored where it means nothing (Windows: the helper pairs from inside). |
 | `{"op":"deny","id":ID}` | This device is not a phone that mirrors: no more reports to it, and it is no owner. |
 | `{"op":"hid","ticket":N,"to":ID,"report":1\|2\|3\|4,"data":BASE64}` | Send one input report to the device `to` alone. Answer with `ack` for the same ticket. A report waiting for room to be sent holds up no other phone's. |
