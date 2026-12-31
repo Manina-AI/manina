@@ -4224,7 +4224,10 @@ class Loop {
           if (checked === "go") return true
           return this.end("needs", `${why}: not tapped again. Check the cart on the phone.`, { code: "final_step", stage: "run.decide" })
         }
-        if (await this.keyedOnKeyboard(shot, line, signal)) return true
+        if (await this.keyedOnKeyboard(shot, line, signal)) {
+          step.keyed = this.keyedLines
+          return true
+        }
         if (this.keysRefused && this.keypadPlan && /^[+*/=-]$/.test(keyboardKey(line) ?? "")) {
           d = { ...d, x: operatorX(shot, d.x, d.y) }
           step.at = pointOf(d, shot)

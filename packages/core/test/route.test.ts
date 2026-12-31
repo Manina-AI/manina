@@ -228,3 +228,25 @@ test("without a setting prediction is selective, and the off switch overrides it
   await c.act("Search for maps", "img", "", "", "test")
   expect(seen.map(s => s.path)).toEqual(["/v1/act", "/v1/act-predict", "/v1/act"])
 })
+
+// Flows are only for the live API: its name, with the regions on this machine.
+const live = "https://api.manina.ai"
+
+test("a saved step goes to the regional gateway like an act, never the edge", async () => {
+  useRegions({ sg: sgBase, us: usBase }, live)
+  await new Client(Session.fake(live)).flow("step", { image: "img" })
+  expect(seen.map((s) => `${s.at} ${s.path}`)).toEqual(["sg /api/playground/flow/step"])
+  expect(directPath("/api/playground/flow/step")).toBe("/api/playground/flow/step")
+  expect(directPath("/api/playground/flow/compile")).toBeUndefined()
+})
+
+test("a saved step that a stalled region does not answer in time ends the try once: the model decides, not 25 s later", async () => {
+  useRegions({ sg: sgBase, us: usBase }, live)
+  stall = "sg"
+  const started = Date.now()
+  let caught: unknown
+  await new Client(Session.fake(live), 8_000, 10_000, 600).flow("step", { image: "img" }).catch((e) => (caught = e))
+  expect(Date.now() - started).toBeLessThan(3_000)
+  expect(caught).toBeInstanceOf(ApiError)
+  expect(seen.map((s) => s.at)).toEqual(["sg"])
+}, 10_000)

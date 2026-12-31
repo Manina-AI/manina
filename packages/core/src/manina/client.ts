@@ -304,6 +304,11 @@ const PLAN_TRY_MS = 20_000
 /** How long a plan's first try may go unanswered before the same call is sent alongside it, same Idempotency-Key. */
 const PLAN_FIRST_TRY_MS = 10_000
 /**
+ * How long a saved step's ask may take, in ms. A gateway answers it in 0.4-1 s (2 s through the edge, 25 s when a
+ * connection stalled, reproduced on our test PC); past this the saved steps are left and the model decides.
+ */
+export const FLOW_STEP_MS = 10_000
+/**
  * Sent straight to a region, a find or a step's act that is still unanswered after this long is sent to the other
  * region alongside it, same Idempotency-Key: the gateway answers one in about a second, so it is a connection that
  * stalls. The gateways bill a key once across both regions.
@@ -804,7 +809,10 @@ export class Client {
 
   async flow(method: "compile" | "step", body: object, signal?: AbortSignal): Promise<unknown> {
     if (this.session.env.api !== "https://api.manina.ai") throw new Error("Flows need the live Manina service.")
-    return JSON.parse(await this.call("POST", "/api/playground/flow/" + method, body, method === "compile" ? 45_000 : this.tryMs, signal))
+    const path = "/api/playground/flow/" + method
+    // A step goes to a regional gateway like an act (not the edge); one try, never sent twice: a miss goes to the model.
+    const to = method === "step" && directPath(path) ? await region(this.session.env.api) : undefined
+    return JSON.parse(await this.call("POST", path, body, method === "compile" ? 45_000 : Math.min(this.tryMs, FLOW_STEP_MS), signal, { region: to }))
   }
 
   async anchor(image: string, text: string, signal?: AbortSignal): Promise<Located> {

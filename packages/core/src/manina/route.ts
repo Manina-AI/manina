@@ -70,6 +70,8 @@ const PATHS: Record<string, string> = {
   "/api/playground/act/beta": "/v1/act/beta",
   "/api/playground/act-predict": "/v1/act-predict",
   "/api/playground/plan": "/api/playground/plan",
+  // A saved step asks once per step: through the edge that took 1.5-12.9 s from our test PC (a gateway: 0.4-0.7 s).
+  "/api/playground/flow/step": "/api/playground/flow/step",
   "/api/playground/diagnose": "/api/playground/diagnose",
 }
 export function directPath(path: string): string | undefined {

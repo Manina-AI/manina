@@ -67,6 +67,8 @@ test("learned from more ops, and still only from a checked DONE without a pay, s
   expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Post" }), done] })).toBe(false)
   expect(verified({ ...good, steps: [open, step("TAP", { text: "Tap Pay" }), done] })).toBe(false)
   expect(verified({ ...good, goal: "Show the software version" })).toBe(true)
+  // A calculator's keys pressed together on the keyboard leave no steps of their own: only its first taps would be learned.
+  expect(verified({ ...good, steps: [open, step("TAP", { keyed: 6 }), done] })).toBe(false)
   expect(firstOpenApp(good)).toBe("Settings")
 })
 

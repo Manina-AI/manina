@@ -99,3 +99,10 @@ test("Settings is told from its own text: its root, one of its pages, in two lan
   expect(inSettings([word("Settings", 0.42, 0.04), word("Wallpaper", 0.2, 0.3)])).toBe(false)
   expect(inSettings([])).toBe(false)
 })
+
+test("a title the Windows text reader breaks into pieces, its U read as IJ, still verifies; other titles do not", () => {
+  const split = (u: string) => [word("Software", 0.088, 0.33, 0.51), word(u, 0.088, 0.52, 0.55), word("pdate", 0.088, 0.56, 0.67), word("Automatic", 0.176, 0.09, 0.29)]
+  for (const u of ["U", "IJ"]) expect(hasTitle(split(u), "Software Update")).toBe(true)
+  expect(hasTitle(split("X"), "Software Update")).toBe(false)
+  expect(hasTitle([word("Software", 0.088, 0.33, 0.51), word("Upgrade", 0.088, 0.52, 0.67)], "Software Update")).toBe(false)
+})

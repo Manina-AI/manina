@@ -59,6 +59,8 @@ export interface Step {
    * read back as typed.
    */
   unconfirmed?: string
+  /** How many keys of a keypad this tap pressed on the keyboard at once (the plan's next keys went in with it, as no steps of their own). */
+  keyed?: number
   /** A DONE the planner checked against the screen and found done (a check that agrees adds no CHECK step). */
   checked?: boolean
 }

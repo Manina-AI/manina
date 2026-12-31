@@ -82,7 +82,8 @@ export function verified(run: RunResult): boolean {
   return run.status === "done" && last?.op === "DONE" && last.checked === true &&
     !run.messages?.length && !run.late?.length && !run.failure && !risky(run.goal) &&
     run.steps.length > 1 && run.steps.length <= 65 &&
-    run.steps.every(s => !s.by && !s.failed && !s.unconfirmed && !risky(s.text) &&
+    // Keys pressed together on the keyboard are no steps of their own: what is left of such a run is not the task.
+    run.steps.every(s => !s.by && !s.failed && !s.unconfirmed && !s.keyed && !risky(s.text) &&
       /^(OPEN|TAP|TYPE|SWIPE_UP|SWIPE_DOWN|SWIPE_LEFT|SWIPE_RIGHT|BACK|WAIT|CHECK|DONE)$/.test(s.op) &&
       (s.op !== "TYPE" || !!s.value))
 }
