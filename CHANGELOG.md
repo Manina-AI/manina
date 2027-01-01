@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.2.66 · 2027-01-01
+
+- iPhone: opening an app through Spotlight works on an iPhone whose Spotlight keyboard is translucent, so that its
+  letter keys are not read on the mirrored picture. Spotlight was never taken as up there, and every open waited
+  30-100 s before falling back to the Home Screen icon. A keyboard's bottom row (space with 123 or the return key),
+  a heading read as two words, and Spotlight's "Search in App" now count too. On our test iPhone 8 Plus (iOS 16), 5 of
+  5 opens found Spotlight in 4-19 s, where 0 of 6 did before. Test in `packages/core/test/hid.test.ts`.
+- iPhone pointer: a re-measure that lands only approximately (the pointer not seen on the picture) no longer replaces
+  a travel that was measured exactly; before, every later tap said the pointer could not be seen on the target
+  (reproduced on our test iPhone 8 Plus). The exact travel stays in use, and a re-measure that lands still replaces it.
+  Test in `packages/core/test/travel.test.ts`.
 - A goal that names a chain of pages ("Open Settings, then Accessibility, then Touch") is checked on its last page.
   It was checked on the first page after "then", so a run that reached Touch ended as "needs: could not verify the
   requested page titles" (reproduced on our test iPhone 15). Test in `packages/core/test/arrival.test.ts`.
@@ -32,7 +43,6 @@
   name of a page to find. The page-name check is also skipped when the phone's screen is in another script than the
   English name in the goal (a Chinese phone never shows "Display"); the model's verdict decides then. On our test Redmi
   (Chinese interface), 11 ordinary tasks ended done 11 of 11 where 4 of 7 of the same tasks ended as needs before.
-
 - No phone at hand on the first run: the first steps in `manina` and the end of `manina help` now say that a booted
   iOS Simulator on a Mac is used by itself with no pairing, and where to try the Phone-Use LLM on a screenshot.
   `/phone simulator[:UDID]` picks a simulator in `manina`, and `/phone` completes simulators too.
