@@ -30,11 +30,12 @@ fail() {
   exit 1
 }
 
-# A file from the release, with curl or wget; with a third word, curl draws a progress bar in a terminal.
+# A file from the release, with curl or wget; with a third word, curl's download is drawn in a terminal as one line
+# that starts with it.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
-    if [ -n "${3:-}" ] && [ -t 2 ]; then
-      curl -fSL --progress-bar -o "$2" "$1" || fail "could not download $1"
+    if [ -n "${3:-}" ] && [ -t 2 ] && [ "${TERM:-dumb}" != dumb ]; then
+      fetch_drawn "$1" "$2" "$3" || fail "could not download $1"
     else
       curl -fsSL -o "$2" "$1" || fail "could not download $1"
     fi
@@ -43,6 +44,60 @@ fetch() {
   else
     fail "curl or wget is needed to download Manina"
   fi
+}
+
+# curl in the background, its file measured five times a second against the size the release gives.
+fetch_drawn() {
+  size=$(curl -fsSLI "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }') || size=
+  case "$size" in "" | *[!0-9]*) size=0 ;; esac
+  # The bar would wrap in a narrow terminal, and a line that wraps cannot be drawn over.
+  columns=$({ stty size </dev/tty | cut -d ' ' -f 2; } 2>/dev/null) || columns=
+  case "$columns" in "" | 0 | *[!0-9]*) columns=80 ;; esac
+  : >"$2"
+  curl -fsSL -o "$2" "$1" 2>"$2.error" &
+  fetching=$!
+  while kill -0 "$fetching" 2>/dev/null; do
+    draw "$3" "$(wc -c <"$2" | tr -d ' ')" "$size"
+    sleep 0.2 2>/dev/null || sleep 1
+  done
+  fetched=0
+  wait "$fetching" || fetched=$?
+  fetching=
+  printf '\r\033[2K' >&2
+  [ "$fetched" -eq 0 ] || cat "$2.error" >&2
+  rm -f "$2.error"
+  return "$fetched"
+}
+
+# The name in the site's rainbow, a color a letter; as it is where no colors are wanted.
+name_drawn() {
+  if [ -n "${NO_COLOR:-}" ] || [ "${TERM:-dumb}" = dumb ]; then
+    printf manina
+  else
+    printf '\033[38;5;210mm\033[38;5;215ma\033[38;5;79mn\033[38;5;75mi\033[38;5;105mn\033[38;5;211ma\033[0m'
+  fi
+}
+
+# One line over itself: a label, a bar of 24 columns in the site's rainbow, the percent and the megabytes.
+draw() {
+  if [ "$3" -eq 0 ]; then
+    printf '\r\033[2K%s  %s MB' "$1" "$(($2 / 1048576))" >&2
+    return 0
+  fi
+  if [ "$columns" -lt 72 ]; then
+    printf '\r\033[2K%s  %s%%' "$1" "$(($2 * 100 / $3))" >&2
+    return 0
+  fi
+  full=$(($2 * 24 / $3)) bar='' i=0 esc=$(printf '\033')
+  for color in 210 215 79 75 105 211; do
+    for _ in 1 2 3 4; do
+      if [ "$i" -lt "$full" ]; then code="38;5;$color" cell='━'; else code=2 cell='─'; fi
+      if [ -n "${NO_COLOR:-}" ]; then bar="$bar$cell"; else bar="$bar${esc}[0;${code}m$cell"; fi
+      i=$((i + 1))
+    done
+  done
+  [ -n "${NO_COLOR:-}" ] || bar="$bar${esc}[0m"
+  printf '\r\033[2K%s  %s %3s%%  %s/%s MB' "$1" "$bar" "$(($2 * 100 / $3))" "$(($2 / 1048576))" "$(($3 / 1048576))" >&2
 }
 
 sha256() {
@@ -106,7 +161,9 @@ install_ended() {
 }
 
 main() {
-  say "Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts, how its helper ended and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off."
+  say "Anonymous stats: install, commands, tasks, phone checks, sign-in, credit, skill."
+  say "Never your text or screens. Turn off: DO_NOT_TRACK=1 or manina telemetry off"
+  say "Details: https://github.com/Manina-AI/manina/blob/main/docs/data.md#usage-stats"
   case "$(uname -s)" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
@@ -161,15 +218,17 @@ main() {
   mkdir -p "$home/staging" "$home/versions" "$home/bin"
   stage=$(mktemp -d "$home/staging/install-XXXXXX")
   # The staging folder goes however this ends, the lock when it is this script's, and the exit status stays.
-  lock=
+  lock='' fetching=''
   # shellcheck disable=SC2154 # status is set in the trap itself
   failure=download
-  trap 'status=$?; if [ "$status" -ne 0 ] && [ -n "$failure" ]; then install_ended; fi; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
+  trap 'status=$?; [ -z "$fetching" ] || kill "$fetching" 2>/dev/null || :; if [ "$status" -ne 0 ] && [ -n "$failure" ]; then install_ended; fi; rm -rf "$stage"; [ -z "$lock" ] || rm -rf "$lock"; exit "$status"' EXIT
   trap 'exit 1' INT TERM
 
-  say "Downloading manina cli${shown:+ $shown}..."
+  label="Downloading manina${shown:+ $shown}"
+  # Where no bar is drawn, the line says it once.
+  if [ ! -t 2 ] || [ "${TERM:-dumb}" = dumb ] || ! command -v curl >/dev/null 2>&1; then say "$label..."; fi
   fetch "$base/SHA256SUMS" "$stage/SHA256SUMS"
-  fetch "$base/$archive" "$stage/$archive" bar
+  fetch "$base/$archive" "$stage/$archive" "Downloading $(name_drawn)${shown:+ $shown}"
   failure=checksum
   sum=$(awk -v file="$archive" '$2 == file { print $1 }' "$stage/SHA256SUMS")
   [ -n "$sum" ] || fail "the release's SHA256SUMS does not list $archive"
@@ -231,7 +290,7 @@ main() {
     ln -s "$home/bin/manina" "$link"
   fi
 
-  say "Installed manina $version."
+  if [ -t 1 ]; then say "Installed $(name_drawn) $version."; else say "Installed manina $version."; fi
   failure=
   install_ended
   # ~/.local/bin is put on the PATH in the shell's startup file, as Windows' installer does with its own folder: a

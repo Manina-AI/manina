@@ -6,7 +6,7 @@ import { answered, interactive, roles } from "./auth.ts"
 import type { Output } from "./output.ts"
 
 const USAGE = `manina model                                     the actor and the planner now; in a terminal, choose each
-manina model actor [manina|typesafe|PROVIDER/MODEL]     the model that looks at the screen and acts
+manina model actor [manina|PROVIDER/MODEL]         the model that looks at the screen and acts
 manina model planner [manina|PROVIDER/MODEL|none]       the model that writes the plan
 manina model list [PROVIDER]                     the models to choose from: of Manina and the providers you connected,
                                                  or of one provider, connected or not`
@@ -52,11 +52,11 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
       if (models.find((m) => m.id === rest[0])?.vision === false) throw new Error(`"${rest[0]}" does not take pictures and cannot be the actor: manina model list ${provider} marks the ones that do`)
     }
     const saved = await api.put("/config", { [sub]: rest[0] })
-    return out.print(saved, roles(saved))
+    return out.print(saved, roles({ ...state, config: saved }))
   }
   if (out.json || !interactive()) {
     if (sub) throw new UsageError("Name a model when running without an interactive terminal:\n" + USAGE)
-    return out.print(state.config, roles(state.config))
+    return out.print(state.config, roles(state))
   }
 
   const { models } = await api.get<{ models: Model[] }>("/models")
@@ -69,7 +69,7 @@ export async function model(api: Connection, out: Output, args: string[]): Promi
   }
   // Only what was chosen is sent: the rest of the settings is whatever it is by now.
   const saved = Object.keys(chosen).length ? await api.put("/config", chosen) : state.config
-  out.print(saved, roles(saved))
+  out.print(saved, roles({ ...state, config: saved }))
 }
 
 /** The models to choose from: Manina's and every connected provider's, or one provider's. */

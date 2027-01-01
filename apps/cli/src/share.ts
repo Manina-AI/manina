@@ -284,7 +284,7 @@ export async function share(out: Output, args: string[]): Promise<number> {
   const simulator = /simulator|emulator|sdk_gphone/i.test(last.phone)
   if (!account()) throw new UsageError("sign in first: manina login (a page is yours to delete later, with manina share delete)")
 
-  out.say(`Making ${steps.length} pictures (720 px, with the manina.ai mark)...`)
+  out.status(`Making ${steps.length} pictures…`)
   const frames: { bytes: Uint8Array; width: number; height: number }[] = []
   let hidden = 0
   for (const step of steps) {
@@ -316,7 +316,7 @@ export async function share(out: Output, args: string[]): Promise<number> {
   })
   try {
     for (const [i, frame] of frames.entries()) {
-      out.say(`Sending picture ${i + 1} of ${frames.length}...`)
+      out.status(`Sending picture ${i + 1} of ${frames.length}…`)
       await api.call("PUT", `/${draft.slug}/steps/${i + 1}`, { image: Buffer.from(frame.bytes).toString("base64") })
     }
     await api.call("PUT", `/${draft.slug}/preview`, { image: Buffer.from(await previewPicture(frames.map((f) => f.bytes))).toString("base64") })

@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { ADB_NOT_FOUND, adbProgram, adbSaid, coded, configDir, ownPlatformTools, PLATFORM_TOOLS } from "@manina/core"
 import { UsageError } from "./args.ts"
 import type { Output } from "./output.ts"
+import { received } from "./progress.ts"
 
 const USAGE = `manina android [status] [--phone android:SERIAL]   how the phone is driven: input allowed, video stream or screenshots
 manina android setup                  adb not installed: download Google's platform-tools (adb) for Manina, then the steps on the phone
@@ -112,16 +113,18 @@ async function setup(out: Output): Promise<number> {
   }
   const os = process.platform === "win32" ? "win" : process.platform === "darwin" ? "darwin" : "linux"
   const url = PLATFORM_TOOLS.url.replace("{os}", os)
-  out.say(`Downloading Google's Android SDK Platform-Tools ${PLATFORM_TOOLS.version} (adb, about 10 MB) from ${url}\nUsing them means you accept Google's terms: ${PLATFORM_TOOLS.license}`)
+  out.say(`adb comes in Google's Android SDK Platform-Tools; using them means you accept Google's terms: ${PLATFORM_TOOLS.license}`)
+  const progress = out.progress(`Downloading platform-tools ${PLATFORM_TOOLS.version}`)
   let bytes: Buffer
   try {
     const res = await fetch(url, { headers: { "User-Agent": "manina" } })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    bytes = Buffer.from(await res.arrayBuffer())
+    bytes = await received(res, progress)
   } catch (error) {
     throw coded(new Error(`could not download ${url}: ${(error as Error).message}. Or install platform-tools yourself and put adb on the PATH (developer.android.com/tools/adb)`), "adb_not_found", "android.adb")
   }
   if (createHash("sha256").update(bytes).digest("hex") !== PLATFORM_TOOLS.sha256[os]) throw coded(new Error(`${url} is not the file Manina expects (its SHA-256 differs): nothing was installed`), "adb_not_found", "android.adb")
+  out.status("Installing platform-tools…")
   const stage = mkdtempSync(join(configDir(), "platform-tools-"))
   try {
     const zip = join(stage, "platform-tools.zip")

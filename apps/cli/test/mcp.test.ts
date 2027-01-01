@@ -3,7 +3,9 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setStatsSink, VERSION } from "@manina/core"
+import type { Connection } from "@manina/client"
 import { callTool, counted, Kept, TOOLS } from "../src/mcp.ts"
+import { find } from "../src/tasks.ts"
 
 // `manina mcp` against a stand-in server: the tools it lists, and each call as the command line it is.
 
@@ -276,4 +278,10 @@ test("an action at pixels and a screen with places point the agent at run and fi
   }
   expect(await text("tap", { text: "General" })).not.toContain("find_tap")
   expect(await text("screen", {})).not.toContain("find_tap")
+})
+
+test("find through MCP says whether the thing is on the screen and how sure the model is, not a person's short line", async () => {
+  const out = new Kept()
+  await find({ post: async () => ({ x: 295, y: 371, on_screen: false, present_prob: 0.12 }) } as unknown as Connection, out, ["the Wi-Fi row"])
+  expect(out.text).toBe("(295, 371) on screen false, present 0.12")
 })

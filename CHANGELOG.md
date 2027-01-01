@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Downloads are one line: `manina update`, `install.sh`, the npm launcher, `manina android setup` and `manina receive`
+  draw a bar with the percent, the megabytes and the speed over itself in a terminal, and take it away when they are done.
+  `manina update` printed a line for each tenth. In a script or a log, one line says what is being downloaded.
+- Fewer lines at a person's terminal. What is only waited for ("planning…", "working on step 3…", "waiting: …", the
+  sign-in) is one line drawn over itself. The advice for a coding agent and the dump of the screen's text after `run`,
+  `find --tap`, `tap`, `swipe`, `type` and `screen` are left out; an agent's shell, a pipe and `--json` get them as before.
+  The lines about a newer release and a missing sign-in are short and come once a day, not after every command.
+  `find` says "Not on the screen now" instead of a place and a probability. Tests in `apps/cli/test/progress.test.ts`,
+  `update.test.ts` and `follow.test.ts`.
+- At a person's terminal, `manina help` is one screen with the commands used most (`manina help --all` has them all),
+  `manina doctor` gives one short line for each check that is fine, and `manina devices` is a table with a heading: the
+  phone, whether it is ready or what it lacks, and what `--phone` takes for it. Long lines of `help`, `doctor` and
+  `history show` break between words and stand under their text, and each run in `manina history` is one line. An
+  agent's shell, a pipe and `--json` get the same as before. Tests in `apps/cli/test/fold.test.ts`.
+- `manina auth` and `manina model` end with the models a run uses now ("Model: Manina (acts and plans)") instead of
+  the rule that picks them. A run that ended as done no longer ends with a line about feedback, in the terminal and
+  the interface; one that did not still does, and the page keeps its form.
+- The name is in the site's rainbow in the download line, "Updated manina", "Installed manina" and `manina version`,
+  in a terminal that takes colors. The installers' notice about the usage stats is three short lines, with a link to
+  the whole list; what is sent has not changed.
+
 ## 0.2.66 · 2027-01-01
 
 - iPhone: opening an app through Spotlight works on an iPhone whose Spotlight keyboard is translucent, so that its

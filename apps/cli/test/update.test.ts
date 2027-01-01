@@ -191,7 +191,7 @@ test("a manina unpacked by hand: --install runs the official installer once, for
   expect(own.did.installed).toEqual([])
 })
 
-test("while a newer release is known, every command at a terminal says so; GitHub is asked at most every four hours", () => {
+test("while a newer release is known, a command at a terminal says so once a day; GitHub is asked at most every four hours", () => {
   const { root, exe, dir } = managed()
   const file = join(dir, "update-check.json")
   const env = { MANINA_MANAGED_INSTALL_ROOT: root }
@@ -204,23 +204,26 @@ test("while a newer release is known, every command at a terminal says so; GitHu
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   for (const now of [1000, 2000, 3000]) after(["tap", "1", "2"], { now })
   expect(asked).toBe(1)
-  expect(said).toEqual(Array(3).fill(`manina ${NEWER} is out (you have ${VERSION}, which lacks its fixes for driving the phone): run \`manina update\``))
-  // Four hours on, GitHub is asked again in the background, and the line still comes now.
+  expect(said).toEqual([`manina ${NEWER} is out (you have ${VERSION}): run \`manina update\``])
+  // Four hours on, GitHub is asked again in the background; the line comes again the day after.
   after(["devices"], { now: 1000 + 4 * 3_600_000 })
-  expect([asked, said.length]).toEqual([2, 4])
+  expect([asked, said.length]).toEqual([2, 1])
+  writeFileSync(file, JSON.stringify({ checked: 1000 + 24 * 3_600_000, latest: NEWER, shown: { update: 1000 } }))
+  after(["devices"], { now: 1000 + 24 * 3_600_000 })
+  expect(said).toHaveLength(2)
   // Not with --json, off a terminal, in CI, when turned off, from source, or after `manina update` and `doctor` (it has its own check).
   for (const o of [{ json: true }, { env: { ...env, CI: "1" } }, { env: { ...env, MANINA_NO_UPDATE_CHECK: "1" } }, { compiled: false }]) after(["devices"], o)
   after(["update"])
   after(["doctor"])
-  expect(said).toHaveLength(4)
+  expect(said).toHaveLength(2)
   // Off a terminal (a script, an agent's shell): once an hour, with what the agent is to do.
   for (const now of [5000, 6000, 5000 + 3_600_000]) after(["screen", "--text"], { tty: false, now })
-  expect(said).toHaveLength(6)
-  expect(said[5]).toBe(`${said[0]}. ${ASK}`)
+  expect(said).toHaveLength(4)
+  expect(said[3]).toBe(`manina ${NEWER} is out (you have ${VERSION}, which lacks its fixes for driving the phone): run \`manina update\`. ${ASK}`)
   // This version or older is nothing to say; an npm install is told its own command.
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: VERSION }))
   after(["devices"])
-  expect(said).toHaveLength(6)
+  expect(said).toHaveLength(4)
   writeFileSync(file, JSON.stringify({ checked: 1000, latest: NEWER }))
   expect(newerRelease({ env: {}, compiled: true, program: "/somewhere/manina", file, now: 1000 })).toMatchObject({ command: "manina update --install", step: "run `manina update --install`" })
 })
@@ -295,7 +298,7 @@ test("while nobody is signed in, a command says so with `manina login`, to an ag
   notices(["screen"], false, { ...o, tty: false, say })
   expect(agentHints(["screen"], o)).toEqual({})
   expect(said).toEqual([expect.stringMatching(/run `manina login`/), expect.stringMatching(/run `manina login`.*Ask the person to run it now/)])
-  expect(hints(["devices"], o)).toEqual({ login: { command: "manina login", message: said[0]! } })
+  expect(hints(["devices"], o)).toEqual({ login: { command: "manina login", message: expect.stringContaining("nobody is signed in") } })
   expect(mcpHint(o, new Set())).toBe(said[1])
   for (const command of ["login", "auth", "doctor", "mcp"]) expect(hints([command], o)).toEqual({})
   expect(hints(["devices"], { ...o, signedOut: () => false })).toEqual({})

@@ -6,7 +6,7 @@
 
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui"
 import type { Setup } from "@manina/client"
-import { bold, colorDepth, dim, hue, rainbow, rule, signal } from "../theme.ts"
+import { bold, colorDepth, dim, hue, inRainbow, rainbow, rule, signal } from "../theme.ts"
 import { MASCOT } from "./mascot-art.ts"
 
 /** The name drawn in pixels is 27 cells wide: narrower than this, it goes on one line. */
@@ -50,8 +50,7 @@ export function wordmark(word = "Manina"): string[] {
 
 /** The name on one line, for a narrow terminal: each letter a step along the rainbow. */
 export function wordmarkLine(word = "Manina"): string {
-  const colors = rainbow(word.length)
-  return bold([...word].map((letter, n) => hue(colors[n]!)(letter)).join(""))
+  return bold(inRainbow(word))
 }
 
 /** The header: the version, and the phone when it is ready as the server first says. */

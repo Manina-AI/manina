@@ -90,3 +90,9 @@ export function rainbowAt(at: number): string {
 
 /** `count` colours along the rainbow, one per column of something `count` wide. */
 export const rainbow = (count: number): string[] => Array.from({ length: count }, (_, n) => rainbowAt(count < 2 ? 0 : n / (count - 1)))
+
+/** A word with each letter a step along the rainbow. */
+export const inRainbow = (word: string): string => rainbow(word.length).map((hex, n) => hue(hex)(word[n]!)).join("")
+
+/** The first "manina" in `text`, its name and not a part of another word, in the rainbow. */
+export const named = (text: string): string => text.replace(/\bmanina\b/, inRainbow)

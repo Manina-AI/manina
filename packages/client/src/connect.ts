@@ -320,14 +320,20 @@ export const isReady = (device: DeviceInfo) => device.state === "device"
 /** The --phone value of a phone listed. */
 export const specOf = (device: DeviceInfo) => (device.platform === "iphone" ? device.id : `${device.platform}:${device.id}`)
 
+/** Whether a phone listed is ready, or what it lacks, in a few words. */
+export function phoneState(device: DeviceInfo): string {
+  if (isReady(device)) return "ready"
+  if (device.platform === "iphone" && device.iphone) return lacks(device.iphone)
+  return device.platform !== "iphone" && device.state === "unauthorized" ? "allow USB debugging on it" : device.state ?? "not ready"
+}
+
 /** One phone in a few words: its name and "ready", or what it lacks. */
 function summarize(device: DeviceInfo): PhoneSummary {
   const ready = isReady(device)
   const iphone = device.platform === "iphone"
   const label = iphone ? iphoneLabel(device) : device.name ?? (device.platform === "android" ? "Android" : "Simulator")
   if (ready) return { text: `${label} ready`, ready, any: true }
-  const lack = iphone && device.iphone ? lacks(device.iphone) : !iphone && device.state === "unauthorized" ? "allow USB debugging on it" : device.state ?? "not ready"
-  return { text: `${label}: ${lack}`, ready, any: true }
+  return { text: `${label}: ${phoneState(device)}`, ready, any: true }
 }
 
 /**

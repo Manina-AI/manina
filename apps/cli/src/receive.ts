@@ -63,7 +63,7 @@ export async function receive(out: Output, args: string[]) {
     try {
       const hash = createHash("sha256")
       let header = Buffer.alloc(0), bytes = 0, total = -1
-      out.say("Reading one shared document over USB…")
+      const progress = out.progress("Copying the document over USB")
       for await (let chunk of child.stdout) {
         if (total === -1) {
           const n = Math.min(8 - header.length, chunk.length)
@@ -77,13 +77,13 @@ export async function receive(out: Output, args: string[]) {
         bytes += chunk.length
         if (bytes > total || writeSync(fd, chunk) !== chunk.length) throw new Error("Unexpected USB data or short write.")
         hash.update(chunk)
-        if (bytes === total || (bytes >> 24) !== ((bytes - chunk.length) >> 24)) out.say(`Received ${bytes} of ${total} bytes`)
+        progress.at(bytes, total)
       }
       const code = await child.exited
       if (cancelled) throw new Error("Transfer cancelled.")
       if (code !== 0 || bytes !== total) throw new Error(failures[code] ?? "USB transfer incomplete.")
       fsyncSync(fd)
-      out.say("Verifying the saved file…")
+      out.status("Verifying the saved file…")
       const sha256 = digest(fd, bytes)
       if (sha256 !== hash.digest("hex") || (expected && sha256 !== expected)) throw new Error("SHA-256 mismatch.")
       linkSync(partial, file)

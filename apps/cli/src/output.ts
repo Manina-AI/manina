@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { printable } from "@manina/client"
-import { configDir, writePrivate } from "@manina/core"
-import { colorAllowed, tone } from "./theme.ts"
+import { codingAgent, configDir, writePrivate } from "@manina/core"
+import { downloading, type Progress } from "./progress.ts"
+import { colorAllowed, dim, tone } from "./theme.ts"
 
 export { printable }
 
@@ -76,28 +77,70 @@ export class Output {
   /**
    * Whether `run` and `find --tap` end their answer with the screen's text and say what to do next through the
    * model. The MCP server says both itself, in its tools' words, and reads the screen once after all of find_tap's taps.
+   * Not for a person at a terminal either (`outputFor`): they have the phone, and the advice is an agent's.
    */
   aside = true
+  /** Typed by a person at a terminal (`outputFor`): what they read is laid out for them and to the terminal's width. */
+  person = false
   /** MCP reads the screen itself after the last tap of find_tap. */
   waitAfterTap = false
   /** MCP's find_tap asks whether a tap at the bottom edge changed the screen. */
   askEdge = false
 
+  /** Whether a status line is on the terminal now. */
+  private drawn = false
+
   constructor(readonly json: boolean) {}
 
-  /** The command's result: `data` as JSON with --json, else the text. */
-  print(data: unknown, text: string): void {
+  /** Whether a line can be drawn over itself: text, on a terminal that moves its cursor. */
+  private get live(): boolean {
+    return !this.json && Boolean(process.stderr.isTTY) && process.env.TERM !== "dumb"
+  }
+
+  private draw(line: string): void {
+    process.stderr.write(`\r\x1b[2K${line}`)
+    this.drawn = true
+  }
+
+  /** Take the status line away: what comes next starts at the edge. */
+  clear(): void {
+    if (this.drawn) process.stderr.write("\r\x1b[2K")
+    this.drawn = false
+  }
+
+  /** What is going on now. In a terminal the next line takes its place; elsewhere it is a line as `say` writes it. */
+  status(text: string): void {
+    if (!this.live) return this.say(text)
+    const line = printable(text)
+    const columns = process.stderr.columns || 80
+    // A letter can take two columns: a line that may wrap could not be drawn over.
+    if (Bun.stringWidth(line) >= columns) return this.say(text)
+    this.draw(colors(process.stderr) ? dim(line) : line)
+  }
+
+  /** A download named `label`: one line with a bar in a terminal; elsewhere the label, once. */
+  progress(label: string): Progress {
+    this.status(`${label}…`)
+    if (!this.live) return { at: () => {} }
+    return downloading(label, (line) => this.draw(line), () => process.stderr.columns)
+  }
+
+  /** The command's result: `data` as JSON with --json, else the text, which `tint` colors where the terminal takes colors. */
+  print(data: unknown, text: string, tint?: (text: string) => string): void {
+    this.clear()
     if (this.json) console.log(JSON.stringify({ status: "ok", data, ...hinted() }))
-    else if (text) console.log(printable(text))
+    else if (text) console.log(tint && colors(process.stdout) ? tint(printable(text)) : printable(text))
   }
 
   /** A line for the person while the command works; nothing with --json. */
   say(text: string): void {
+    this.clear()
     if (!this.json) console.error(printable(text))
   }
 
   /** What the person has to see to go on (a page to open, a code to type): on stderr, with --json too. */
   need(text: string): void {
+    this.clear()
     console.error(text)
   }
 
@@ -112,6 +155,7 @@ export class Output {
   }
 
   fail(error: unknown, data?: unknown): number {
+    this.clear()
     const message = error instanceof Error ? error.message : String(error)
     // The server's failure code (no_phone, busy, signed_out...) when it gave one, so a script need not read the words.
     const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined
@@ -122,6 +166,16 @@ export class Output {
     else console.error(paint("bad", "manina:", colors(process.stderr)) + " " + printable(message))
     return 1
   }
+}
+
+/** The output of a command typed here: for a person at a terminal, without what only an agent acts on. */
+export function outputFor(json: boolean): Output {
+  const out = new Output(json)
+  if (!json && process.stdout.isTTY && process.stderr.isTTY && codingAgent() === "none") {
+    out.person = true
+    out.aside = false
+  }
+  return out
 }
 
 /** The program that opens an address or a file with what the person uses for it: a browser, for a page. */
