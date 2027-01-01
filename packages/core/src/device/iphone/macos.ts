@@ -8,6 +8,7 @@ export const macos: Host = {
   helper: "Manina.app/Contents/MacOS/manina-helper",
   receiver: "receiver",
   pictureLag: 100,
+  unpairs: true,
 
   /** The address of the first network service that has one, in the order System Settings lists them. */
   lanAddress() {

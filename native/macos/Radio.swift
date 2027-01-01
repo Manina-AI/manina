@@ -320,8 +320,8 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   @objc(pairingAgent:peerDidFailToCompletePairing:error:)
   func pairingAgent(_ a: NSObject, peerDidFailToCompletePairing peer: CBPeer, error: NSError?) {
     // A phone that has forgotten this Mac pairs afresh, and bluetoothd refuses while it still holds the old keys
-    // (status 4815, "Unknown error"). Nothing else removes them: this Mac's record of that phone is dropped here,
-    // so that the phone's next attempt is a first pairing.
+    // (status 4815, "Unknown error"). `manina iphone forget` removes them (`unpair`); forgotten on the iPhone alone,
+    // this Mac's record of that phone is dropped here, so that the phone's next attempt is a first pairing.
     let id = peer.identifier.uuidString
     let known = (a.perform(NSSelectorFromString("retrievePairedPeers"))?.takeUnretainedValue() as? [CBPeer])?
       .contains { $0.identifier == peer.identifier } == true
@@ -542,6 +542,20 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       reachPhone()
       seen.values.forEach(requestPairing)
       reportState(always: true)
+    case "unpair":
+      // A phone forgotten here (`manina iphone forget`): bluetoothd would keep its keys, and the phone's next first
+      // pairing would fail once on them (4815) before `peerDidFailToCompletePairing` removed them. Only when it is
+      // forgotten: a paired phone that is asleep as a window opens ("pair") reconnects by itself, and removed, it
+      // would have to pair again. A device turned away (`denied`) is more likely a phone on this Mac's Apple Account,
+      // whose pairing is the Mac's own: it stays.
+      guard m["why"] as? String == "forget", let a = centralAgent ?? agent,
+        let peers = a.perform(NSSelectorFromString("retrievePairedPeers"))?.takeUnretainedValue() as? [CBPeer]
+      else { return }
+      let ids = Set(m["ids"] as? [String] ?? []).subtracting(denied), unpair = NSSelectorFromString("unpairPeer:")
+      for peer in peers where ids.contains(peer.identifier.uuidString) && a.responds(to: unpair) {
+        a.perform(unpair, with: peer)
+        logLine("unpaired \(short(peer.identifier)): forgotten")
+      }
     case "stop":
       finish()
     case "hid":

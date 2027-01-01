@@ -744,7 +744,7 @@ export class RadioView {
     this.radio.deny(id)
   }
 
-  /** Remove this computer's own Bluetooth pairing with the devices `ids` (a Windows PC's; nothing on a Mac). */
+  /** Remove this computer's own Bluetooth pairing with the devices `ids` (`Host.unpairs`). */
   unpair(ids: string[], why: "pair" | "forget"): void {
     this.radio.unpair(ids, why)
   }

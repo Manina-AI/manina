@@ -274,7 +274,7 @@ done
   // Said after it, another phone's stage does not hide it.
   const sent: Record<string, any[]> = {}
   for (const unpairs of [false, true]) {
-    // As a Mac's helper is started, and as a Windows PC's: `unpairs` is the Windows host's.
+    // As a Mac's helper is started, and as a Windows PC's: a host without `unpairs`, and one with it (Windows, a Mac).
     const host = { helper: "bond-helper", receiver: "receiver", pictureLag: 100, lanAddress: () => undefined, ...(unpairs ? { unpairs } : {}) }
     const radio = new Radio({ host, name: "Manina", owners: [] })
     const a = radio.view({ owner: () => undefined, paired: () => {} })

@@ -30,7 +30,8 @@ export interface Host {
   /**
    * The helper takes `unpair`: it removes the computer's own Bluetooth pairing with a phone. Windows keeps one the
    * iPhone has lost, and then drops the iPhone's new pairing without a word, so it is removed as a window opens for
-   * a phone that does not listen, and when the phone is forgotten. A Mac has none to remove.
+   * a phone that does not listen, and when the phone is forgotten. A Mac's keeps its keys too, and the phone's next
+   * first pairing failed once on them: its helper removes them only when the phone is forgotten.
    */
   unpairs?: boolean
   /**
