@@ -75,7 +75,7 @@ export function startRelayHost(relay: string, fetch: Fetch, token: string): () =
   const onRequest = async (sid: number, req: { id: number; method: string; path: string; body?: string }) => {
     const client = config().clients.find((c) => c.id === streams.get(sid)?.clientId)
     const answer = (status: number, body: string) => sendSealed(sid, { t: "res", id: req.id, status, body })
-    if (!client) return close(sid)
+    if (!client) return
     if (client.state !== "approved") return answer(403, JSON.stringify({ error: "waiting for the owner to approve this viewer (manina relay approve)" }))
     const path = new URL(req.path, "http://127.0.0.1").pathname
     if (!relayAllows(client.scope, req.method, path)) return answer(403, JSON.stringify({ error: `not allowed for a ${client.scope} relay client` }))

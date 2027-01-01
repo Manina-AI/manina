@@ -82,6 +82,8 @@ export class RelayViewer {
   private waiting = new Map<number, (res: { status: number; body: string }) => void>()
   private next = 1
   private revoked = false
+  /** Why the connection ended, once it has. */
+  ended?: string
   state?: ViewerState
   code = ""
   /** Bytes in and out on the wire (what the relay carries for this viewer). */
@@ -112,6 +114,7 @@ export class RelayViewer {
       this.socket.onclose = (event) => {
         const why = this.revoked ? "revoked by the owner" : event.reason || `closed (${event.code})`
         reject(new Error(why))
+        this.ended = why
         closedWith(why)
         for (const done of this.waiting.values()) done({ status: 0, body: JSON.stringify({ error: why }) })
       }
@@ -149,6 +152,7 @@ export class RelayViewer {
   }
 
   request(method: string, path: string, body?: unknown): Promise<{ status: number; body: string }> {
+    if (this.ended) return Promise.resolve({ status: 0, body: JSON.stringify({ error: this.ended }) })
     const id = this.next++
     const message = { t: "req", id, method, path, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }
     this.send(this.out.seal(Buffer.from(JSON.stringify(message))))
@@ -286,6 +290,7 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
       while (Date.now() - started < seconds * 1000) {
         const tick = Date.now()
         const res = await viewer.request("GET", "/phones/screen")
+        if (viewer.ended) break
         if (res.status === 200) frames++
         else refused++
         await sleep(Math.max(0, 1000 / fps - (Date.now() - tick)))
@@ -293,8 +298,8 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
       viewer.close()
       const total = viewer.bytesIn + viewer.bytesOut
       out.print(
-        { seconds, fps, frames, refused, bytesIn: viewer.bytesIn, bytesOut: viewer.bytesOut, mbPerFrame: viewer.bytesIn / Math.max(frames, 1) / 1e6 },
-        `${frames} frames (${refused} refused) in ${seconds} s: ${(viewer.bytesIn / 1e6).toFixed(1)} MB in, ${(viewer.bytesOut / 1e6).toFixed(2)} MB out, ${(total / 1e6).toFixed(1)} MB through the relay`,
+        { seconds: Math.round((Date.now() - started) / 1000), fps, frames, refused, ended: viewer.ended ?? null, bytesIn: viewer.bytesIn, bytesOut: viewer.bytesOut, mbPerFrame: viewer.bytesIn / Math.max(frames, 1) / 1e6 },
+        `${frames} frames (${refused} refused) in ${Math.round((Date.now() - started) / 1000)} s${viewer.ended ? ` (ended: ${viewer.ended})` : ""}: ${(viewer.bytesIn / 1e6).toFixed(1)} MB in, ${(viewer.bytesOut / 1e6).toFixed(2)} MB out, ${(total / 1e6).toFixed(1)} MB through the relay`,
       )
       return 0
     }

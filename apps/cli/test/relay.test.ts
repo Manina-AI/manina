@@ -102,6 +102,8 @@ test("pair, wait for the owner, view only, then control, then revoked", async ()
   const ended = viewer.closed
   writeRelayConfig({ ...readRelayConfig()!, clients: [] })
   expect(await ended).toBe("revoked by the owner")
+  // A request after that answers at once with why, not a wait that never ends.
+  expect(await viewer.request("GET", "/devices")).toEqual({ status: 0, body: JSON.stringify({ error: "revoked by the owner" }) })
   await expect(RelayViewer.open(saved, key, "laptop")).rejects.toThrow()
 })
 
