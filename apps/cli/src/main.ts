@@ -174,8 +174,12 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
                                    onboarding link (--https-port PORT, --ttl MIN, --host HOST --url URL for manual proxy)
-  remote link [--ttl MINUTES]      mint a fresh temporary onboarding link without rotating the bearer token
-  remote status | rotate | off     inspect remote access, rotate its bearer token, or turn it off
+  remote link [--ttl MIN] [--name N]  mint a one-time onboarding link; the agent that opens it is a new read-only client
+  remote list                      the clients, their scope (read | control) and fingerprint
+  remote allow [CLIENT] [--read]   give a client control after comparing fingerprints (no CLIENT: asks about each)
+  remote revoke CLIENT             cut a client off (its next request gets 401)
+  remote add [--name N] [--scope read|control]  make a client here and print its token once
+  remote status | rotate | off     inspect remote access, turn off the shared token of an older version, or turn it off
   remote connect URL TOKEN         point this computer's CLI at a remote Manina server (or set MANINA_URL + MANINA_TOKEN)
   remote disconnect                return this computer's CLI to its local server
   update [VERSION] [--check]       an install made by the installer: the newest release (or VERSION), fetched, tried

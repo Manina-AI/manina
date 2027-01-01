@@ -1252,21 +1252,51 @@ a remote agent or another machine on your Tailscale network control the phones a
 manina remote setup
 ```
 
-`manina remote setup` starts the local server if needed, generates a persistent bearer token in `remote.json` (`0600`),
-exposes the server over HTTPS on your tailnet with `tailscale serve --bg`, and prints a short-lived onboarding link
-(`https://manina.ai/r/<code>`, which redirects to your own `/onboard/<code>` and expires in 10 minutes by default; pass
-`--direct` to skip the redirect) so you never have to paste a raw bearer token into chat.
+`manina remote setup` starts the local server if needed, exposes it over HTTPS on your tailnet with
+`tailscale serve --bg`, and prints a short-lived onboarding link (`https://manina.ai/r/<code>`, which redirects to your
+own `/onboard/<code>` and expires in 10 minutes by default; pass `--direct` to skip the redirect) so you never have to
+paste a raw bearer token into chat.
+
+### Clients, scopes and approval
+
+Each agent that opens a link becomes a **client** with a token of its own: `remote.json` (`0600`) keeps only its
+SHA-256. A link works **once**; the next agent needs a new one (`manina remote link`).
+
+- A new client is **read-only** (`read`): `GET /devices`, the screen (`GET /phones/screen`, `/iphone/screen`,
+  `/iphone/frame`), `GET /runs` and `GET /runs/:id`, `GET /docs`. Anything else (a tap, typing, opening an app,
+  starting or answering a run) answers `403` with `"code": "read_only"`. Read-only still sees what is on the screen
+  (messages, codes).
+- `control` adds taps, typing, apps, `/find`, `/check` and runs. It never has what is the owner's: the history,
+  feedback, saved tasks and their schedule, pairing, renaming or forgetting an iPhone, this computer's sign-ins, models
+  or settings, and stopping the server (`403`, `"code": "owner_only"`). `--phone` at setup limits every client to
+  those phones.
+- **Approve on this computer.** The onboarding page shows the agent its client id and a six-character
+  **fingerprint** (`3FA-9C1`); `manina remote list` shows the same one here. Compare them, then
+  `manina remote allow CLIENT` (or `manina remote allow` in a terminal, which asks about each read-only client).
+  `manina remote connect URL TOKEN` on another computer prints the fingerprint of its token too.
+- `manina remote allow`, `revoke` and `rotate` change `remote.json`, which the server reads on every request: the
+  client's next request already has the new rights, or gets `401`.
+
+**Upgrading from a version with one shared token.** The shared token in `remote.json` keeps working, with the rights
+it had, so nothing connected is cut off; `manina remote` says once that it is still on, the server answers its
+requests with a `Manina-Warning` header and notes its first use in `server.log`. To move over: `manina remote rotate`
+(turns the shared token off and prints a link), open the link in each agent, compare fingerprints, and
+`manina remote allow` the ones that need control.
 The onboarding page (and `GET /docs`) documents the HTTP API and guides remote agents to prefer **Planner mode**
 (`POST /runs`) by default to avoid per-step network latency and to send a final screenshot when done.
 
 | Command | |
 |---|---|
-| `manina remote setup [--phone P] [--ttl MIN]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--phone` restricts remote access to specific phone(s), named as `manina devices` lists them; a bare name is that iPhone, and a phone this computer does not have is refused. Such a token reaches and sees the runs of those phones only, names one when it allows several, and is refused the history, feedback, saved tasks and their schedule, pairing, renaming or forgetting an iPhone, changing this computer's sign-ins, models or settings, and stopping the server. A remote agent's `GET /devices` says when an allowed phone is not connected now. Without `--phone`, the agent can do all the owner can on this computer) |
-| `manina remote link [--ttl MIN]` | mint a fresh temporary `/onboard/<code>` link without rotating the bearer token, starting the local server if it is not running (after a restart nothing else starts it unless `manina schedule install` was run) |
-| `manina remote status` | show host-side remote access status (and whether the local server is running: when it is not, the agent gets no answer) and client-side remote connection |
-| `manina remote rotate [--ttl MIN]` | rotate the persistent remote bearer token and mint a fresh onboarding link (effective immediately without restarting the server; starts it if it is not running) |
-| `manina remote off` | turn off remote access and remove the `tailscale serve` mapping |
-| `manina remote connect URL TOKEN` | verify and save a remote Manina server for the CLI commands on this machine (`push` and `receive` move files on the local computer) |
+| `manina remote setup [--phone P] [--ttl MIN] [--name NAME]` | expose this computer's Manina server over Tailscale Serve and print a temporary onboarding link (`--https-port PORT`; `--host HOST --url URL` for a custom reverse proxy; `--name` names the client the link makes; `--phone` restricts remote access to specific phone(s), named as `manina devices` lists them; a bare name is that iPhone, and a phone this computer does not have is refused. A client then reaches and sees the runs of those phones only, and names one when it allows several. A remote agent's `GET /devices` says when an allowed phone is not connected now). Running it again keeps the clients there are |
+| `manina remote link [--ttl MIN] [--name NAME]` | mint a fresh one-time `/onboard/<code>` link for a new read-only client, starting the local server if it is not running (after a restart nothing else starts it unless `manina schedule install` was run) |
+| `manina remote status` | show host-side remote access status (and whether the local server is running: when it is not, the agent gets no answer), its clients, and client-side remote connection |
+| `manina remote list` | the clients: id, name, scope, fingerprint, when each was last seen (the server notes it at most once a minute) |
+| `manina remote allow [CLIENT] [--read]` | give a client control (`--read`: back to read-only); `CLIENT` is its id, name or fingerprint. Without one, in a terminal, asks about each read-only client |
+| `manina remote revoke CLIENT` | remove a client: its next request gets `401` |
+| `manina remote add [--name NAME] [--scope read\|control]` | make a client here and print its token once, for a machine you set up yourself (`manina remote connect URL TOKEN` there); read-only unless `--scope control` |
+| `manina remote rotate [--ttl MIN]` | turn off the shared token of an older version (its clients get `401` from their next request) and mint a fresh onboarding link |
+| `manina remote off` | turn off remote access, remove every client and the `tailscale serve` mapping |
+| `manina remote connect URL TOKEN` | verify and save a remote Manina server for the CLI commands on this machine, and print the token's fingerprint (`push` and `receive` move files on the local computer) |
 | `manina remote disconnect` | clear the saved remote server and return to the local `127.0.0.1` server |
 
 On a remote machine or agent container, you can either save the connection with `manina remote connect URL TOKEN` or

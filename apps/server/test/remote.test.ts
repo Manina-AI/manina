@@ -6,6 +6,8 @@ import {
   connect,
   createApp,
   deviceAllowed,
+  fingerprint,
+  hashToken,
   readRemoteConfig,
   remoteEndpoint,
   tailscaleServeOff,
@@ -224,11 +226,17 @@ test("/onboard/:code serves short-lived credentials + Planner docs, expires with
   expect(onboard.status).toBe(200)
   const md = await onboard.text()
   expect(md).toContain("https://my-mac.tail1234.ts.net")
-  // Written once, for the shell; the examples read it from there.
-  expect(md.split("remote-secret").length - 1).toBe(1)
+  // A token of the client's own, written once, for the shell; the examples read it from there. Not the shared one.
+  const token = md.match(/export MANINA_TOKEN='([0-9a-f]+)'/)![1]!
+  expect(md.split(token).length - 1).toBe(1)
+  expect(md).not.toContain("remote-secret")
+  expect(md).toContain(fingerprint(token))
   expect(md).toContain('-H "Authorization: Bearer $MANINA_TOKEN"')
   expect(md).toContain("iphone:15pro")
   expect(md).toContain("POST /runs")
+  // The link works once.
+  expect((await app.request("http://my-mac.tail1234.ts.net/onboard/good-code")).status).toBe(404)
+  expect(readRemoteConfig().host?.clients?.map((c) => c.scope)).toEqual(["read"])
 
   // Expired link returns 410 Gone
   writeRemoteConfig({
@@ -311,4 +319,46 @@ test("GET /devices for a remote token shows the only iPhone, listed as iphone, w
   expect(deviceAllowed(iphone("thirteen", "iphone:thirteen"), ["iphone:thirteen"])).toBe(true)
   expect(deviceAllowed(iphone("fifteen", "iphone:fifteen"), ["iphone:thirteen"])).toBe(false)
   expect(deviceAllowed({ id: "emulator-5554", platform: "android" }, ["iphone:thirteen"])).toBe(false)
+})
+
+test("a client token of its own: read-only sees but cannot tap, allowed it can, revoked it gets 401 on its next request; the shared token still works with a warning", async () => {
+  const device = { id: "test", platform: "android" } as never
+  const { app } = createApp({ token: "local-secret", pickOne: async () => ({ phone: "android:test", device }) })
+  const host = (scope: "read" | "control", clients = true) => ({
+    host: {
+      enabled: true,
+      token: "shared-secret",
+      hosts: ["my-mac.tail1234.ts.net"],
+      url: "https://my-mac.tail1234.ts.net",
+      via: "tailscale" as const,
+      ...(clients ? { clients: [{ id: "1", tokenHash: hashToken("client-secret"), scope, createdAt: 0 }] } : {}),
+    },
+  })
+  const ask = (token: string, path: string, body?: object) =>
+    app.request("http://my-mac.tail1234.ts.net" + path, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    })
+
+  writeRemoteConfig(host("read"))
+  expect((await ask("client-secret", "/health")).status).toBe(200)
+  const refused = await ask("client-secret", "/phones/act", { op: "home" })
+  expect(refused.status).toBe(403)
+  expect(((await refused.json()) as { code: string }).code).toBe("read_only")
+  expect((await ask("client-secret", "/runs", { goal: "open Settings" })).status).toBe(403)
+
+  writeRemoteConfig(host("control"))
+  const allowed = await ask("client-secret", "/phones/act", { op: "home" })
+  expect(allowed.status).not.toBe(403)
+  expect(allowed.status).not.toBe(401)
+  // What is the owner's stays the owner's.
+  expect((await ask("client-secret", "/shutdown", {})).status).toBe(403)
+
+  writeRemoteConfig(host("control", false))
+  expect((await ask("client-secret", "/health")).status).toBe(401)
+
+  const shared = await ask("shared-secret", "/health")
+  expect(shared.status).toBe(200)
+  expect(shared.headers.get("Manina-Warning")).toContain("manina remote rotate")
 })

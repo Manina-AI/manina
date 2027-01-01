@@ -6,12 +6,12 @@ import { liveBody, actBody, answerBody, checkBody, feedbackBody, type FeedbackAn
 import {
   isFinalStep, live,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
-  readView, codeOf, forget, frameThumb, screenMoved, screenChanged, viewChanged, playing, learnLive, guidePoint, guideContext, openAround, logLine, LEARN, type LearnLook, type LiveAim, askReason, askState, judgeUntil, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER,
+  readView, codeOf, forget, frameThumb, screenMoved, screenChanged, viewChanged, playing, learnLive, guidePoint, guideContext, openAround, logLine, LEARN, type LearnLook, type LiveAim, askReason, askState, judgeUntil, isAndroid, resolveBrain, type Seen, type View, saveKey, Session, signIn, toDevice, toFrame, VERSION, viewSize, WAYS, writeConfig, type DirectDevice, iphoneId, firstIphone, describeOthers, stopCommand, THIS_COMPUTER, writePrivate,
 } from "@manina/core"
 import { STATS_HEADERS } from "@manina/client"
 import { draftFeedback, phonesSummary, sendFeedback } from "./feedback.ts"
 import { iphoneOf, NotReadyError, Phones, SeveralError } from "./phones.ts"
-import { deviceAllowed, matchesAllowedPhone, normalizeHost, phoneSpec, readRemoteConfig, renderRemoteDocs, type RemoteHostConfig } from "./remote.ts"
+import { claimOnboard, deviceAllowed, fingerprintOfHash, hashToken, matchesAllowedPhone, normalizeHost, phoneSpec, readAllows, readRemoteConfig, readSeen, renderRemoteDocs, seenFile, type RemoteClient, type RemoteHostConfig } from "./remote.ts"
 import { BusyError, calibrated, EndedError, phoneSpecsOf, REFUSALS, Runs, SERVER_ERRORS, TooLongError, TooManyError, type RunDeps } from "./runs.ts"
 import { nextRuns } from "./scheduler.ts"
 import { NoSkydiveError, Skydives, type SkydiveDeps } from "./skydive.ts"
@@ -62,7 +62,7 @@ export interface AppOptions extends Partial<RunDeps> {
    * allowlist, and short-lived onboarding link). Read dynamically on each request by default so `manina remote`
    * changes take effect without restarting.
    */
-  remote?: () => Pick<RemoteHostConfig, "token" | "hosts"> & Partial<Pick<RemoteHostConfig, "url" | "phones" | "onboard">> | undefined
+  remote?: () => Pick<RemoteHostConfig, "hosts"> & Partial<Pick<RemoteHostConfig, "token" | "clients" | "url" | "phones" | "onboard">> | undefined
 }
 
 /** `list` with the newer release `update` gives, when it gives one: never a failure, never a wait. */
@@ -87,8 +87,11 @@ interface Going {
   ended: Promise<void>
 }
 
-/** What the token check leaves on a request: a remote token's, and the phones it is limited to (set only when it is). */
-type Env = { Variables: { isRemote?: boolean; allowedPhones?: string[] } }
+/**
+ * What the token check leaves on a request: a remote token's, the client it is when it has a token of its own (not
+ * the shared one), and the phones it is limited to (set only when it is).
+ */
+type Env = { Variables: { isRemote?: boolean; client?: RemoteClient; allowedPhones?: string[] } }
 type Ctx = Context<Env>
 
 /** A request body that is not JSON: refused (400) before anything is chosen or done for it. */
@@ -264,30 +267,60 @@ export function createApp(options: AppOptions) {
   app.get("/web/:file", async (c) => (await webFile(c.req.param("file"))) ?? c.json({ error: "no such thing: " + c.req.path }, 404))
   // Short-lived onboarding link: hands a remote agent its connection credentials and API guide without exposing
   // the raw bearer token in chat history. Expires after a few minutes (`manina remote link` mints a fresh one).
+  // The link is read once: that read makes a client of its own, read-only until the owner allows it control
+  // (`manina remote allow`). A link that was read answers 404 like one that never was.
   app.get("/onboard/:code", (c) => {
-    const remote = remoteAccess()
-    const onboard = remote?.onboard
     const given = Buffer.from(c.req.param("code"))
-    if (!remote || !onboard || !tokenMatches(given, onboard.code)) {
-      return c.json({ error: "invalid onboarding link" }, 404)
+    const claimed = remoteAccess() ? claimOnboard(c.req.param("code"), (code) => tokenMatches(given, code)) : "missing"
+    if (claimed === "missing") {
+      return c.json({ error: "invalid onboarding link (a link works once): ask the owner to run `manina remote link`" }, 404)
     }
-    if (Date.now() > onboard.expiresAt) {
+    if (claimed === "expired") {
       return c.json({ error: "onboarding link expired: ask the owner to run `manina remote link`" }, 410)
     }
-    const baseUrl = remote.url ?? new URL(c.req.url).origin
-    return c.text(renderRemoteDocs({ url: baseUrl, token: remote.token, phones: remote.phones }), 200, {
+    const baseUrl = claimed.host.url ?? new URL(c.req.url).origin
+    console.log(`remote: client ${claimed.client.id} (fingerprint ${fingerprintOfHash(claimed.client.tokenHash)}) took an onboarding link, read-only`)
+    return c.text(renderRemoteDocs({ url: baseUrl, token: claimed.token, phones: claimed.host.phones, client: claimed.client }), 200, {
       "Content-Type": "text/markdown; charset=utf-8",
     })
   })
+
+  /** When each client was last seen, written to remote-seen.json at most once a minute (`manina remote list` reads it). */
+  const seen = readSeen()
+  let seenWritten = 0
+  const noteSeen = (id: string) => {
+    const now = Date.now()
+    seen[id] = now
+    if (now - seenWritten < 60_000) return
+    seenWritten = now
+    try {
+      writePrivate(seenFile(), JSON.stringify(seen))
+    } catch {}
+  }
+  let sharedLogged = false
 
   app.use(async (c, next) => {
     const given = Buffer.from(c.req.header("authorization")?.replace(/^Bearer /, "") ?? "")
     const remote = remoteAccess()
     const isLocal = tokenMatches(given, options.token)
-    const isRemote = !isLocal && Boolean(remote?.token && tokenMatches(given, remote.token))
-    if (!isLocal && !isRemote) return c.json({ error: "unauthorized" }, 401)
-    if (isRemote) {
+    const isShared = !isLocal && Boolean(remote?.token && tokenMatches(given, remote.token))
+    const hash = !isLocal && !isShared && given.length ? Buffer.from(hashToken(given.toString())) : undefined
+    const client = hash ? remote?.clients?.find((one) => tokenMatches(hash, one.tokenHash)) : undefined
+    if (!isLocal && !isShared && !client) return c.json({ error: "unauthorized" }, 401)
+    if (client) {
       c.set("isRemote", true)
+      c.set("client", client)
+      noteSeen(client.id)
+      if (client.scope === "read" && !readAllows(c.req.method, c.req.path)) {
+        const error = `this client is read-only (client ${client.id}, fingerprint ${fingerprintOfHash(client.tokenHash)}): it can see the phones, not tap, type or start runs. The owner gives it control with \`manina remote allow ${client.id}\` on the computer the phones are on`
+        return c.json({ error, code: "read_only" }, 403)
+      }
+      if (ownerOnly(c.req.method, c.req.path)) return c.json({ error: "not allowed for a remote client: only the owner, on this computer, can do this", code: "owner_only" }, 403)
+      if (remote?.phones?.length) c.set("allowedPhones", remote.phones)
+    } else if (isShared) {
+      c.set("isRemote", true)
+      if (!sharedLogged) console.log("remote: a client used the shared remote token of an older version: `manina remote rotate` gives each client a token of its own")
+      sharedLogged = true
       // A token limited to some phones reaches only them: not every phone's history, nor pairing, renaming or
       // forgetting the iPhones, nor stopping the server.
       if (remote?.phones?.length) {
@@ -298,6 +331,7 @@ export function createApp(options: AppOptions) {
     // A client whose stats are off by its environment: this server sends none from now on.
     if (c.req.header(STATS_HEADERS.off)) holdStatsOff()
     await next()
+    if (isShared) c.res.headers.set("Manina-Warning", "shared remote token: ask the owner for a link of your own (`manina remote rotate`); it stops working then")
   })
   // A refusal is JSON with its reason, for a path that is not there too.
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
@@ -324,7 +358,7 @@ export function createApp(options: AppOptions) {
   const sendDocs = (c: Ctx) => {
     const remote = remoteAccess()
     const baseUrl = remote?.url ?? new URL(c.req.url).origin
-    return c.text(renderRemoteDocs({ url: baseUrl, phones: c.get("isRemote") ? remote?.phones : undefined }), 200, {
+    return c.text(renderRemoteDocs({ url: baseUrl, phones: c.get("isRemote") ? remote?.phones : undefined, client: c.get("client") }), 200, {
       "Content-Type": "text/markdown; charset=utf-8",
     })
   }

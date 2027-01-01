@@ -7,7 +7,15 @@ export { BusyError, runRecord } from "./runs.ts"
 export { NotReadyError, SeveralError } from "./phones.ts"
 export { readServerInfo, serve, webAddress, webDoor, type ServerInfo } from "./serve.ts"
 export {
+  addClient,
   agentOnboardingPrompt,
+  claimOnboard,
+  findClient,
+  fingerprint,
+  fingerprintOfHash,
+  hashToken,
+  readSeen,
+  REMOTE_SCOPES,
   DEFAULT_ONBOARD_TTL_MINUTES,
   DEFAULT_SHORTLINK_API,
   generateOnboardLink,
@@ -24,7 +32,9 @@ export {
   renderRemoteDocs,
   shortenOnboardUrl,
   writeRemoteConfig,
+  type RemoteClient,
   type RemoteClientConfig,
+  type RemoteScope,
   type RemoteConfig,
   type RemoteHostConfig,
   type RemoteOnboardLink,

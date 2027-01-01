@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Remote access (`manina remote`): each agent that opens an onboarding link now gets a token of its own, and starts
+  read-only: it can list the phones, read the screen and follow runs, and a tap, typing or a run answers 403
+  `read_only`. The owner compares the six-character fingerprint the agent shows with `manina remote list` and gives it
+  control with `manina remote allow CLIENT`; `manina remote revoke CLIENT` cuts one client off from its next request.
+  A client never has what is the owner's (history, pairing, sign-ins, settings, stopping the server), with or without
+  `--phone`. A link now works once. `manina remote add` makes a client by hand and prints its token once. The shared
+  token of earlier versions keeps working with the rights it had, with a warning: `manina remote rotate` now turns it
+  off and prints a link, instead of making a new shared token. `remote setup --json` no longer prints a token. Tests in
+  `apps/server/test/remote.test.ts` and `apps/cli/test/remote.test.ts`.
 - iPhone: a tap on a list row that stands still is no longer refused as "The target row could not be confirmed before the
   tap". The row is read again on a narrow strip before the tap, and that reading placed the label a little lower than
   the whole screen's (on our test iPhone 15, "Touch" in Settings > Accessibility), so every try was refused and the run

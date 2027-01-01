@@ -1,21 +1,50 @@
-import { randomBytes } from "node:crypto"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash, randomBytes } from "node:crypto"
+import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { configDir, type DeviceInfo } from "@manina/core"
+import { configDir, writePrivate, type DeviceInfo } from "@manina/core"
 import type { Endpoint } from "@manina/client"
 
-/** Short-lived onboarding link stored alongside host remote settings. */
+/** Short-lived onboarding link stored alongside host remote settings. It is read once: that read makes a client. */
 export interface RemoteOnboardLink {
   code: string
   /** Epoch milliseconds when this link expires. */
   expiresAt: number
+  /** The name the client it makes gets (`manina remote link --name`). */
+  name?: string
+}
+
+/**
+ * What a client's token lets it do. `read`: see the phones (GET /devices, the screen, the runs), nothing more.
+ * `control`: also tap, type, open apps and start runs, but not what is the owner's (the history, pairing, sign-ins,
+ * settings, saved tasks, stopping the server).
+ */
+export type RemoteScope = "read" | "control"
+export const REMOTE_SCOPES: RemoteScope[] = ["read", "control"]
+
+/** One remote client: its own token (only its SHA-256 is kept) and what it may do. */
+export interface RemoteClient {
+  /** Short id (`1`, `2`, ...) that `manina remote allow|revoke` take. */
+  id: string
+  name?: string
+  /** SHA-256 of the token, hex. */
+  tokenHash: string
+  scope: RemoteScope
+  /** Epoch milliseconds. */
+  createdAt: number
 }
 
 /** Host-side remote access settings, kept in remote.json (0600) beside server.json. */
 export interface RemoteHostConfig {
   enabled: boolean
-  /** Persistent bearer token accepted alongside the local server.json token. */
-  token: string
+  /**
+   * The shared bearer token of versions before per-client tokens: still accepted, with the rights it had (all the
+   * owner's, or those of `control` when `phones` is set). `manina remote rotate` removes it.
+   */
+  token?: string
+  /** The clients with a token of their own. */
+  clients?: RemoteClient[]
+  /** Whether the CLI has said once that the shared token is still on. */
+  sharedWarned?: boolean
   /** Allowed Host header hostnames (lowercased, without trailing dot or port). */
   hosts: string[]
   /** Base URL remote clients reach this server at (e.g. https://my-mac.tail1234.ts.net). */
@@ -67,11 +96,68 @@ export function generateRemoteToken(): string {
   return randomBytes(24).toString("hex")
 }
 
-export function generateOnboardLink(ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES): RemoteOnboardLink {
+export function generateOnboardLink(ttlMinutes = DEFAULT_ONBOARD_TTL_MINUTES, name?: string): RemoteOnboardLink {
   const minutes = Number.isFinite(ttlMinutes) && ttlMinutes > 0 ? ttlMinutes : DEFAULT_ONBOARD_TTL_MINUTES
   return {
     code: randomBytes(16).toString("hex"),
     expiresAt: Date.now() + Math.round(minutes * 60_000),
+    ...(name ? { name } : {}),
+  }
+}
+
+export const hashToken = (token: string): string => createHash("sha256").update(token).digest("hex")
+
+/** Six characters both ends can read out to compare (`3FA-9C1`): from the token's hash, so the host needs no token. */
+export const fingerprintOfHash = (hash: string): string => `${hash.slice(0, 3)}-${hash.slice(3, 6)}`.toUpperCase()
+export const fingerprint = (token: string): string => fingerprintOfHash(hashToken(token))
+
+/** A new client of `host` with a token of its own (returned once, never kept), read-only unless `scope` says. */
+export function addClient(host: RemoteHostConfig, options: { name?: string; scope?: RemoteScope } = {}): { host: RemoteHostConfig; client: RemoteClient; token: string } {
+  const token = generateRemoteToken()
+  const clients = host.clients ?? []
+  const id = String(Math.max(0, ...clients.map((c) => Number(c.id) || 0)) + 1)
+  const client: RemoteClient = { id, ...(options.name ? { name: options.name } : {}), tokenHash: hashToken(token), scope: options.scope ?? "read", createdAt: Date.now() }
+  return { host: { ...host, clients: [...clients, client] }, client, token }
+}
+
+/** The client `ref` names: its id, its name or its fingerprint (any case, the dash optional). */
+export function findClient(clients: RemoteClient[] | undefined, ref: string): RemoteClient | undefined {
+  const want = ref.trim().toLowerCase()
+  const bare = want.replace(/-/g, "")
+  return (
+    clients?.find((c) => c.id === want) ??
+    clients?.find((c) => c.name?.toLowerCase() === want) ??
+    clients?.find((c) => bare.length === 6 && fingerprintOfHash(c.tokenHash).replace("-", "").toLowerCase() === bare)
+  )
+}
+
+/** What a `read` client may ask: GET of the phones, their screens and the runs (not a run's event stream: closing it answers a question no). */
+export function readAllows(method: string, path: string): boolean {
+  return (method === "GET" || method === "HEAD") && /^\/(health|docs|llms\.txt|devices|iphones|iphone|iphone\/frame|iphone\/screen|phones\/screen|android|runs|runs\/[^/]+)$/.test(path)
+}
+
+/**
+ * The onboarding link `code` of the host in remote.json, used: it is removed, and a read-only client is added for
+ * it. The client and its token, or why not (`missing`: no such link, `expired`).
+ */
+export function claimOnboard(code: string, matches: (code: string) => boolean, now = Date.now()): { client: RemoteClient; token: string; host: RemoteHostConfig } | "missing" | "expired" {
+  const config = readRemoteConfig()
+  const host = config.host
+  if (!host?.enabled || !host.onboard || !matches(host.onboard.code)) return "missing"
+  if (now > host.onboard.expiresAt) return "expired"
+  const made = addClient({ ...host, onboard: undefined }, { name: host.onboard.name })
+  writeRemoteConfig({ ...config, host: made.host })
+  return made
+}
+
+export const seenFile = () => join(configDir(), "remote-seen.json")
+
+/** When each client last made a request (epoch ms by id), as the server noted it. */
+export function readSeen(): Record<string, number> {
+  try {
+    return JSON.parse(readFileSync(seenFile(), "utf8")) as Record<string, number>
+  } catch {
+    return {}
   }
 }
 
@@ -121,7 +207,8 @@ export function writeRemoteConfig(config: RemoteConfig): void {
     rmSync(remoteFile(), { force: true })
     return
   }
-  writeFileSync(remoteFile(), JSON.stringify(config, null, 2) + "\n", { mode: 0o600 })
+  // Written whole and then renamed: the server reads it on every request, never half of it.
+  writePrivate(remoteFile(), JSON.stringify(config, null, 2) + "\n")
 }
 
 /**
@@ -183,7 +270,7 @@ export function agentOnboardingPrompt(linkUrl: string): string {
 /**
  * Markdown API & onboarding guide served by `GET /onboard/:code` (with credentials) and `GET /docs` (without credentials).
  */
-export function renderRemoteDocs(options: { url?: string; token?: string; phones?: string[] } = {}): string {
+export function renderRemoteDocs(options: { url?: string; token?: string; phones?: string[]; client?: RemoteClient } = {}): string {
   const url = options.url ?? "https://<your-manina-host>"
   // The token is said once, under Connection; the examples read it from $MANINA_TOKEN, so that an agent that runs or
   // shows them does not copy the token into its chat or its logs.
@@ -201,6 +288,14 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     lines.push("- **Bearer Token**: in the `export` line below, the only place this guide writes it")
     if (options.phones?.length) {
       lines.push(`- **Authorized phone(s)**: ${options.phones.map((p) => `\`${p}\``).join(", ")}${defaultPhone ? " (used automatically when `phone` is omitted)" : ""}`)
+    }
+    if (options.client) {
+      lines.push(`- **Client**: \`${options.client.id}\`, fingerprint **${fingerprintOfHash(options.client.tokenHash)}**. Tell the owner this fingerprint: it is the same on their computer (\`manina remote list\`), and they compare it before they give you control.`)
+      lines.push(
+        options.client.scope === "read"
+          ? `- **Access**: read-only for now. You can list the phones, read the screen and follow runs; a tap, typing, opening an app or starting a run answers 403 \`read_only\` until the owner runs \`manina remote allow ${options.client.id}\` on their computer. This link worked once: it gives nobody else a token.`
+          : "- **Access**: control (taps, typing, apps, runs). This link worked once: it gives nobody else a token.",
+      )
     }
     lines.push("- **Privacy**: Store the token in a local file or environment variable; do not echo it back in chat.")
     lines.push("", "The examples below read the token from `$MANINA_TOKEN`:", "", "```sh", `export MANINA_TOKEN='${options.token}'`, "```")
@@ -305,7 +400,7 @@ export function renderRemoteDocs(options: { url?: string; token?: string; phones
     "  owner connected a chat model of their own (else 422): `GET /runs/:id` (`phase`, `steps`, `question`) is the progress",
     "- `POST /runs/:id/stop` — stop the run immediately",
     "- `GET /runs` — list currently running tasks",
-    ...(options.phones?.length ? [] : ["- `GET /history?limit=20` — list recent completed runs (newest first; without `limit`, all that are kept)"]),
+    ...(options.phones?.length || options.client ? [] : ["- `GET /history?limit=20` — list recent completed runs (newest first; without `limit`, all that are kept)"]),
     "",
     "When `POST /runs` answers 409 because the phone is busy, another run (maybe another agent's) has it: wait and poll",
     "`GET /runs` until it is gone, then start yours. Do not stop a run you did not start.",

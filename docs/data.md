@@ -171,15 +171,16 @@ A local server holds the phones and does the runs. Commands that need it start i
   file is removed when the server ends. Nothing the server answers is kept in a browser's cache.
 - A request that names this computer anything but `127.0.0.1` or `localhost` is refused, so a page elsewhere
   cannot reach the server by pointing a name of its own at this computer.
-- **Remote access (`manina remote`)** keeps its persistent bearer token, allowed hostnames, optional phone allowlist,
-  and temporary onboarding link in `remote.json` (0600) in the config dir — separate from `manina.json` and never
-  exposed by `GET /auth`. Requests carrying any unconfigured `Host` header are still refused with `403`, and every API
+- **Remote access (`manina remote`)** keeps its clients (each one's id, name, scope and the SHA-256 of its token, never
+  the token), the shared token of an older version while it is on, allowed hostnames, optional phone allowlist, and
+  the one-time onboarding link in `remote.json` (0600) in the config dir — separate from `manina.json` and never
+  exposed by `GET /auth`. When each client was last seen is in `remote-seen.json` (0600). Requests carrying any unconfigured `Host` header are still refused with `403`, and every API
   request still requires the bearer token. **Manina AI does not relay remote traffic, screenshots, or tokens**: all
   remote requests travel directly between your remote agent and this computer over your own Tailscale network
   (`*.ts.net`). The temporary `/onboard/<code>` link is served by your own computer and expires automatically.
   Tailscale Serve forwards to the port the server had at setup, whoever listens there: a server that finds that
   port held by another program does not start (stop the program, or `manina remote off` and `manina remote setup`
-  for another port and a new token), and `manina remote status` says when the server is on another port.
+  for another port), and `manina remote status` says when the server is on another port.
 
 `manina login` opens the sign-in page; after you allow this computer, the page posts the session to a
 one-time port on `127.0.0.1`. Credentials are kept in `auth.json` (0600) in the config dir.

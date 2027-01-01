@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readRemoteConfig, type ExecFn, type ServerInfo } from "@manina/server"
+import { fingerprint, readRemoteConfig, writeRemoteConfig, type ExecFn, type ServerInfo } from "@manina/server"
 import { Output } from "../src/output.ts"
 import { remoteCommand } from "../src/remote.ts"
 
@@ -86,22 +86,25 @@ test("remote setup via Tailscale writes remote.json and prints short-lived onboa
   expect(setup.data.directOnboardUrl).toStartWith("https://work-mac.tail999.ts.net/onboard/")
   // Chat prompt uses the temporary manina.ai shortlink and never leaks the raw bearer token
   expect(setup.data.prompt).toBe("Read https://manina.ai/r/test0001 to control my phone via Manina.")
-  expect(setup.data.prompt).not.toContain(setup.data.token)
+  expect(setup.data.token).toBeUndefined()
   expect(readRemoteConfig().host?.phones).toEqual(["iphone:15pro"])
   expect(calls[1]).toEqual(["/usr/bin/tailscale", "serve", "--bg", "http://127.0.0.1:43210"])
 
-  // `remote link` mints a fresh link without rotating the bearer token
-  const relink = await runJson(["link", "--ttl", "5"], { ensureLocal: fakeLocal, shorten })
+  // `remote link` mints a fresh link, with the name the client it makes gets
+  const relink = await runJson(["link", "--ttl", "5", "--name", "laptop"], { ensureLocal: fakeLocal, shorten })
   expect(relink.code).toBe(0)
   expect(relink.data.onboardUrl).toBe("https://manina.ai/r/test0002")
-  expect(readRemoteConfig().host?.token).toBe(setup.data.token)
+  expect(readRemoteConfig().host?.onboard?.name).toBe("laptop")
 
-  // Rotate changes token immediately and mints a fresh onboarding link
+  // A shared token of an older version stays through `link`, and `rotate` turns it off
+  writeRemoteConfig({ ...readRemoteConfig(), host: { ...readRemoteConfig().host!, token: "old-shared" } })
+  await runJson(["link"], { ensureLocal: fakeLocal, shorten })
+  expect(readRemoteConfig().host?.token).toBe("old-shared")
   const rotated = await runJson(["rotate"], { ensureLocal: fakeLocal, shorten })
   expect(rotated.code).toBe(0)
-  expect(rotated.data.token).not.toBe(setup.data.token)
-  expect(rotated.data.onboardUrl).toBe("https://manina.ai/r/test0003")
-  expect(readRemoteConfig().host?.token).toBe(rotated.data.token)
+  expect(rotated.data.sharedTokenRemoved).toBe(true)
+  expect(rotated.data.onboardUrl).toBe("https://manina.ai/r/test0004")
+  expect(readRemoteConfig().host?.token).toBeUndefined()
 
   // Off removes host config and calls tailscale serve off
   const off = await runJson(["off"], {
@@ -144,7 +147,7 @@ test("remote connect saves verified client config, status reports it, and discon
     },
   })
   expect(connected.code).toBe(0)
-  expect(connected.data).toEqual({ ok: true, url: "https://mac.tail999.ts.net", version: "0.2.5" })
+  expect(connected.data).toEqual({ ok: true, url: "https://mac.tail999.ts.net", version: "0.2.5", fingerprint: fingerprint("tok-123") })
   expect(readRemoteConfig().client).toEqual({ url: "https://mac.tail999.ts.net", token: "tok-123" })
 
   const status = await runJson(["status"], {
@@ -163,4 +166,27 @@ test("remote connect saves verified client config, status reports it, and discon
   expect(disc.code).toBe(0)
   expect(disc.data.wasConnected).toBe(true)
   expect(readRemoteConfig().client).toBeUndefined()
+})
+
+test("remote add, list, allow and revoke manage the clients, by id, name or fingerprint", async () => {
+  writeRemoteConfig({ host: { enabled: true, hosts: ["mac.tail999.ts.net"], url: "https://mac.tail999.ts.net", via: "tailscale" } })
+  const added = await runJson(["add", "--name", "bot"])
+  expect(added.data.client.scope).toBe("read")
+  expect(added.data.client.fingerprint).toBe(fingerprint(added.data.token))
+  await runJson(["add", "--name", "other"])
+
+  const listed = await runJson(["list"])
+  expect(listed.data.clients.map((c: { id: string; name: string }) => [c.id, c.name])).toEqual([["1", "bot"], ["2", "other"]])
+
+  // No client named: each read-only one is asked about.
+  const asked: string[] = []
+  await runJson(["allow"], { confirm: async (q) => (asked.push(q), q.includes('"bot"')) })
+  expect(asked.length).toBe(2)
+  expect(readRemoteConfig().host?.clients?.map((c) => c.scope)).toEqual(["control", "read"])
+  await runJson(["allow", added.data.client.fingerprint.toLowerCase(), "--read"])
+  expect(readRemoteConfig().host?.clients?.[0]?.scope).toBe("read")
+
+  await runJson(["revoke", "other"])
+  expect(readRemoteConfig().host?.clients?.map((c) => c.id)).toEqual(["1"])
+  await expect(remoteCommand(new Output(true), ["revoke", "9"])).rejects.toThrow(/no remote client "9"/)
 })

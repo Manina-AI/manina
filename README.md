@@ -316,8 +316,9 @@ Read https://manina.ai/r/<code> to control my phone via Manina.
 3. Once the agent confirms it is connected, give it a task (for example: *"Open Messages and tell me the latest 6-digit verification code. Send me a screenshot when done."*). The agent uses **Planner mode (`POST /runs`)** by default so multi-step tasks run locally without per-step network latency, and sends back a final screenshot when finished.
 
 - The agent has to run on a machine in your tailnet (a VPS or a computer with Tailscale): Tailscale Serve is not open to the internet, so an agent in a browser chat, whose requests come from its provider's servers, cannot reach it.
-- Without `--phone`, the agent can do all you can on this computer (settings, signing out, stopping the server); `manina remote setup --phone NAME` limits it to that phone.
-- `manina remote link` mints a fresh temporary link; `manina remote status`, `rotate`, and `off` manage access; `manina remote connect URL TOKEN` points another machine's CLI at this server.
+- Each agent that opens a link gets a token of its own and starts **read-only** (it sees the phones and the screen). Compare the fingerprint it shows with `manina remote list`, then `manina remote allow CLIENT` to let it tap, type and run tasks; `manina remote revoke CLIENT` cuts it off at its next request. A client never gets what is yours alone (history, pairing, sign-ins, settings, stopping the server); `manina remote setup --phone NAME` limits every client to that phone.
+- `manina remote link` mints a fresh one-time link; `manina remote status` and `off` manage access; `manina remote connect URL TOKEN` points another machine's CLI at this server.
+- Upgrading from a version with one shared token: it keeps working, with a warning; `manina remote rotate` turns it off and prints a link for each agent to get its own ([details](docs/cli.md#clients-scopes-and-approval)).
 - **Your data stays on your own tailnet**: `manina remote` does **not** relay traffic, screenshots, or bearer tokens through Manina AI's servers. The temporary `manina.ai/r/<code>` link stores only a short-lived redirect (never your token) and expires automatically; pass `--direct` to skip the redirect altogether ([details](docs/cli.md#remote-access-over-tailscale)).
 
 ## More
