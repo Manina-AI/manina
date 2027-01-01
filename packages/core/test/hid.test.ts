@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { CLICK_DWELL_MS, InputError, keyboardReport, Pointer } from "../src/device/iphone/hid.ts"
 import { IPhone } from "../src/device/iphone/phone.ts"
 import { candidates, choose, keyboardLanguage, keysTop, letters, PIECES, readByPc, runs } from "../src/device/iphone/pinyin.ts"
-import { appPlace, asciiSeen, secureField, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
+import { appPlace, asciiSeen, secureField, inField, islandLegs, mixedHan, onIsland, keyboardUp, nearly, permissionAlert, spaceMark, spotlightHeads, spotlightUp, topHit, underSettings } from "../src/device/iphone/phone.ts"
 import type { Token } from "../src/device/view.ts"
 import { png } from "./png.ts"
 import { pngOfRows } from "../src/pixels.ts"
@@ -905,4 +905,30 @@ test("ordinary and confirmed taps use the current AirPlay model and portrait fra
   await expect(phone.tapConfirmed(250, 30, [500, 1000])).rejects.toThrow("Dynamic Island")
   await phone.tapConfirmed(500, 15, [1000, 500])
   expect(commands).toEqual(["click", "click", "click", "click"])
+})
+
+test("Spotlight on iOS 16 is up with its heading read as two words and a translucent keyboard whose letters are not read", () => {
+  const t = (text: string, left: number, top: number, right: number, bottom: number): Token => ({ text, left, top, right, bottom })
+  // Read off our test 8 Plus's mirrored picture: Spotlight right after Cmd+Space, and the Home Screen before it.
+  const up = [t("No", 0.014, 0.007, 0.060, 0.023), t("SIMの", 0.058, 0.007, 0.159, 0.023), t("Siri", 0.022, 0.053, 0.102, 0.080), t("Suggestions", 0.102, 0.053, 0.389, 0.080), t("12:25", 0.431, 0.008, 0.517, 0.023), t("AM", 0.515, 0.008, 0.569, 0.024), t("①*", 0.858, 0.008, 0.914, 0.022), t("Show", 0.805, 0.061, 0.892, 0.078), t("More", 0.891, 0.061, 0.975, 0.078), t("Settings", 0.094, 0.202, 0.217, 0.220), t("Calculator", 0.311, 0.203, 0.461, 0.219), t("Translate", 0.547, 0.204, 0.681, 0.219), t("Freeform", 0.778, 0.203, 0.908, 0.219), t("Q", 0.053, 0.636, 0.108, 0.675), t("Search", 0.111, 0.636, 0.272, 0.675), t("3一", 0.339, 0.709, 0.394, 0.728), t("U", 0.633, 0.727, 0.672, 0.745), t("a", 0.092, 0.802, 0.122, 0.822), t("S", 0.189, 0.802, 0.222, 0.822), t("123", 0.031, 0.955, 0.100, 0.973), t("space", 0.497, 0.956, 0.609, 0.976), t("search", 0.811, 0.953, 0.936, 0.972)]
+  const home = [t("No", 0.014, 0.007, 0.060, 0.023), t("SIMの", 0.058, 0.007, 0.159, 0.024), t("12:25", 0.431, 0.008, 0.517, 0.023), t("AM", 0.515, 0.008, 0.569, 0.023), t("No", 0.128, 0.152, 0.180, 0.169), t("weather", 0.178, 0.152, 0.329, 0.169), t("data", 0.327, 0.152, 0.411, 0.169), t("FRIDAY", 0.578, 0.076, 0.678, 0.091), t("1", 0.581, 0.100, 0.611, 0.131), t("|", 0.575, 0.150, 0.600, 0.170), t("New", 0.599, 0.150, 0.677, 0.170), t("Year's", 0.676, 0.150, 0.781, 0.170), t("Day", 0.780, 0.150, 0.844, 0.170), t("Weather", 0.208, 0.276, 0.331, 0.291), t("Calendar", 0.664, 0.274, 0.797, 0.291), t("FaceTime", 0.089, 0.405, 0.225, 0.423), t("FRI", 0.350, 0.325, 0.411, 0.339), t("1", 0.347, 0.347, 0.400, 0.383), t("Calendar", 0.322, 0.408, 0.450, 0.422), t("Photos", 0.561, 0.408, 0.669, 0.422), t("Camera", 0.783, 0.408, 0.897, 0.422), t("71", 0.806, 0.455, 0.833, 0.469), t("12", 0.826, 0.452, 0.860, 0.467), t("10", 0.789, 0.470, 0.811, 0.478), t("Mail", 0.128, 0.539, 0.189, 0.553), t("Notes", 0.341, 0.539, 0.428, 0.554), t("Reminders", 0.539, 0.539, 0.689, 0.554), t("6", 0.836, 0.512, 0.853, 0.522), t("Clock", 0.803, 0.539, 0.883, 0.553), t("StV", 0.112, 0.602, 0.219, 0.641), t("Videos", 0.105, 0.670, 0.206, 0.686), t("Podcasts", 0.319, 0.670, 0.450, 0.686), t("App", 0.542, 0.670, 0.606, 0.687), t("Store", 0.604, 0.670, 0.686, 0.688), t("A", 0.803, 0.616, 0.847, 0.644), t("Ma", 0.803, 0.669, 0.850, 0.686), t("Health", 0.108, 0.803, 0.203, 0.817), t("Wallet", 0.339, 0.803, 0.433, 0.817), t("Settings", 0.552, 0.801, 0.676, 0.819)]
+  expect(spotlightHeads(up)).toBe(true)
+  expect(keyboardUp(up)).toBe(true)
+  expect(spotlightUp(up)).toBe(true)
+  expect(spotlightUp(home)).toBe(false)
+  expect(keyboardUp(home)).toBe(false)
+  // Spotlight again with a search kept in its field: no heading of suggestions, its "Search in App" link read as three words.
+  const kept = [t("No", 0.013, 0.007, 0.061, 0.024), t("SIMの", 0.058, 0.006, 0.159, 0.024), t("1:11", 0.444, 0.008, 0.503, 0.023), t("AM", 0.501, 0.008, 0.556, 0.023), t("①*", 0.858, 0.008, 0.917, 0.022), t("Quickly", 0.247, 0.048, 0.394, 0.073), t("get", 0.394, 0.048, 0.472, 0.073), t("in", 0.472, 0.048, 0.511, 0.073), t("touch", 0.511, 0.048, 0.633, 0.073), t("You", 0.247, 0.078, 0.307, 0.095), t("can", 0.306, 0.078, 0.368, 0.095), t("use", 0.367, 0.078, 0.430, 0.095), t("Sin", 0.428, 0.078, 0.487, 0.095), t("to", 0.485, 0.078, 0.525, 0.095), t("send", 0.523, 0.078, 0.605, 0.095), t("messages", 0.603, 0.078, 0.758, 0.095), t("in", 0.756, 0.078, 0.792, 0.095), t("your", 0.791, 0.078, 0.867, 0.095), t("favorite", 0.244, 0.100, 0.364, 0.119), t("messaging", 0.363, 0.100, 0.531, 0.119), t("apps.", 0.529, 0.100, 0.618, 0.119), t("For", 0.617, 0.100, 0.676, 0.119), t("example,", 0.675, 0.100, 0.814, 0.119), t("say", 0.812, 0.100, 0.869, 0.119), t("something", 0.244, 0.119, 0.403, 0.143), t("like", 0.403, 0.120, 0.464, 0.143), t("\"Hey", 0.463, 0.120, 0.544, 0.143), t("Sin,", 0.544, 0.121, 0.610, 0.143), t("text", 0.609, 0.121, 0.675, 0.144), t("Dawn", 0.674, 0.121, 0.766, 0.144), t("Il", 0.765, 0.121, 0.806, 0.144), t("be", 0.805, 0.122, 0.851, 0.144), t("ho...", 0.851, 0.122, 0.920, 0.145), t("Freeform", 0.025, 0.181, 0.228, 0.205), t("Untitled", 0.250, 0.259, 0.406, 0.280), t("Freeform", 0.247, 0.286, 0.385, 0.304), t("board", 0.383, 0.287, 0.478, 0.305), t("Calendar", 0.025, 0.369, 0.231, 0.392), t("Search", 0.719, 0.375, 0.830, 0.395), t("in", 0.828, 0.376, 0.866, 0.394), t("App", 0.864, 0.376, 0.931, 0.396), t("JAN", 0.108, 0.438, 0.169, 0.452), t("1", 0.122, 0.461, 0.156, 0.494), t("New", 0.249, 0.431, 0.339, 0.457), t("Year's", 0.338, 0.432, 0.468, 0.458), t("Day", 0.467, 0.434, 0.554, 0.460), t("Frl,", 0.247, 0.463, 0.300, 0.485), t("Jan", 0.298, 0.463, 0.363, 0.484), t("1•All", 0.361, 0.461, 0.444, 0.483), t("Day", 0.442, 0.461, 0.509, 0.482), t("US", 0.247, 0.488, 0.290, 0.505), t("Holidays", 0.288, 0.488, 0.406, 0.505), t("Dictionary", 0.024, 0.554, 0.257, 0.585), t("a", 0.089, 0.802, 0.122, 0.822), t("S", 0.186, 0.802, 0.222, 0.822), t("Z", 0.192, 0.878, 0.222, 0.898), t("123", 0.031, 0.955, 0.100, 0.973), t("space", 0.497, 0.956, 0.608, 0.975), t("search", 0.811, 0.951, 0.936, 0.972)]
+  expect(spotlightHeads(kept)).toBe(false)
+  expect(spotlightUp(kept)).toBe(true)
+  expect(spotlightUp(kept.filter((x) => !["space", "search", "123"].includes(x.text)))).toBe(false)
+  // "Siri" then "Suggestions" starting past the left margin: one heading when side by side on one line, else neither.
+  expect(spotlightHeads([t("Siri", 0.05, 0.05, 0.14, 0.08), t("Suggestions", 0.15, 0.05, 0.44, 0.08)])).toBe(true)
+  expect(spotlightHeads([t("Siri", 0.05, 0.05, 0.14, 0.08)])).toBe(false)
+  expect(spotlightHeads([t("Siri", 0.05, 0.05, 0.14, 0.08), t("Suggestions", 0.15, 0.2, 0.44, 0.23)])).toBe(false)
+  expect(spotlightHeads([t("Siri", 0.05, 0.05, 0.14, 0.08), t("Suggestions", 0.3, 0.05, 0.59, 0.08)])).toBe(false)
+  // The bottom row needs the space bar and another key of that row beside it; a page's own "space" is no keyboard.
+  expect(keyboardUp([t("space", 0.5, 0.956, 0.61, 0.976)])).toBe(false)
+  expect(keyboardUp([t("space", 0.5, 0.956, 0.61, 0.976), t("search", 0.81, 0.7, 0.94, 0.72)])).toBe(false)
+  expect(keyboardUp([t("123", 0.03, 0.955, 0.1, 0.973), t("space", 0.5, 0.956, 0.61, 0.976)])).toBe(true)
 })

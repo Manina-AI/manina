@@ -5562,7 +5562,21 @@ export function keyboardUp(tokens: Token[]): boolean {
   if (keyboardLanguage(tokens) !== undefined) return true
   // Keyboards with no letter keys to read, by their own names (on our test 13 Pro: a voice keyboard).
   if (tokens.some((t) => t.top > 0.55 && /^(?:Typeless|Tap to speak|Grammarly)$/i.test(t.text.trim()))) return true
-  return new Set(tokens.filter((t) => t.top > 0.55 && /^[0-9]$/.test(t.text.trim())).map((t) => t.text.trim())).size >= 6
+  if (new Set(tokens.filter((t) => t.top > 0.55 && /^[0-9]$/.test(t.text.trim())).map((t) => t.text.trim())).size >= 6) return true
+  return bottomRowRead(tokens)
+}
+
+/**
+ * A keyboard's bottom row read where its letter keys are not: the space bar's label, and beside it on the same row the
+ * key that switches to digits or the return key's label. On our test 8 Plus (iOS 16), Spotlight's keyboard lies
+ * translucent over the blurred wallpaper and only "123", "space" and "search" were read of it, with two letters.
+ */
+function bottomRowRead(tokens: Token[]): boolean {
+  const low = tokens.filter((t) => t.top > 0.8)
+  const mid = (t: Token) => (t.top + t.bottom) / 2
+  const space = low.find((t) => /^(?:space|空格)$/i.test(t.text.trim()))
+  return Boolean(space && low.some((t) => t !== space && Math.abs(mid(t) - mid(space)) < 0.03 &&
+    /^(?:123|\.\?123|search|return|go|done|next|send|join|搜索|换行|前往|完成|发送|下一项)$/i.test(t.text.trim())))
 }
 
 /**
@@ -5649,12 +5663,38 @@ export function topHit(tokens: Token[], app: string): [x: number, y: number] | u
  * Suggestions) at the left, over the keys.
  */
 export function spotlightUp(tokens: Token[]): boolean {
-  return spotlightHeads(tokens) && keyboardUp(tokens)
+  return (spotlightHeads(tokens) || spotlightLink(tokens)) && keyboardUp(tokens)
+}
+
+/**
+ * The text of a line from `t` on, up to `words` words: a reader that gives each word alone reads "Siri" and
+ * "Suggestions" apart (on our test 8 Plus), so a heading's second word can start past the left margin.
+ */
+function lineFrom(tokens: Token[], t: Token, words: number): string[] {
+  const mid = (u: Token) => (u.top + u.bottom) / 2
+  const texts = [t.text.trim()]
+  for (let at = t; texts.length < words; ) {
+    const next = tokens.find((u) => u !== at && u.left >= at.left && u.left - at.right < 0.03 && Math.abs(mid(u) - mid(at)) < (at.bottom - at.top) / 2)
+    if (!next) break
+    texts.push(next.text.trim())
+    at = next
+  }
+  return texts.map((_, i) => texts.slice(0, i + 1).join(" "))
 }
 
 /** Spotlight's headings at the left of its results (Top Hit, Suggestions; 建议, Siri建议 with or without the space). */
 export function spotlightHeads(tokens: Token[]): boolean {
-  return tokens.some((t) => t.left < 0.12 && t.top < 0.5 && /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri\s*建议)$/.test(t.text.trim()))
+  const head = /^(?:Top(?: Hit)?|Suggestions|Siri Suggestions|最佳.*结果|热门.*结果|建议|Siri\s*建议)$/
+  return tokens.some((t) => t.left < 0.12 && t.top < 0.5 && lineFrom(tokens, t, 2).some((text) => head.test(text)))
+}
+
+/**
+ * Spotlight's "Search in App" link at the right of a heading of its results: there with a search kept in its field
+ * (on our test 8 Plus, iOS 16, whose Home Screen has no Search button to tell it was opened from there), when no
+ * heading of suggestions is.
+ */
+function spotlightLink(tokens: Token[]): boolean {
+  return tokens.some((t) => t.left > 0.5 && t.top < 0.6 && lineFrom(tokens, t, 3).some((text) => /^(?:Search in App|在\s*App\s*中搜索)$/.test(text)))
 }
 
 /** Where "Search in App" is beside the heading that is the app's name in Spotlight's results, as fractions of the screen. */
