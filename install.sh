@@ -50,6 +50,9 @@ fetch() {
 fetch_drawn() {
   size=$(curl -fsSLI "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }') || size=
   case "$size" in "" | *[!0-9]*) size=0 ;; esac
+  # The bar would wrap in a narrow terminal, and a line that wraps cannot be drawn over.
+  columns=$({ stty size </dev/tty | cut -d ' ' -f 2; } 2>/dev/null) || columns=
+  case "$columns" in "" | 0 | *[!0-9]*) columns=80 ;; esac
   : >"$2"
   curl -fsSL -o "$2" "$1" 2>"$2.error" &
   fetching=$!
@@ -79,6 +82,10 @@ name_drawn() {
 draw() {
   if [ "$3" -eq 0 ]; then
     printf '\r\033[2K%s  %s MB' "$1" "$(($2 / 1048576))" >&2
+    return 0
+  fi
+  if [ "$columns" -lt 72 ]; then
+    printf '\r\033[2K%s  %s%%' "$1" "$(($2 * 100 / $3))" >&2
     return 0
   fi
   full=$(($2 * 24 / $3)) bar='' i=0 esc=$(printf '\033')

@@ -21,7 +21,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { homedir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import type { UpdateHint } from "@manina/contracts"
-import { agentSessions, compareVersions, configDir, readConfig, VERSION, versionsRunning, writeConfig, writePrivate } from "@manina/core"
+import { agentSessions, codingAgent, compareVersions, configDir, readConfig, VERSION, versionsRunning, writeConfig, writePrivate } from "@manina/core"
 import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
@@ -577,7 +577,8 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
  */
 export function notices(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void; signedOut?: () => boolean } = {}): void {
   if (json) return
-  const tty = o.tty ?? Boolean(process.stderr.isTTY)
+  // An agent that runs commands in a terminal of its own is told as an agent.
+  const tty = o.tty ?? (Boolean(process.stderr.isTTY) && codingAgent() === "none")
   const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
   if (tty) {
     const { login, update } = onceIn(DAY_MS, "shown", hints(args, o), o)

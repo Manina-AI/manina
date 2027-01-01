@@ -467,7 +467,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   // For a person: where it is, or that it is not there, and on which phone when there are several.
   const at = a.value("phone") === undefined && phone ? ` · on ${phone}` : ""
   const plain = hit.on_screen || tapped ? `(${hit.x}, ${hit.y})${tapped ? " · tapped" : ""}${at}` : `Not on the screen now${a.flag("tap") ? ": nothing was tapped" : ""}${at}`
-  out.print({ ...data, ...screen, ...(next && { next }) }, !out.aside ? plain : `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
+  out.print({ ...data, ...screen, ...(next && { next }) }, out.person ? plain : `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
 }
 
 /** What `find` without --tap says when it found the thing: tap it the same way. */
