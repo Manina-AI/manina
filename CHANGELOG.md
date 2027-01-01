@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A goal that names a chain of pages ("Open Settings, then Accessibility, then Touch") is checked on its last page.
+  It was checked on the first page after "then", so a run that reached Touch ended as "needs: could not verify the
+  requested page titles" (reproduced on our test iPhone 15). Test in `packages/core/test/arrival.test.ts`.
 - Remote access (`manina remote`): each agent that opens an onboarding link now gets a token of its own, and starts
   read-only: it can list the phones, read the screen and follow runs, and a tap, typing or a run answers 403
   `read_only`. The owner compares the six-character fingerprint the agent shows with `manina remote list` and gives it
