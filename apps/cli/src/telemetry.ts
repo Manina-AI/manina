@@ -90,10 +90,14 @@ type PendingCheck = {
 }
 
 /**
- * Two failures this far apart are still one repeat. It is longer than the most a scripted check waits between
- * tries (POLL_CAP_MS and a quarter more for jitter, poll.ts), so a check that backs off is still grouped.
+ * Two failures this far apart are still one repeat. It is far longer than the most a scripted check waits between
+ * tries (POLL_CAP_MS and a quarter more for jitter, poll.ts), so a check that backs off, or a script or agent that
+ * asks once a minute or every few, is still grouped (it was 42 s: a poll a minute later was a new event each time).
+ * It matches SESSION_MS, which ends a run of repeated Bluetooth failures.
  */
-const REPEAT_MS = POLL_CAP_MS * 1.25 + 5000
+const REPEAT_MS = 30 * 60_000
+/** A repeat count is sent this often while the same failure goes on: a poll a minute is six events an hour, not sixty. */
+const SUMMARY_MS = 10 * 60_000
 
 const CHECKS = ["android", "doctor", "doctor_ended", "other"] as const
 
@@ -125,7 +129,7 @@ function updateChecks(state: State, check: Check | undefined, at: number, event:
     if (!previous && !signature) continue
     changed = true
     const same = recent && previous.signature === signature
-    if (previous && (!same || at - previous.since >= 60_000)) {
+    if (previous && (!same || at - previous.since >= SUMMARY_MS)) {
       const { repeats, failure_code, failure_stage } = previous
       if (repeats) summaries.push({ check: name, repeats, ...(failure_code ? { failure_code } : {}), ...(failure_stage ? { failure_stage } : {}) })
       delete state.checks![name]

@@ -260,7 +260,9 @@ test("scripted status repeats are counted across processes, preserving changes, 
   expect(check(true)).toEqual([["check_retries", 2], ["cli_command", undefined]])
   expect(check()).toEqual([["cli_command", undefined]])
   expect(check()).toEqual([])
-  now += 50_000
+  now += 10 * 60_000
+  expect(check()).toEqual([["check_retries", 1]])
+  now += 31 * 60_000
   expect(check()).toEqual([["check_retries", 1], ["cli_command", undefined]])
   fresh().setOff(true)
   expect(state().checks).toBeUndefined()
@@ -282,19 +284,19 @@ test("other redirected commands failing on the same missing phone again are one 
   ])
 })
 
-test("continuous scripted doctor failures keep the first failure and report counts each minute", () => {
+test("continuous scripted doctor failures keep the first failure and report counts every ten minutes", () => {
   let now = Date.now()
   const s = stats({ now: () => now })
   s.notice(() => {})
   const error = { ...failed, command: "doctor", via: "cli", failure_stage: "cli", failure_code: "bluetooth_not_connected" }
-  for (let i = 0; i <= 12; i++, now += 5000) s.track("cli_command", { ...error, ms: i }, "doctor")
+  for (let i = 0; i <= 150; i++, now += 5000) s.track("cli_command", { ...error, ms: i }, "doctor")
   s.track("cli_command", { ...error, failure_code: "not_mirroring" }, "doctor")
   s.flush()
   const events = s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event))
   expect(events.map(e => [e.event, e.properties.failure_code, e.properties.repeats])).toEqual([
     ["cli_command", "bluetooth_not_connected", undefined],
-    ["check_retries", "bluetooth_not_connected", 11],
-    ["check_retries", "bluetooth_not_connected", 1],
+    ["check_retries", "bluetooth_not_connected", 119],
+    ["check_retries", "bluetooth_not_connected", 31],
     ["cli_command", "not_mirroring", undefined],
   ])
 })
@@ -320,7 +322,7 @@ test("a tap at x, y says whether the help, doctor or the model came before it, u
   expect(state().session).toBeUndefined()
 })
 
-test("a scripted check that backs off past ten seconds is one event and a count a minute", () => {
+test("a scripted check that backs off past ten seconds is one event, its count sent with the next change", () => {
   let now = Date.now()
   const s = stats({ now: () => now })
   s.notice(() => {})
@@ -330,8 +332,22 @@ test("a scripted check that backs off past ten seconds is one event and a count 
     now += wait
     s.track("cli_command", { ...miss, ms: wait }, "other")
   }
+  s.track("cli_command", { ...miss, command: "tap" }, "other")
   s.flush()
-  expect(s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.repeats])).toEqual([["cli_command", undefined], ["check_retries", 6]])
+  expect(s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event)).map(e => [e.event, e.properties.repeats])).toEqual([["cli_command", undefined], ["check_retries", 8], ["cli_command", undefined]])
+})
+
+test("a check repeated about once a minute for an hour is six counts, not one event each", () => {
+  let now = Date.now()
+  const s = stats({ now: () => now })
+  s.notice(() => {})
+  const miss = { ...failed, via: "cli", command: "android", failure_code: "several_phones", adb_command: "devices" }
+  for (let i = 0; i < 60; i++, now += 61_000) s.track("cli_command", { ...miss, ms: i }, "android")
+  s.flush()
+  const events = s.sent().filter(e => ["check_retries", "cli_command"].includes(e.event))
+  expect(events.filter(e => e.event === "cli_command")).toHaveLength(1)
+  expect(events.filter(e => e.event === "check_retries").length).toBeLessThanOrEqual(7)
+  expect(events.filter(e => e.event === "check_retries").reduce((n, e) => n + Number(e.properties.repeats), 0)).toBeGreaterThanOrEqual(45)
 })
 
 test("an agent's tool calls that fail on the same missing phone again are one event and a count, as scripted ones are", () => {
