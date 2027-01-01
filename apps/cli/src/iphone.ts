@@ -196,7 +196,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     // file is created 0600, and it tries to set an existing plain file of this account's to 0600 after writing.
     writeFileSync(file!, picture, { mode: 0o600 })
     privateFile(file!)
-    phoneUsed(false)
+    phoneUsed(false, "iphone")
     // Read off a picture, the next tap would be at a place: how to act on it through the model is said here too.
     const next = out.aside ? (unusableLine() ?? TAP_HINT) : undefined
     out.print({ file, bytes: picture.length, ...(next && { next }) }, `Wrote ${file}${next ? `\n${next}` : ""}`)

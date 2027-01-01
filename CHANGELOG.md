@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Usage stats: `phone_used` and `run_ended` say which kind of phone it was, in `device_kind`: `iphone`,
+  `ios_simulator`, `android`, `android_emulator` or `unknown`. It is told from what Manina already has (a Simulator
+  is driven through simctl; an Android emulator has an `emulator-*` serial or an emulator's model), so nothing more
+  is asked of the phone, and only the word is sent. Tests in `packages/core/test/stats.test.ts`.
 - Downloads are one line: `manina update`, `install.sh`, the npm launcher, `manina android setup` and `manina receive`
   draw a bar with the percent, the megabytes and the speed over itself in a terminal, and take it away when they are done.
   `manina update` printed a line for each tenth. In a script or a log, one line says what is being downloaded.

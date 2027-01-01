@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import {
-  ApiError, BASE, codeOf, coded, describeFailure, InputError, InvalidAnswerError, invalid, postJson, ProviderError,
-  recoded, UnsupportedError,
+  ApiError, BASE, codeOf, coded, describeFailure, deviceKind, deviceKindOf, InputError, InvalidAnswerError, invalid, postJson, ProviderError,
+  phoneKind, recoded, UnsupportedError,
 } from "../src/index.ts"
 
 test("only declared events, properties and words pass", () => {
@@ -57,3 +57,27 @@ test("a model's HTTP refusal is a code and its status, never its body", async ()
   expect(refused).toBeInstanceOf(ProviderError)
   expect(describeFailure(refused, { code: "model_error", stage: "run.model" })).toEqual({ code: "model_refused", stage: "provider.http", status: 400, retries: 0, errorClass: "ProviderError" })
 }, 20_000)
+
+test("a real phone is told from an iOS Simulator and an Android emulator", () => {
+  expect(deviceKindOf({ source: "iphone", id: "iphone-a", name: "Manina" })).toBe("iphone")
+  expect(deviceKindOf({ source: "simulator", id: "simulator-UDID", name: "iPhone 16" })).toBe("ios_simulator")
+  expect(deviceKind({ platform: "iphone", model: "iPhone Simulator" })).toBe("ios_simulator")
+  expect(deviceKindOf({ source: "adb", id: "android-R58M12345", name: "Android SM G991B" })).toBe("android")
+  expect(deviceKindOf({ source: "adb", id: "android-emulator-5554", name: "Android Pixel 8" })).toBe("android_emulator")
+  expect(deviceKindOf({ source: "adb", id: "android-192.168.1.5:5555", name: "Android sdk gphone64 arm64" })).toBe("android_emulator")
+  expect(deviceKind({ platform: "adb", serial: "R58M12345", qemu: "1\n" })).toBe("android_emulator")
+  expect(deviceKind({ platform: "adb", serial: "R58M12345", hardware: "ranchu" })).toBe("android_emulator")
+  expect(deviceKind({ platform: "adb", serial: "R58M12345", hardware: "goldfish" })).toBe("android_emulator")
+  expect(deviceKind({ platform: "adb", serial: "R58M12345", qemu: "0", model: "Pixel 7" })).toBe("android")
+  expect(deviceKind({ platform: "other" })).toBe("unknown")
+  // A --phone value as the server answers it.
+  expect(phoneKind("iphone:Manina")).toBe("iphone")
+  expect(phoneKind("simulator:UDID")).toBe("ios_simulator")
+  expect(phoneKind("android:emulator-5556")).toBe("android_emulator")
+  expect(phoneKind("android:R58M12345")).toBe("android")
+  expect(phoneKind(undefined)).toBe("unknown")
+  expect(phoneKind("SOMETHING-ELSE")).toBe("unknown")
+  expect(invalid("phone_used", { via: "phone", agent: "none", acted: true, device_kind: "android_emulator" })).toBeUndefined()
+  expect(invalid("run_ended", { device_kind: "ios_simulator" })).toBeUndefined()
+  expect(invalid("phone_used", { device_kind: "emulator-5554" })).toContain("not declared")
+})

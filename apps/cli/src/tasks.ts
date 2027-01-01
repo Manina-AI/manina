@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Client, Session, compile, flowsOn, formatPlan, listRuns, planLines, remember, codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
+import { Client, Session, compile, flowsOn, formatPlan, listRuns, planLines, remember, codingAgent, describeSchedule, phoneKind, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
 import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
 import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, phoneState, plainNote, planHeading, printable, specOf, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
@@ -454,7 +454,7 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const settle = a.flag("tap") && (out.aside || out.waitAfterTap)
   const phone = await modelPhone(api, out, a.value("phone"))
   const hit = await api.post<Found>("/find", { what: a.rest.join(" "), tap: a.flag("tap"), phone, ...(settle ? { settle } : {}), ...(out.askEdge ? { edge: true } : {}) })
-  phoneUsed(hit.tapped === true)
+  phoneUsed(hit.tapped === true, phone)
   const { tapped, settled, ...data } = hit
   // After a tap, the screen's text comes with the answer: no `screen` is needed to see what the tap opened.
   const after = tapped && out.aside
@@ -494,8 +494,11 @@ export async function screenNow(api: Connection, phone?: string): Promise<Seen |
 /** Where `manina screen` writes the picture when it is given no FILE, and where a command's look after it goes. */
 export const screenFile = () => join(tmpdir(), `manina-screen-${process.getuid?.() ?? "me"}.jpg`)
 
-/** A command of the person's or an agent's used the phone, for the usage stats; `acted`: it did something on it. */
-export const phoneUsed = (acted: boolean) => stat("phone_used", { via: "phone", agent: codingAgent(), acted })
+/**
+ * A command of the person's or an agent's used the phone, for the usage stats; `acted`: it did something on it;
+ * `phone`: the --phone value the server answered with (only its kind is sent).
+ */
+export const phoneUsed = (acted: boolean, phone?: string) => stat("phone_used", { via: "phone", agent: codingAgent(), acted, device_kind: phoneKind(phone) })
 
 /** The screen after a command: its text, and its picture in a file. */
 export type Seen = { screen: string[]; picture: string }

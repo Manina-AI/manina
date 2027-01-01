@@ -291,10 +291,50 @@ export const CALIBRATION_WHEN = ["run", "tap", "command", "pair"] as const
 /** How the person stepped in while a task ran: stopped it, sent a message, or said no to a question. */
 export const CORRECTIONS = ["stop", "message", "declined_final", "declined"] as const
 
+/**
+ * What kind of phone it was: a real iPhone, an iOS Simulator, a real Android phone, an Android emulator, or
+ * "unknown" when it cannot be told. Told from what Manina already has (`deviceKind`), never asked of the phone.
+ */
+export const DEVICE_KINDS = ["iphone", "ios_simulator", "android", "android_emulator", "unknown"] as const
+export type DeviceKind = (typeof DEVICE_KINDS)[number]
+
+/** An Android model or hardware that only the emulator has (`sdk_gphone64_arm64`, `ranchu`, `goldfish`...). */
+const EMULATOR_MODEL = /sdk[_ ]gphone|\branchu\b|\bgoldfish\b|android sdk built for/i
+
+/**
+ * The kind of phone from what is known of it: how it is driven (`platform`: a Device's `source`, "adb", "iphone"
+ * or "simulator", or the kind of a --phone value, "android"), its adb serial, its model or hardware as given, and
+ * `ro.kernel.qemu` when it was read. Nothing of these is sent: only the word.
+ */
+export function deviceKind(o: { platform?: string; serial?: string; model?: string; hardware?: string; qemu?: string }): DeviceKind {
+  const model = `${o.model ?? ""} ${o.hardware ?? ""}`
+  if (o.platform === "simulator") return "ios_simulator"
+  if (o.platform === "iphone") return /\bsimulator\b/i.test(model) ? "ios_simulator" : "iphone"
+  if (o.platform === "adb" || o.platform === "android") {
+    return /^emulator-\d+$/.test(o.serial ?? "") || o.qemu?.trim() === "1" || EMULATOR_MODEL.test(model) ? "android_emulator" : "android"
+  }
+  return "unknown"
+}
+
+/** The kind of a phone being driven: its `source`, its id ("android-SERIAL") and its name ("Android MODEL"). */
+export function deviceKindOf(device: { source: string; id: string; name: string }): DeviceKind {
+  const serial = device.source === "adb" ? device.id.replace(/^android-/, "") : undefined
+  return deviceKind({ platform: device.source, serial, model: device.name })
+}
+
+/** The kind of a --phone value as the server answers it ("iphone:NAME", "android:SERIAL", "simulator:UDID"); "unknown" for none. */
+export function phoneKind(phone: string | undefined): DeviceKind {
+  if (!phone) return "unknown"
+  const at = phone.indexOf(":")
+  const [platform, id] = at < 0 ? [phone, ""] : [phone.slice(0, at), phone.slice(at + 1)]
+  return deviceKind({ platform, serial: id })
+}
+
 const way = word(WAYS)
 const agent = word(AGENTS)
 const phone = word(["iphone", "android", "other"])
 const link = word(["mirroring", "bluetooth"])
+const deviceKindWord = word(DEVICE_KINDS)
 const check = word(CHECK_RESULTS)
 const adbWord = word(ADB_COMMANDS)
 
@@ -311,9 +351,9 @@ export const EVENTS = {
   cli_command: { command: word(COMMANDS), subcommand: word(SUBCOMMANDS), form: word(FORMS), via: word(["cli", "mcp"]), ms: number, ok: boolean, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), http_status: number, adb_command: adbWord, signed_in: boolean, credit: word(["has", "none", "unknown"]), skill: word(["none", "current", "stale", "other"]), hint: word(["skill", "update", "login", "none"]), help_before: boolean, doctor_before: boolean, model_before: boolean },
   /**
    * Which way in the phone is used from, and from which coding agent: once per task, and per direct phone command
-   * that worked, with whether it acted or only looked. Raw `iphone input` also drives setup and counts only in cli_command.
+   * that worked, with whether it acted or only looked, and on which kind of phone (DEVICE_KINDS). Raw `iphone input` also drives setup and counts only in cli_command.
    */
-  phone_used: { via: way, agent, acted: boolean },
+  phone_used: { via: way, agent, acted: boolean, device_kind: deviceKindWord },
   /** Where a task is refused before its first step, and why. */
   run_not_started: { via: way, agent, failure_code: word(FAILURES), failure_stage: word(STAGES), error_class: word(ERROR_CLASSES), adb_command: adbWord },
   /**
@@ -324,6 +364,8 @@ export const EVENTS = {
     via: way,
     agent,
     phone,
+    /** A real phone, or a simulator or emulator (DEVICE_KINDS). */
+    device_kind: deviceKindWord,
     status: word(RUN_STATUSES),
     // How the abort arrived, not a guess at why the person stopped.
     stop_source: word(["client", "shutdown", "unknown"]),

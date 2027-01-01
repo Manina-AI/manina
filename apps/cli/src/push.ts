@@ -89,14 +89,14 @@ export async function push(api: Connection, out: Output, args: string[]): Promis
     // The phone's gallery and file apps see it without a restart. adb hands the words to the phone's shell joined by
     // spaces, so the address is one quoted word there: a space, a bracket or a `;` in the name stays part of it.
     await adb([...(serial ? ["-s", serial] : []), "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", shellWord(`file://${target}`)]).catch(() => {})
-    phoneUsed(true)
+    phoneUsed(true, phone)
     out.print({ phone, file: name, on: target }, `ok  ${phone}  ${name} is in Download (${target})`)
     return
   }
   if (phone.startsWith("simulator:") && MEDIA.test(name)) {
     // A photo or a video goes into the simulator's Photos, as dropping it on its window does.
     await addToSimulator(phone.slice("simulator:".length), file)
-    phoneUsed(true)
+    phoneUsed(true, phone)
     out.print({ phone, file: name, on: "Photos" }, `ok  ${phone}  ${name} is in Photos`)
     return
   }
@@ -214,7 +214,7 @@ async function toIphone(api: Connection, out: Output, phone: string, file: strin
     await Bun.sleep(500)
     server.stop(true)
   }
-  phoneUsed(true)
+  phoneUsed(true, phone)
   const next = photosNext(name, phone)
   out.print({ phone, file: name, on: saved, ...(next ? { next } : {}) }, `ok  ${phone}  ${name} is on the iPhone in ${saved}${next ? `\n${next}` : ""}`)
 }

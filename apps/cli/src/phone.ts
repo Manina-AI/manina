@@ -81,7 +81,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     if (next && pieces.length) lines.push(a.flag("places") ? "The text on the screen (x y for reading, not for tapping):" : "The text on the screen, top to bottom:")
     if (a.flag("places")) for (const seen of pieces) lines.push(`${String(seen.x).padStart(5)} ${String(seen.y).padStart(5)}  ${seen.text}`)
     else for (const seen of pieces) lines.push(`  ${seen.text}`)
-    phoneUsed(false)
+    phoneUsed(false, screen.phone)
     if (screen.warning) lines.unshift(`warning: ${screen.warning}`)
     out.print({ file, ...screen, ...(next && { next }) }, lines.join("\n"))
     return
@@ -130,7 +130,7 @@ export async function phone(api: Connection, out: Output, command: (typeof PHONE
     body = command === "paste" ? { op: "paste", text: a.rest.join(" "), phone: chosen } : { op: "type", text: a.rest.join(" "), ...(hid ? { hid: true } : {}), phone: chosen }
   }
   const done = await api.post<Acted>("/phones/act", body)
-  phoneUsed(true)
+  phoneUsed(true, done.phone)
   // Typed but not read back as the text in the field: not said as ok.
   // After typing, the screen's text comes with the answer: what landed in the field, without another look.
   const after = (command === "type" || command === "paste") && out.aside ? (await Bun.sleep(500), await screenNow(api, chosen)) : undefined
@@ -171,7 +171,7 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
     }
     throw error
   })
-  phoneUsed(found?.tapped === true)
+  phoneUsed(found?.tapped === true, phone)
   if (found?.tapped) return out.print({ ...found, text: label }, `ok  tapped ${quoted(label)} at ${found.x} ${found.y} (found by Manina-4B-Lite)`)
   const done = await api.post<Acted>("/phones/act", { op: "tap", text: label, phone }).catch((error) => {
     // Not tapped by the text either, with no credit for the model: the credit is what to fix.
@@ -180,7 +180,7 @@ async function tapText(api: Connection, out: Output, args: string[]): Promise<vo
     }
     throw error
   })
-  phoneUsed(true)
+  phoneUsed(true, done.phone)
   out.print(done, `ok  ${done.phone}  tapped ${quoted(done.text ?? label)} at ${done.x} ${done.y}`)
 }
 
@@ -262,7 +262,7 @@ export async function wait(api: Connection, out: Output, args: string[], poll = 
     const hits = lookUp(screen.text, label)
     const waited = Math.round((performance.now() - started) / 100) / 10
     if (gone ? hits.length === 0 : hits.length > 0) {
-      phoneUsed(false)
+      phoneUsed(false, screen.phone)
       const hit = hits[0]
       out.print(
         { phone: screen.phone, seconds: waited, ...(hit ? { text: hit.text, x: hit.x, y: hit.y } : {}) },

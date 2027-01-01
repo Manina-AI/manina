@@ -1,6 +1,6 @@
 import { cutGoal, DEFAULT_MODE, goalTooLong, MAX_GOAL, type LiveRun, type Progress, type QuestionAnswered, type RunNote, type RunScreen, type RunRequest, type RunStopped, type ServerEvent, type Step } from "@manina/contracts"
 import {
-  account, answerAbout, Client, clean, compile, exactOn, flowsOn, learned, remember, repeated, shortest, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
+  account, answerAbout, Client, clean, compile, exactOn, flowsOn, learned, remember, repeated, shortest, coded, firstIphone, languageOf, typedOf, pairedIphones, describeFailure, deviceKindOf, unreachable, UnreachableError, formatPlan, goalWith, InputError, IPhone, logLine, MODES, oneOf, otherDevice, planLines, providerWord, readConfig, run, saveRun, Session, stat,
   type Agent, type Answerer, type Brain, type Device, type FailureCode, type RunOptions, type RunRecord, type RunResult, type RunStats, type Stage, type Way,
 } from "@manina/core"
 import { keepScreen, runLog } from "./feedback.ts"
@@ -203,7 +203,7 @@ export class Runs {
   }
 
   private startOn(request: RunRequest, origin: Origin, brain: Brain, device: Device, held: Disposable, chosen?: string): Live {
-    stat("phone_used", { via: origin.way, agent: origin.agent })
+    stat("phone_used", { via: origin.way, agent: origin.agent, device_kind: deviceKindOf(device) })
     const mode = request.mode ?? readConfig().mode ?? DEFAULT_MODE
     let counted: RunStats | undefined
     const live: Live = { id: crypto.randomUUID(), at: new Date().toISOString(), goal: request.goal, phone: device.name, ...localName(device), device: device.id, ...(chosen ? { chosen } : {}), own: request.steps?.trim() ? formatPlan(planLines(request.steps)) : "", messages: [], said: [], answerer: brain.answerer, events: [], listeners: new Set(), stop: new AbortController(), finished: undefined as never, way: origin.way }
@@ -535,6 +535,7 @@ function ended(result: RunResult, c: RunStats, o: { origin: Origin; brain: Brain
     via: o.origin.way,
     agent: o.origin.agent,
     phone: o.device.source === "iphone" ? "iphone" : o.device.source === "adb" ? "android" : "other",
+    device_kind: deviceKindOf(o.device),
     status: result.status,
     failure_code: code,
     failure_stage: c.failure_stage,
