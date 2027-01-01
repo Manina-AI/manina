@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { destination, otherScript, inSettings, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
+import { destination, otherScript, inSettings, fieldContains, hasTitle, PageVisits, rowAt, sameRow } from "../src/arrival.ts"
 import { clientCapabilities } from "../src/manina/socket.ts"
 import { makeShot } from "../src/shot.ts"
 import { png } from "./png.ts"
@@ -118,4 +118,19 @@ test("a Latin title is not looked for on a screen in another script", () => {
   expect(otherScript(chinese, "\u663e\u793a")).toBe(false)
   expect(otherScript([tok("Display", 0.1), tok("Brightness", 0.3), tok("\u4eae\u5ea6", 0.4)], "Display")).toBe(false)
   expect(otherScript([], "Display")).toBe(false)
+})
+
+test("a row read again on its own strip, a little lower and in pieces, is the same row; a scrolled one is not", () => {
+  // Reproduced on our test iPhone 15: the whole screen read "Touch" at 0.222, the strip under it "Tou" "ch" at 0.236.
+  const row = { text: "Touch", left: 0.194, right: 0.29, top: 0.21, bottom: 0.234 }
+  const strip = (dy: number, text = ["Tou", "ch"]) => [
+    { text: text[0]!, left: 0.194, right: 0.262, top: 0.224 + dy, bottom: 0.248 + dy },
+    ...(text[1] ? [{ text: text[1], left: 0.268, right: 0.3, top: 0.22 + dy, bottom: 0.244 + dy }] : []),
+  ]
+  expect(sameRow(strip(0), row)).toBe(true)
+  // One row further (iPhone list rows are about 0.057 apart): another label there, or this one outside the band.
+  expect(sameRow(strip(0.057), row)).toBe(false)
+  expect(sameRow(strip(0, ["Face ID", ""]), row)).toBe(false)
+  // The same label further along the row is not its start.
+  expect(sameRow(strip(0).map(w => ({ ...w, left: w.left + 0.1, right: w.right + 0.1 })), row)).toBe(false)
 })

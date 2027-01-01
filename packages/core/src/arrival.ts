@@ -206,6 +206,16 @@ export async function rowUnchanged(frame: Uint8Array, row: Token, signal?: Abort
     const scale = (y: number) => (start + y * (end - start)) / gray.height
     words = strip.map(w => ({ ...w, top: scale(w.top), bottom: scale(w.bottom) }))
   }
+  return sameRow(words, row)
+}
+
+/**
+ * The row is read again where it was: its label, in the same row band as `rowAt`, starting where it did. The strip is
+ * read on its own, so its boxes sit a little off the whole screen's: a label standing still on our test iPhone 15 was
+ * read 0.014 lower and in two pieces ("Tou" "ch"), and a tighter bound refused every tap on it. A row scrolled away is
+ * another label in the band, or none.
+ */
+export function sameRow(words: Token[], row: Token): boolean {
   const now = rowAt(words, row.text, mid(row))
-  return !!now && Math.abs(mid(now) - mid(row)) < 0.012 && Math.abs(now.left - row.left) < 0.06
+  return !!now && Math.abs(now.left - row.left) < 0.06
 }

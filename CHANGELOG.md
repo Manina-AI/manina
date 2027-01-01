@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- iPhone: a tap on a list row that stands still is no longer refused as "The target row could not be confirmed before the
+  tap". The row is read again on a narrow strip before the tap, and that reading placed the label a little lower than
+  the whole screen's (on our test iPhone 15, "Touch" in Settings > Accessibility), so every try was refused and the run
+  ended stuck; saved steps were also left at that tap. A row that scrolled away is still refused. Test in
+  `packages/core/test/arrival.test.ts`.
 - Usage stats: a script or agent that asks again for a missing phone (no Bluetooth link, several Android phones) about
   once a minute or slower was one event per ask, because repeats were grouped only within 42 s of each other. Repeats
   of the same failure within half an hour are now one event and a count, sent every ten minutes instead of every
