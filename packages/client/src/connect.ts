@@ -82,8 +82,17 @@ export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefi
   const name = mac.bluetoothName
   if (retryOnMac(s))
     return `In Settings → Bluetooth, tap the same entry again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
-  if (s.paired) return `In Settings → Bluetooth, tap ${name} if it says Not Connected. Only if the iPhone says this Mac is not supported, choose Forget Device for this Mac, reopen Bluetooth settings and pair again.`
+  // Tapping the Mac's row once paired never connects: iOS says this Mac is not supported and forgets the pairing
+  // (reproduced on our test iPhone, twice), so the next step was a new pairing.
+  if (s.paired) return macReconnect(`“${name}”`)
 }
+
+/**
+ * A paired iPhone that is not connected to a Mac: this Mac reaches for it by itself. Its row under Settings →
+ * Bluetooth is not to be tapped: iOS answers that this Mac is not supported and forgets the pairing.
+ */
+export const macReconnect = (name: string) =>
+  `Keep the iPhone unlocked near this Mac: it reconnects by itself. Do not tap ${name} in Settings → Bluetooth: iOS answers that this Mac is not supported and forgets the pairing. If ${name} is no longer under My Devices there, pair again.`
 
 /**
  * On a Mac, beside the advertised name: what else the iPhone may list Manina's keyboard as, and the row that is
@@ -93,7 +102,7 @@ export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefi
  */
 export const macOwnRow = (mac?: MacState) => {
   const name = mac?.bluetoothName ? `“${mac.bluetoothName}”` : "this Mac's computer name"
-  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other. If only “Mac” appears, pause other nearby copies of Manina and reopen Bluetooth before choosing`
+  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other, and once paired tap neither again (iOS would forget the pairing). If only “Mac” appears, pause other nearby copies of Manina and reopen Bluetooth before choosing`
 }
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */
@@ -186,7 +195,7 @@ export function connectSteps(s: IPhoneStatus | undefined, mac: MacState | undefi
     : s?.keyboard
       ? { key: "pair", where: "iPhone", what: `Settings → Bluetooth → ${name} → Pair`, mark: "done" }
       : s?.paired && (pc || !retryOnMac(s))
-        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: help ?? `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` }
+        ? { key: "pair", where: "iPhone", reconnect: true, what: `unlock it and keep it near ${here}: it reconnects by itself`, mark: "todo", stuck: help ?? (pc ? `Still not connected? On the iPhone, Settings → Bluetooth: ${name} should say Connected; tap it if not.` : macReconnect(mac?.bluetoothName ? `“${mac.bluetoothName}”` : name)) }
         : {
             key: "pair",
             where: "iPhone",

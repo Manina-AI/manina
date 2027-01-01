@@ -98,3 +98,12 @@ test("a first pairing goes Zoom, mirroring, then Bluetooth; a phone paired befor
   expect(again.map((s) => s.key)).toEqual(["mirroring"])
   expect(hintAfterMs(again[0]!)).toBe(5000)
 })
+
+test("a paired iPhone not connected to a Mac is never told to tap the Mac's row: iOS would forget the pairing", () => {
+  const mac = { app: "Terminal", bluetoothName: "Test Mac" }
+  for (const s of [iphone({ keyboard: false, mirroring: false }), iphone({ keyboard: false, mirroring: false, advertising: false })]) {
+    const step = connectSteps(s, mac).find((one) => one.key === "pair")!
+    expect(step.stuck).toContain("Do not tap “Test Mac”")
+    expect(step.stuck).not.toMatch(/tap it if not|if it says Not Connected/)
+  }
+})

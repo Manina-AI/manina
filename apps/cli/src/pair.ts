@@ -3,7 +3,7 @@
 // not to choose beside it, and counts down the pairing window. Piped, NO_COLOR or TERM=dumb: the same words
 // without colour or cursor moves, the steps said once and each new status line once. Above the block, a QR code
 // opens the same steps on the iPhone (pair-page.ts), served by this computer on its LAN address.
-import { allDone, appName, connectSteps, currentStep, firstPairing, hintAfterMs, listedAs, windowsRow, macOwnRow, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
+import { allDone, appName, macReconnect, connectSteps, currentStep, firstPairing, hintAfterMs, listedAs, windowsRow, macOwnRow, macPairingHelp, noKeyboardRadio, notAdvertised, ServerError, turnedAway, type ConnectStep, type Connection } from "@manina/client"
 import { BLUETOOTH_NAME, iphoneHost, receiverProgram, receiverRuleCommand } from "@manina/core"
 import type { DeviceList, IPhoneStatus, MacState, Pairing } from "@manina/contracts"
 import { colors, paint, printable, type Output } from "./output.ts"
@@ -552,7 +552,9 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
     : !status.paired
       ? `The pairing window closed and no iPhone paired. Run \`${retry}\` to open it again, and while it waits, on the iPhone, ${status.mirroring ? "" : `choose “${status.receiver}” under Control Centre → Screen Mirroring, then `}tap “${listedAs(status, mac, BLUETOOTH_NAME)}” under Settings → Bluetooth.`
       : !status.keyboard
-        ? `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, and in Settings → Bluetooth tap “${listedAs(status, mac, BLUETOOTH_NAME)}” if it says Not Connected, then run \`${retry}\` again.`
+        ? mac && !mac.windows
+          ? `Paired, but not connected over Bluetooth. ${macReconnect(`“${mac.bluetoothName ?? listedAs(status, mac, BLUETOOTH_NAME)}”`)} Then run \`${retry}\` again.`
+          : `Paired, but not connected over Bluetooth. Unlock the iPhone near ${here(mac)}, and in Settings → Bluetooth tap “${listedAs(status, mac, BLUETOOTH_NAME)}” if it says Not Connected, then run \`${retry}\` again.`
         : status.mirroringLost === "no_picture"
           ? `Run \`${retry}\` again. ${mirrorHint({ status, mac }, plain)}`
         // A paired phone is let in after the window too: one this computer knows at its address, one that never
