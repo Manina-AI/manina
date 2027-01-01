@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { destination, inSettings, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
+import { destination, otherScript, inSettings, fieldContains, hasTitle, PageVisits, rowAt } from "../src/arrival.ts"
 import { clientCapabilities } from "../src/manina/socket.ts"
 import { makeShot } from "../src/shot.ts"
 import { png } from "./png.ts"
@@ -33,6 +33,10 @@ test("a back link, a row and a substring of a different title do not verify arri
   expect(destination("Show the current region on the Language & Region page in Settings.")).toBe("Language & Region")
   expect(destination("Open General and then Keyboard in Settings without changing anything. Stop on the Keyboard screen.")).toBe("Keyboard")
   expect(destination("Open Notes then type a note")).toBeUndefined()
+  // "then stop ..." ends the task, it is not a page to find
+  expect(destination("Open Calculator and work out 17 times 23, then stop with the answer on the screen")).toBeUndefined()
+  expect(destination("Open Clock and look at the stopwatch tab, then stop")).toBeUndefined()
+  expect(destination("Open Chrome and search for weather in Paris, then stop on the results page")).toBeUndefined()
   // A chain names its last place, not the rest of the chain.
   expect(destination("Open Settings > General > About")).toBe("About")
   expect(destination("Open Settings, go to General, then open About")).toBe("About")
@@ -105,4 +109,13 @@ test("a title the Windows text reader breaks into pieces, its U read as IJ, stil
   for (const u of ["U", "IJ"]) expect(hasTitle(split(u), "Software Update")).toBe(true)
   expect(hasTitle(split("X"), "Software Update")).toBe(false)
   expect(hasTitle([word("Software", 0.088, 0.33, 0.51), word("Upgrade", 0.088, 0.52, 0.67)], "Software Update")).toBe(false)
+})
+
+test("a Latin title is not looked for on a screen in another script", () => {
+  const tok = (text: string, top: number) => ({ text, left: 0.1, right: 0.5, top, bottom: top + 0.02 })
+  const chinese = [tok("\u663e\u793a", 0.1), tok("\u4eae\u5ea6", 0.3), tok("\u6df1\u8272\u6a21\u5f0f", 0.4)]
+  expect(otherScript(chinese, "Display")).toBe(true)
+  expect(otherScript(chinese, "\u663e\u793a")).toBe(false)
+  expect(otherScript([tok("Display", 0.1), tok("Brightness", 0.3), tok("\u4eae\u5ea6", 0.4)], "Display")).toBe(false)
+  expect(otherScript([], "Display")).toBe(false)
 })

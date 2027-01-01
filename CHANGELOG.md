@@ -10,6 +10,12 @@
   same process: the server renewed the token every few minutes whether or not anyone was using it, and each time sent
   a request the site had answered 401 or 403 already. `manina login` is still what to run, and a new sign-in is asked
   at once. Test in `packages/core/test/client-401.test.ts`.
+- A task that ends with "then stop ..." (for example "Open Calculator and work out 17 times 23, then stop with the answer
+  on the screen") is no longer ended as "needs: could not verify the requested page titles": "stop ..." was read as the
+  name of a page to find. The page-name check is also skipped when the phone's screen is in another script than the
+  English name in the goal (a Chinese phone never shows "Display"); the model's verdict decides then. On our test Redmi
+  (Chinese interface), 11 ordinary tasks ended done 11 of 11 where 4 of 7 of the same tasks ended as needs before.
+
 - No phone at hand on the first run: the first steps in `manina` and the end of `manina help` now say that a booted
   iOS Simulator on a Mac is used by itself with no pairing, and where to try the Phone-Use LLM on a screenshot.
   `/phone simulator[:UDID]` picks a simulator in `manina`, and `/phone` completes simulators too.

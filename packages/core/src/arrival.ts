@@ -53,6 +53,17 @@ export function hasTitle(words: Token[], title: string): boolean {
   })
 }
 
+/**
+ * Whether a title written in Latin letters cannot be looked for on this screen: the screen is in another script (a
+ * Chinese phone), so its page names never spell the English ones in a goal. Such a title proves nothing either way.
+ */
+export function otherScript(words: Token[], title: string): boolean {
+  if (!/[A-Za-z]/.test(title) || /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(title)) return false
+  const han = words.filter(w => /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(w.text)).length
+  const latin = words.filter(w => /[A-Za-z]{3,}/.test(w.text)).length
+  return han > 0 && han > latin
+}
+
 /** A loading indicator beside Time Zone is not evidence of a city, even if the title is right. */
 export function emptyTimeZone(words: Token[]): boolean {
   if (!hasTitle(words, "Date & Time") && !hasTitle(words, "\u65e5\u671f\u4e0e\u65f6\u95f4")) return false
@@ -80,7 +91,7 @@ export function inSettings(words: Token[]): boolean {
 
 /** Only explicit destinations. A label in a parent list does not establish a visit. */
 export function destination(goal: string): string | undefined {
-  const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?([^.,\n]+)/i.exec(goal)
+  const path = /\b(?:open|go to)\s+[^.\n]+?\s*(?:,?\s+(?:and )?then\s+|\s+>\s+)(?:(?:open|go to|tap)\s+)?(?!(?:stop|finish|end|leave|stay|wait|keep|read|tell|report|say|answer|return|go back)\b)([^.,\n]+)/i.exec(goal)
   const page = /\b(?:show|open|go to)\s+(?:the )?([^.,\n]+?)\s+page\b/i.exec(goal)
   const child = /(?:\u6253\u5f00|\u8fdb\u5165).+?(?:(?:\u7136\u540e|\u518d)\s*(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)|>\s*(?:(?:\u6253\u5f00|\u8fdb\u5165|\u70b9\u51fb)\s*)?)([^\u3002\uff0c,\n]+)/.exec(goal)
   // A chain "Settings > General > About" ends on its last place.

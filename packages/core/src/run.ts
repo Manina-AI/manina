@@ -20,7 +20,7 @@ import { ApiError, type Located } from "./manina/client.ts"
 import { verifyPrediction, type FastLocateFn, type PredictionEnvelope, type UiTreeSnapshot } from "./predict.ts"
 import { consentSheet } from "./consent.ts"
 import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, playing, screenChanged, screenMoved, toDevice, type Shot } from "./shot.ts"
-import { destination, emptyTimeZone, inSettings, fieldContains, hasTitle, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
+import { destination, emptyTimeZone, inSettings, fieldContains, hasTitle, otherScript, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
@@ -1387,7 +1387,7 @@ class Loop {
     if (title) {
       const words = this.current && await this.screenTokens(this.current)
       if (words) this.visits.observe(words)
-      if (!words || !hasTitle(words, title) || this.visits.remaining.length) {
+      if (!words || (!otherScript(words, title) && (!hasTitle(words, title) || this.visits.remaining.length))) {
         step.op = "CHECK"
         delete step.checked
         this.counts.not_done++
