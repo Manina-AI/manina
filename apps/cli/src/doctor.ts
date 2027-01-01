@@ -8,6 +8,7 @@ import { networkInterfaces } from "node:os"
 import { join } from "node:path"
 import { creditRead } from "./command-context.ts"
 import { colors, paint, printable, type Output } from "./output.ts"
+import { fold } from "./fold.ts"
 import { failedAs } from "./ran.ts"
 import { FIX } from "./start.ts"
 import { checkLatest, newerRelease, updateCheckOn, type Newer } from "./update.ts"
@@ -21,6 +22,8 @@ export interface Check {
   /** A task is driving the phone now: nothing is broken, it is in use. */
   busy?: boolean
   saw: string
+  /** `saw` in a few words, for a person when the check is fine. Not in the JSON. */
+  brief?: string
   next?: string
   code?: FailureCode
 }
@@ -44,17 +47,6 @@ const pointerRefusedCheck = (): Check => ({
     "3) no other device on the same Apple Account has the Manina keyboard: turn its Bluetooth off. " +
     "Then run `manina iphone pair` (or /connect in `manina`): it lets the phone in again and opens the window to pair",
 })
-
-/** `text` in lines of `width` characters at most, broken between words: a word longer than that has its own line. */
-export function wrapped(text: string, width: number): string[] {
-  const lines: string[] = []
-  for (const word of text.split(" ")) {
-    const last = lines.at(-1)
-    if (last !== undefined && last.length + 1 + word.length <= width) lines[lines.length - 1] = last + " " + word
-    else lines.push(word)
-  }
-  return lines
-}
 
 /** The first failed check, for the usage stats: which one, and for some of them which way it failed. */
 function failureOf(c: Check): FailureCode {
@@ -97,7 +89,7 @@ function macosVersion(): string | undefined {
 /** On a Mac, its macOS against the oldest Manina runs on (MACOS_MIN): one line of the version check. */
 export function macosCheck(productVersion = macosVersion()): Check | undefined {
   if (!productVersion) return undefined
-  if (Number.parseInt(productVersion, 10) >= MACOS_MIN) return { name: "version", ok: true, saw: `macOS ${productVersion} (Manina needs macOS ${MACOS_MIN} or later)` }
+  if (Number.parseInt(productVersion, 10) >= MACOS_MIN) return { name: "version", ok: true, saw: `macOS ${productVersion} (Manina needs macOS ${MACOS_MIN} or later)`, brief: `macOS ${productVersion}` }
   return {
     name: "version",
     ok: false,
@@ -116,11 +108,13 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
   const phoneReady = !checks.some((c) => c.name !== "account" && !c.ok && !c.optional)
   stat("doctor_ended", doctorStat(checks, !failed))
   // The report, with the mark of each check in its color where the stream takes colors: the rest stays plain.
-  const report = (on: boolean, columns?: number) =>
+  // For a person, a check that is fine is one short line, and what wraps stands under itself.
+  const report = (on: boolean, columns = Infinity) =>
     [
       ...checks.map((c) => {
         const mark = c.busy ? paint("turn", "busy", on) : c.ok ? paint("good", "ok  ", on) : c.optional ? paint("turn", "note", on) : paint("bad", "FAIL", on)
-        return `${mark}  ${printable(`${c.name.padEnd(10)} ${c.saw}`)}${c.next ? `\n${" ".repeat(17)}→ ${wrapped(printable(c.next), columns ? columns - 19 : Infinity).join("\n" + " ".repeat(19))}` : ""}`
+        const saw = out.person ? printable((c.ok && !c.busy && c.brief) || c.saw).split("\n").flatMap((line) => fold(line, columns - 17)) : [printable(c.saw)]
+        return [`${mark}  ${c.name.padEnd(10)} ${saw.join("\n" + " ".repeat(17))}`, ...(c.next ? fold(`→ ${printable(c.next)}`, columns - 17, 2).map((row) => " ".repeat(17) + row) : [])].join("\n")
       }),
       "",
       failed
@@ -130,12 +124,12 @@ export async function doctor(out: Output, connectTo: (way?: Way) => Promise<Conn
         : checks.some((c) => c.busy)
           ? "Nothing is broken: a task is using the phone (see above)."
           : 'Ready. Run `manina` and type a goal, or `manina run "GOAL"`.',
-    ].join("\n")
+    ].flatMap((part, n) => (out.person && n > checks.length ? fold(part, columns) : part)).join("\n")
   const first = checks.find((c) => !c.ok && !c.optional)
   if (first) failedAs(failureOf(first))
   // For an agent, which reads the JSON: the newer release and what gets it, to tell the person.
   const newer = latest?.newer
-  const data = { ready: !failed, phoneReady, checks, ...(newer && { update: { latest: newer.latest, current: newer.current, command: newer.command } }) }
+  const data = { ready: !failed, phoneReady, checks: checks.map(({ brief: _, ...c }) => c), ...(newer && { update: { latest: newer.latest, current: newer.current, command: newer.command } }) }
   if (out.json) return failed ? out.fail(report(false), data) : (out.print(data, ""), 0)
   // A report that found something in the way: said where a failure is, and as it is, its first check too.
   if (failed) console.error(report(colors(process.stderr), process.stderr.columns))
@@ -151,7 +145,7 @@ export async function diagnose(connectTo: (way?: Way) => Promise<Connection>, ch
     const health = await api.get<Health>("/health").catch(() => undefined)
     const hours = health?.started ? (Date.now() - health.started) / 3_600_000 : 0
     const since = !health?.started ? "" : hours < 1 ? ` for ${Math.max(1, Math.round(hours * 60))} min` : ` for ${Math.round(hours)} h`
-    checks.push({ name: "server", ok: true, saw: `running${since}${health?.idle ? `; ends itself after ${health.idle} min unused` : ""}` })
+    checks.push({ name: "server", ok: true, saw: `running${since}${health?.idle ? `; ends itself after ${health.idle} min unused` : ""}`, brief: `running${since}` })
     // Another Manina on that computer holds the Bluetooth name and shows a second receiver (an older server has no /others).
     const others = await api.get<{ said?: string; stop?: string }>("/others").catch(() => undefined)
     if (others?.said) checks.push({ name: "server", ok: false, saw: others.said.split("\n").slice(0, -1).join("\n"), next: `stop it: ${others.stop}` })
@@ -426,7 +420,8 @@ export function iphoneChecks(s: IPhoneStatus, lan?: string[], mac?: MacState): C
       ? `touch subscribed. Use ${setup}. Check the phone itself for magnification. If magnified, choose Zoom Out. The first model tap checks for a response.`
       : s.touch === "fallback"
         ? `pointer selected after no visible response to touch. ${pointer} To retry touch, use ${setup} and pair again.`
-        : `pointer only. ${pointer} For touch, use ${setup}. For an old pairing, forget the computer in Bluetooth settings and pair again.` })
+        : `pointer only. ${pointer} For touch, use ${setup}. For an old pairing, forget the computer in Bluetooth settings and pair again.`,
+      ...(s.touch === "available" && { brief: "takes touch" }) })
   }
   if (s.paired && s.touch !== "available" && s.pointer?.from === "default") {
     checks.push({ name: "pointer", ok: false, optional: true, saw: `${UNMEASURED}${s.pointer.note ? `: ${s.pointer.note}` : ""}`, next: `on the iPhone, go to the Home Screen, then run \`manina iphone pointer ${s.name} measure\`` })
@@ -479,7 +474,7 @@ async function accountCheck(api: Connection): Promise<Check> {
     }
     const cost = `one Step or Find (${usd(price)})`
     if (status === "insufficient") return { name: "account", ok: false, code: "out_of_credit", saw: `${saw} · insufficient for ${cost}`, next: CREDIT_HELP }
-    return { name: "account", ok: true, saw: `${saw} · enough for ${cost}. Planning is billed separately.` }
+    return { name: "account", ok: true, saw: `${saw} · enough for ${cost}. Planning is billed separately.`, brief: saw }
   } catch (error) {
     // The sign-in ran out: only then is signing in what helps.
     if (error instanceof ServerError && error.code === "signed_out") return { name: "account", ok: false, code: "signed_out", saw: "signed out of Manina", next }

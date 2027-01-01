@@ -3,9 +3,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Client, Session, compile, flowsOn, formatPlan, listRuns, planLines, remember, codingAgent, describeSchedule, findIntent, MODES, parseSchedule, stat, writePrivate, type Mode, type RunResult } from "@manina/core"
 import { installService, running, serve, serveCommand, stopServer, uninstallService } from "@manina/server"
-import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, plainNote, planHeading, printable, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
+import { confirmCode, describeProgress, describeRun, endingText, historyLine, indent, phoneState, plainNote, planHeading, printable, specOf, stepText, readAnswer, readFinal, ServerError, TYPED_BEFORE_MS, whenNext, type Connection } from "@manina/client"
 import { goalTooLong, type Acted, type AuthState, type Checked, type DeviceList, type Found, type History, type IntentList, type IntentSaved, type LiveRuns, type MessageQueued, type Progress, type QuestionAnswered, type RunStarted, type RunStopped, type ScheduleState, type Screen, type ServerEvent } from "@manina/contracts"
 import { parse, UsageError } from "./args.ts"
+import { cut, fold } from "./fold.ts"
 import { noteUnusable, readLine, type Output } from "./output.ts"
 import { serverUpdate } from "./update.ts"
 import { FIX } from "./start.ts"
@@ -72,7 +73,7 @@ export const runFailure = () => ended
  * the client package's: the interface and the page in a browser go by the same ones.
  */
 export async function follow(api: Connection, out: Output, task: Task, typing?: Partial<Typing>): Promise<Followed> {
-  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => void process.stderr.write(printable(text)), code: confirmCode, now: () => performance.now(), retryMs: 500, quietMs: !out.json && process.stderr.isTTY ? 3000 : 0, ...typing }
+  const io: Typing = { attended: !out.json && Boolean(process.stdin.isTTY), readLine, prompt: (text) => (out.clear(), void process.stderr.write(printable(text))), code: confirmCode, now: () => performance.now(), retryMs: 500, quietMs: !out.json && process.stderr.isTTY ? 3000 : 0, ...typing }
   /**
    * Ctrl-C stops the run on the server, and its end still comes through. It is listened for from the start: one
    * pressed before the run has its id is sent once it has. A second Ctrl-C ends this command as usual.
@@ -118,20 +119,24 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     out.say(text)
     lastSaid = Date.now()
   }
+  const status = (text: string) => {
+    out.status(text)
+    lastSaid = Date.now()
+  }
   // The iPhone it runs on, as --phone names it (the one iphone:any took, or among several the one named): what the
   // next commands for that phone are given.
   say(`${chosen ? chosen + " · " : ""}${phone} · ${task.goal}`)
-  if (io.attended) say(`  (while it runs: type a message to change the task, ${answers ? "? alone to see how far it is, or ? and a question to ask about it" : "or ? to see how far it is"})`)
+  if (io.attended) say(`  (type to change the task, ? to see how far it is${answers ? ", ? QUESTION to ask about it" : ""}, Ctrl-C to stop)`)
   id = started.id
   if (interrupted) stop()
   // A step is said once it is done, and one can take ten seconds or more: after a while with nothing said, which
   // step it is working on.
   const alive = io.quietMs
     ? setInterval(() => {
-        if (stopping && Date.now() - lastSaid >= io.quietMs) return say("stopping…")
+        if (stopping && Date.now() - lastSaid >= io.quietMs) return status("stopping…")
         if (!acting || asking || Date.now() - lastSaid < io.quietMs || toldStep === lastStep + 1) return
         toldStep = lastStep + 1
-        say(`   working on step ${toldStep}…`)
+        status(`   working on step ${toldStep}…`)
       }, Math.min(500, io.quietMs))
     : undefined
   /** The question that waits: when it was shown, the code a final step takes, and whether an answer is on its way. */
@@ -218,7 +223,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
       if (event.type !== "ask") asking = undefined
       if (event.type === "planning") {
         acting = false
-        say("  planning…")
+        status("  planning…")
       } else if (event.type === "plan") {
         acting = true
         say(`${planHeading(event.why)}:\n${indent(event.plan)}`)
@@ -246,6 +251,7 @@ export async function follow(api: Connection, out: Output, task: Task, typing?: 
     // Nothing more is taken from the terminal; what was taken is still sent and answered, or said not to be.
     over = true
     clearInterval(alive)
+    out.clear()
     process.off("SIGINT", interrupt)
     process.off("SIGHUP", interrupt)
     await sending
@@ -375,9 +381,10 @@ export function announcePhone(list: DeviceList, say: (text: string) => void): st
 }
 
 export async function modelPhone(api: Connection, out: Output, named?: string): Promise<string | undefined> {
-  if (named !== undefined || !out.aside) return named // MCP already checked its session and the device list.
+  if (named !== undefined || out.json && !out.aside) return named // MCP already checked its session and the device list.
   const list = await api.get<DeviceList>("/devices").catch(() => undefined)
-  return list && announcePhone(list, (line) => out.need(line))
+  // A person's run names its phone in its first line, and `devices` lists the others.
+  return list && announcePhone(list, out.aside ? (line) => out.need(line) : () => {})
 }
 
 export async function runCommand(api: Connection, out: Output, args: string[]): Promise<number> {
@@ -410,11 +417,23 @@ export async function runCommand(api: Connection, out: Output, args: string[]): 
 
 export async function devices(api: Connection, out: Output): Promise<void> {
   const found = await api.get<DeviceList>("/devices")
+  if (out.person) return out.print(found, phoneTable(found, process.platform, process.stdout.columns || 80))
   const idWidth = Math.max(20, ...found.devices.map((d) => d.id.length))
   const lines = found.devices.map((d) => `${d.platform.padEnd(9)} ${d.id.padEnd(idWidth)} ${(d.state ?? "").padEnd(14)} ${d.name ?? ""}`)
   lines.push(...found.problems.map((p) => `(${p})`))
   if (!found.devices.length) lines.push(noPhone(found, process.platform))
   out.print(found, lines.join("\n"))
+}
+
+/** The phones for a person: what each is called, whether it is ready, and what --phone takes for it. */
+export function phoneTable(found: DeviceList, platform: string, columns: number): string {
+  const rows = [["PHONE", "STATUS", "--phone"], ...found.devices.map((d) => [printable(d.name || { android: "Android", iphone: "iPhone", simulator: "Simulator" }[d.platform]), phoneState(d), specOf(d)])]
+  const wide = [0, 1].map((n) => Math.max(...rows.map((row) => Bun.stringWidth(row[n]!))))
+  const pad = (text: string, n: number) => text + " ".repeat(wide[n]! - Bun.stringWidth(text) + 3)
+  return [
+    ...(found.devices.length ? rows.map(([name, state, spec]) => pad(name!, 0) + pad(state!, 1) + spec) : noPhone(found, platform).split("\n").flatMap((line) => fold(line, columns, 4))),
+    ...found.problems.flatMap((p) => fold(`! ${p}`, columns, 2)),
+  ].join("\n")
 }
 
 /** No phone listed: one command for each way to get one, adb first when it is missing. */
@@ -445,7 +464,10 @@ export async function find(api: Connection, out: Output, args: string[]): Promis
   const missed = a.flag("tap") && !hit.on_screen && out.aside ? `\n${NOT_FOUND}${screenParagraph(await screenNow(api, phone))}` : ""
   // Found and not tapped: the tap goes through find --tap too, not tap X Y at the place found here.
   const next = !a.flag("tap") && hit.on_screen && out.aside ? FIND_TAP_HINT(a.rest.join(" ")) : undefined
-  out.print({ ...data, ...screen, ...(next && { next }) }, `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
+  // For a person: where it is, or that it is not there, and on which phone when there are several.
+  const at = a.value("phone") === undefined && phone ? ` · on ${phone}` : ""
+  const plain = hit.on_screen || tapped ? `(${hit.x}, ${hit.y})${tapped ? " · tapped" : ""}${at}` : `Not on the screen now${a.flag("tap") ? ": nothing was tapped" : ""}${at}`
+  out.print({ ...data, ...screen, ...(next && { next }) }, !out.aside ? plain : `(${hit.x}, ${hit.y}) on screen ${hit.on_screen}, present ${hit.present_prob.toFixed(2)}${tapped ? " · tapped" : ""}${screenParagraph(screen)}${missed}${next ? `\n${next}` : ""}`)
 }
 
 /** What `find` without --tap says when it found the thing: tap it the same way. */
@@ -487,7 +509,9 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
   const limit = sub === "list" || sub === "ls" ? 30 : sub === "show" && rest[0] === "latest" ? 1 : 0
   const { runs } = await api.get<History>(limit ? `/history?limit=${limit}` : "/history")
   if (sub === "list" || sub === "ls") {
-    const lines = runs.map(historyLine)
+    const columns = process.stdout.columns || 80
+    // For a person, a run is one line: `history show` tells all of it.
+    const lines = runs.map(historyLine).map((line) => (out.person ? cut(line.replace(/\s*\n\s*/g, " "), columns) : line))
     out.print(runs, lines.join("\n") || "No runs yet.")
   } else if (sub === "show") {
     if (!rest[0]) throw new UsageError("manina history show ID|latest")
@@ -496,7 +520,8 @@ export async function history(api: Connection, out: Output, args: string[]): Pro
     if (hits.length > 1) throw new Error(`several runs have an id that starts with "${named}": give more of it`)
     const found = hits[0]
     if (!found) throw new Error(runs.length ? `no run "${named}"` : "no runs yet")
-    out.print(found, describeRun(found))
+    const told = describeRun(found)
+    out.print(found, out.person ? told.split("\n").flatMap((line) => fold(line, process.stdout.columns || 80, line.search(/\S|$/) + 2)).join("\n") : told)
   } else if (sub === "export") {
     const a = parse(rest, { output: "value" }, "manina history export [--output FILE]")
     const file = a.value("output") ?? `manina-runs-${new Date().toLocaleDateString("sv")}.json`

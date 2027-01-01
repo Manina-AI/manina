@@ -9,7 +9,7 @@ import { doctor } from "./doctor.ts"
 import { feedback } from "./feedback.ts"
 import { android } from "./android.ts"
 import { iphone } from "./iphone.ts"
-import { Output } from "./output.ts"
+import { outputFor, type Output } from "./output.ts"
 import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
 import { receive } from "./receive.ts"
@@ -21,7 +21,9 @@ import { autoUpdate, serverUpdate, update } from "./update.ts"
 import { devices, find, history, intents, runCommand, runs, schedule, sendCommand, askCommand, stopCommand } from "./tasks.ts"
 import { hasPage, openPage, openSkydivePage } from "./web.ts"
 import { restart } from "./restart.ts"
-import { startHere } from "./start.ts"
+import { foldUsage } from "./fold.ts"
+import { commonHelp, startHere } from "./start.ts"
+import { named } from "./theme.ts"
 import { internal, offBecause, setInternal, setOff } from "./telemetry.ts"
 
 export const USAGE = `manina: let Manina AI use your phone from the terminal.
@@ -63,7 +65,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   iphone shot FILE                 the mirrored screen now
   iphone record OUT.mp4 [--capture]  record the screen to an mp4: iOS's own Screen Recording copied from Photos (a Mac, --usb UDID),
                                    or --capture: the mirrored picture at 5 fps (needs ffmpeg). Never one in place of the other.
-  iphone input [--phone P] COMMAND one raw keyboard or pointer command (click, move DX DY, key cmd+space, type TEXT, ...)
+  iphone input [--phone P] COMMAND  one raw keyboard or pointer command (click, move DX DY, key cmd+space, type TEXT, ...)
   iphone touch FINGER X Y | FINGER up ...   two fingers (1, 2) moved on their own, places 0..1 of the picture
   android [status] [--phone P]     an Android phone over adb: whether it takes input from here, video stream or screenshots
   android setup                    adb not installed: download Google's platform-tools (adb) for Manina, then the phone's steps
@@ -170,7 +172,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   serve [--schedules] [--stop]     the server that holds the phone and does the runs (started when needed)
   serve --act-predict off|on|adaptive  choose when to ask for follow-up actions (default adaptive)
   serve --restart                  start it again now; an iPhone that mirrors goes on mirroring
-  serve --idle [MINUTES | default] after how many unused minutes a server that a command started ends itself (0: never)
+  serve --idle [MINUTES | default]  after how many unused minutes a server that a command started ends itself (0: never)
   serve --ensure                   start it when it is not running, and print where it is and its token (for other programs)
   remote setup [--phone P]         expose this computer's phones to remote agents via Tailscale Serve and print a short-lived
                                    onboarding link (--https-port PORT, --ttl MIN, --host HOST --url URL for manual proxy)
@@ -186,6 +188,7 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
                                    and made the one in use; --check only says which is the newest; --install
                                    installs a manina unpacked by hand the official way; the server does it by itself
                                    after an hour unused (--auto off stops that)
+  help [--all]                     in a terminal: the commands used most, or all of these with --all
   version
 
   --json on any command prints JSON.
@@ -243,12 +246,13 @@ const SERVER_COMMANDS = new Set(["login", "logout", "auth", "model", "devices", 
  * One command, with "--json" and "--" not yet taken out (`commandArgs`); `connectTo` reaches the server, saying
  * the way in (a test gives its own, so that no server is started).
  */
-export async function main(argv: string[], connectTo: (way?: Way, noPhone?: boolean) => Promise<Connection> = connect, out: Output = new Output(json(argv))): Promise<number> {
+export async function main(argv: string[], connectTo: (way?: Way, noPhone?: boolean) => Promise<Connection> = connect, out: Output = outputFor(json(argv))): Promise<number> {
   const [command, ...args] = commandArgs(argv)
   try {
     // `manina COMMAND --help`: that command's lines of the usage, before anything is reached or started.
     if (command && !["help", "-h", "--help"].includes(command) && optionsOf(args).includes("--help")) {
-      process.stdout.write(usageOf(command === "intent" ? "intents" : command === "schedules" ? "schedule" : command))
+      const usage = usageOf(command === "intent" ? "intents" : command === "schedules" ? "schedule" : command)
+      process.stdout.write(out.person ? foldUsage(usage, process.stdout.columns || 80) : usage)
       return 0
     }
     switch (command) {
@@ -264,8 +268,10 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       case "help":
       case "-h":
       case "--help":
+        // A person gets the commands used most, and all of them with --all; an agent, a pipe and a file always get all.
+        if (out.person) process.stdout.write(foldUsage(linuxNote() + (args.includes("--all") ? USAGE + startHere() : commonHelp()), process.stdout.columns || 80))
         // In a terminal the end of the usage is what stays in sight: it ends with where to start.
-        process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
+        else process.stdout.write(linuxNote() + USAGE + (process.stdout.isTTY && !out.json ? startHere() : ""))
         return 0
       case "replay-bench": {
         if (process.env.MANINA_REPLAY_BENCH !== "1") throw new UsageError("Set MANINA_REPLAY_BENCH=1 for the offline gate.")
@@ -280,7 +286,7 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
         return 0
       case "version":
       case "--version":
-        out.print({ version: VERSION }, "manina " + VERSION)
+        out.print({ version: VERSION }, "manina " + VERSION, named)
         return 0
       case "serve": {
         const predict = args.findIndex((arg) => arg === "--act-predict" || arg.startsWith("--act-predict="))

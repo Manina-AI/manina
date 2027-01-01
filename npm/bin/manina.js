@@ -73,6 +73,23 @@ function prune() {
 const IDLE_MS = Number(process.env.MANINA_DOWNLOAD_IDLE_MS) || 30_000;
 const TRIES = 3;
 const MB = (bytes) => (bytes / 1048576).toFixed(1);
+/** The site's rainbow in 256 colours, four columns of the bar each (as install.sh's). */
+const RAINBOW = [210, 215, 79, 75, 105, 211];
+const tty = process.stderr.isTTY && process.env.TERM !== 'dumb';
+
+/** How far a download is, on one line of the terminal (the look of apps/cli/src/progress.ts). */
+function draw(label, got, total) {
+  const plain = process.env.NO_COLOR;
+  const full = total ? Math.round((got / total) * 24) : 0;
+  const amount = total ? `${String(Math.floor((got / total) * 100)).padStart(3)}%  ${MB(got)}/${MB(total)} MB` : `${MB(got)} MB`;
+  let bar = '';
+  for (let i = 0; total && i < 24; i++) bar += plain ? (i < full ? '━' : '─') : i < full ? `\x1b[38;5;${RAINBOW[i >> 2]}m━\x1b[0m` : '\x1b[2m─\x1b[0m';
+  const wide = process.stderr.columns || 80;
+  const length = label.length + 2 + amount.length;
+  const name = plain ? label : label.replace('manina', (word) => [...word].map((letter, n) => `\x1b[38;5;${RAINBOW[n]}m${letter}`).join('') + '\x1b[0m');
+  const line = length + (bar ? 25 : 0) < wide ? `${name}  ${bar && bar + ' '}${amount}` : length < wide ? `${name}  ${amount}` : label.slice(0, wide - 1);
+  process.stderr.write(`\r\x1b[2K${line}`);
+}
 
 /** One try at a file: progress on a terminal, stopped when nothing comes for IDLE_MS. */
 async function fetchOnce(url, label) {
@@ -89,27 +106,24 @@ async function fetchOnce(url, label) {
     const total = Number(res.headers.get('content-length')) || 0;
     const chunks = [];
     let got = 0;
-    let said = 0;
-    const tty = label && process.stderr.isTTY;
+    let drawn = 0;
     for await (const chunk of res.body) {
       wait();
       chunks.push(chunk);
       got += chunk.length;
       const now = Date.now();
-      if (label && now - said >= (tty ? 200 : 5000)) {
-        said = now;
-        const line = `manina: ${label} ${MB(got)}${total ? ` of ${MB(total)} MB (${Math.floor((got / total) * 100)}%)` : ' MB'}`;
-        if (tty) process.stderr.write(`\r${line}\x1b[K`);
-        else console.error(line);
+      if (label && tty && now - drawn >= 100) {
+        drawn = now;
+        draw(label, got, total);
       }
     }
-    if (tty) process.stderr.write('\r\x1b[K');
     if (total && got !== total) throw new Error(`the connection ended after ${MB(got)} of ${MB(total)} MB`);
     return Buffer.concat(chunks);
   } catch (error) {
     throw stop.signal.aborted ? stop.signal.reason : error;
   } finally {
     clearTimeout(idle);
+    if (label && tty) process.stderr.write('\r\x1b[2K');
   }
 }
 
@@ -136,9 +150,10 @@ async function get(file, label) {
 }
 
 async function install() {
-  console.error(`manina: first run of ${version}: downloading ${archive} from ${releases}`);
+  const label = `Downloading manina ${version}`;
+  if (!tty) console.error(`${label}…`);
   const bundled = path.join(__dirname, '..', 'SHA256SUMS');
-  const [sums, bytes] = await Promise.all([fs.existsSync(bundled) ? fs.readFileSync(bundled) : get('SHA256SUMS'), get(archive, archive)]);
+  const [sums, bytes] = await Promise.all([fs.existsSync(bundled) ? fs.readFileSync(bundled) : get('SHA256SUMS'), get(archive, label)]);
   const wanted = sums.toString().split('\n').map((line) => line.trim().split(/\s+/)).find(([, file]) => file === archive)?.[0];
   const got = createHash('sha256').update(bytes).digest('hex');
   if (!wanted || wanted !== got) throw new Error(`${archive} does not match SHA256SUMS`);

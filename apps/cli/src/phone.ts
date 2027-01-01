@@ -219,7 +219,7 @@ async function waitReady(api: Connection, out: Output, given: string | undefined
       else if (performance.now() >= deadline) lacks = said
       else throw error
     }
-    if (lacks !== said) out.say(`waiting: ${(said = lacks)}`)
+    if (lacks !== said) out.status(`waiting: ${(said = lacks)}`)
     // 0.5 s, 1, 2, 4... up to 15 s between asks; the last ask is made at the deadline, not skipped.
     const left = deadline - performance.now()
     if (left <= 0) throw coded(new Error(`after ${seconds} s the phone is still not ready: ${lacks}`), "timeout", "cli")

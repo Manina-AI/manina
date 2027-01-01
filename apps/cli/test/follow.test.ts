@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { ServerError, type Connection } from "@manina/client"
 import type { RunResult, ServerEvent } from "@manina/contracts"
 import { Output } from "../src/output.ts"
@@ -132,6 +132,19 @@ test("? and a question is asked beside the run at any time, also while the run a
     expect(said.filter((line) => line.includes("it says 12"))).toEqual(["   [2Kit says 12", "   [2Kit says 12"])
   } finally {
     console.error = real
+  }
+})
+
+test("a person at a terminal is not given the advice a coding agent gets after a run that ended short", () => {
+  const log = spyOn(console, "log").mockImplementation(() => {})
+  try {
+    const out = new Output(false)
+    out.aside = false
+    report(out, { ...result, status: "needs", failure: "person_only", text: "the iPhone is locked" })
+    expect(String(log.mock.calls[0]![0])).toContain("The iPhone is locked")
+    expect(String(log.mock.calls[0]![0])).not.toContain(PERSON_ONLY)
+  } finally {
+    log.mockRestore()
   }
 })
 

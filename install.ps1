@@ -16,7 +16,9 @@
 # Everything happens inside & { }: run through `irm | iex`, nothing it sets stays in the PowerShell window it was
 # typed in.
 & {
-    Write-Host 'Anonymous Manina stats include install type and result, command names, tasks, device checks, Bluetooth retry counts, how its helper ended and whether you are signed in, have credit and have the current skill, never your text or screens. Opt out with DO_NOT_TRACK=1 or manina telemetry off.'
+    Write-Host 'Anonymous stats: install, commands, tasks, phone checks, sign-in, credit, skill.'
+    Write-Host 'Never your text or screens. Turn off: DO_NOT_TRACK=1 or manina telemetry off'
+    Write-Host 'Details: https://github.com/Manina-AI/manina/blob/main/docs/data.md#usage-stats'
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest is many times slower drawing its progress bar
     # A throw, not exit: exit would close that window.

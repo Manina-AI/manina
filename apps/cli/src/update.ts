@@ -25,7 +25,9 @@ import { agentSessions, compareVersions, configDir, readConfig, VERSION, version
 import { compiled, idleServer, readServerInfo, running } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { ASK_LOGIN, loginHint, type LoginHint } from "./login-notice.ts"
-import type { Output } from "./output.ts"
+import { paint, type Output } from "./output.ts"
+import { named } from "./theme.ts"
+import { received, type Progress } from "./progress.ts"
 
 export { compareVersions }
 import { AGENTS, MARK, SKILL, skillHint, type SkillHint } from "./skill.ts"
@@ -198,28 +200,20 @@ async function tryIt(program: string, version: string): Promise<void> {
 /** No byte for this long: the download stalled. */
 const STALL_MS = 60_000
 
-/** A file of a release; with `say`, how much has come, each tenth of it (each 10 MB when its size is not known). */
-async function download(url: string, say?: (line: string) => void): Promise<Buffer> {
+/** A file of a release; `progress` hears how much has come. */
+async function download(url: string, progress?: Progress): Promise<Buffer> {
   const stall = new AbortController()
   let timer = setTimeout(() => stall.abort(), STALL_MS)
   try {
     const res = await fetch(url, { redirect: "follow", headers: { "User-Agent": "manina" }, signal: stall.signal })
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-    const size = Number(res.headers.get("content-length")) || 0
-    const step = size ? size / 10 : 10 * 2 ** 20
-    const chunks: Uint8Array[] = []
-    let got = 0
-    let next = step
-    for await (const chunk of res.body) {
-      clearTimeout(timer)
-      timer = setTimeout(() => stall.abort(), STALL_MS)
-      chunks.push(chunk)
-      got += chunk.length
-      if (got < next || (size && got >= size)) continue
-      say?.(size ? `  ${Math.floor((got * 100) / size)}% of ${Math.round(size / 2 ** 20)} MB` : `  ${Math.floor(got / 2 ** 20)} MB`)
-      while (next <= got) next += step
-    }
-    return Buffer.concat(chunks)
+    return await received(res, {
+      at(got, total) {
+        clearTimeout(timer)
+        timer = setTimeout(() => stall.abort(), STALL_MS)
+        progress?.at(got, total)
+      },
+    })
   } catch (error) {
     throw new Error(`could not download ${url}: ${stall.signal.aborted ? "the connection stalled" : (error as Error).message}`)
   } finally {
@@ -232,12 +226,13 @@ async function download(url: string, say?: (line: string) => void): Promise<Buff
  * the files it lacks (a helper removed since by security software, say), none of its own written over, and is tried.
  * Its program.
  */
-async function put(root: string, version: string, env: Env, say: (line: string) => void): Promise<string> {
+async function put(root: string, version: string, env: Env, out: Output): Promise<string> {
   const dir = join(root, "versions", version)
   const program = programOf(root, version)
   const release = releaseOf(version, env)
-  say(`Downloading manina ${version}…`)
-  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`, say)])
+  const progress = out.progress(`Downloading manina ${version}`)
+  const [sums, bytes] = await Promise.all([download(`${release}/SHA256SUMS`), download(`${release}/${ARCHIVE}`, progress)])
+  out.status(`Installing manina ${version}…`)
   const wanted = sums.toString().split("\n").map((line) => line.trim().split(/\s+/)).find(([, file]) => file === ARCHIVE)?.[0]
   if (!wanted) throw new Error(`the release's SHA256SUMS (${release}) does not list ${ARCHIVE}`)
   if (createHash("sha256").update(bytes).digest("hex") !== wanted) throw new Error(`${ARCHIVE} does not match the release's SHA256SUMS`)
@@ -407,7 +402,7 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
     const release = lock(install.root)
     try {
       cleanStaging(install.root)
-      program = await put(install.root, target, deps.env, (line) => out.say(line))
+      program = await put(install.root, target, deps.env, out)
       activate(install.root, target)
       // The one that ran this update stays too, and any other still running (a server, an agent's `manina mcp`).
       removed = prune(install.root, [target, current, ...(await deps.running().catch(() => []))])
@@ -431,17 +426,19 @@ export async function update(out: Output, args: string[], deps: UpdateDeps = rea
       const ok = result?.status === "ok"
       const dir = join(root, SKILL)
       skills.push({ agent, dir, ok, ...(ok ? {} : { said: result?.error ?? "manina skill install failed" }) })
-      notes.push(ok ? `The phone skill for ${entry.name} (${dir}) is now ${target}'s.` : `The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
+      if (!ok) notes.push(`The phone skill for ${entry.name} (${dir}) was left as it is: ${result?.error ?? "manina skill install failed"}.`)
     }
+  const renewed = [...new Set(skills.filter((s) => s.ok).map((s) => AGENTS[s.agent]!.name))]
+  if (renewed.length) notes.unshift(`The phone skill is updated too (${renewed.join(", ")}).`)
   // The server is the new version's from now, but not in the middle of a task: commands of agents and scripts no
   // longer replace an older one (each replacement restarts Bluetooth), so the update does.
   const server = await deps.server?.().catch(() => undefined)
   let restarted: boolean | undefined
   if (server === "idle") {
     restarted = (await deps.capture([program, "serve", "--restart", "--json"])).code === 0
-    notes.push(restarted ? `The server was started again as ${target}: an iPhone links again over Bluetooth, and goes on mirroring.` : `The server is still ${current}: \`manina serve --restart\` starts ${target}.`)
+    notes.push(restarted ? "The server was restarted: an iPhone links again by itself." : `The server is still ${current}: \`manina serve --restart\` starts ${target}.`)
   } else if (server === "busy") notes.push(`The server goes on as ${current} while its task runs: \`manina serve --restart\` after it starts ${target}.`)
-  out.print({ current, newest: target, updated: true, removed, skills, ...(server ? { server: restarted ? "restarted" : server === "busy" ? "busy" : "kept" } : {}) }, [`Updated manina from ${current} to ${target}.`, ...notes].join("\n"))
+  out.print({ current, newest: target, updated: true, removed, skills, ...(server ? { server: restarted ? "restarted" : server === "busy" ? "busy" : "kept" } : {}) }, [`✓ Updated manina from ${current} to ${target}.`, ...notes].join("\n"), (text) => named(text).replace("✓", (mark) => paint("good", mark, true)))
   return 0
 }
 
@@ -510,10 +507,10 @@ function parsed(text: string): any {
 
 /**
  * update-check.json in the config dir: when GitHub was last asked, and the newest release it named; when a command last
- * gave an agent each hint (agentHints); and the release the server last started an update to by itself, and when
+ * gave an agent each hint (agentHints), or a person at a terminal (notices); and the release the server last started an update to by itself, and when
  * (autoUpdate).
  */
-type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number; skill?: number }; autoTried?: { version: string; at: number } }
+type Check = { checked?: number; latest?: string; hinted?: { update?: number; login?: number; skill?: number }; shown?: { update?: number; login?: number }; autoTried?: { version: string; at: number } }
 const checkFile = () => join(configDir(), "update-check.json")
 
 function readCheck(file: string): Check {
@@ -574,19 +571,42 @@ export function newerRelease(o: { env?: Env; compiled?: boolean; program?: strin
 
 /**
  * After a command, on stderr and while there is something to say: that a newer release is out (newerRelease), and
- * that nobody is signed in to Manina (login-notice.ts). After every command at a terminal; off one (a script, or an
- * agent that runs commands and reads what they write) at most once an hour, where each line also says what an agent is
- * to do. Not with --json, whose answer has both (`agentHints`).
+ * that nobody is signed in to Manina (login-notice.ts). At a terminal one short line for each, at most once a day; off
+ * one (a script, or an agent that runs commands and reads what they write) at most once an hour, where each line also
+ * says what an agent is to do. Not with --json, whose answer has both (`agentHints`).
  */
 export function notices(args: string[], json: boolean, o: Parameters<typeof newerRelease>[0] & { tty?: boolean; say?: (line: string) => void; signedOut?: () => boolean } = {}): void {
   if (json) return
   const tty = o.tty ?? Boolean(process.stderr.isTTY)
   const say = o.say ?? ((line) => process.stderr.write(line + "\n"))
-  const { login, update, skill }: ReturnType<typeof agentHints> = tty ? hints(args, o) : agentHints(args, o)
-  said.push(...Object.keys({ ...(login && { login }), ...(update && { update }), ...(skill && { skill }) }))
-  if (login) say(tty ? login.message : `${login.message}. ${ASK_LOGIN}.`)
-  if (update) say(tty ? update.message : `${update.message}. ${ASK}`)
+  if (tty) {
+    const { login, update } = onceIn(DAY_MS, "shown", hints(args, o), o)
+    if (login) say(`Not signed in to Manina: run \`${login.command}\``)
+    if (update) say(`manina ${update.latest} is out (you have ${update.current}): ${update.command.startsWith("http") ? update.command : `run \`${update.command}\``}`)
+    return
+  }
+  const { login, update, skill } = agentHints(args, o)
+  if (login) say(`${login.message}. ${ASK_LOGIN}.`)
+  if (update) say(`${update.message}. ${ASK}`)
   if (skill) say(`${skill.message}.`)
+}
+
+const DAY_MS = 24 * 3_600_000
+
+/**
+ * Those of `all` not given for `ms`, noted as given now under `key`: an agent's (`hinted`) and a person's (`shown`) are
+ * counted apart. Given only when noted: else they would come with every answer.
+ */
+function onceIn<T extends object>(ms: number, key: "hinted" | "shown", all: T, o: { now?: number; file?: string }): Partial<T> {
+  const now = o.now ?? Date.now()
+  const file = o.file ?? checkFile()
+  const last: Record<string, unknown> = readCheck(file)[key] ?? {}
+  const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < ms)
+  const give = Object.entries(all).filter(([kind]) => due(last[kind]))
+  const kinds = give.map(([kind]) => kind)
+  if (!kinds.length || !noteCheck(file, { [key]: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } })) return {}
+  said.push(...kinds)
+  return Object.fromEntries(give) as Partial<T>
 }
 
 let said: string[] = []
@@ -628,19 +648,9 @@ export function hints(args: string[] = [], o: Parameters<typeof newerRelease>[0]
  * together, so not every answer is longer. Given only when noted: else it would come with every answer.
  */
 export function agentHints(args: string[] = [], o: Parameters<typeof hints>[1] & { skill?: () => SkillHint | undefined } = {}): ReturnType<typeof hints> & { skill?: SkillHint } {
-  const now = o.now ?? Date.now()
-  const file = o.file ?? checkFile()
-  const last = readCheck(file).hinted ?? {}
-  const due = (at: unknown) => !(typeof at === "number" && at <= now && now - at < HINT_MS)
-  const { update, login } = hints(args, o)
   // No phone skill where this agent reads skills: said to an agent only, on its own hour, beside the others.
-  const skill = due(last.skill) ? (o.skill ?? (() => skillHint(args)))() : undefined
-  const give = { ...(update && due(last.update) ? { update } : {}), ...(login && due(last.login) ? { login } : {}), ...(skill ? { skill } : {}) }
-  const kinds = Object.keys(give)
-  if (!kinds.length) return {}
-  if (!noteCheck(file, { hinted: { ...last, ...Object.fromEntries(kinds.map((kind) => [kind, now])) } })) return {}
-  said.push(...kinds)
-  return give
+  const skill = (o.skill ?? (() => skillHint(args)))()
+  return onceIn(HINT_MS, "hinted", { ...hints(args, o), ...(skill ? { skill } : {}) }, o)
 }
 
 /** How long nothing was asked of the server before it updates the install by itself (autoUpdate): an hour. */

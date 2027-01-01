@@ -761,7 +761,7 @@ export class Session {
     // way to tell the developers by itself (`feedback`).
     const hint = feedbackHint(result, "/feedback")
     const text = ending.split("\n").slice(1).filter((line) => line !== hint).join("\n") || undefined
-    const feedback = hint && this.feedbackUrl(result)
+    const feedback = result.status !== "stopped" && this.feedbackUrl(result)
     this.set({
       run: undefined,
       ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },

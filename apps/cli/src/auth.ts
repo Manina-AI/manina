@@ -39,7 +39,19 @@ export function answered(value: unknown): string {
 }
 
 const required = (value: string | undefined) => (value?.trim() ? undefined : "Required")
-export const roles = (config: AuthState["config"]) => `actor: ${config.actor ?? "(Manina when signed in, else TypeSafe)"} · planner: ${config.planner ?? "(the actor's own, else DeepSeek)"}`
+/** The models a run uses now: those chosen, else what is connected gives (`resolveBrain` in packages/core). */
+export function modelsNow({ config, providers }: Pick<AuthState, "config" | "providers">): { actor?: string; planner: string } {
+  const connected = (id: string) => providers.some((p) => p.id === id && p.connected)
+  const actor = config.actor ?? ["manina", "typesafe"].find(connected)
+  return { actor, planner: config.planner ?? (actor === "manina" ? "manina" : connected("deepseek") ? "deepseek" : "none") }
+}
+export function roles(state: Pick<AuthState, "config" | "providers">): string {
+  const { actor, planner } = modelsNow(state)
+  const name = (id: string) => (id === "manina" ? "Manina" : id)
+  if (!actor) return "No model looks at the screen yet: `manina login` signs in to Manina"
+  if (actor === planner) return `Model: ${name(actor)} (acts and plans)`
+  return `Models: ${name(actor)} acts, ${planner === "none" ? "without a planner" : `${name(planner)} plans`}`
+}
 const describe = (text: string | undefined) => (!text || text === "stored credential" ? "connected" : text === "OAuth" ? "signed in" : `from ${text}`)
 
 export async function auth(api: Connection, out: Output, args: string[]): Promise<void> {
@@ -60,7 +72,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
       return `● ${p.name.padEnd(20)} ${p.id.padEnd(16)} ${detail}`
     })
     if (lines.length === 0) lines.push("Nothing is connected: manina login signs in to Manina")
-    lines.push("", roles(state.config))
+    if (saved.length) lines.push("", roles(state))
     out.print({ connected: saved, config: state.config, account, creditStatus: balance?.status }, lines.join("\n"))
     return
   }
@@ -111,12 +123,10 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
         if (automatic) out.say("Switched to email sign-in automatically. You can choose Google on the page.")
         if (started.code) out.need(`On any device, open\n  ${started.url}\nand type the code ${started.code}`)
         else if (!manina) out.need(`Sign in at:\n  ${url}`)
-        else if (process.stderr.isTTY) out.need(`Open on the computer running Manina and choose Allow. Keep this link private.\n  ${url}`)
+        else if (process.stderr.isTTY) out.need(`Choose Allow in the browser on the computer running Manina. Keep this link private:\n  ${url}`)
         if (!a.flag("no-browser") && !device) openBrowser(url)
-        if (manina) {
-          out.say("Waiting up to 10 minutes for the browser. If the page fails, check your connection and reload it.")
-          if (!email) out.say("For email, press Ctrl-C and run manina login --email.")
-        } else out.say(started.code ? "Waiting for the code…" : "Waiting for the browser…")
+        if (manina) out.status(`Waiting for the browser…${email ? "" : " (by email instead: manina login --email)"}`)
+        else out.status(started.code ? "Waiting for the code…" : "Waiting for the browser…")
         for (;;) {
           await Bun.sleep(1000)
           let now: SignIn
@@ -142,6 +152,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
         }
       } finally {
         process.off("SIGINT", stop)
+        out.clear()
       }
     }
 
@@ -179,7 +190,7 @@ export async function auth(api: Connection, out: Output, args: string[]): Promis
         const planner = writing.length ? await pick("Model that writes the plan (the planner)", writing) : ""
         if (actor) config.actor = actor
         if (planner) config.planner = planner
-        if (actor || planner) lines.push(roles(await api.put("/config", config)))
+        if (actor || planner) lines.push(roles({ providers: (await api.get<AuthState>("/auth")).providers, config: await api.put("/config", config) }))
       } else {
         // A model that takes pictures can be the actor; one that cannot only plans.
         const seeing = models.find((m) => m.vision)?.id
