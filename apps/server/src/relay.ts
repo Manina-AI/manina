@@ -9,12 +9,12 @@ import { matchesAllowedPhone } from "./remote.ts"
  *
  * This computer dials out to the relay and waits there in a room; a viewer reaches it through the same room. The relay
  * forwards encrypted bytes only (relay-crypto.ts). Who may do what is decided here, in relay.json, by the owner: a new
- * viewer waits until `manina relay approve`, starts read-only (`view`), gets `control` with `manina relay allow`, and
+ * viewer waits until `manina relay approve`, starts read-only (`read`), gets `control` with `manina relay allow`, and
  * `manina relay revoke` ends it at once.
  */
 
 /** What a relay client may do. `owner` (pairing, renaming, stopping the server) is never given through a relay. */
-export type RelayScope = "view" | "control"
+export type RelayScope = "read" | "control"
 
 export interface RelayClient {
   id: string
@@ -113,7 +113,7 @@ export function parsePairingLink(link: string): PairingInvite {
 }
 
 /** Fingerprint of a public key as the owner reads it: 4 groups of 4 hex digits. */
-export function fingerprint(pub: string): string {
+export function keyFingerprint(pub: string): string {
   const hex = new Bun.CryptoHasher("sha256").update(Buffer.from(pub, "base64url")).digest("hex")
   return hex.slice(0, 16).match(/.{4}/g)!.join("-")
 }

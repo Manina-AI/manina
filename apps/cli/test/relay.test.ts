@@ -138,8 +138,8 @@ test("a sealed message replayed does not open", () => {
 })
 
 test("scopes: view reads, control also acts, neither reaches what only the owner does", () => {
-  expect(relayAllows("view", "GET", "/phones/screen")).toBe(true)
-  expect(relayAllows("view", "POST", "/phones/act")).toBe(false)
+  expect(relayAllows("read", "GET", "/phones/screen")).toBe(true)
+  expect(relayAllows("read", "POST", "/phones/act")).toBe(false)
   expect(relayAllows("control", "POST", "/runs/abc/answer")).toBe(true)
   expect(relayAllows("control", "POST", "/iphones/pair")).toBe(false)
   expect(relayAllows("control", "POST", "/shutdown")).toBe(false)

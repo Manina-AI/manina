@@ -57,7 +57,7 @@ export function startRelayHost(relay: string, fetch: Fetch, token: string): () =
       const pairing = cfg.pairings.find((p) => p.id === hello.pair && p.expiresAt > Date.now())
       if (!pairing || !macMatches(hello.mac, pairMac(pairing.secret, hello, cfg.key.pub))) return close(sid)
       cfg.pairings = cfg.pairings.filter((p) => p !== pairing)
-      client = { id: randomId(6), name: String(hello.name || "viewer").slice(0, 60), pub: hello.s, scope: "view", phones: pairing.phones, state: "pending", code: "", createdAt: Date.now(), via: "relay" }
+      client = { id: randomId(6), name: String(hello.name || "viewer").slice(0, 60), pub: hello.s, scope: "read", phones: pairing.phones, state: "pending", code: "", createdAt: Date.now(), via: "relay" }
       cfg.clients.push(client)
     }
     const { back, keys } = hostAccept(cfg.key, hello)

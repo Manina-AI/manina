@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { configDir } from "@manina/core"
 import {
   ensureRelayConfig,
-  fingerprint,
+  keyFingerprint,
   newKeyPair,
   newPairing,
   parsePairingLink,
@@ -30,7 +30,7 @@ const USAGE = [
   "manina relay pair --phone PHONE [--ttl MINUTES]   one-time pairing link + QR code (5 minutes)",
   "manina relay clients | status",
   "manina relay approve ID                          after comparing the 6-digit code",
-  "manina relay allow ID view|control",
+  "manina relay allow ID read|control",
   "manina relay revoke ID",
   "manina relay join LINK [--name NAME]             (viewer) pair with a computer",
   "manina relay call METHOD PATH [JSON]             (viewer) one API request through the relay",
@@ -181,10 +181,10 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
     case "status":
     case "clients": {
       const cfg = hostSide()
-      const clients = cfg.clients.map(({ pub, ...c }) => ({ ...c, fingerprint: fingerprint(pub) }))
+      const clients = cfg.clients.map(({ pub, ...c }) => ({ ...c, fingerprint: keyFingerprint(pub) }))
       out.print(
-        { relay: cfg.relay, room: cfg.room, fingerprint: fingerprint(cfg.key.pub), clients },
-        [`relay ${cfg.relay}, this computer's fingerprint ${fingerprint(cfg.key.pub)}`, ...clients.map((c) => `  ${c.id}  ${c.name}  ${c.state}  ${c.scope}  ${c.phones.join(",")}  code ${c.code}`)].join("\n") + (clients.length ? "" : "\n  no viewers yet: manina relay pair --phone PHONE"),
+        { relay: cfg.relay, room: cfg.room, fingerprint: keyFingerprint(cfg.key.pub), clients },
+        [`relay ${cfg.relay}, this computer's fingerprint ${keyFingerprint(cfg.key.pub)}`, ...clients.map((c) => `  ${c.id}  ${c.name}  ${c.state}  ${c.scope}  ${c.phones.join(",")}  code ${c.code}`)].join("\n") + (clients.length ? "" : "\n  no viewers yet: manina relay pair --phone PHONE"),
       )
       return 0
     }
@@ -196,11 +196,11 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
       const cfg = hostSide()
       const ttl = Number(a.value("ttl") ?? PAIRING_TTL_MINUTES)
       const { pairing, link } = newPairing(cfg, phone.split(",").map(phoneSpec), ttl)
-      out.print({ link, expiresAt: new Date(pairing.expiresAt).toISOString(), fingerprint: fingerprint(cfg.key.pub) }, [
+      out.print({ link, expiresAt: new Date(pairing.expiresAt).toISOString(), fingerprint: keyFingerprint(cfg.key.pub) }, [
         ...qrLines(link),
         "",
         `Scan or open on the viewer (one use, ${ttl} minutes): ${link}`,
-        `This computer's fingerprint: ${fingerprint(cfg.key.pub)}`,
+        `This computer's fingerprint: ${keyFingerprint(cfg.key.pub)}`,
       ].join("\n"))
       const had = new Set(cfg.clients.map((c) => c.id))
       while (Date.now() < pairing.expiresAt) {
@@ -224,8 +224,8 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
       if (!client) throw new UsageError(`no relay client ${id} (manina relay clients)`)
       if (sub === "revoke") cfg.clients = cfg.clients.filter((c) => c !== client)
       else if (sub === "approve") client.state = "approved"
-      else if (scope === "view" || scope === "control") client.scope = scope
-      else throw new UsageError("manina relay allow ID view|control")
+      else if (scope === "read" || scope === "control") client.scope = scope
+      else throw new UsageError("manina relay allow ID read|control")
       writeRelayConfig(cfg)
       out.print({ id, done: sub, scope: client.scope }, `${client.name} (${id}): ${sub === "revoke" ? "revoked, its connection ends now" : sub === "approve" ? `approved (${client.scope})` : `now ${client.scope}`}`)
       return 0
@@ -237,7 +237,7 @@ export async function relayCommand(out: Output, args: string[]): Promise<number>
       const file = readViewer()
       const host: SavedHost = { name: a.value("name") ?? invite.room.slice(0, 6), relay: invite.r, room: invite.room, hostPub: invite.k }
       const viewer = await RelayViewer.open(host, file.key, a.value("name") ?? "viewer", { id: invite.p, secret: invite.s })
-      out.say(`Paired through the relay. Code ${viewer.code}, computer fingerprint ${fingerprint(invite.k)}: the owner approves once the codes match.`)
+      out.say(`Paired through the relay. Code ${viewer.code}, computer fingerprint ${keyFingerprint(invite.k)}: the owner approves once the codes match.`)
       host.clientId = viewer.state!.id
       file.hosts = [host, ...file.hosts.filter((h) => h.room !== host.room)]
       writeViewer(file)
