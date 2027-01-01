@@ -42,3 +42,6 @@ export {
 } from "./tailscale.ts"
 export { compiled } from "./web.ts"
 export { deleteFeedback, draftFeedback, phonesSummary, sendFeedback, systemWords, type FeedbackBody } from "./feedback.ts"
+export { fingerprint, newPairing, parsePairingLink, readRelayConfig, ensureRelayConfig, relayFile, relayUrl, writeRelayConfig, PAIRING_TTL_MINUTES, type PairingInvite, type RelayClient, type RelayHostConfig, type RelayScope } from "./relay.ts"
+export { newKeyPair, Sealer, viewerHello, type HelloBack, type KeyPair } from "./relay-crypto.ts"
+export { FRAME } from "./relay-host.ts"

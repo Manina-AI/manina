@@ -7,6 +7,8 @@ import { Connection } from "@manina/client"
 import type { Health } from "@manina/contracts"
 import { createApp, type AppOptions } from "./app.ts"
 import { readRemoteConfig } from "./remote.ts"
+import { relayUrl } from "./relay.ts"
+import { startRelayHost } from "./relay-host.ts"
 import { statsHeaders } from "./stats-headers.ts"
 import { Scheduler } from "./scheduler.ts"
 import { tagLogLines } from "./feedback.ts"
@@ -126,7 +128,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   }
   let keep = false
   const leaves = Boolean(options.background) && !schedules
-  const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled ? idleMinutes(phones.mirroring()) : 0)
+  const effectiveIdle = () => (leaves && !readRemoteConfig().host?.enabled && !relayUrl() ? idleMinutes(phones.mirroring()) : 0)
   const started = Date.now()
   let asked = started
   let scheduler: Scheduler | undefined
@@ -163,6 +165,9 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   if (unannounced) console.error(`${logTime()} manina: the server before (pid ${unannounced.pid}, ${unannounced.version}) ended without saying why: it was killed (SIGKILL) or crashed`)
   const lastWords = watchLastWords(() => why)
   phones.startPaired()
+  // Experimental, off unless MANINA_RELAY names a relay: viewers reach this server through it, end to end encrypted.
+  const relay = relayUrl()
+  const stopRelay = relay ? startRelayHost(relay, (request) => app.fetch(request), token) : () => {}
   // The model's socket is kept by this server, opened now and kept ready with a fresh token while it runs: the first
   // find or run, and the first one after a pause, does not wait for a connection.
   const stopWarm = keepModelWarm()
@@ -190,6 +195,7 @@ export async function serve(options: { schedules?: boolean; port?: number; backg
   clearInterval(watch)
   clearInterval(rotating)
   stopWarm()
+  stopRelay()
   scheduler?.stop()
   await runs.stopAll()
   await skydives.close()

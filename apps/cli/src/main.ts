@@ -14,6 +14,7 @@ import { phone, PHONE_COMMANDS } from "./phone.ts"
 import { push } from "./push.ts"
 import { receive } from "./receive.ts"
 import { remoteCommand } from "./remote.ts"
+import { relayCommand } from "./relay.ts"
 import { skillCommand } from "./skill.ts"
 import { skydive } from "./skydive.ts"
 import { liveCommand } from "./live.ts"
@@ -215,7 +216,7 @@ export function linuxNote(platform: string = process.platform): string {
 }
 
 /** Every command's name, for a guess at one mistyped. */
-const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "live", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "receive", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "update", "version", "help"]
+const COMMANDS = ["web", "login", "logout", "auth", "model", "devices", "iphone", "android", "run", "skydive", "live", "send", "ask", "stop", "runs", "find", "screen", "tap", "press", "drag", "swipe", "back", "home", "type", "paste", "wait", "storyboard", "share", "push", "receive", "doctor", "skill", "mcp", "intents", "schedule", "history", "feedback", "mode", "safety", "telemetry", "serve", "remote", "relay", "update", "version", "help"]
 const unknown = (command: string) => new UsageError(`unknown command "${command}"${hint(command, COMMANDS)} (manina help lists them)`)
 
 /** The lines of USAGE about one command, with the lines that go on under them; all of it for a name it lacks. */
@@ -393,6 +394,9 @@ export async function main(argv: string[], connectTo: (way?: Way, noPhone?: bool
       }
       case "remote":
         return await remoteCommand(out, args)
+      // Experimental, not in the help: remote access through a Manina relay (MANINA_RELAY).
+      case "relay":
+        return await relayCommand(out, args)
       case "update":
         return await update(out, args)
       case "telemetry": {
