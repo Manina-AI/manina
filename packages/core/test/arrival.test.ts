@@ -40,6 +40,8 @@ test("a back link, a row and a substring of a different title do not verify arri
   // A chain names its last place, not the rest of the chain.
   expect(destination("Open Settings > General > About")).toBe("About")
   expect(destination("Open Settings, go to General, then open About")).toBe("About")
+  expect(destination("Open Settings, then Accessibility, then Touch")).toBe("Touch")
+  expect(destination("Open Settings, then General, then Keyboard, then stop on that page")).toBe("Keyboard")
   expect(destination("\u6253\u5f00\u8bbe\u7f6e > \u901a\u7528 > \u5173\u4e8e\u672c\u673a")).toBe("\u5173\u4e8e\u672c\u673a")
   expect(destination("\u6253\u5f00\u8bbe\u7f6e\uff0c\u8fdb\u5165\u901a\u7528\uff0c\u7136\u540e\u6253\u5f00\u5173\u4e8e\u672c\u673a")).toBe("\u5173\u4e8e\u672c\u673a")
   // "then" after a go-back is no place.
