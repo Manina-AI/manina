@@ -222,6 +222,12 @@ const IDLE_MS = 60_000
  * opens it again at once, up to three times, and a person may run `manina iphone pair` again.
  */
 export const REOPEN_MS = 60_000
+/**
+ * A window that ran out with the phone paired and connected but not mirroring: the phone is let in to mirror after the
+ * window too, so the pairing ends when it mirrors (a success, `after_window` saying how long after), or this long
+ * after the window ran out (not mirroring), in ms.
+ */
+export const LATE_MIRROR_MS = 3_600_000
 
 type Link = "mirroring" | "bluetooth"
 
@@ -251,7 +257,10 @@ export class IPhoneWatch {
    * `manina iphone pair` again; within REOPEN_MS that is the same pairing, said once when it ends.
    */
   private sitting = { windows: 0, bluetoothSeen: false, contacted: false, mirrored: false, keyboard: false, first: false }
-  /** The window ran out at this time, with what was missing then: the sitting ends REOPEN_MS later unless reopened. */
+  /**
+   * The window ran out at this time, with what was missing then: the sitting ends REOPEN_MS later unless reopened
+   * (LATE_MIRROR_MS when only mirroring was missing).
+   */
   private ranOut?: { at: number; lacking: Missing }
   private facts: ToldFacts = {}
   private timer?: ReturnType<typeof setInterval>
@@ -331,7 +340,7 @@ export class IPhoneWatch {
     return this.up[link] !== undefined || (link === "bluetooth" && !this.seen.bluetooth && this.now() - this.startedAt < FIRST_LINK_MS)
   }
 
-  private endPairing(result: "succeeded" | "timed_out" | "forgotten" | "stopped", lacking: Missing) {
+  private endPairing(result: "succeeded" | "timed_out" | "forgotten" | "stopped", lacking: Missing, afterWindow?: number) {
     if (this.pairing === undefined) return
     const yes = (on: boolean) => (on ? "yes" : "no") as "yes" | "no"
     this.saw()
@@ -344,7 +353,7 @@ export class IPhoneWatch {
     // What the sitting saw is said whatever was missing: a first pairing mirrors before it pairs, so a phone that never
     // mirrored also ends `not_paired`, and only `mirrored` and `contacted` tell the two apart.
     const ended = (this.ranOut?.at ?? this.now()) - this.pairing
-    stat("pairing_ended", { result, missing: lacking, took: span(ended), ...why, contacted: yes(contacted), bluetooth_seen: yes(bluetoothSeen), mirrored: yes(mirrored), first, windows, qr: this.facts.qr ?? "not_shown" })
+    stat("pairing_ended", { result, missing: lacking, took: span(ended), ...why, contacted: yes(contacted), bluetooth_seen: yes(bluetoothSeen), mirrored: yes(mirrored), first, windows, qr: this.facts.qr ?? "not_shown", ...(afterWindow !== undefined ? { after_window: span(afterWindow) } : {}) })
     this.pairing = undefined
     this.ranOut = undefined
   }
@@ -418,10 +427,12 @@ export class IPhoneWatch {
       }
     }
     if (s.paired && s.keyboard && s.mirroring) {
+      const after = this.ranOut && now - this.ranOut.at
       this.ranOut = undefined
-      this.endPairing("succeeded", "none")
+      this.endPairing("succeeded", "none", after)
     } else if (this.ranOut) {
-      if (now - this.ranOut.at >= REOPEN_MS) this.endPairing("timed_out", this.ranOut.lacking)
+      const wait = this.ranOut.lacking === "not_mirroring" ? LATE_MIRROR_MS : REOPEN_MS
+      if (now - this.ranOut.at >= wait) this.endPairing("timed_out", this.ranOut.lacking)
     } else if (this.pairing !== undefined && s.pairingSeconds === 0) {
       this.saw()
       this.ranOut = { at: now, lacking: missing(s) }

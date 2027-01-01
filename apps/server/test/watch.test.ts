@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { codeOf, IPhone, iphoneId, setStatsSink, UNUSED_LINK, type IPhoneStatus } from "@manina/core"
-import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, NotReadyError, Phones } from "../src/phones.ts"
+import { FIRST_LINK_MS, GONE_MS, IPhoneWatch, LATE_MIRROR_MS, NotReadyError, Phones, REOPEN_MS } from "../src/phones.ts"
 
 let sent: [string, Record<string, unknown>][] = []
 const before = process.env.MANINA_CONFIG_DIR
@@ -276,4 +276,33 @@ test("a window the guide opens again after it ran out is the same pairing: ended
   const ends = sent.filter(([event]) => event === "pairing_ended").map(([, p]) => p)
   expect(sent.filter(([event]) => event === "pairing_started").length).toBe(1)
   expect(ends).toEqual([expect.objectContaining({ result: "timed_out", missing: "not_paired", bluetooth_seen: "yes", windows: 2, first: true, took: "5_15m" })])
+})
+
+test("a phone that mirrors after the window ran out is a success, with how long after; one that never does ends not mirroring an hour later", () => {
+  const sitting = (mirrorsAfter?: number) => {
+    sent = []
+    let now = 0
+    let s = status({ mirroring: false, pairingSeconds: 180 })
+    const watch = new IPhoneWatch(() => s, () => now, () => 0)
+    watch.paired()
+    watch.check()
+    now += 180_000
+    s = { ...s, pairingSeconds: 0 }
+    watch.check()
+    // Past the minute in which a window opened again is the same pairing: nothing is said yet.
+    now += REOPEN_MS
+    watch.check()
+    expect(sent.some(([event]) => event === "pairing_ended")).toBe(false)
+    if (mirrorsAfter !== undefined) {
+      now += mirrorsAfter - REOPEN_MS
+      s = { ...s, mirroring: true }
+    } else now += LATE_MIRROR_MS - REOPEN_MS
+    watch.check()
+    watch.stop()
+    return sent.filter(([event]) => event === "pairing_ended").map(([, p]) => p)
+  }
+  expect(sitting(300_000)).toEqual([expect.objectContaining({ result: "succeeded", missing: "none", mirrored: "yes", after_window: "5_15m" })])
+  const [never] = sitting()
+  expect(never).toMatchObject({ result: "timed_out", missing: "not_mirroring" })
+  expect(never).not.toHaveProperty("after_window")
 })

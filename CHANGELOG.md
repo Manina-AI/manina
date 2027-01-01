@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Usage stats: an iPhone that paired and connected but mirrored only after the pairing window ran out was counted as
+  `not_mirroring` a minute later, though since 0.2.66 it is let in and works. `pairing_ended` now waits for it (up to an
+  hour) and says `succeeded` with `after_window`, how long after the window ran out it mirrored.
 - Usage stats: `phone_used` and `run_ended` say which kind of phone it was, in `device_kind`: `iphone`,
   `ios_simulator`, `android`, `android_emulator` or `unknown`. It is told from what Manina already has (a Simulator
   is driven through simctl; an Android emulator has an `emulator-*` serial or an emulator's model), so nothing more

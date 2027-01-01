@@ -522,13 +522,14 @@ export const EVENTS = {
    * "not_shown" without the command); and what the whole sitting saw, whatever was missing: a Bluetooth central
    * (`bluetooth_seen`), an AirPlay sender (`contacted`), mirroring (`mirrored`), whether the phone had not paired before
    * (`first`), and how many windows it opened (`windows`: one that ran out and was opened again within a minute is the
-   * same pairing, ended once).
+   * same pairing, ended once). A window that ran out with only mirroring missing ends when the phone mirrors, as a
+   * success with how long after the window ran out (`after_window`), or an hour later.
    */
   pairing_ended: {
     result: word(["succeeded", "timed_out", "forgotten", "stopped"]), missing: word(MISSING), took: word(SPANS),
     announced: word(["yes", "no", "unknown"]), firewall: word(FIREWALL_STATES), contacted: word(["yes", "no"]),
     bluetooth_seen: word(["yes", "no"]), radio: word(RADIO_STATES), link: word(["unused", "old_bond", "dropped", "no_keyboard", "no_contact", "other"]), qr: word(QR_STATES),
-    mirrored: word(["yes", "no"]), first: boolean, windows: number,
+    mirrored: word(["yes", "no"]), first: boolean, windows: number, after_window: word(SPANS),
   },
   /**
    * This computer's Bluetooth helper ended by itself, once per server for each way (HELPER_ENDS): how long it had run,
