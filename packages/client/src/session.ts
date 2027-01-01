@@ -225,8 +225,7 @@ export class Session {
   /** The sign-in that is waited on: the server's number for it. */
   private signingIn?: number
   private choosing?: AbortController
-  /** How often the window to pair was opened again by itself since the steps were shown, and whether it is being now. */
-  private reopened = 0
+  /** The window to pair is being opened again by itself now. */
   private reopening = false
   /** The steps were shown because no phone was ready: any phone that becomes ready closes them. */
   private itself = false
@@ -482,7 +481,6 @@ export class Session {
     this.connectFor = spec ?? device?.id
     this.itself = itself
     this.waited = undefined
-    this.reopened = 0
     this.set({ connect: { steps: [], note } })
     await this.poll()
     this.followSteps()
@@ -518,10 +516,10 @@ export class Session {
     if (now?.key !== this.waited?.key) this.waited = now ? { key: now.key, since: at } : undefined
     const stuck = now && this.waited && at - this.waited.since >= hintAfterMs(now) ? now.stuck : undefined
     this.set({ connect: { ...this.view.connect, steps: guideSteps(steps, list?.mac), stuck } })
-    // The window to pair ran out while the steps are still read: it is opened again, a few times, without /connect.
+    // The window to pair ran out while the steps are still read: it is opened again without /connect, for as long as
+    // they are shown. It never runs out on someone still following them.
     const status = device?.iphone
-    if ((now?.key === "pair" || now?.key === "mirroring") && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && this.reopened < 3 && !this.reopening) {
-      this.reopened++
+    if ((now?.key === "pair" || now?.key === "mirroring") && status && !status.paired && !status.pairingSeconds && !turnedAway(status) && !this.reopening) {
       this.reopening = true
       void this.api.post("/iphone/pair", { phone: this.connectFor ?? device.id }).catch(() => {}).finally(() => (this.reopening = false))
     }

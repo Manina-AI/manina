@@ -163,12 +163,18 @@ const NAME = process.platform === "win32" && process.env.MANINA_DEBUG ? "Manina 
  * and the one `manina iphone pair` with no name pairs. Its receiver is plain NAME whatever it is called.
  */
 export const MAIN_IPHONE = "main"
-const PAIRING_MS = 180_000
+/**
+ * How long the window stays open, whoever opened it. A first pairing is Zoom, Screen Mirroring and Bluetooth on the
+ * phone, one after the other: people took up to 15 minutes, and a window of three closed on them halfway (an agent's
+ * `manina iphone pair` cut off by its time limit, or the guide's steps read slowly). A phone that pairs in it is still
+ * checked against the mirrored picture, so a longer window lets no other phone in.
+ */
+const PAIRING_MS = 900_000
 /**
  * While `manina iphone pair` keeps asking (`holdPairing`, every second), the window stays open up to this long from
  * when it opened; it closes HOLD_MS after the last ask, or at PAIRING_MS when that is later.
  */
-const PAIRING_HELD_MS = 600_000
+const PAIRING_HELD_MS = 1_800_000
 const HOLD_MS = 15_000
 
 /**
@@ -1190,7 +1196,7 @@ export class IPhone implements Device {
   }
 
   /**
-   * For three minutes (ten while `manina iphone pair` waits: `holdPairing`) a new phone may pair over Bluetooth, and the first phone on the local network to start
+   * For 15 minutes (30 while `manina iphone pair` waits: `holdPairing`) a new phone may pair over Bluetooth, and the first phone on the local network to start
    * mirroring becomes the one that may. After that only they are let in.
    *
    * A phone that is already paired keeps what works: the device it has stays its own while it listens (`offered`),

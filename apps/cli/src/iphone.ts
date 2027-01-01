@@ -11,7 +11,7 @@ import { TAP_HINT } from "./phone.ts"
 import { phoneUsed } from "./tasks.ts"
 import { record, RECORD_USAGE } from "./record.ts"
 
-const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to ten minutes), step by step; one
+const USAGE = `manina iphone pair [NAME]     let an iPhone pair with this computer and start mirroring (up to 30 minutes), step by step; one
                               turned away is let in again. NAME: what it is called (up to 20 letters, digits and -;
                               the first is main unless named), --phone iphone:NAME
 manina iphone rename OLD NEW  call iphone:OLD iphone:NEW from now on; it keeps its pairing, settings and receiver

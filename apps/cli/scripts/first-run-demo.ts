@@ -141,7 +141,7 @@ pitfall("On the page, signing in is not all: “allow this computer” is the cl
 say(dim("  Connect an iPhone"))
 pitfall("The Mac asks for Bluetooth and Accessibility for the terminal: System Settings opens there. Allowed and it still asks? `manina serve --stop`, then open manina again.")
 pitfall("In Settings → Bluetooth the entry may carry the Mac's name, not “Manina”.")
-pitfall("The window to pair is three minutes: it now opens again by itself while the steps are shown.")
+pitfall("The window to pair is 15 minutes, and it opens again by itself for as long as the steps are shown.")
 pitfall("Zoom (or AssistiveTouch) goes on before Bluetooth: a phone whose touch or pointer never shows is turned away, and Enter lets it in again.")
 pitfall("“Manina” is not listed under Screen Mirroring: the iPhone and the computer are not on the same Wi-Fi.")
 pitfall("Still stuck after the steps: /diagnose (or `manina doctor --ask`) has Manina's model run the checks and say what to do.")

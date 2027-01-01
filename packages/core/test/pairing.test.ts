@@ -180,7 +180,7 @@ test("a phone that pairs over Bluetooth late in the window still has two minutes
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })
   main.fake.pair()
-  await Bun.sleep(150_000)
+  await Bun.sleep(870_000)
   expect(main.fake.status().pairingSeconds).toBe(30)
   ;(main.fake as any).offered("X")
   expect(main.fake.status().pairingSeconds).toBe(120)
@@ -192,32 +192,33 @@ test("a second phone that starts mirroring late in its first window still has tw
   const work = phone("work", { listening: null, mirroring: false })
   Object.assign(work.fake, { video: { reset: () => {} } })
   work.fake.pair()
-  await Bun.sleep(170_000)
+  await Bun.sleep(890_000)
   ;(work.fake as any).heard({ type: "mirror", on: true })
   await Bun.sleep(60_000)
-  // Past the three minutes its name is kept, and the picture with it.
+  // Past the 15 minutes its name is kept, and the picture with it.
   expect([work.log.gone, work.fake.status().pairingSeconds]).toEqual([0, 60])
   ;(work.fake as any).closeWindow()
 }, 20_000)
 
-test("while `manina iphone pair` waits, the window stays open up to ten minutes; once it stops waiting, the window closes", async () => {
+test("the window stays open 15 minutes; while `manina iphone pair` waits, up to 30; once it stops waiting past the 15, it closes", async () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })
   main.fake.pair()
+  expect(main.fake.status().pairingSeconds).toBe(900)
   main.fake.holdPairing()
-  expect(main.fake.status().pairingSeconds).toBe(600)
-  // Held every second, it is still open after the three minutes, counting down to ten.
-  for (let s = 0; s < 400; s++) {
+  expect(main.fake.status().pairingSeconds).toBe(1800)
+  // Held every second, it is still open after the 15 minutes, counting down to 30.
+  for (let s = 0; s < 1000; s++) {
     await Bun.sleep(1000)
     main.fake.holdPairing()
   }
-  expect(main.fake.status().pairingSeconds).toBe(200)
+  expect(main.fake.status().pairingSeconds).toBe(800)
   // The command stops: the window closes soon after.
   await Bun.sleep(20_000)
   expect(main.fake.status().pairingSeconds).toBe(0)
-  // Held to the end, it closes at ten minutes.
+  // Held to the end, it closes at 30 minutes.
   main.fake.pair()
-  for (let s = 0; s < 600; s++) {
+  for (let s = 0; s < 1800; s++) {
     await Bun.sleep(1000)
     main.fake.holdPairing()
   }

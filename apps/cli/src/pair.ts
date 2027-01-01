@@ -414,8 +414,8 @@ export async function pair(api: Connection, out: Output, name?: string): Promise
   let qrAt: number | undefined
   const qr = () => (page?.opened ? "opened" : qrAt ? "shown_not_opened" : "not_shown")
   const poll = async () => {
-    // Still waiting: the window stays open (up to ten minutes), and closes soon after this command stops. A server
-    // from before the hold says 404, and closes it at three minutes as it did.
+    // Still waiting: the window stays open (up to 30 minutes); once this command stops, it stays open 15 minutes from
+    // its opening. A server from before the hold says 404, and closes it as it did.
     await api.post("/iphone/pair/hold", { phone: `iphone:${status.name}`, ...found, qr: qr() }).catch(() => {})
     const list = await api.get<DeviceList>("/devices")
     mac = list.mac

@@ -553,7 +553,7 @@ export function createApp(options: AppOptions) {
     using _ = await changing(name, "paired again")
     return c.json(await phones.openPairing(name))
   })
-  // `manina iphone pair` still waits: the window stays open (up to ten minutes), with what it found on its computer.
+  // `manina iphone pair` still waits: the window stays open (up to 30 minutes), with what it found on its computer.
   app.post("/iphone/pair/hold", async (c) => {
     const { phone, ...facts } = pairHoldBody.parse(await jsonBody(c, true))
     phones.holdPairing(phones.pairTarget(iphoneOf(phone)), facts)

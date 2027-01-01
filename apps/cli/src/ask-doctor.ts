@@ -47,7 +47,7 @@ const CHECKS: Record<string, { doing: string; run: (api: Connection, connectTo: 
       const pairing = await api.post<Pairing>("/iphone/pair", { phone })
       const list = await api.get<DeviceList>("/devices")
       const steps = connectSteps(connecting(list, phone)?.iphone, list.mac)
-      return [`the window to pair is open for three minutes${pairing.again ? "; the phone that was turned away is let in again" : ""}. The steps now:`, ...steps.map((s) => `[${s.mark}] ${s.where}: ${s.what}`)].join("\n")
+      return [`the window to pair is open for 15 minutes${pairing.again ? "; the phone that was turned away is let in again" : ""}. The steps now:`, ...steps.map((s) => `[${s.mark}] ${s.where}: ${s.what}`)].join("\n")
     },
   },
 }

@@ -589,7 +589,7 @@ export class Phones {
         : undefined
     for (const [other, { phone }] of this.held) {
       if (other !== chosen && phone.status().pairingSeconds > 0) {
-        throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (ten minutes at most)`), "busy", "phones.pick")
+        throw coded(new InputError(`iphone:${other} is pairing now: pair another iPhone once that is done (30 minutes at most)`), "busy", "phones.pick")
       }
     }
     const known = iphoneNames()
@@ -635,7 +635,7 @@ export class Phones {
    * Bluetooth helper starts again without refusing its device (it was told to, and only a new helper forgets that).
    */
   async openPairing(name: string): Promise<Pairing> {
-    // Another Manina's radio holds the Bluetooth name: pairing would wait three minutes for nothing.
+    // Another Manina's radio holds the Bluetooth name: pairing would wait 15 minutes for nothing.
     // Listed without holding the event loop; the receiver that starts below uses the same listing.
     const others = await this.othersRunning()
     if (others.length) throw new NotReadyError("busy", describeOthers(others, THIS_COMPUTER))

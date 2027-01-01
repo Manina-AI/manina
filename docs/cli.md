@@ -109,12 +109,12 @@ config directory) runs on this computer, and says what to stop; `manina doctor` 
 terminal, or `--json`), it stops after 10 seconds with this computer's Bluetooth off or not allowed for Manina (for an iPhone paired
 before and not connected too), and says what the person has to do (with `--json`, as an error with its code), instead of waiting for
 the window to close. When no iPhone has
-paired, the window to pair opens with them: for three minutes a phone may pair (while `manina iphone pair` keeps
-waiting, the window stays open up to ten minutes, and closes 15 seconds after the command stops, or three minutes
+paired, the window to pair opens with them: for 15 minutes a phone may pair (while `manina iphone pair` keeps
+waiting, the window stays open up to 30 minutes, and closes 15 seconds after the command stops, or 15 minutes
 after it opened when that is later), and the first
 one that starts mirroring becomes the only one let in. A phone that pairs over Bluetooth late still has two minutes from then to be
 mirrored, and one that starts mirroring late has two minutes to pair: after the window, a phone not yet mirrored is not let in. While the steps are shown in `manina`, a window that ran out is opened again
-by itself (three times at most), and a phone that was turned away is let in again with Enter. From an opening with
+by itself for as long as they are shown, and a phone that was turned away is let in again with Enter. From an opening with
 nobody signed in to the first goal, the three steps (sign in, connect, a goal) stay as one list, with these under
 the second.
 

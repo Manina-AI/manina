@@ -366,8 +366,8 @@ export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "o
 /** `manina iphone pair`'s page for the iPhone: its QR code not drawn, drawn and never opened, or opened on the phone. */
 export const QR_STATES = ["not_shown", "shown_not_opened", "opened"] as const
 /**
- * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to ten minutes
- * from when it opened), and closes soon after the asks stop. With what the command found on this computer while
+ * POST /iphone/pair/hold, every second while `manina iphone pair` waits: the window stays open (up to 30 minutes
+ * from when it opened), and at least 15 minutes from its opening after the asks stop. With what the command found on this computer while
  * the phone did not mirror, as words only (for the usage stats): whether its Bonjour look found the receiver, and
  * the firewall; and whether its QR code was drawn and its page opened on the iPhone. The answer is `{ ok: true }`.
  */
