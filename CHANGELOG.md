@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Usage stats: a script or agent that asks again for a missing phone (no Bluetooth link, several Android phones) about
+  once a minute or slower was one event per ask, because repeats were grouped only within 42 s of each other. Repeats
+  of the same failure within half an hour are now one event and a count, sent every ten minutes instead of every
+  minute. No command waits or stops differently. Tests in `apps/cli/test/telemetry.test.ts`.
 - No phone at hand on the first run: the first steps in `manina` and the end of `manina help` now say that a booted
   iOS Simulator on a Mac is used by itself with no pairing, and where to try the Phone-Use LLM on a screenshot.
   `/phone simulator[:UDID]` picks a simulator in `manina`, and `/phone` completes simulators too.
