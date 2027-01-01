@@ -104,6 +104,16 @@ export function landed(off: number[], within = AIM_UNITS): boolean {
 }
 
 /**
+ * Whether a measurement that came out only approximately may take the place of the travel in use. Not over one
+ * measured exactly: on our test 8 Plus, a re-measure made while the pointer could not be seen on the picture saved a
+ * line through looks of something else (-2 835 1644, then -7 547 986, in place of 1 529 947), and every tap after it
+ * missed. The exact one stays; a re-measure that lands, or setting it by hand, still replaces it.
+ */
+export function approximateReplaces(from: string, approximate?: boolean): boolean {
+  return from !== "measured" || Boolean(approximate)
+}
+
+/**
  * Whether a measured travel can be a phone's: home a little in from the left (the screen's rounded corner), or on the
  * left edge on a screen with square corners (an iPhone 8 Plus: there the fit puts it a few units either side of 0, up to
  * FIT_UNITS), and the travel as tall as an iPhone is for how wide it is. Faster or slower tracking scales it all, so the

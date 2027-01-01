@@ -21,7 +21,7 @@ import { InputError, Pointer, shown } from "./hid.ts"
 import { apart, barBoxes, candidates, choose, chooseChar, keyboardLanguage, keysTop, letterKeys, letters, lineOf, pinyinKeys, readByPc, readings, runs } from "./pinyin.ts"
 import { findPatch, patchAt, type Patch } from "./dragging.ts"
 import { changedNear, changedShare, chevronLeft, clearOf, dimmedStroke, litAround, movedShare, pointerAnywhere, pointerAt, withinReach } from "./pointing.ts"
-import { AIM, AIM_MORE, AIM_UNITS, aimOff, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, pointerTurn, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
+import { AIM, AIM_MORE, AIM_UNITS, aimOff, approximateReplaces, FIT_UNITS, fitAmong, fitTravel, landed, MIN_TRAVEL_WIDTH, plausible, pointerTurn, spreadThree, unitsTo, type Sample, type Travel } from "./travel.ts"
 import { Radio, type RadioView } from "./radio.ts"
 import { Video } from "./video.ts"
 import { IOS_WAYS } from "./ways.ts"
@@ -3006,7 +3006,11 @@ export class IPhone implements Device {
       this.measuredSide = this.pointer.turn
       this.save({ measured: travel, approximate, measuredSideways: this.measuredSide ? true : undefined })
     }
-    const approximate = (travel: Travel, why: string) => {
+    // Whether the travel this measurement began with was measured exactly: an approximate result does not replace it.
+    const kept = !approximateReplaces(this.travelNow().from, this.saved.approximate)
+    const approximate = (travel: Travel, why: string, reason: CalibrationReason) => {
+      // The travel measured exactly before stays; this one is said, and taps go on correcting from the one kept.
+      if (kept) throw fail(`it came out only approximately (${why}), ${travel.join(" ")}: the measured ${first.join(" ")} is kept (\`${this.measureCommand.replace(/ measure$/, " default")}\` drops it)`, reason)
       const seconds = Math.round((Date.now() - started) / 100) / 10
       saveTravel(travel, true)
       this.farAims = 0
@@ -3027,7 +3031,7 @@ export class IPhone implements Device {
     for (let round = 0; round < MEASURE_ROUNDS; round++) {
       // Made by itself, it does not hold the command up for long (`measureBudget`).
       if (Date.now() - started > limit()) {
-        if (best) return approximate(best, `stopped after ${Math.round(limit() / 1000)} s`)
+        if (best) return approximate(best, `stopped after ${Math.round(limit() / 1000)} s`, "timeout")
         throw timeout()
       }
       const aimAt = async (at: number[]) => {
@@ -3113,14 +3117,14 @@ export class IPhone implements Device {
         // Seen at every place, but no three of them on one line (on our test 13 Pro: 13 of 13): the line through all
         // of them is kept as an approximate travel, as when the last aims miss; taps correct themselves from it.
         const loose = samples.length >= 5 ? fitTravel(samples) : undefined
-        if (loose && plausible(loose.travel)) return approximate(best ?? loose.travel, `the pointer showed at ${samples.length} of ${aimedAt} places, not all on one line`)
+        if (loose && plausible(loose.travel)) return approximate(best ?? loose.travel, `the pointer showed at ${samples.length} of ${aimedAt} places, not all on one line`, "not_on_line")
         throw fail(`the pointer showed at ${samples.length} of ${aimedAt} places`, "pointer_unseen")
       }
       if (!plausible(fit.travel)) throw fail(`${fit.travel.join(" ")} cannot be an iPhone's`, "implausible")
       // A look that is off the line (the pointer half melted into an icon) does not end the measurement while rounds
       // are left: the next aims with the line so far, and its looks, closer to where they were sent, say which was off.
       if (round === MEASURE_ROUNDS - 1) {
-        if (best) return approximate(best, `the last aims landed up to ${Math.round(Math.max(...off.filter(Number.isFinite), 0))} units off`)
+        if (best) return approximate(best, `the last aims landed up to ${Math.round(Math.max(...off.filter(Number.isFinite), 0))} units off`, "aim_off")
         if (fit.off > FIT_UNITS * slack) throw fail(`the places the pointer showed at are not on a line (${Math.round(fit.off)} units off)`, "not_on_line")
         const worst = Math.max(...off)
         throw Number.isFinite(worst)

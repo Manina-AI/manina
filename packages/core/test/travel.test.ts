@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { IPhone } from "../src/device/iphone/phone.ts"
-import { aimOff, fitAmong, fitTravel, landed, plausible, pointerTurn, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
+import { aimOff, approximateReplaces, fitAmong, fitTravel, landed, plausible, pointerTurn, unitsTo, type Travel } from "../src/device/iphone/travel.ts"
 import type { Gray } from "../src/pixels.ts"
 import { codeOf, setStatsSink, type Value } from "../src/stats.ts"
 import { fastClockInTests } from "./clock.ts"
@@ -30,7 +30,7 @@ const X: Travel = [-50, 481, 1034] // the iPhone X's, measured by hand
  * at each look (`still`, `moving` for a video, `settling` for a final animation frame, `sheet` to hide the pointer).
  * Its keyboard was checked.
  */
-function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden, lag = 0, tick }: { hidden?: (at: [number, number]) => boolean; lag?: number; tick?: [number, number] } = {}) {
+function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" = "still", { hidden, lag = 0, tick, jitter }: { hidden?: (at: [number, number]) => boolean; lag?: number; tick?: [number, number]; jitter?: () => number } = {}) {
   const [w, h] = [240, 520]
   const sent: string[] = []
   const notifications: string[][] = []
@@ -90,7 +90,7 @@ function phone(real: Travel, screen: "still" | "moving" | "settling" | "sheet" =
         sent.push((command + " " + args).trim())
         const [dx, dy] = args.split(" ")
         if (command === "home") units = [0, 0]
-        else if (command === "move") units = [units[0] + Number(dx), units[1] + Number(dy)]
+        else if (command === "move") units = [units[0] + Number(dx) + (jitter?.() ?? 0), units[1] + Number(dy) + (jitter?.() ?? 0)]
         // At an edge the pointer stops: units sent past it are lost, as on the phone.
         const [x, y] = at()
         units = [real[0] + (x * real[1]) / 1000, (y * real[2]) / 1000]
@@ -576,4 +576,42 @@ test("a failed measurement requires a new look even at the last tap's coordinate
   const error = await fake.tap(500, 500).catch((e: unknown) => e)
   expect(sent.filter((s) => s === "click")).toHaveLength(1)
   expect(codeOf(error)?.code).toBe("pointer_unseen")
+}, 30_000)
+
+test("an approximate measurement never replaces a travel measured exactly", () => {
+  // Measured exactly before: it stays (a re-measure while the pointer was not seen saved -2 835 1644 over 1 529 947).
+  expect(approximateReplaces("measured", false)).toBe(false)
+  expect(approximateReplaces("measured", undefined)).toBe(false)
+  // Approximate before, the default, or nothing of this phone's: the approximate line is still the better start.
+  expect(approximateReplaces("measured", true)).toBe(true)
+  expect(approximateReplaces("default")).toBe(true)
+})
+
+/** A pointer that lands up to `units` off where it was sent, the same way each time the test runs. */
+function shaky(units: number): () => number {
+  let seed = 7
+  return () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * units
+}
+
+test("a pointer that lands unevenly gets an approximate travel, which a travel measured exactly is never replaced by", async () => {
+  type Measures = { measure(budget?: number): Promise<{ travel: Travel }>; travel(): readonly number[]; calibration(): string }
+  // Nothing of this phone's yet: the approximate line is saved, as before.
+  writeFileSync(file(), JSON.stringify(MAIN))
+  await (phone(X, "still", { jitter: shaky(14) }).fake as unknown as Measures).measure()
+  expect(raw().approximate).toBe(true)
+  expect(close(raw().measured, X, 12)).toBe(true)
+  // Measured exactly before: measuring again comes out approximate, is said, and the exact travel stays, saved and in use.
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: [1, 529, 947] }))
+  const again = phone(X, "still", { jitter: shaky(14) }).fake as unknown as Measures
+  const error = await again.measure().then(() => undefined, (e: Error) => e)
+  expect(error?.message).toContain("only approximately")
+  expect(error?.message).toContain("the measured 1 529 947 is kept")
+  expect(raw().measured).toEqual([1, 529, 947])
+  expect(raw().approximate).toBeUndefined()
+  expect(again.travel()).toEqual([1, 529, 947])
+  expect(again.calibration()).toBe("auto")
+  // An approximate travel saved before is still replaced by a new approximate one.
+  writeFileSync(file(), JSON.stringify({ ...MAIN, measured: [1, 529, 947], approximate: true }))
+  await (phone(X, "still", { jitter: shaky(14) }).fake as unknown as Measures).measure()
+  expect(close(raw().measured, X, 12)).toBe(true)
 }, 30_000)
