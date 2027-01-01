@@ -16,6 +16,15 @@ export class SignedOutError extends Error {
 const issued = new Map<string, { token: string; expires: number }>()
 
 /**
+ * Sign-ins the site refused to renew (revoked or ended), by when, for this process. The server asks for a token every
+ * few minutes whether or not anyone is using it (keepModelWarm), and each ask made a new request the site had already
+ * answered 401 or 403. Forgotten after REFUSED_MS, in case a refusal was not the sign-in's (a proxy's 403), and at
+ * once by a new sign-in, which has another token.
+ */
+const refused = new Map<string, number>()
+const REFUSED_MS = 15 * 60_000
+
+/**
  * The signed-in Manina account: a refresh token from the sign-in page; tokens good for an hour come from it. Every
  * sign-in now hands over Manina's own session token, renewed only through manina.ai (`/api/auth/cli/refresh`), so
  * the CLI never needs Google's token service. A Google or Apple sign-in saved by an older version still holds a
@@ -70,10 +79,15 @@ export class Session {
   async token(signal?: AbortSignal): Promise<string> {
     const key = this.key()
     const known = issued.get(key)
+    const refusedAt = refused.get(key)
+    if (refusedAt !== undefined) {
+      if (Date.now() - refusedAt < REFUSED_MS) throw new SignedOutError()
+      refused.delete(key)
+    }
     if (!this.idToken && known && this.persist) [this.idToken, this.expires] = [known.token, known.expires]
     if (this.idToken && this.expires - Date.now() > 5 * 60_000) return this.idToken
     const token = await this.fresh(signal).catch((error) => {
-      if (error instanceof SignedOutError) issued.delete(key)
+      if (error instanceof SignedOutError) (issued.delete(key), refused.set(key, Date.now()))
       throw error
     })
     // Under the sign-in as it is now: a Firebase refresh may hand over a new refresh token, saved for the next Session.

@@ -5,12 +5,14 @@ import { ApiError, Client, Session } from "../src/index.ts"
 let tokens = 0
 let accepted = "access-2"
 const calls: string[] = []
+let refreshes = 0
 const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname
     if (path === "/api/auth/cli/refresh") {
-      if (((await req.json()) as { sessionToken?: string }).sessionToken === "revoked") return Response.json({ error: "session_invalid" }, { status: 401 })
+      refreshes++
+      if ((((await req.json()) as { sessionToken?: string }).sessionToken ?? "").startsWith("revoked")) return Response.json({ error: "session_invalid" }, { status: 401 })
       return Response.json({ accessToken: `access-${++tokens}`, expiresIn: 3600, expiresAt: Math.floor(Date.now() / 1000) + 3600 })
     }
     calls.push(`${path} ${req.headers.get("authorization")}`)
@@ -49,4 +51,12 @@ test("a revoked sign-in is signed out at the renewal, and a fixed test token is 
   expect(fixed.status).toBe(401)
   expect(tokens).toBe(0)
   accepted = "access-2"
+})
+
+test("a sign-in the site refused is not asked about again for a while, by any new session", async () => {
+  refreshes = 0
+  for (let i = 0; i < 5; i++) await expect(session("revoked-twice").token()).rejects.toThrow(/not signed in/)
+  expect(refreshes).toBe(1)
+  // Another sign-in is its own.
+  expect(await session("fresh-one").token()).toStartWith("access-")
 })

@@ -6,6 +6,10 @@
   once a minute or slower was one event per ask, because repeats were grouped only within 42 s of each other. Repeats
   of the same failure within half an hour are now one event and a count, sent every ten minutes instead of every
   minute. No command waits or stops differently. Tests in `apps/cli/test/telemetry.test.ts`.
+- A sign-in that manina.ai has refused to renew (ended or revoked) is no longer asked about again for 15 minutes in the
+  same process: the server renewed the token every few minutes whether or not anyone was using it, and each time sent
+  a request the site had answered 401 or 403 already. `manina login` is still what to run, and a new sign-in is asked
+  at once. Test in `packages/core/test/client-401.test.ts`.
 - No phone at hand on the first run: the first steps in `manina` and the end of `manina help` now say that a booted
   iOS Simulator on a Mac is used by itself with no pairing, and where to try the Phone-Use LLM on a screenshot.
   `/phone simulator[:UDID]` picks a simulator in `manina`, and `/phone` completes simulators too.
