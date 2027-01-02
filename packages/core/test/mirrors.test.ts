@@ -236,9 +236,9 @@ test("a phone that mirrors here with no picture to decode is not said to mirror,
   expect(phone.status().mirroringLost).toBeUndefined()
 })
 
-test("a receiver taken over after serve --restart is said to catch up until the decoder has gone through what it kept", async () => {
+test("a receiver taken over after serve --restart withholds pictures until it decodes live video", async () => {
   const phone = Object.create(IPhone.prototype) as IPhone & Record<string, unknown>
-  let decoded!: () => void
+  let decoded!: (picture?: Uint8Array) => void
   Object.assign(phone, {
     saved: { name: "main", owner: "A", phoneIp: "192.168.1.9" },
     receiver: "Manina",
@@ -250,7 +250,7 @@ test("a receiver taken over after serve --restart is said to catch up until the 
     secondsLeft: () => 0,
     travelNow: () => ({}),
     catchingUp: true,
-    video: { push: () => {}, reset: () => {}, frame: () => new Promise<void>((resolve) => (decoded = resolve)) },
+    video: { push: () => {}, reset: () => {}, frame: () => new Promise<Uint8Array | undefined>((resolve) => (decoded = resolve)) },
   })
   const heard = (event: object) => (phone as unknown as { heard(event: object): void }).heard(event)
   // The receiver's replay: the session, the video it kept from the session's start, then ready.
@@ -258,9 +258,36 @@ test("a receiver taken over after serve --restart is said to catch up until the 
   heard({ type: "video", data: Uint8Array.of(0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2, 0, 0, 0, 1, 0x65, 3) })
   heard({ type: "ready", port: 7000 })
   expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "catching_up" })
+  expect(await phone.mirroredFrame()).toBeUndefined()
+  await expect(phone.frame()).rejects.toThrow()
+  // Silence times out without opening the gate. A later change can still supply the first live picture.
+  Object.assign(phone, { mirrorSince: Date.now() - 301_000 })
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "no_picture" })
+  await expect(phone.frame()).rejects.toThrow()
+  const live = { type: "video", data: Uint8Array.of(0, 0, 1, 0x41, 1) }
+  heard(live)
+  heard(live)
   decoded()
   await Bun.sleep(0)
+  expect(phone.status().mirroring).toBe(false)
+  decoded(Uint8Array.of(1))
+  await Bun.sleep(0)
   expect(phone.status()).toMatchObject({ mirroring: true })
+  const pending = phone.frame()
+  heard({ type: "mirror", on: false })
+  heard({ type: "mirror", on: true })
+  decoded(Uint8Array.of(43))
+  await expect(pending).rejects.toThrow()
+
+  // A legacy helper ignores the probe payload and may answer with the last replay JPEG.
+  Object.assign(phone, { catchingUp: true, replayed: false })
+  heard({ type: "mirror", on: true })
+  heard({ type: "ready", port: 7000 })
+  heard(live)
+  decoded(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9))
+  await Bun.sleep(0)
+  expect(phone.status()).toMatchObject({ mirroring: false, mirroringLost: "no_picture" })
+  await expect(phone.frame()).rejects.toThrow()
 })
 
 test("an unknown iPhone hitting a bound receiver is told how to pair as an additional iPhone without replacing the existing one", () => {

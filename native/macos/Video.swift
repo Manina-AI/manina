@@ -1,6 +1,7 @@
 // Decodes the mirrored screen as it arrives and keeps the current picture, so a screenshot is one request.
 // stdin: a type byte, the payload's length (4 bytes, little-endian), the payload.
 //   V  one H.264 access unit, Annex B (parameter sets come in the stream)
+//   P / L  begin replay / return to live video without resetting the reference pictures
 //   F  the current picture: answered on stdout with a length (4 bytes, little-endian) and that many bytes
 //      of JPEG; length 0 when there is no picture
 //   R  forget the picture and the decoder (mirroring started or stopped)
@@ -9,7 +10,16 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
+// Asynchronous callbacks from a discarded session cannot invalidate a later session.
+private final class ReplayResult: @unchecked Sendable {
+  private let lock = NSLock()
+  private var failed = false
+  func fail() { lock.withLock { failed = true } }
+  var valid: Bool { lock.withLock { !failed } }
+}
+
 final class Decoder {
+  private var replayResult = ReplayResult()
   var sps: Data?, pps: Data?
   var format: CMVideoFormatDescription?
   var session: VTDecompressionSession?
@@ -20,6 +30,7 @@ final class Decoder {
 
   func reset() {
     if let session { VTDecompressionSessionInvalidate(session) }
+    replayResult = ReplayResult()
     session = nil
     format = nil
     sps = nil
@@ -52,6 +63,7 @@ final class Decoder {
   func rebuild() {
     guard let sps, let pps else { return }
     if let session { VTDecompressionSessionInvalidate(session) }
+    replayResult = ReplayResult()
     session = nil
     format = nil
     waitingForKey = true
@@ -70,7 +82,7 @@ final class Decoder {
       outputCallback: nil, decompressionSessionOut: &session)
   }
 
-  func feed(_ data: Data) {
+  func feed(_ data: Data, replay: Bool) {
     var slices: [Data] = []
     var key = false
     var changed = false
@@ -112,6 +124,17 @@ final class Decoder {
       sampleTimingArray: nil, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &buffer) == noErr,
       let buffer
     else { return }
+    // A takeover needs every reference picture, but none of the intermediate display buffers.
+    if replay {
+      let result = replayResult
+      let status = VTDecompressionSessionDecodeFrame(
+        session, sampleBuffer: buffer, flags: [._DoNotOutputFrame, ._EnableAsynchronousDecompression], infoFlagsOut: nil
+      ) { status, _, _, _, _ in
+        if status != noErr { result.fail() }
+      }
+      if status != noErr { waitingForKey = true }
+      return
+    }
     // No flags: the frame is decoded before this returns, and the handler has run. A stream whose parameter sets do
     // not say it has no reordered frames (Android's encoders) has its pictures held back by the decoder, one or more
     // frames late: finishing the delayed frames hands each one out now. Apple's streams say so, and nothing is held.
@@ -130,6 +153,13 @@ final class Decoder {
     if status != noErr || !decoded { waitingForKey = true }
   }
 
+  func finishReplay() {
+    guard let session else { return }
+    if VTDecompressionSessionWaitForAsynchronousFrames(session) != noErr || !replayResult.valid {
+      waitingForKey = true
+    }
+  }
+
   func jpeg() -> Data {
     guard let latest, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return Data() }
     let quality = [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.9]
@@ -141,6 +171,7 @@ func runVideo() -> Never {
   let input = FileHandle.standardInput
   let output = FileHandle.standardOutput
   let decoder = Decoder()
+  var replay = false
   func read(_ count: Int) -> Data? {
     var data = Data()
     while data.count < count {
@@ -153,10 +184,15 @@ func runVideo() -> Never {
     let size = head.subdata(in: 1..<5).withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self))) }
     guard size <= 16 << 20, let body = size == 0 ? Data() : read(size) else { break }
     switch head[0] {
-    case UInt8(ascii: "V"): decoder.feed(body)
-    case UInt8(ascii: "R"): decoder.reset()
+    case UInt8(ascii: "P"): replay = true; decoder.latest = nil
+    case UInt8(ascii: "L"):
+      decoder.finishReplay()
+      replay = false
+    case UInt8(ascii: "V"): decoder.feed(body, replay: replay)
+    case UInt8(ascii: "R"): replay = false; decoder.reset()
     case UInt8(ascii: "F"):
-      let picture = decoder.jpeg()
+      // An older helper ignores the payload and answers with a JPEG, never this marker.
+      let picture = body == Data([1]) ? (decoder.latest == nil ? Data() : Data([1])) : decoder.jpeg()
       var length = UInt32(picture.count).littleEndian
       output.write(withUnsafeBytes(of: &length) { Data($0) } + picture)
     default: break

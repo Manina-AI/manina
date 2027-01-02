@@ -28,7 +28,8 @@ export class Video {
    * them for a takeover: the phone sends those only when mirroring starts, turns or resumes, not at each keyframe):
    * at once, then after 1, 2, 4 … up to 30 s while it keeps ending within a minute of its start.
    */
-  private kept: Uint8Array[] | undefined
+  private kept: { unit: Uint8Array; replay: boolean }[] | undefined
+  private replaying = false
   private keptBytes = 0
   private startedAt = 0
   private ended = 0
@@ -46,7 +47,8 @@ export class Video {
     const child = Bun.spawn([this.program, "video"], { stdin: "pipe", stdout: "pipe", stderr: "inherit", windowsHide: true })
     const helper = (this.helper = { child, chunks: child.stdout[Symbol.asyncIterator]() })
     void child.exited.then(() => this.lost(helper))
-    for (const unit of this.kept ?? []) this.write("V", unit)
+    this.replaying = false
+    for (const { unit, replay } of this.kept ?? []) this.writeUnit(unit, replay)
   }
 
   /** `helper` ended: when the next one may start. */
@@ -72,11 +74,7 @@ export class Video {
     return this.again === undefined
   }
 
-  private send(type: "V" | "F" | "R", payload?: Uint8Array) {
-    if (this.running()) this.write(type, payload)
-  }
-
-  private write(type: "V" | "F" | "R", payload: Uint8Array = new Uint8Array()) {
+  private write(type: "P" | "L" | "V" | "F" | "R", payload: Uint8Array = new Uint8Array()) {
     const head = Buffer.alloc(5)
     head.write(type, 0, "latin1")
     head.writeUInt32LE(payload.length, 1)
@@ -88,20 +86,29 @@ export class Video {
     } catch {}
   }
 
+  private writeUnit(unit: Uint8Array, replay: boolean) {
+    if (replay !== this.replaying) {
+      this.write(replay ? "P" : "L")
+      this.replaying = replay
+    }
+    this.write("V", unit)
+  }
+
   /** One H.264 access unit, Annex B, with its parameter sets when it has them. */
-  push(unit: Uint8Array): void {
-    this.send("V", unit)
+  push(unit: Uint8Array, replay = false): void {
+    if (this.running()) this.writeUnit(unit, replay)
     if (startsPicture(unit)) (this.kept = []), (this.keptBytes = 0)
     if (!this.kept) return
     this.keptBytes += unit.length
     if (this.keptBytes > KEPT_MAX) this.kept = undefined
-    else this.kept.push(unit)
+    else this.kept.push({ unit, replay })
   }
 
   /** Forget the picture: mirroring started or stopped. */
   reset(): void {
     this.kept = undefined
-    this.send("R")
+    this.replaying = false
+    if (this.running()) this.write("R")
   }
 
   private async take(helper: Helper, count: number): Promise<Buffer> {
@@ -120,12 +127,12 @@ export class Video {
     return out
   }
 
-  /** The current picture as a JPEG; undefined when there is none yet. */
-  frame(): Promise<Uint8Array | undefined> {
+  /** A normal request gets a JPEG. A post-replay probe asks for a one-byte live marker instead. */
+  frame(probe = false): Promise<Uint8Array | undefined> {
     const next = this.queue.then(async () => {
       if (!this.running()) throw stopped()
       const helper = this.helper
-      this.send("F")
+      this.write("F", probe ? Uint8Array.of(1) : undefined)
       const size = (await this.take(helper, 4)).readUInt32LE(0)
       return size ? new Uint8Array(await this.take(helper, size)) : undefined
     })

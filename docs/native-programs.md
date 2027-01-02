@@ -148,7 +148,9 @@ access unit the decoder is told to give out what it holds; without that the pict
 | Type | Payload | Meaning |
 |---|---|---|
 | `V` | one H.264 access unit, Annex B | Decode it. Parameter sets come in the stream. A stream joined after its keyframe shows nothing until the next one. |
+| `P` / `L` | none | Begin replay / return to live video. Every replay unit feeds the decoder, but no replay picture is available to a reader. A reset ends replay too. |
 | `F` | none | Answer on stdout: a length (4 bytes, little-endian), then that many bytes of JPEG. Length 0 when there is no picture. |
+| `F` | one byte `01` | Probe after replay. The same length prefix, followed by one byte `01` if a live picture is available, length zero otherwise. A JPEG identifies an older helper and cannot confirm a live picture. |
 | `R` | none | Forget the picture and the decoder: mirroring started or stopped. |
 
 **Out:** only the answers to `F`, in order.
@@ -282,9 +284,14 @@ one with a sequence parameter set, and last `R` with the port it has listened on
 sets and a keyframe only when mirroring starts or turns (*tried* on our test 13 Pro: one in ten minutes of runs), so
 those units are the whole session: kept in a temporary file of the receiver's own, deleted when it ends, up to 2 GB
 (80-100 KB a second while runs go on: about six hours; past it none is kept, and the phone is said to have no
-picture). Until the server's decoder has gone through them, the phone is reported as catching up (`mirroringLost`
-`catching_up`), not mirroring, so that no command acts on an old picture: on our test Mac 47-60 s for 40-50 MB,
-about nine minutes of runs. The server that went writes `kept-IDENTITY.json` in the
+picture). The server reports `mirroringLost` as `catching_up` until its decoder has consumed the replay and
+produced a picture from a live unit after `R`. After five minutes without a live picture it reports `no_picture`, and a later
+change can still recover it. Until then previews are empty and screenshot requests fail without writing a picture.
+A helper that returns a JPEG to the probe needs a fresh mirroring session. An older server never sends replay
+markers, so upgrading the helper alone does not protect its reads. Windows filters delayed output by sample time. On macOS the decoder processes
+the replay asynchronously with display output disabled and waits for all submitted units before live decoding.
+
+The server that went writes `kept-IDENTITY.json` in the
 config dir (pid, socket, and the receiver program's path and SHA-256 when it started); the next one takes the
 receiver over only when its own receiver program is the same build (so also after an update that did not change it),
 and ends it otherwise (`packages/core/src/device/iphone/keep.ts`). The same source links to the same bytes: on
