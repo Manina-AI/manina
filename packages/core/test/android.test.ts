@@ -414,3 +414,49 @@ test("a phone adb had ready a moment ago, and lists again a few seconds later, i
   const lost = await openAndroid("back1", async (args) => (args[0] === "devices" ? Buffer.from("List of devices attached\n") : Promise.reject(new Error("timed out")))).catch((e: Error) => e.message)
   expect(lost).toContain("unplug it and plug it in again")
 })
+
+for (const scenario of ["same size", "rotated", "reconnected", "capture failed", "still live"]) {
+  test(`a decoded frame arrives after a delay: ${scenario}`, async () => {
+    const rotated = scenario === "rotated" || scenario === "reconnected"
+    const [w, h] = rotated ? [2400, 1080] as const : [1080, 2400] as const
+    const png = Buffer.alloc(24)
+    png.write("\x89PNG\r\n\x1a\n", "latin1")
+    png.writeUInt32BE(w, 16)
+    png.writeUInt32BE(h, 20)
+    const { run, calls } = fake(one, { screencap: scenario === "capture failed" ? "" : png.toString("latin1") })
+    const first = link(), next = link()
+    const reading = Promise.withResolvers<void>(), decoded = Promise.withResolvers<Buffer>()
+    let alive = true
+    const original = {
+      ...(await first.connect("abc123"))!,
+      get alive() { return alive },
+      frame: () => { reading.resolve(); return decoded.promise },
+    }
+    const replacement = { ...(await next.connect("abc123"))!, frame: async () => png }
+    const phone = await openAndroid("abc123", run, undefined, async () => alive ? original : replacement)
+    const pending = phone.frame()
+    await reading.promise
+    expect(await phone.live!()).toBe(true)
+    alive = scenario === "still live"
+    if (scenario === "reconnected") expect(await phone.frame()).toEqual(png)
+    decoded.resolve(JPEG)
+
+    const act = async () => {
+      const picture = await pending
+      // A target moved to the right even when the screen size stayed the same.
+      await phone.tap(Buffer.from(picture).equals(JPEG) ? 100 : 700, 200)
+      return Buffer.from(picture)
+    }
+    if (scenario === "capture failed") {
+      await expect(act()).rejects.toThrow("screencap")
+      expect(next.sent).toHaveLength(0)
+    } else {
+      expect(await act()).toEqual(alive ? JPEG : png)
+      const down = (alive ? first : next).sent[0]!
+      expect([down[0], down[1], down.readUInt16BE(18), down.readUInt16BE(20)]).toEqual([2, 0, w, h])
+      expect(Math.abs(down.readInt32BE(10) - (alive ? 100 : 700))).toBeLessThanOrEqual(1)
+    }
+    if (!alive) expect(first.sent).toHaveLength(0)
+    expect(calls.filter(call => call.includes("screencap"))).toHaveLength(alive ? 0 : 1)
+  })
+}

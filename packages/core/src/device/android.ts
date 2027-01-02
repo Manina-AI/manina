@@ -481,7 +481,7 @@ class Android implements Device {
     // even its own screenrecord hangs (reproduced on our Mi Note after days up), and each look waited again. It is
     // let go and screenshots used, as when the stream does not start, until it is tried again in a minute.
     if (link && !streamed && link.alive && !signal?.aborted) this.noVideo(link)
-    const picture = streamed ?? (await this.screenshot(signal))
+    const picture = streamed && link?.alive ? streamed : await this.screenshot(signal)
     this.size = pictureSize(picture) ?? this.size
     return picture
   }
