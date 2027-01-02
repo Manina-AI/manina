@@ -201,7 +201,7 @@ const MIRROR_AFTER_PAIR_MS = 120_000
 /** The other way round: a phone that starts mirroring late in its first pairing has this long to pair over Bluetooth. */
 const PAIR_AFTER_MIRROR_MS = 120_000
 /**
- * How long a sender from a new address, outside the window, has to begin a session (a phone that was chosen does
+ * How long a sender from a new address has to begin a session (a phone that was chosen does
  * within a second or two) before the next one is waited for: a device that only lists the receivers holds it no longer.
  */
 const LOOK_MS = 5_000
@@ -733,7 +733,7 @@ export class IPhone implements Device {
   /** This computer was paired with an iPhone before (iphone.json names a forgotten one, or another phone): read at each window. */
   private pairedHere?: boolean
   private lanAddress?: string
-  /** The address a sender came from outside the pairing window, kept as this phone's once its AirPlay id says so. */
+  /** The address that connected, pending a sender id or the start of mirroring. */
   private arriving?: string
   /** Gives the receiver back when the sender that `arriving` names begins no session (`LOOK_MS`). */
   private looking?: ReturnType<typeof setTimeout>
@@ -1212,6 +1212,7 @@ export class IPhone implements Device {
     if (!loadAll().some((p) => p.name === this.saved.name)) this.save({})
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
+    this.arriving = undefined
     this.pairingUntil = Date.now() + PAIRING_MS
     this.pairingOpened = Date.now()
     this.pairedHere = undefined
@@ -1327,14 +1328,15 @@ export class IPhone implements Device {
   }
 
   /**
-   * Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth
-   * settings stay (a Windows PC's own is removed), and its device is remembered as this name's: it is never taken as another phone's. Beside other
+   * Forget the phone: nobody is let in until `pair`. The helper asks the computer to forget its pairing.
+   * The phone keeps its own record. Its device is remembered as this name's: it is never taken as another phone's. Beside other
    * paired phones, it is no longer one of them (`gone`: its receiver stops); the first one keeps its identity in
    * iphone.json, another is taken out of it.
    */
   forget(): void {
     clearTimeout(this.pairingTimer)
     clearTimeout(this.looking)
+    this.arriving = undefined
     this.pairingUntil = 0
     this.tried = undefined
     clearInterval(this.pairingCheck)
@@ -1786,23 +1788,25 @@ export class IPhone implements Device {
       if (other) {
         this.checkNote = `${event.ip} is the iPhone "${other.name}", which mirrors to its own receiver: on the new iPhone, choose Screen Mirroring > ${this.listed}`
         this.air.admit("any")
-      } else if (this.pairingUntil || this.firstMirrorDue()) {
-        this.selectedAt = Date.now()
-        this.save({ phoneIp: event.ip })
       } else {
+        // Even a connection that only lists receivers takes the IPv4 slot. Give it back if no session follows.
         const ip = (this.arriving = event.ip)
         clearTimeout(this.looking)
         this.looking = setTimeout(() => {
-          if (this.arriving !== ip || this.mirroring || this.pairingUntil) return
+          if (this.arriving !== ip || this.mirroring) return
           this.arriving = undefined
-          this.air.close()
-          this.admitKnown()
+          if (this.pairingUntil || this.firstMirrorDue()) this.air.admit("any")
+          else {
+            this.air.close()
+            this.admitKnown()
+          }
         }, LOOK_MS)
         this.looking.unref?.()
       }
     } else if (event.type === "sender") this.senderIs(event.id)
     else if (event.type === "model") this.model = event.model
     else if (event.type === "mirror") {
+      if (event.on && this.arriving && (this.pairingUntil || this.firstMirrorDue())) this.selectedSender()
       if (this.replayed) this.catchingUp = false
       this.mirroring = event.on
       if (this.measuredSide) this.measuredSide = this.pointer.turn = undefined
@@ -1850,6 +1854,13 @@ export class IPhone implements Device {
     else if (this.saved.phoneIp) this.air.admit(this.saved.phoneIp)
   }
 
+  private selectedSender() {
+    clearTimeout(this.looking)
+    this.selectedAt = Date.now()
+    this.save({ phoneIp: this.arriving })
+    this.arriving = undefined
+  }
+
   /**
    * A mirroring session begins from the phone with this AirPlay id: this one's, another of this computer's, or not
    * known. Two phones can come with one id (seen with two iPhones on one Apple Account), so an id filed under another
@@ -1859,6 +1870,7 @@ export class IPhone implements Device {
     this.sender = id
     // Outside the window, from a new address: a phone not known on this computer is turned away (admitting nobody
     // drops its connection), and the next is waited for.
+    if (this.arriving && (this.pairingUntil || this.firstMirrorDue())) return this.selectedSender()
     const arriving = this.arriving
     this.arriving = undefined
     clearTimeout(this.looking)

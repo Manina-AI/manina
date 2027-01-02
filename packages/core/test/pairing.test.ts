@@ -226,6 +226,27 @@ test("the window stays open 15 minutes; while `manina iphone pair` waits, up to 
   ;(main.fake as any).closeWindow()
 }, 20_000)
 
+test("a receiver browser cannot keep the first phone from mirroring during pairing", async () => {
+  write({ identity: MAIN.identity })
+  const main = phone("main", { listening: null, mirroring: false })
+  main.fake.pair()
+  const heard = (event: object) => (main.fake as any).heard(event)
+  try {
+    main.log.admitted.length = 0
+    heard({ type: "owner", ip: "192.0.2.1" })
+    expect(main.fake.saved.phoneIp).toBeUndefined()
+    expect(main.fake.status().receiverStarting).toBeUndefined()
+    await new Promise((resolve) => setTimeout(resolve, 5200))
+    expect(main.log.admitted).toEqual(["any"])
+    heard({ type: "owner", ip: "192.0.2.2" })
+    heard({ type: "sender", id: "B" })
+    expect(main.fake.saved.phoneIp).toBe("192.0.2.2")
+    expect(main.fake.status().receiverStarting).toBe(true)
+  } finally {
+    ;(main.fake as any).closeWindow()
+  }
+}, 10000)
+
 test("a phone paired over Bluetooth and never mirrored is still let in to mirror after the window closed", () => {
   write({ identity: MAIN.identity })
   const main = phone("main", { listening: null, mirroring: false })
@@ -234,6 +255,8 @@ test("a phone paired over Bluetooth and never mirrored is still let in to mirror
   ;(main.fake as any).closeWindow()
   expect(main.log.admitted.at(-1)).toBe("any")
   ;(main.fake as any).heard({ type: "owner", ip: "192.168.1.20" })
+  expect(main.fake.saved.phoneIp).toBeUndefined()
+  ;(main.fake as any).heard({ type: "sender", id: "A" })
   expect(main.fake.saved.phoneIp).toBe("192.168.1.20")
 })
 

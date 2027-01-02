@@ -76,12 +76,15 @@ export const firstPairing = (s: Pick<IPhoneStatus, "paired" | "pointerSeen"> | u
 /** A new pairing attempt failed or the Mac cleared the previous pairing. */
 const retryOnMac = (s: IPhoneStatus) => /forgotten this Mac|pair again on the iPhone|^Bluetooth pairing failed/.test(s.stage)
 
+/** The pointer picker filters out a Mac's ordinary Bluetooth entry on our test iPhone. */
+export const macPicker = "If the Mac appears twice, before tapping either row open Settings → Accessibility → Touch → AssistiveTouch → Devices → Bluetooth Devices. Choose the keyboard there only if you can identify a single match."
+
 /** A saved pairing can outlive the one on the phone. Only the iPhone shows the unsupported-device alert. */
 export function macPairingHelp(s: IPhoneStatus, mac?: MacState): string | undefined {
   if (mac?.windows || !mac?.bluetoothName || s.keyboard || !s.advertising || s.bluetooth !== "powered on") return
   const name = mac.bluetoothName
   if (retryOnMac(s))
-    return `In Settings → Bluetooth, tap the same entry again and choose Pair. If it fails again and the name appears twice, try the other entry. Confirm only a request from this Mac.`
+    return `In Settings → Bluetooth, tap the same entry again and choose Pair. ${macPicker} Confirm only a request from this Mac.`
   // Tapping the Mac's row once paired never connects: iOS says this Mac is not supported and forgets the pairing
   // (reproduced on our test iPhone, twice), so the next step was a new pairing.
   if (s.paired) return macReconnect(`“${name}”`)
@@ -102,7 +105,7 @@ export const macReconnect = (name: string) =>
  */
 export const macOwnRow = (mac?: MacState) => {
   const name = mac?.bluetoothName ? `“${mac.bluetoothName}”` : "this Mac's computer name"
-  return `${name} if this iPhone reached it before. ${name} twice? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other, and once paired tap neither again (iOS would forget the pairing). If only “Mac” appears, pause other nearby copies of Manina and reopen Bluetooth before choosing`
+  return `${name} if this iPhone reached it before. ${macPicker} Already tried one? One is this Mac's own Bluetooth (iOS says it is not supported): tap the other only if you know which it is. Once paired, tap neither again. If only “Mac” appears, pause other nearby copies of Manina and reopen Bluetooth before choosing`
 }
 
 /** What the iPhone is called in a few words: "iPhone", or "iPhone work" for iphone:work beside others. */

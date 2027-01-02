@@ -12,9 +12,14 @@
   name in Settings → Bluetooth (on iOS that tap says "not supported" and drops the pairing). It says to keep the
   iPhone unlocked near the Mac, which reconnects by itself, and to pair again only if the Mac is gone from My Devices.
   Windows is unchanged.
-- On a Mac, `manina iphone forget` now asks macOS to remove the Bluetooth pairing for that iPhone.
-  This requires the updated helper. If the first attempt to pair again fails, keep the pairing guide open
-  and try the same entry again in Settings → Bluetooth.
+- On a Mac, `manina iphone forget` asks macOS to remove the matching local pairing. This requires
+  the updated helper and can disconnect other Bluetooth services on that iPhone. Forget the Mac on
+  the iPhone too. If the Mac appears twice, use Settings → Accessibility → Touch → AssistiveTouch →
+  Devices → Bluetooth Devices and choose the keyboard only if there is one identifiable match.
+  Pairing can still take a retry.
+- A connection that only checks for a mirroring receiver no longer holds it indefinitely during pairing.
+- On Windows, when a narrow image of a row yields no words, Manina checks a taller area of the same
+  picture before deciding whether the row is still safe to tap.
 - Usage stats: an iPhone that paired and connected but mirrored only after the pairing window ran out was counted as
   `not_mirroring` a minute later, though since 0.2.66 it is let in and works. `pairing_ended` now waits for it (up to an
   hour) and says `succeeded` with `after_window`, how long after the window ran out it mirrored.

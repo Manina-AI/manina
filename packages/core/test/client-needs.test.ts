@@ -4,6 +4,7 @@ import { ApiError, Client, needsReason, plannerNeeds, Session } from "../src/ind
 const headers: (string | null)[] = []
 let answer: () => Response = () => Response.json({ plan: ["Tap Wi-Fi"] })
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     headers.push(req.headers.get("x-manina-capabilities"))

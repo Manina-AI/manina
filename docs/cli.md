@@ -145,8 +145,10 @@ the second.
    advertises a name like "Manina-ABCD". Some iPhones show only "Mac". If several appear, pause the other nearby
    copies of Manina and reopen Bluetooth before choosing. An iPhone that
    reached Manina on this Mac before lists it under the Mac's computer name instead, and the Mac's own Bluetooth may
-   be listed under that name too: tapped, iOS says it is not supported and Manina hears nothing, so tap the other one
-   (reproduced on our test iPhone). Names like Manina04 are ESP32 boards, not this computer. Not listed? Go back and
+   be listed under that name too. If the name appears twice, before tapping either row go to Settings >
+   Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices. On our test iPhone only the keyboard
+   appeared there. Choose it only if you can identify one match. The order in the ordinary list can change.
+   Skip entries for ESP32 boards. Not listed? Go back and
    open Settings > Bluetooth again: a page opened before Manina started may not list it (reproduced on our test
    iPhone). On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
@@ -158,8 +160,7 @@ the second.
    tap the Mac's name under Settings > Bluetooth then: iOS answers that this Mac is **not supported** and forgets
    the pairing (reproduced on our test iPhone). If the Mac is no longer under My Devices, pair again while
    `manina iphone pair` is running. When pairing, the first attempt
-   may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
-   failing, try the other. Confirm only a request from your Mac.
+   may clear an old pairing on the Mac. Retry using the picker above if the name appears twice. Confirm only a request from your Mac.
 
 On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
 macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
@@ -268,7 +269,7 @@ tells a coding agent how to test with two phones, such as a message sent on one 
 | `manina iphone status [NAME]` | says what is missing, for each iPhone |
 | `manina iphone shot FILE` | saves the screen |
 | `manina iphone record OUT.mp4 --usb UDID [--seconds N] [--pause-mirroring]` | on a Mac: records with iOS's own Screen Recording (started from Control Centre, which must have the button; the red indicator must be seen) and copies the original video out of Photos over the USB cable, read-only: nothing on the phone is deleted. Seen on our test phones: iOS 27 records while the screen is mirrored; iOS 16.7 refuses ("Not available when AirPlay, CarPlay, Restrictions, or screen mirroring is active"), and `record` says so and stops. `--pause-mirroring` is the explicit way round it: the mirroring is ended from Control Centre, the button is tapped by the place read before (nothing can be looked at while it records), and when it is stopped the phone is asked to mirror again (said as a warning when that does not work). While it does, the command takes pictures of the phone's screen over the cable for the server (one iPhone on the cable; `MANINA_USBSHOT` can name a program that takes `UDID OUT` when several are, on a test bench), and the receiver's row is read and checked on them before it is clicked; with no picture, the row is tapped by its place and tried once more. Control Centre itself is checked on a picture each time it is opened: where the pull from the top right opens nothing (an iPhone with a Home button on iOS 16), AssistiveTouch's button and then its menu's Control Center are clicked instead (AssistiveTouch must be on, as for the pointer) `--capture` writes the mirrored picture at about 5 frames a second instead (needs ffmpeg). The modes are never swapped: a native recording that fails says why and stops |
-| `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; on a Windows PC it also removes the PC's own Bluetooth pairing with it (forget the PC on the iPhone too) |
+| `manina iphone forget [NAME]` | lets that phone in no more until it pairs again; asks Windows or macOS to remove its Bluetooth pairing too. On a Mac this can also disconnect other Bluetooth services on that iPhone. Forget the computer on the iPhone too |
 | `manina iphone rename OLD NEW` | calls that phone NEW from now on (`--phone iphone:NEW`); it keeps its pairing, settings and receiver |
 | `manina iphone pointer [NAME] [measure]` | each iPhone's pointer travel and where it comes from; `measure` goes to the Home Screen and measures it again (three tries) |
 | `manina iphone awake [NAME] [MINUTES\|off]` | how long the iPhone is kept from locking after its last use while it mirrors (10 minutes unless set; `off`: never) |

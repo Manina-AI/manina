@@ -208,11 +208,17 @@ export async function rowUnchanged(frame: Uint8Array, row: Token, signal?: Abort
     const { width, height } = await image.metadata()
     if (width > 540) image.resize(540, Math.round(height * 540 / width), { fit: "fill" })
     const gray = grayFromPng(await image.png({ compressionLevel: 0 }).bytes())
-    const start = Math.max(0, Math.floor((mid(row) - 0.036) * gray.height))
-    const end = Math.min(gray.height, Math.ceil((mid(row) + 0.036) * gray.height))
-    const strip = await ocr(reader, pngOfRows(gray, start, end), { signal, timeout: 1000 })
-    const scale = (y: number) => (start + y * (end - start)) / gray.height
-    words = strip.map(w => ({ ...w, top: scale(w.top), bottom: scale(w.bottom) }))
+    const readStrip = async (half: number) => {
+      const start = Math.max(0, Math.floor((mid(row) - half) * gray.height))
+      const end = Math.min(gray.height, Math.ceil((mid(row) + half) * gray.height))
+      const strip = await ocr(reader, pngOfRows(gray, start, end), { signal, timeout: 1000 })
+      const scale = (y: number) => (start + y * (end - start)) / gray.height
+      return strip.map(w => ({ ...w, top: scale(w.top), bottom: scale(w.bottom) }))
+    }
+    words = await readStrip(0.036)
+    // Windows can read nothing in a tight crop of a visible label. Give the reader more context
+    // on the same frame, keeping the original label and position checks.
+    if (!words.length && process.platform === "win32") words = await readStrip(0.06)
   }
   return sameRow(words, row)
 }
