@@ -1,7 +1,7 @@
 import { grayFromPng, type Gray } from "./pixels.ts"
 import type { Shot } from "./shot.ts"
 
-export type Track = { left: number; right: number; x: number; y: number }
+export type Track = { left: number; right: number; radius: number; x: number; y: number }
 
 /**
  * Restrict refinement to the horizontal control the model chose. A light system slider has
@@ -28,7 +28,7 @@ export function trackAt(g: Gray, x: number, y: number): Track | undefined {
       const rest = row.slice(b + 9, right - 9)
       if (Math.max(...fill) > 200 || Math.min(...rest) < 210 || Math.max(...fill) - Math.min(...fill) > 80) continue
       const radius = (b - a) / 2
-      rows.push({ left: left + radius, right: right - radius, x: a + radius, y: j })
+      rows.push({ radius, left: left + radius, right: right - radius, x: a + radius, y: j })
     }
   }
   if (rows.length < 3) return
@@ -37,7 +37,23 @@ export function trackAt(g: Gray, x: number, y: number): Track | undefined {
   return mid
 }
 
-export async function readTrack(shot: Shot, point: { x: number; y: number }) {
+export async function readTrack(shot: Shot, point: { x: number; y: number } | Track) {
   const png = await new Bun.Image(Buffer.from(shot.base64, "base64")).png().bytes()
-  return trackAt(grayFromPng(png), point.x, point.y)
+  const g = grayFromPng(png)
+  if (!("radius" in point)) return trackAt(g, point.x, point.y)
+  // After release the pointer can cover the trailing edge of the thumb. Keep the
+  // original geometry and read the end of the fill on several adjacent scan lines.
+  const { left, right, radius, y } = point
+  const ends: number[] = []
+  for (let j = y - 2; j <= y + 2; j++) {
+    const row = g.data.subarray(j * g.width, (j + 1) * g.width)
+    let i = Math.round(left)
+    while (i < right && row[i]! < 205) i++
+    if (i < left + 4 || i + 2 * radius >= right || row[i + 4]! < 235) continue
+    const rest = row.slice(Math.round(right), Math.round(right + radius / 2))
+    if (!rest.length || rest.some(v => v < 210 || v >= 253)) continue
+    ends.push(i + radius)
+  }
+  if (ends.length < 3 || Math.max(...ends) - Math.min(...ends) > radius / 3) return
+  return { ...point, x: ends.sort((a, b) => a - b)[Math.floor(ends.length / 2)]! }
 }

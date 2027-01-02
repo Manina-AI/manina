@@ -3399,7 +3399,7 @@ class Loop {
       await sleep(SLIDE_READ_MS + 250, this.o.signal)
       const now = await makeShot(await this.device.frame(this.o.signal))
       const next = await readTrack(now, track).catch(() => undefined)
-      if (!next || Math.abs(next.left - track.left) + Math.abs(next.right - track.right) > shot.width / 25) break
+      if (!next || now.width !== shot.width || now.height !== shot.height) break
       this.note(`Slider position after release about ${Math.round(percent(next))}% (target ${value}%)`)
       const error = Math.abs(percent(next) - value)
       if (error <= 2) {
