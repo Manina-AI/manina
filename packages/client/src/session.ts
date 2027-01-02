@@ -7,7 +7,7 @@ import { feedbackPreview, localFeedbackId, FeedbackError, completeSchedule, DEFA
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText } from "./faceplate.ts"
 import { credit } from "./credit.ts"
-import { draftLines, feedbackHint } from "./feedback.ts"
+import { draftLines, feedbackHint, FEEDBACK_ISSUE_URL } from "./feedback.ts"
 import { allDone, androidStep, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -77,8 +77,8 @@ export interface Ended {
   seconds: number
   /** Its id, for /feedback. */
   id: string
-  /** Whether to offer feedback about the ended task. */
-  feedback?: boolean
+  /** Optional link for an explicit public issue. It contains no task or draft data. */
+  feedback?: string
 }
 
 /** The current instructions for connecting an iPhone, updated as it connects. */
@@ -759,14 +759,14 @@ export class Session {
     // way to tell the developers by itself (`feedback`).
     const hint = feedbackHint(result, "/feedback")
     const text = ending.split("\n").slice(1).filter((line) => line !== hint).join("\n") || undefined
-    const feedback = result.status !== "stopped"
+    const feedback = result.status !== "stopped" && FEEDBACK_ISSUE_URL
     this.set({
       run: undefined,
       ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },
     })
   }
 
-  /** The page and the terminal both check the receipt, including when talking to an older server. */
+  /** Only confirmed delivery resolves. The legacy optional URL is never populated. */
   async sendFeedback(run: string | undefined, words: string): Promise<{ said: string; url?: string }> {
     try {
       const expected = crypto.randomUUID()

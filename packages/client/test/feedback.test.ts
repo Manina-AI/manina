@@ -33,7 +33,8 @@ test("the SDK checks local delivery even when the caller supplies no request ID"
     },
   })
   const api = new Connection({ url: `http://127.0.0.1:${stand.port}`, token: "test" })
-  const session = new Session(api, { version: "test", os: "test" })
+  const opened: string[] = []
+  const session = new Session(api, { version: "test", os: "test", open: (url) => void opened.push(url) })
   const send = () => api.post("/feedback", { send: true, words: "sample" })
   try {
     const valid = (id: string) => ({ via: "feedback", id })
@@ -41,6 +42,7 @@ test("the SDK checks local delivery even when the caller supplies no request ID"
       (id) => JSON.stringify({ sent: valid(id) }),
       (id) => JSON.stringify({ draft, sent: { id } }),
       (id) => JSON.stringify({ draft, sent: { id, via: "report" } }),
+      () => JSON.stringify({ draft, sent: { via: "github", why: "private" } }),
       (id) => JSON.stringify({ draft, sent: { ...valid(id), stored: false } }),
       (id) => JSON.stringify({ draft, sent: valid(id), ok: false }),
       () => JSON.stringify({ draft, sent: valid(crypto.randomUUID()) }),
@@ -56,6 +58,7 @@ test("the SDK checks local delivery even when the caller supplies no request ID"
     await expect(api.post("/feedback", { words: "sample" })).rejects.toThrow("support@manina.ai")
     expect((await send()).sent.id).toMatch(/^[a-f0-9-]{36}$/)
     expect((await session.sendFeedback(undefined, "sample")).url).toBeUndefined()
+    expect(opened).toEqual([])
   } finally {
     stand.stop(true)
   }

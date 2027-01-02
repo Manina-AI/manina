@@ -643,7 +643,8 @@ export interface FeedbackDraft {
   /** The state of the phones goes with it (kind, paired, mirroring, …; no names or addresses). */
   phones?: boolean
 }
-export type FeedbackSent = { via: "feedback"; id: string }
+/** Previous answers remain readable. Only localFeedbackId validates a new submission. */
+export type FeedbackSent = { via: "feedback" | "report"; id: string } | { via: "github"; why: string }
 /** The answer of POST /feedback: what it holds, and how it went when it was sent. */
 export interface FeedbackAnswer {
   draft: FeedbackDraft

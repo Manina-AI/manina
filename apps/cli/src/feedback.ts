@@ -2,14 +2,16 @@
 // computer keeps it, the server's log lines of that run and its last screen, once the person has seen what goes
 // and said so (`--github`: a blank issue opened in the browser for the person to submit).
 
-import { draftLines, feedbackUrl } from "@manina/client"
-import { receiptId } from "@manina/contracts"
+import { draftLines, FEEDBACK_ISSUE_URL } from "@manina/client"
+import { FeedbackError, receiptId } from "@manina/contracts"
 import { exportFeedbackLog, listRuns } from "@manina/core"
 import type { Connection } from "@manina/client"
 import type { DeviceList } from "@manina/contracts"
 import { deleteFeedback, draftFeedback, phonesSummary, running, sendFeedback, type FeedbackBody } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
+
+export { systemWords } from "@manina/server"
 
 const USAGE = 'manina feedback [RUN_ID] ["what went wrong"] [--contact EMAIL] [--no-screenshot] [--show] [--yes] [--github [--no-open]] | --delete ID | --export'
 
@@ -48,7 +50,7 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
     return out.print({ deleted: gone }, `Deleted feedback ${gone}.`)
   }
   if (a.flag("github")) {
-    const url = feedbackUrl()
+    const url = FEEDBACK_ISSUE_URL
     if (!a.flag("show") && !a.flag("no-open") && !out.json && process.stdout.isTTY) open(url)
     return out.print({ sent: false, url }, `Nothing sent. This issue will be public. Leave out private information.\n${url}`)
   }
@@ -76,6 +78,7 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
     if (!(await enterOrEsc())) return out.print({ sent: false, draft }, "Not sent.")
   }
   const sent = await sendFeedback(body, run)
+  if (sent.via !== "feedback" || sent.id !== body.feedback_id) throw new FeedbackError()
   out.print({ sent: true, ...sent }, `Sent to the developers: ${sent.id}. Thank you.\n\`manina feedback --delete ${sent.id}\` deletes it.`)
 }
 

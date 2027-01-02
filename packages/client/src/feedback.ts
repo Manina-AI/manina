@@ -1,7 +1,7 @@
 import type { FeedbackDraft, RunResult } from "@manina/contracts"
 import { clip } from "./answers.ts"
 
-const NEW_ISSUE = "https://github.com/Manina-AI/manina/issues/new"
+export const FEEDBACK_ISSUE_URL = "https://github.com/Manina-AI/manina/issues/new?labels=feedback"
 /** The words under an ending that was not done, before the command that sends them on. */
 export const FEEDBACK_ASK = "Not what you expected? Tell the developers"
 /** What the page's form says under a done. In text a done ends without a line about feedback. */
@@ -38,6 +38,6 @@ export interface FeedbackAbout {
 }
 
 /** An explicit request to open a public issue never includes private text in the URL. */
-export function feedbackUrl(_run?: RunResult, _about?: FeedbackAbout): string {
-  return NEW_ISSUE + "?labels=feedback"
+export function feedbackUrl(_run: RunResult | undefined, _about: FeedbackAbout): string {
+  return FEEDBACK_ISSUE_URL
 }
