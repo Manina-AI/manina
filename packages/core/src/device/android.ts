@@ -780,9 +780,12 @@ class Android implements Device {
   /** How this phone is driven now: input allowed, stream or screenshots, its own touch screen or injected touches. */
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
-    // KEYCODE_UNKNOWN does nothing, but a phone that refuses input from the computer refuses it too.
-    const help = await this.input(["keyevent", "KEYCODE_UNKNOWN"], signal).then(() => undefined, (error: Error) => error.message)
     const link = await this.stream()
+    // Starting a stream checks input too. Report the check made after startup or reconnection.
+    const help = await this.input(["keyevent", "KEYCODE_UNKNOWN"], signal).then(
+      () => undefined,
+      (error: unknown) => error instanceof Error && error.message.trim() ? error.message : "Could not check Android input. Run manina android status again.",
+    )
     const note = link
       ? undefined
       : process.env.MANINA_ANDROID_STREAM === "0"

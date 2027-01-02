@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Android: `manina android status` now checks input after the stream starts or reconnects, so it reports
+  permission changes during startup. A failed check with no error message now reports input as unavailable.
+
 ## 0.2.67 · 2027-01-02
 
 - iPhone first pairing: the pairing window stays open 15 minutes whoever opened it, and 30 while `manina iphone pair`
