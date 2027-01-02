@@ -21,10 +21,17 @@ const OLDER = "0.0.1"
 const temp = () => realpathSync(mkdtempSync(join(tmpdir(), "manina-update-")))
 
 let releases: Awaited<ReturnType<typeof fakeReleases>>
+const ciBefore = process.env.CI
 beforeAll(async () => {
+  // As on CI, whether this computer's own agents have the phone skill is not looked at: a test that wants its hint gives one.
+  process.env.CI = "1"
   releases = await fakeReleases(temp(), [OLDER, NEWER, NEWEST], { "9.9.6": "9.9.5" }, ["9.9.3"])
 })
-afterAll(() => releases?.server.stop(true))
+afterAll(() => {
+  if (ciBefore === undefined) delete process.env.CI
+  else process.env.CI = ciBefore
+  releases?.server.stop(true)
+})
 
 test("versions are compared as semver, prereleases below their release", () => {
   const ordered = ["0.2.0-rc.1", "0.2.0-rc.2", "0.2.0-rc.10", "0.2.0-rc.10.1", "0.2.0", "0.2.1-alpha", "0.2.1-alpha.1", "0.2.1-beta", "0.2.1", "0.10.0", "1.0.0"]
