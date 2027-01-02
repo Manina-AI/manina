@@ -192,7 +192,7 @@ test("one run at a time per phone, and a run can be stopped", async () => {
   const back = spyOn(device, "back").mockImplementation(async () => (pressed.resolve(), release.promise))
   try {
     const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
-    await pressed.promise
+    await Promise.race([pressed.promise, follow(id)]) // a run that ends before its Back fails below, not by the timeout
     await expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
     expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
     // A second stop while it ends does not claim it.
