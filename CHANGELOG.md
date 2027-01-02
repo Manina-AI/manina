@@ -2,9 +2,24 @@
 
 ## Unreleased
 
-- On a Mac, `manina iphone forget` now asks macOS to forget the matching local phone in Bluetooth
-  settings. This can disconnect other Bluetooth services on that iPhone. Forget the Mac on the iPhone
-  too before pairing again.
+## 0.2.67 · 2027-01-02
+
+- iPhone first pairing: the pairing window stays open 15 minutes whoever opened it, and 30 while `manina iphone pair`
+  holds it, instead of 3. An agent's `manina iphone pair` cut off by its own time limit, or a person reading the guide
+  slowly, no longer finds the receiver gone halfway ("no response from user"). The guide opens the window again for
+  as long as its steps are shown. A phone that pairs in the window is still checked against the mirrored picture.
+- Mac: when the iPhone is paired but not connected, the guide and `manina iphone pair` no longer say to tap the Mac's
+  name in Settings → Bluetooth (on iOS that tap says "not supported" and drops the pairing). It says to keep the
+  iPhone unlocked near the Mac, which reconnects by itself, and to pair again only if the Mac is gone from My Devices.
+  Windows is unchanged.
+- On a Mac, `manina iphone forget` asks macOS to remove the matching local pairing. This requires
+  the updated helper and can disconnect other Bluetooth services on that iPhone. Forget the Mac on
+  the iPhone too. If the Mac appears twice, use Settings → Accessibility → Touch → AssistiveTouch →
+  Devices → Bluetooth Devices and choose the keyboard only if there is one identifiable match.
+  Pairing can still take a retry.
+- A connection that only checks for a mirroring receiver no longer holds it indefinitely during pairing.
+- On Windows, when a narrow image of a row yields no words, Manina checks a taller area of the same
+  picture before deciding whether the row is still safe to tap.
 - Usage stats: an iPhone that paired and connected but mirrored only after the pairing window ran out was counted as
   `not_mirroring` a minute later, though since 0.2.66 it is let in and works. `pairing_ended` now waits for it (up to an
   hour) and says `succeeded` with `after_window`, how long after the window ran out it mirrored.
