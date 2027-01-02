@@ -70,6 +70,21 @@ test.skipIf(!helper || !hasNative(helper) || !ffmpeg)("the helper decodes the st
     expect((await middle((await video.frame())!)).level).toBeGreaterThan(215)
     video.reset()
     expect(await video.frame()).toBeUndefined()
+    // A dependent live picture still needs the replayed keyframe and every intermediate slice.
+    video.push(frames[0]!, true)
+    video.push(frames[1]!, true)
+    expect(await video.frame()).toBeUndefined()
+    // An access unit delimiter alone must not release the last replay picture.
+    video.push(Uint8Array.of(0, 0, 0, 1, 9, 240))
+    expect(await video.frame(true)).toBeUndefined()
+    video.push(frames[2]!)
+    expect(await video.frame(true)).toEqual(Uint8Array.of(1))
+    expect((await middle((await video.frame())!)).level).toBeGreaterThan(215)
+    video.reset()
+    video.push(frames[0]!, true)
+    video.reset()
+    video.push(frames[0]!)
+    expect((await middle((await video.frame())!)).level).toBeLessThan(40)
   } finally {
     await video.stop()
   }

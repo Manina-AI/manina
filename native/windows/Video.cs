@@ -21,6 +21,7 @@ static class Video
         var output = Console.OpenStandardOutput();
         var header = new byte[5];
         Decoder? decoder = null;
+        bool replay = false;
         while (await Fill(input, header))
         {
             var length = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(1));
@@ -29,6 +30,13 @@ static class Video
             if (length > 0 && !await Fill(input, payload)) break;
             switch ((char)header[0])
             {
+                case 'P':
+                    replay = true;
+                    break;
+                case 'L':
+                    decoder?.ForgetPicture();
+                    replay = false;
+                    break;
                 case 'V':
                     try
                     {
@@ -43,7 +51,9 @@ static class Video
                     }
                     break;
                 case 'F':
-                    var jpeg = await Jpeg(decoder?.Picture());
+                    var jpeg = payload is [1]
+                        ? (!replay && decoder?.HasPicture == true ? new byte[] { 1 } : null)
+                        : await Jpeg(replay ? null : decoder?.Picture());
                     var size = new byte[4];
                     BinaryPrimitives.WriteInt32LittleEndian(size, jpeg?.Length ?? 0);
                     await output.WriteAsync(size);
@@ -51,6 +61,7 @@ static class Video
                     await output.FlushAsync();
                     break;
                 case 'R':
+                    replay = false;
                     decoder?.Dispose();
                     decoder = null;
                     break;
@@ -137,7 +148,7 @@ unsafe sealed class Decoder : IDisposable
     uint outputSize;
     int width, height, stride, cropX, cropY, cropW, cropH;
     bool hasPicture;
-    long time;
+    long time, liveFrom;
 
     public Decoder()
     {
@@ -278,6 +289,8 @@ unsafe sealed class Decoder : IDisposable
                 target = spare;
             }
             Empty(target);
+            // A recycled sample must not keep its previous timestamp if the transform omits one.
+            if (liveFrom != 0) Check(((delegate* unmanaged[Stdcall]<nint, long, int>)Slot(target, 36))(target, -1), "clear sample time");
             var buffer = new OutputBuffer { Sample = target };
             uint status;
             var hr = ((delegate* unmanaged[Stdcall]<nint, uint, uint, OutputBuffer*, uint*, int>)Slot(mft, 25))(mft, 0, 1, &buffer, &status);
@@ -285,6 +298,10 @@ unsafe sealed class Decoder : IDisposable
             if (hr == NEED_MORE_INPUT) return;
             if (hr == STREAM_CHANGE) { ChooseOutput(); continue; }
             if (hr < 0) { Program.Log($"video: output 0x{hr:X8}"); return; }
+            // A delayed replay output can arrive after the first live input. Keep decoding it,
+            // but publish only a sample whose timestamp belongs to the live part of this stream.
+            long stamp;
+            if (liveFrom != 0 && (((delegate* unmanaged[Stdcall]<nint, long*, int>)Slot(target, 35))(target, &stamp) < 0 || stamp < liveFrom)) continue;
             lock (gate)
             {
                 (latest, spare) = (target, latest);
@@ -292,6 +309,15 @@ unsafe sealed class Decoder : IDisposable
             }
         }
     }
+
+    // Retain the reference pictures inside the decoder, but never serve the last replayed sample.
+    public void ForgetPicture()
+    {
+        liveFrom = time;
+        lock (gate) hasPicture = false;
+    }
+
+    public bool HasPicture { get { lock (gate) return hasPicture; } }
 
     /// The current picture, cropped to what the phone shows.
     public SoftwareBitmap? Picture()

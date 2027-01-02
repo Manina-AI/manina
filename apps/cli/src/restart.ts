@@ -41,6 +41,7 @@ async function after(server: Connection, s: IPhoneStatus, since: number): Promis
   for (let until = Date.now() + PICTURE_MS; Date.now() < until; await Bun.sleep(100)) {
     now = await server.get<IPhoneStatus>(`/iphone?${query}`).catch(() => undefined)
     if (now?.mirroringLost === "catching_up") until = Math.max(until, since + CATCH_UP_MS)
+    if (now?.receiverKept === "taken" && now.mirroringLost === "no_picture") break
     if (now?.receiverKept === "replaced") return { ...out, why: "the receiver was replaced by a new build, so it could not be kept" }
     // Taken over, and caught up with what the receiver kept: the picture now is the phone's screen, not an old one.
     if (now?.receiverKept !== "taken" || !now.mirroring) continue

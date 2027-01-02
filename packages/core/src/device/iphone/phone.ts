@@ -722,6 +722,8 @@ export class IPhone implements Device {
   private catchingUp = false
   /** The receiver taken over has sent all it kept: a mirroring that starts or ends after that is the phone's own. */
   private replayed = false
+  private incompatibleVideo = false
+  private replayCheck?: { session: number; more: boolean }
   /** The receiver program as it was when the receiver running now started (`keepReceiver`). */
   private airStamp?: Stamp
   private video: Video
@@ -985,6 +987,7 @@ export class IPhone implements Device {
     this.receiverKept = kept ? "taken" : replaced ? "replaced" : undefined
     this.catchingUp = Boolean(kept)
     this.replayed = false
+    this.incompatibleVideo = false
     if (kept) {
       this.airStamp = { sha256: kept.sha256 }
       const fallback = () => ((this.receiverKept = undefined), (this.catchingUp = false), (this.airStamp = stamp(options.program)), endStaleReceivers(identity))
@@ -1199,7 +1202,7 @@ export class IPhone implements Device {
       ...(this.receiverKept ? { receiverKept: this.receiverKept } : {}),
       // The phone mirrors, but no picture can be decoded; else a mirroring session began and ended in this server;
       // else one before it started (its address is known).
-      ...(this.showing() ? {} : this.mirroring && this.catchingUp ? { mirroringLost: "catching_up" as const } : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
+      ...(this.showing() ? {} : this.mirroring && this.waitingForLive() ? { mirroringLost: "catching_up" as const } : this.mirroring ? { mirroringLost: "no_picture" as const } : this.session ? { mirroringLost: "stopped" as const } : this.saved.phoneIp && this.saved.owner ? { mirroringLost: "restart" as const } : {}),
       pointerSeen: Boolean(this.saved.owner && !this.saved.pending),
       model: this.model,
       phoneIp: this.saved.phoneIp ?? null,
@@ -1809,12 +1812,8 @@ export class IPhone implements Device {
     if (event.type === "connected" || event.type === "owner" || event.type === "sender") this.heardAt = Date.now()
     if (this.pairingUntil && (event.type === "connected" || event.type === "owner" || event.type === "sender")) this.contacted = true
     if (event.type === "ready") {
-      // Taken over: caught up once the decoder has gone through all the video the receiver kept (a picture asked for
-      // now comes after it), not when the receiver has only sent it (on our test Mac, 30 s later for 35 MB).
-      if (this.catchingUp) {
-        this.replayed = true
-        void this.video.frame().catch(() => {}).finally(() => (this.catchingUp = false))
-      }
+      // Ready marks the end of the receiver's replay. The decoder can still be far behind it.
+      if (this.catchingUp) this.replayed = true
       // Bonjour may rename it a moment after it is announced, when another computer has the name.
       setTimeout(() => this.lookAround(true), 2000).unref?.()
       if (this.pairingUntil || this.firstMirrorDue()) this.air.admit("any")
@@ -1869,9 +1868,11 @@ export class IPhone implements Device {
       if (this.heartbeatSession !== this.session && this.mirroring) logLine(`iphone:${this.saved.name}: the phone's heartbeat is heard: a still screen is not checked while it goes on`)
       this.heartbeatSession = this.session
     } else if (event.type === "video") {
+      if (!this.mirroring) return
       this.lastVideoAt = Date.now()
       if (!this.decodable) this.decodable = hasParameterSets(event.data)
-      this.video.push(event.data)
+      this.video.push(event.data, this.catchingUp && !this.replayed)
+      if (this.catchingUp && this.replayed) this.checkLivePicture()
     } else if (event.type === "exit") {
       // The receiver ended: its last picture is no longer the phone's screen.
       this.mirroring = false
@@ -1881,6 +1882,32 @@ export class IPhone implements Device {
       this.video.reset()
       this.airEnded()
     }
+  }
+
+  // Give a kept receiver the same five minutes as serve --restart. Later movement can still recover it.
+  private waitingForLive() {
+    return this.catchingUp && !this.incompatibleVideo && Date.now() - this.mirrorSince < 300_000
+  }
+
+  /** One outstanding read after replay. An empty reply can cross another live unit, so check it too. */
+  private checkLivePicture() {
+    if (this.incompatibleVideo) return
+    if (this.replayCheck?.session === this.session) {
+      this.replayCheck.more = true
+      return
+    }
+    const check = { session: this.session, more: false }
+    this.replayCheck = check
+    void this.video.frame(true).catch(() => undefined).then((picture) => {
+      if (this.replayCheck !== check) return
+      this.replayCheck = undefined
+      if (this.session !== check.session || !this.mirroring) return
+      // Legacy helpers ignore P/L and the probe payload. Their JPEG may be from replay.
+      if (picture) {
+        if (picture.length === 1 && picture[0] === 1) this.catchingUp = false
+        else this.incompatibleVideo = true
+      } else if (check.more) this.checkLivePicture()
+    })
   }
 
   /**
@@ -1929,10 +1956,17 @@ export class IPhone implements Device {
    * last picture: a task given it would ask the model about a screen that no longer changes.
    */
   async frame(): Promise<Uint8Array> {
+    const session = this.session
+    if (this.catchingUp && this.mirroring) {
+      const why = this.waitingForLive() ? "the iPhone picture is catching up after restart: wait for a live frame" : NO_PICTURE.replace(NAME, this.listed)
+      throw coded(new Error(why), "mirroring_lost", "iphone.frame")
+    }
     const picture = this.mirroring ? await this.video.frame() : undefined
+    this.checkSession(session, undefined, false)
     if (!picture) throw coded(new Error(NO_PICTURE.replace(NAME, this.listed)), "mirroring_lost", "iphone.frame")
     if (this.measuredSide) {
       const { width, height } = await new Bun.Image(picture).metadata()
+      this.checkSession(session, undefined, false)
       this.pointer.turn = width > height ? undefined : this.measuredSide
     }
     return picture
@@ -1940,10 +1974,10 @@ export class IPhone implements Device {
 
   /** A preview belongs to the mirroring session it was requested from, even if the decoder answers later. */
   async mirroredFrame(): Promise<Uint8Array | undefined> {
-    if (!this.mirroring) return undefined
+    if (!this.mirroring || this.catchingUp) return undefined
     const session = this.session
     const picture = await this.video.frame()
-    if (this.mirroring && this.session === session) return picture
+    if (this.mirroring && !this.catchingUp && this.session === session) return picture
   }
 
   /**
