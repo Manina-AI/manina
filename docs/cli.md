@@ -737,7 +737,9 @@ On every phone (an iPhone, an Android phone, a simulator) a run does the same:
   or a map pressed a moment and moved; a row or an icon held a second to pick it up, then let go over its place soon
   after, or after 3 s over another icon to make a folder; a slide to a time or a percent the plan or the
   goal names is read back on this computer and, short of it, slid again, up to three times while each slide brings it
-  closer); a scroll at a place (a
+  closer). On iPhone, when the model taps or drags a percentage slider and both parts of its track are visible,
+  Manina can drag from the thumb and estimate its position again after release. An unverified move on that track
+  asks you to check the value. A scroll at a place (a
   time wheel, a half sheet) is a slow stroke from there, a few rows at a time; a double tap, a long press and a right
   click (made as a long press) where it points; keys pressed together (`cmd+space` for Spotlight) on an iPhone or the
   Simulator; and the text it gives to type and the app to open, without asking the planner for them (as before with

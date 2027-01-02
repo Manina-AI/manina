@@ -354,3 +354,16 @@ test("save/done taps allow a longer settle window while frames keep changing, wh
   await runTask({ actor }, device, { goal: "Save note", steps: "1. Tap Title\n2. Tap Save", mode: "auto", maxSteps: 4 })
   expect(settles).toEqual([700, 2200])
 })
+
+test("a tap on a percentage slider drags its thumb and an unchanged value cannot pass as done", async () => {
+  const frame = png(540, 960, (x, y) => {
+    if (Math.abs(y - 400) > 4 || x < 90 || x > 450 || Math.abs(x - 330) < 23) return 255
+    return x < 330 ? 110 : 240
+  })
+  const { device, did } = phone({ frame: async () => frame })
+  const goal = "Set the slider to 40%"
+  const { actor } = scripted([answer({ point: { x: 205, y: 400 }, step_text: goal, present_prob: 0.99 }), done()])
+  const result = await run({ actor }, device, { goal, steps: goal, mode: "auto", maxSteps: 3 })
+  expect(did[0]).toMatch(/^drag 33\d /)
+  expect(result.status).toBe("needs")
+})
