@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as core from "@manina/core"
@@ -236,4 +236,65 @@ test("ready refreshes keep-awake and adds a second-iPhone pairing hint when mirr
   expect(used).toBeGreaterThanOrEqual(1)
   expect(err.message).toContain("manina iphone pair <name>")
   expect(err.message).toContain("--phone iphone:<name>")
+})
+
+test("forget binds the selected pairing across confirmation, lock acquisition and server replacement", async () => {
+  const original = { name: "work", identity: "first", owner: "A" }
+  const other = { name: "other", identity: "second", owner: "B" }
+  const save = (...phones: object[]) => {
+    writeFileSync(iphoneFile() + ".next", JSON.stringify({ phones }))
+    renameSync(iphoneFile() + ".next", iphoneFile())
+  }
+  const calls: string[] = []
+  let cached = original
+  const server = () => {
+    const { app, phones, runs } = createApp({ token: "fixture" })
+    Object.assign(phones, { hold: () => ({ saved: cached, forget: () => calls.push(cached.owner), status: () => ({ name: cached.name }) }) })
+    const post = (suffix: string, body: unknown) => app.request("/iphone/forget" + suffix, {
+      method: "POST", headers: { authorization: "Bearer fixture", "content-type": "application/json" }, body: JSON.stringify(body),
+    })
+    return { post, runs }
+  }
+  const { post, runs } = server()
+  const named = { phone: "iphone:work" }
+  const prepare = async () => {
+    const result = await post("/prepare", named)
+    expect(result.status).toBe(200)
+    return await result.json() as { name: string; id: string }
+  }
+  save(original)
+  for (const body of [{}, named]) expect((await post("", body)).status).toBe(409)
+  for (const records of [[], [original, original], [original, other], [{ ...original, pending: "B" }]]) {
+    save(...records)
+    expect((await post("/prepare", {})).ok).toBe(false)
+  }
+  save(original, other)
+  const first = await prepare()
+  expect((await server().post("/commit", first)).ok).toBe(false)
+  expect((await post("/commit", { ...first, name: "other" })).ok).toBe(false)
+  save({ ...original, owner: "C" }, other)
+  expect((await post("/commit", first)).ok).toBe(false)
+  save(original)
+  const again = await prepare()
+  save(other)
+  save(original)
+  expect((await post("/commit", again)).ok).toBe(false)
+  const stale = await prepare()
+  cached = { ...original, owner: "C" }
+  expect((await post("/commit", stale)).ok).toBe(false)
+  cached = original
+  const hold = runs.hold.bind(runs)
+  runs.hold = async (...args) => {
+    const release = await hold(...args)
+    save({ ...original, owner: "D" })
+    return release
+  }
+  expect((await post("/commit", await prepare())).ok).toBe(false)
+  runs.hold = hold
+  expect(calls).toEqual([])
+  save(original, other)
+  const confirmed = await prepare()
+  expect((await post("/commit", confirmed)).ok).toBe(true)
+  expect((await post("/commit", confirmed)).ok).toBe(false)
+  expect(calls).toEqual(["A"])
 })

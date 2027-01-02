@@ -579,6 +579,12 @@ export class Phones {
     return name ?? paired[0] ?? iphoneNames()[0] ?? MAIN_IPHONE
   }
 
+  /** Resolve without starting a receiver or holding the phone while someone reads the prompt. */
+  prepareForget(name?: string) {
+    const chosen = this.forgetTarget(name)
+    return { name: chosen, verify: IPhone.beforeForget(chosen) }
+  }
+
   /** The iPhone `forget` with `name` is for: that one, else the only paired one. */
   forgetTarget(name?: string): string {
     if (name === undefined && pairedIphones().length > 1) this.whichOne("forget")
@@ -686,9 +692,11 @@ export class Phones {
   }
 
   /** Forget an iPhone: it is not let in until it pairs again. With several, the one named. */
-  forget(name?: string): IPhoneStatus {
+  forget(name?: string, verify?: (held?: IPhone) => void): IPhoneStatus {
     const chosen = this.forgetTarget(name)
+    verify?.()
     const phone = this.hold(chosen)
+    verify?.(phone)
     this.held.get(chosen)?.watch.forgotten()
     phone.forget()
     return phone.status()

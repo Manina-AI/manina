@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { IPhoneStatus } from "@manina/contracts"
 import type { Direction } from "../../act.ts"
@@ -465,7 +465,7 @@ export const RECOMMENDED_IPHONES = 4
  * list written by an earlier build of this (`{"phones": [{"name": "main", ...}]}`) is read too. The other phones are
  * in `phones`.
  */
-function readFile(): Stored {
+function readFile(includeDuplicates = false): Stored {
   let saved: any
   try {
     saved = JSON.parse(readFileSync(file(), "utf8"))
@@ -478,6 +478,8 @@ function readFile(): Stored {
   const name = typeof top.name === "string" && /^[a-z0-9][a-z0-9-]{0,19}$/.test(top.name) ? top.name : MAIN_IPHONE
   const first: Saved | undefined = typeof top.identity === "string" ? { ...top, name } : listed.find((p) => p.name === MAIN_IPHONE)
   const former = saved.former && typeof saved.former === "object" && !Array.isArray(saved.former) ? saved.former : {}
+  // Check for duplicate names before the legacy first entry hides them.
+  if (includeDuplicates) return { phones: typeof top.identity === "string" ? [first!, ...listed] : listed, former }
   return { phones: [...(first ? [first] : []), ...listed.filter((p) => p.name !== first?.name)], first: first?.name, former }
 }
 
@@ -495,6 +497,7 @@ function writeFile({ phones, first, former }: Stored) {
   const body = { ...(name !== MAIN_IPHONE ? { name } : {}), ...fields, ...(others.length ? { phones: others } : {}), ...(Object.keys(former).length ? { former } : {}) }
   // Into a new file that then takes the old one's place: a write that fails leaves the one before as it was.
   writePrivate(file(), JSON.stringify(body))
+  pairingWrites++
 }
 
 /** An AirPlay id seen to be `keep`'s phone is no other phone's any more. */
@@ -632,6 +635,9 @@ const HOME_STILL_MS = 800
 const REACT_MS = 400
 /** The share of a thumbnail that must differ for the screen to be changing (`settle`): more than the pointer's disc. */
 const SETTLING = 0.005
+// Also catch a rewrite and restoration within one filesystem timestamp tick.
+let pairingWrites = 0
+
 /**
  * How long the screen must have stood still for `settle` to say `"still"` (nothing plays on it), in ms: as long as
  * the run's own look after a swipe (`MOMENT_MS` in run.ts), which that answer spares. A small video changes less in
@@ -640,6 +646,39 @@ const SETTLING = 0.005
 const STILL_MS = 300
 
 export class IPhone implements Device {
+  /** A write replaces the entire pairing file, even if the same device later pairs under the same name.
+   * Keep the generation and identities on the server. An unrelated rewrite also requires a fresh preview. */
+  static beforeForget(name: string): (held?: IPhone) => void {
+    const changed = () => coded(new InputError("The iPhone pairing is missing, ambiguous or changed. Check the pairing again."), "no_phone", "phones.pick")
+    const generation = () => {
+      try {
+        const s = statSync(file(), { bigint: true })
+        return [pairingWrites, s.dev, s.ino, s.birthtimeNs, s.ctimeNs, s.mtimeNs].join("/")
+      } catch {
+        throw changed()
+      }
+    }
+    const revision = generation()
+    const binding = (p: Saved) => {
+      if (p.name !== name || typeof p.identity !== "string" || !p.identity.trim() ||
+          typeof p.owner !== "string" || !p.owner.trim() || p.pending || p.denied?.length) throw changed()
+      return JSON.stringify([p.identity, p.owner])
+    }
+    const current = () => {
+      const all = readFile(true).phones
+      const matches = all.filter((p) => p.name.toLowerCase() === name)
+      const p = matches[0]
+      if (matches.length !== 1 || !p || generation() !== revision) throw changed()
+      const value = binding(p)
+      if (all.some((other) => other !== p && (other.identity === p.identity || other.owner === p.owner || other.pending === p.owner))) throw changed()
+      return value
+    }
+    const expected = current()
+    return (held) => {
+      if (current() !== expected || (held && binding(held.saved) !== expected)) throw changed()
+    }
+  }
+
   /** "iphone" for the first phone, "iphone:NAME" for another: each is held on its own. */
   id: string
   readonly source = "iphone"

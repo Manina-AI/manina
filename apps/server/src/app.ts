@@ -100,7 +100,7 @@ class BadBody extends Error {}
 /** A remote-authenticated request targeting a phone outside the configured allowlist (403). */
 class ForbiddenPhoneError extends Error {}
 /** What a remote token limited to some phones is refused: it is about every phone, or this computer. */
-const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/confirm-zoom", "/iphone/pair/hold", "/iphone/forget", "/iphone/rename"]
+const OWNER_ONLY = ["/shutdown", "/history", "/feedback", "/iphone/pair", "/iphone/confirm-zoom", "/iphone/pair/hold", "/iphone/forget", "/iphone/forget/prepare", "/iphone/forget/commit", "/iphone/rename"]
 /**
  * Also the owner's own: the saved tasks and their schedule (they name any phone, and run on it), and any change to
  * this computer's sign-ins, models and settings (signing the owner out stops their runs on every phone). Reading
@@ -570,10 +570,27 @@ export function createApp(options: AppOptions) {
     await phones.iphone(name).confirmZoom()
     return c.json({ ok: true })
   })
-  app.post("/iphone/forget", async (c) => {
-    const name = phones.forgetTarget(await named(c))
-    using _ = await changing(name, "forgotten")
-    return c.json(phones.forget(name))
+  // The legacy endpoint must never treat a name as proof of a pairing. Older servers return
+  // 404 on the two new paths, so a confirmation cannot become a direct forget after reconnect.
+  app.post("/iphone/forget", (c) => c.json({ error: "Update the CLI to confirm the iPhone pairing before forgetting it." }, 409))
+  let prepared: (ReturnType<Phones["prepareForget"]> & { id: string; expires: number }) | undefined
+  app.post("/iphone/forget/prepare", async (c) => {
+    const body = phoneBody.strict().parse(await jsonBody(c))
+    const name = iphoneOf(body.phone)
+    if (body.phone !== undefined && !name) throw new InputError("Specify iphone:NAME.")
+    const target = phones.prepareForget(name)
+    const id = crypto.randomUUID()
+    prepared = { ...target, id, expires: performance.now() + 60_000 }
+    return c.json({ name: target.name, id })
+  })
+  app.post("/iphone/forget/commit", async (c) => {
+    const body = z.object({ name: z.string(), id: z.string() }).strict().parse(await jsonBody(c))
+    const target = prepared
+    if (!target || target.id !== body.id || target.name !== body.name) throw new InputError("Request a new iPhone pairing confirmation.")
+    prepared = undefined
+    using _ = await changing(target.name, "forgotten")
+    if (performance.now() >= target.expires) throw new InputError("Pairing confirmation expired.")
+    return c.json(phones.forget(target.name, target.verify))
   })
   // Renamed only while nothing uses it: a run on it keeps the name it started under.
   app.post("/iphone/rename", async (c) => {

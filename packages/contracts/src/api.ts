@@ -359,7 +359,8 @@ export interface AndroidStatus {
 // is for the iPhone its `phone` names ("iphone:NAME"; in the query of a GET, in the body of a POST), else for the
 // only one: with several, it is refused (409, `several_phones`). GET /iphones is the status of each.
 
-/** POST /iphone/pair and /iphone/forget: which iPhone ("iphone:NAME"); pair takes a new name too. */
+/** POST /iphone/pair and /iphone/forget/prepare take an optional iphone:NAME.
+ * POST /iphone/forget/commit requires the exact name and single-use id returned by prepare. */
 export const phoneBody = z.object({ phone: z.string().optional() })
 /** What `manina iphone pair` found of the firewall in front of the receiver: Windows' rule for it, or the Mac's firewall. */
 export const FIREWALL_STATES = ["allowed", "blocked", "no_rule", "block_all", "off", "unknown"] as const
