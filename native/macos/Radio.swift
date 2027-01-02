@@ -21,6 +21,7 @@
 import AppKit
 import CoreBluetooth
 import Foundation
+import IOBluetooth
 
 typealias Message = [String: Any]
 
@@ -257,6 +258,25 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
   func isPaired(_ c: CBCentral) -> Bool {
     let peers = agent?.perform(NSSelectorFromString("retrievePairedPeers"))?.takeUnretainedValue() as? [CBPeer]
     return peers?.contains { $0.identifier == c.identifier } == true
+  }
+  // A phone can be listed as paired over classic Bluetooth even though it uses our LE keyboard.
+  // unpairPeer: alone then leaves the pairing in place. Only on an explicit forget, ask macOS to
+  // forget the same phone as in Bluetooth Settings. Never match by name or remove a cloud pairing.
+  func forgetPhone(_ peer: CBPeer) {
+    let lookup = NSSelectorFromString("deviceWithCBPeer:")
+    let peripheral = NSSelectorFromString("peripheral"), remove = NSSelectorFromString("remove")
+    guard owners.contains(peer.identifier.uuidString), IOBluetoothDevice.responds(to: lookup),
+      let device = IOBluetoothDevice.perform(lookup, with: peer)?.takeUnretainedValue() as? IOBluetoothDevice,
+      device.isPaired(), device.deviceClassMajor == BluetoothDeviceClassMajor(kBluetoothDeviceClassMajorPhone),
+      device.responds(to: peripheral), device.responds(to: remove),
+      let p = device.perform(peripheral)?.takeUnretainedValue() as? CBPeripheral, p.identifier == peer.identifier
+    else { return }
+    typealias Flag = @convention(c) (AnyObject, Selector) -> Bool
+    for name in ["isiCloudPaired", "isMCPaired"] {
+      let sel = NSSelectorFromString(name)
+      guard device.responds(to: sel), !unsafeBitCast(device.method(for: sel), to: Flag.self)(device, sel) else { return }
+    }
+    device.perform(remove)
   }
   func allowed(_ id: String) -> Bool { !denied.contains(id) && (owners.contains(id) || accepting) }
   /// A phone that listens to the reports is bonded (they need an encrypted link). One that bonded with this Mac
@@ -553,8 +573,10 @@ final class Radio: NSObject, CBPeripheralManagerDelegate, CBCentralManagerDelega
       else { return }
       let ids = Set(m["ids"] as? [String] ?? []).subtracting(denied), unpair = NSSelectorFromString("unpairPeer:")
       for peer in peers where ids.contains(peer.identifier.uuidString) && a.responds(to: unpair) {
+        seen[peer.identifier] = nil
+        forgetPhone(peer)
         a.perform(unpair, with: peer)
-        logLine("unpaired \(short(peer.identifier)): forgotten")
+        logLine("requested unpair for \(short(peer.identifier)): forgotten")
       }
     case "stop":
       finish()
