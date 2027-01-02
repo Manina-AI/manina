@@ -552,11 +552,15 @@ test("a password or code field the mirror masks is typed by the keys with no key
     // No such field on the screen: nothing is typed. With --hid the keys go anyway; never non-ASCII.
     const plain = fakeIPhone()
     Object.assign(plain.phone, { read: async () => [token("Notes", 0.1, 0.1)] })
-    expect(codeOf(await plain.phone.type("hello").catch((e: unknown) => e))?.code).toBe("no_focus")
+    const direct = plain.phone.unaided()
+    expect(codeOf(await direct.type("hello").catch((e: unknown) => e))?.code).toBe("no_focus")
+    expect(codeOf(await direct.type("hello", undefined, { hid: false }).catch((e: unknown) => e))?.code).toBe("no_focus")
     expect(plain.sent).toEqual([])
-    expect(await plain.phone.type("hello", undefined, { hid: true })).toContain("no check")
-    expect(plain.sent).toContain("type hello")
-    expect(codeOf(await plain.phone.type("你好", undefined, { hid: true }).catch((e: unknown) => e))?.code).toBe("input_invalid")
+    const note = await direct.type("amber  lake ", undefined, { hid: true })
+    expect(note).toContain("no check")
+    expect(note).not.toMatch(/amber|lake/)
+    expect(codeOf(await direct.type("你好", undefined, { hid: true }).catch((e: unknown) => e))?.code).toBe("input_invalid")
+    expect(plain.sent).toEqual(["type amber", "key space", "key space", "type lake", "key space"])
   }))
 
 test("a field that lost its focus to a sheet closing is tapped again, and typed in only once its keyboard is seen", () =>
