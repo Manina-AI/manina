@@ -1,11 +1,11 @@
 import { chmodSync, lstatSync, writeFileSync } from "node:fs"
 import { ServerError, type Connection } from "@manina/client"
-import { BLUETOOTH_NAME, listedName, THIS_COMPUTER } from "@manina/core"
+import { BLUETOOTH_NAME, codingAgent, iphoneName, listedName, THIS_COMPUTER } from "@manina/core"
 import type { IPhoneStatus, PointerMeasured } from "@manina/contracts"
 import { hint, parse, UsageError } from "./args.ts"
 import { mirrorAgain, mirroringOff } from "./doctor.ts"
 import { older } from "./live.ts"
-import { unusableLine, type Output } from "./output.ts"
+import { readLine, unusableLine, type Output } from "./output.ts"
 import { pair } from "./pair.ts"
 import { TAP_HINT } from "./phone.ts"
 import { phoneUsed } from "./tasks.ts"
@@ -24,7 +24,7 @@ manina iphone touch [--phone iphone:NAME] [--side left|right] FINGER X Y | FINGE
                               live touch with two fingers on their own (1 and 2; X Y are 0..1 of the mirrored frame): one
                               can stay down and drag while the other taps; JSON lines on stdin with -. --side: which side
                               of a landscape picture the top of the phone is on (the picture alone does not tell)
-manina iphone forget [NAME]   let that iPhone in no more until it pairs again (with several, NAME says which)
+manina iphone forget [NAME]   remove a pairing. Without NAME, confirm the only paired phone in a terminal
 manina iphone pointer [NAME] [X0 WIDTH HEIGHT | default | measure]
                               how far the pointer travels on each iPhone, and where that comes from (Manina measures
                               it by itself); set it by hand, go back to measuring (default), or measure it now
@@ -100,7 +100,31 @@ async function allIphones(api: Connection): Promise<IPhoneStatus[]> {
 /** Said after `iphone input`: raw keys and pointer moves went to the phone, and the way through the model. */
 export const RAW_HINT = 'That went to the iPhone as raw keys or pointer moves, without Manina\'s model. To act on the screen: manina find "WHAT" --tap for one control, or manina run "GOAL" with the rest of the goal (it opens apps, taps, types and scrolls itself).'
 
-export async function iphone(api: Connection, out: Output, args: string[]): Promise<number> {
+const nameRequired = "Run manina iphone status --json to check the name, then manina iphone forget NAME to remove that pairing."
+
+async function forgetPhone(api: Connection, out: Output, name: string | undefined, prompt: typeof readLine | null) {
+  if (name === undefined ? out.json || !prompt : !name.trim()) throw new UsageError(nameRequired)
+  const chosen = name === undefined ? undefined : iphoneName(name)
+  // Never retry by name. A replacement server must recognize the original confirmation.
+  const target = await api.post<{ name: string; id: string }>("/iphone/forget/prepare", chosen ? { phone: named(chosen) } : {}).catch((error) => {
+    if (error instanceof ServerError && error.status === 404) throw new UsageError("Update the server before forgetting an iPhone.")
+    throw error
+  })
+  if (typeof target?.id !== "string" || !target.id.trim() || typeof target.name !== "string" ||
+      iphoneName(target.name) !== target.name || (chosen && chosen !== target.name)) {
+    throw new UsageError("Could not verify the iPhone pairing.")
+  }
+  if (!chosen) {
+    const answer = `forget ${target.name}`
+    out.need(`Remove the Bluetooth pairing for iphone:${target.name}? This can disconnect other Bluetooth services. Type "${answer}" within 60 seconds or press Enter to cancel.`)
+    if (await prompt?.() !== answer) throw new UsageError("Cancelled. No pairing removed.")
+  }
+  return api.post<IPhoneStatus>("/iphone/forget/commit", { name: target.name, id: target.id })
+}
+
+const terminalPrompt = () => process.stdin.isTTY && process.stderr.isTTY && process.stdout.isTTY && codingAgent() === "none" ? readLine : null
+
+export async function iphone(api: Connection, out: Output, args: string[], prompt = terminalPrompt()): Promise<number> {
   const [sub = "status", ...rest] = args
   if ((sub === "status" || sub === "pair" || sub === "forget") && rest.length > 1) throw new UsageError(USAGE)
   if (sub === "confirm-zoom") {
@@ -177,7 +201,7 @@ export async function iphone(api: Connection, out: Output, args: string[]): Prom
     else out.print({ phones }, phones.map((s) => `iphone:${s.name}\n${describe(s).replace(/^/gm, "  ")}`).join("\n\n"))
   } else if (sub === "pair") return pair(api, out, rest[0])
   else if (sub === "forget") {
-    const status = await api.post<IPhoneStatus>("/iphone/forget", { phone: named(rest[0]) })
+    const status = await forgetPhone(api, out, rest[0], prompt)
     const keyboard = status.keyboardName ?? BLUETOOTH_NAME
     const shown = status.computerReceiver && status.computerReceiver !== keyboard ? `${status.computerReceiver} (or ${keyboard})` : keyboard
     // The helper asks the computer to forget the pairing. A Mac can still list it in Bluetooth settings. An
