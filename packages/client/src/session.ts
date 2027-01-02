@@ -3,7 +3,7 @@
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
-import { confirmedId, FeedbackError, completeSchedule, DEFAULT_MODE, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
+import { feedbackPreview, localFeedbackId, FeedbackError, completeSchedule, DEFAULT_MODE, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText } from "./faceplate.ts"
 import { credit } from "./credit.ts"
@@ -143,6 +143,8 @@ export interface SessionOptions {
   code?: () => string
   /** How often the phones are read again, in ms (0: only when something changes here). */
   pollMs?: number
+  /** @deprecated Kept for clients that supplied a platform label. */
+  os?: string
   /** Open the sign-in page in the browser. */
   open?: (url: string) => boolean | void
   /**
@@ -765,16 +767,15 @@ export class Session {
   }
 
   /** The page and the terminal both check the receipt, including when talking to an older server. */
-  async sendFeedback(run: string | undefined, words: string): Promise<{ said: string }> {
+  async sendFeedback(run: string | undefined, words: string): Promise<{ said: string; url?: string }> {
     try {
       const expected = crypto.randomUUID()
-      const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { run, words, send: true, feedback_id: expected })
-      const id = sent?.via === "feedback" && confirmedId(sent, expected)
-      if (id) return { said: `Sent to the developers. Feedback ID: ${id}. Delete with manina feedback --delete ${id}` }
+      const answer = await this.api.post<FeedbackAnswer>("/feedback", { run, words, send: true, feedback_id: expected })
+      const id = localFeedbackId(answer, expected)
+      return { said: `Sent to the developers. Feedback ID: ${id}. Delete with manina feedback --delete ${id}` }
     } catch (error) {
-      throw new FeedbackError(error instanceof ServerError ? error.status : 0)
+      throw new FeedbackError(error instanceof ServerError || error instanceof FeedbackError ? error.status : 0)
     }
-    throw new FeedbackError()
   }
 
   private dropDraft(): void {
@@ -937,8 +938,9 @@ export class Session {
           if (!run && !request.words.trim()) return this.say("problem", "no task yet: say what went wrong, /feedback WORDS")
           let preview: string
           try {
-            const { draft } = await this.api.post<FeedbackAnswer>("/feedback", request)
-            preview = draftLines(draft)
+            const answer = await this.api.post<FeedbackAnswer>("/feedback", request)
+            if (!feedbackPreview.safeParse(answer).success) throw new FeedbackError()
+            preview = draftLines(answer.draft)
           } catch {
             return this.say("problem", "Could not preview feedback. Nothing sent.")
           }

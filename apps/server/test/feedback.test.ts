@@ -9,7 +9,8 @@ import { keepScreen } from "../src/feedback.ts"
 
 /** The Manina API as a stand-in: what it was sent, and whether POST /api/feedback is there yet. */
 const got: { path: string; auth: string | null; body: Record<string, unknown> }[] = []
-let reply: (id: unknown) => Response = (id) => Response.json({ id }, { status: 201 })
+const accepted = (id: unknown, path: string) => Response.json(path === "/api/reports" ? { report_id: id, id } : { id }, { status: 201 })
+let reply = accepted
 let stand: ReturnType<typeof Bun.serve>
 const keys = ["MANINA_CONFIG_DIR", "MANINA_SITE", "MANINA_API"] as const
 const before = keys.map((key) => process.env[key])
@@ -22,7 +23,7 @@ beforeAll(() => {
       const path = new URL(request.url).pathname
       got.push({ path, auth: request.headers.get("authorization"), body: (await request.json()) as Record<string, unknown> })
       const body = got.at(-1)!.body
-      return reply(body.feedback_id ?? body.report_id)
+      return reply(body.feedback_id ?? body.report_id, path)
     },
   })
   Object.assign(process.env, { MANINA_CONFIG_DIR: mkdtempSync(join(tmpdir(), "manina-")), MANINA_SITE: "http://site.test", MANINA_API: `http://127.0.0.1:${stand.port}` })
@@ -72,6 +73,9 @@ test("both endpoints require a matching receipt and never follow redirects or sw
     for (const response of [
       () => new Response("private text", { status: 201 }),
       () => Response.json(null, { status: 201 }),
+      ...[{ stored: false }, { ok: false }, { status: "failed" }, { extra: true }].map((fields) =>
+        (_: unknown, path: string) => Response.json({ id, ...(path === "/api/reports" ? { report_id: id } : {}), ...fields }, { status: 201 })),
+      (_: unknown, path: string) => new Response(`{"id":"${other}","\\u0069d":"${id}"${path === "/api/reports" ? `,"report_id":"${id}"` : ""}}`, { status: 201 }),
       ...[{}, { id: 42 }, { id: "" }, { id: id.slice(0, 8) }, { id: other }, { id, error: "private text" }, { id, report_id: other }, { id, report_id: null }, { report_id: id }].map((value) => () => Response.json(value, { status: 201 })),
       ...[200, 202, 307, 404, 429, 500].map((status) => () => Response.json({ id }, { status, headers: { Location: "/unexpected" } })),
     ]) {
@@ -84,10 +88,19 @@ test("both endpoints require a matching receipt and never follow redirects or sw
       }
       expect(got.slice(start).map((r) => r.path)).toEqual(["/api/feedback", "/api/reports"])
     }
+    reply = () => Response.json({ id }, { status: 201 })
+    await expect(client.report({ report_id: id })).rejects.toThrow()
+    reply = () => new Response(`{"report_id":"${id}","id":"${id}","report_id":"${id}"}`, { status: 201 })
+    await expect(client.report({ report_id: id })).rejects.toThrow()
+    reply = () => new Response(null, { status: 404 })
+    const before = got.length
+    await expect(sendFeedback(body, undefined, { session: () => Session.fake(process.env.MANINA_API!) })).rejects.toThrow("support@manina.ai")
+    expect(got.slice(before).map((r) => r.path)).toEqual(["/api/feedback"])
     const signal = AbortSignal.abort(new Error("sensitive"))
     await expect(sendFeedback(body, undefined, { signal })).rejects.toThrow("support@manina.ai")
     await expect(client.report({ report_id: id }, signal)).rejects.toThrow("support@manina.ai")
     reply = () => Response.json({ id, report_id: id }, { status: 201 })
+    await expect(sendFeedback(body, undefined)).rejects.toThrow()
     expect(await client.report({ report_id: id })).toBe(id)
     for (const invalid of ["short", "00000000-0000-0000-0000-000000000000", id + " "]) {
       reply = () => Response.json({ id: invalid }, { status: 201 })
@@ -95,7 +108,7 @@ test("both endpoints require a matching receipt and never follow redirects or sw
       await expect(client.report({ report_id: invalid })).rejects.toThrow()
     }
   } finally {
-    reply = (id) => Response.json({ id }, { status: 201 })
+    reply = accepted
   }
 })
 
@@ -114,14 +127,23 @@ test("the local route separates preview, confirmed receipt and failed submission
   const { app, phones } = createApp({ token: "test" })
   phones.list = async () => ({ devices: [], problems: [] })
   const id = crypto.randomUUID()
-  const post = (send: boolean) => app.request("http://localhost/feedback", {
+  const post = (send: boolean, legacy = false) => app.request("http://localhost/feedback", {
     method: "POST",
     headers: { Host: "localhost", Authorization: "Bearer test", "Content-Type": "application/json" },
-    body: JSON.stringify({ send, feedback_id: id, words: "sample" }),
+    body: JSON.stringify({ send, feedback_id: legacy ? undefined : id, words: "sample" }),
   })
   const before = got.length
   expect(await (await post(false)).text()).not.toContain(id)
   expect(got).toHaveLength(before)
+  const duplicate = await app.request("http://localhost/feedback", {
+    method: "POST",
+    headers: { Host: "localhost", Authorization: "Bearer test", "Content-Type": "application/json" },
+    body: '{"send":false,"send":true}',
+  })
+  expect(duplicate.status).toBe(400)
+  expect(got).toHaveLength(before)
+  const legacy = await post(true, true)
+  expect(await legacy.json()).toMatchObject({ sent: { via: "feedback", id: got.at(-1)!.body.feedback_id } })
   expect(await (await post(true)).json()).toMatchObject({ sent: { via: "feedback", id } })
   try {
     for (const [remote, local] of [[201, 502], [404, 503], [429, 429]] as const) {
@@ -134,6 +156,6 @@ test("the local route separates preview, confirmed receipt and failed submission
       expect(text).not.toMatch(/sensitive|github|"sent"/)
     }
   } finally {
-    reply = (id) => Response.json({ id }, { status: 201 })
+    reply = accepted
   }
 })

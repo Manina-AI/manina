@@ -31,7 +31,10 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
         live.push({ id: "run-1", goal: (body as any).goal, phone: "Pixel", at: "", steps: 0 })
         return { id: "run-1", phone: "Pixel" }
       }
-      if (path === "/feedback") return (body as any).send ? { sent: { id: (body as any).feedback_id, via: "feedback" } } : { draft: { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" } }
+      if (path === "/feedback") {
+        const draft = { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" }
+        return (body as any).send ? { draft, sent: { id: (body as any).feedback_id, via: "feedback" } } : { draft }
+      }
       if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
       if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
       return { ok: true }

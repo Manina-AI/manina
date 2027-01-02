@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { format } from "node:util"
 import { confirmedId, receiptId } from "@manina/contracts"
 import type { FeedbackDraft, FeedbackSent, RunResult, DeviceList } from "@manina/contracts"
-import { account, deliveryFailure, configDir, envNamed, logLines, readConfig, VERSION } from "@manina/core"
+import { account, deliveryFailure, configDir, envNamed, logLines, readConfig, type Session, VERSION } from "@manina/core"
 
 const MAX = { details: 300_000, log: 100_000, image: 1_500_000 }
 
@@ -179,7 +179,7 @@ function api(): string {
 const HEADERS = { "Content-Type": "application/json", "User-Agent": "manina-cli/" + VERSION }
 
 /** Only a receipt for this exact submission can be shown to the sender. */
-export async function sendFeedback(body: FeedbackBody, _run: RunResult | undefined, o: { signal?: AbortSignal } = {}): Promise<FeedbackSent> {
+export async function sendFeedback(body: FeedbackBody, _run: RunResult | undefined, o: { session?: () => Session; signal?: AbortSignal } = {}): Promise<FeedbackSent> {
   const expected = body.feedback_id
   if (!receiptId.safeParse(expected).success) throw deliveryFailure("feedback")
   let status = 0
@@ -189,7 +189,7 @@ export async function sendFeedback(body: FeedbackBody, _run: RunResult | undefin
     })
     status = res.status
     if (status === 201) {
-      const id = confirmedId(await res.json(), expected)
+      const id = confirmedId(await res.text(), expected, "feedback")
       if (id) return { via: "feedback", id }
     }
   } catch {}

@@ -43,7 +43,7 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
   }
   const gone = a.value("delete")
   if (gone) {
-    if (a.rest.length || !receiptId.safeParse(gone).success) throw new UsageError(USAGE)
+    if (a.flag("github") || a.rest.length || !receiptId.safeParse(gone).success) throw new UsageError(USAGE)
     if (!(await deleteFeedback(gone))) throw new Error("Feedback not found.")
     return out.print({ deleted: gone }, `Deleted feedback ${gone}.`)
   }

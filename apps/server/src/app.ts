@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { liveBody, actBody, answerBody, checkBody, feedbackBody, FeedbackError, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, touchBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { liveBody, actBody, answerBody, checkBody, feedbackBody, feedbackJson, FeedbackError, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, touchBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   isFinalStep, live,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
@@ -1297,7 +1297,13 @@ export function createApp(options: AppOptions) {
   })
   // Feedback about a run: what it holds, and, with `send`, sent to the developers (the interface's /feedback).
   app.post("/feedback", async (c) => {
-    const body = feedbackBody.parse(await jsonBody(c))
+    let request: unknown
+    try {
+      request = feedbackJson(await c.req.text())
+    } catch {
+      throw new BadBody("Invalid feedback request.")
+    }
+    const body = feedbackBody.parse(request)
     const all = listRuns()
     const run = body.run ? all.find((r) => r.id === body.run) : all[0]
     if (body.run && !run) throw new InputError(`no run has the id ${body.run}`)

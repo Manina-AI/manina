@@ -893,7 +893,7 @@ export class Client {
     try {
       const text = await this.call("POST", "/api/reports", { ...report, report_id: expected }, 60_000, signal)
       status = 201
-      const id = confirmedId(JSON.parse(text), expected)
+      const id = confirmedId(text, expected, "report")
       if (id) return id
     } catch (error) {
       if (error instanceof ApiError) status = error.status

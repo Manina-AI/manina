@@ -3,7 +3,7 @@
 // is the server's own and came with its token). The server answers no CORS preflight: a page from another origin
 // cannot call it.
 
-import { OUT_OF_CREDIT, type ServerEvent } from "@manina/contracts"
+import { feedbackBody, feedbackJson, feedbackPreview, FeedbackError, localFeedbackId, OUT_OF_CREDIT, type ServerEvent } from "@manina/contracts"
 
 /** The server refused, with its own words; and what failed and where, as words of the usage stats, when it said. */
 export class ServerError extends Error {
@@ -106,6 +106,25 @@ export class Connection {
   }
 
   private async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (method === "POST" && path === "/feedback") {
+      const request = feedbackBody.safeParse(body)
+      if (!request.success) throw new FeedbackError()
+      const data = request.data
+      if (data.send) data.feedback_id ??= crypto.randomUUID()
+      let status = 0
+      try {
+        const response = await this.fetch(path, { method, body: JSON.stringify(data), signal })
+        status = response.status
+        if (status !== 200) throw new FeedbackError(status)
+        const answer = feedbackJson(await response.text())
+        if (data.send) localFeedbackId(answer, data.feedback_id!)
+        else if (!feedbackPreview.safeParse(answer).success) throw new FeedbackError()
+        return answer as T
+      } catch (error) {
+        if (error instanceof ServerError && error.status === 401) throw error
+        throw new FeedbackError(status)
+      }
+    }
     const res = await this.fetch(path, { method, body: body === undefined ? undefined : JSON.stringify(body), signal })
     if (!res.ok) throw await refusal(res, this.note)
     // An answer that breaks off, or is given up on, is no answer: the failure is the caller's to see.

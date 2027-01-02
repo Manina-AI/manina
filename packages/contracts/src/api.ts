@@ -574,11 +574,45 @@ export interface ScheduleState {
 
 export const receiptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
 
-export function confirmedId(answer: unknown, expected: unknown): string | undefined {
-  if (!answer || typeof answer !== "object" || !("id" in answer)) return
-  if ("error" in answer && answer.error != null) return
-  if ("report_id" in answer && answer.report_id !== expected) return
-  if (typeof answer.id === "string" && answer.id === expected && receiptId.safeParse(expected).success) return answer.id
+/** JSON.parse keeps only the last value of a repeated key. In valid JSON every colon outside
+ * a string introduces one member. A smaller parsed count means a key was lost, even if escaped. */
+export function feedbackJson(text: string): unknown {
+  let members = 0
+  const value = JSON.parse(text, (_, item) => {
+    if (item && typeof item === "object" && !Array.isArray(item)) members += Object.keys(item).length
+    return item
+  })
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|:/g)) {
+    if (token === ":") members--
+  }
+  if (members !== 0) throw new FeedbackError()
+  return value
+}
+
+const receipts = {
+  feedback: z.strictObject({ id: receiptId }),
+  report: z.strictObject({ id: receiptId, report_id: receiptId }),
+}
+
+export function confirmedId(text: string, expected: unknown, endpoint: keyof typeof receipts): string | undefined {
+  const result = receipts[endpoint].safeParse(feedbackJson(text))
+  if (!result.success || result.data.id !== expected) return
+  if ("report_id" in result.data && result.data.report_id !== expected) return
+  return result.data.id
+}
+
+export const feedbackPreview = z.strictObject({
+  draft: z.object({ words: z.string(), about: z.string(), logLines: z.number(), screenshot: z.boolean() }),
+})
+
+const localReceipt = feedbackPreview.extend({
+  sent: z.strictObject({ via: z.literal("feedback"), id: receiptId }),
+})
+
+export function localFeedbackId(answer: unknown, expected: string): string {
+  const result = localReceipt.safeParse(answer)
+  if (!result.success || result.data.sent.id !== expected) throw new FeedbackError()
+  return result.data.sent.id
 }
 
 export class FeedbackError extends Error {
