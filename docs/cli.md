@@ -145,8 +145,10 @@ the second.
    advertises a name like "Manina-ABCD". Some iPhones show only "Mac". If several appear, pause the other nearby
    copies of Manina and reopen Bluetooth before choosing. An iPhone that
    reached Manina on this Mac before lists it under the Mac's computer name instead, and the Mac's own Bluetooth may
-   be listed under that name too: tapped, iOS says it is not supported and Manina hears nothing, so tap the other one
-   (reproduced on our test iPhone). Names like Manina04 are ESP32 boards, not this computer. Not listed? Go back and
+   be listed under that name too. If the name appears twice, before tapping either row go to Settings >
+   Accessibility > Touch > AssistiveTouch > Devices > Bluetooth Devices. On our test iPhone only the keyboard
+   appeared there. Choose it only if you can identify one match. The order in the ordinary list can change.
+   Skip entries for ESP32 boards. Not listed? Go back and
    open Settings > Bluetooth again: a page opened before Manina started may not list it (reproduced on our test
    iPhone). On Windows, if tapping it fails at once ("Connection Unsuccessful"),
    go back, open Settings > Bluetooth again and tap it again: the PC takes a new Bluetooth address each time Manina
@@ -158,8 +160,7 @@ the second.
    tap the Mac's name under Settings > Bluetooth then: iOS answers that this Mac is **not supported** and forgets
    the pairing (reproduced on our test iPhone). If the Mac is no longer under My Devices, pair again while
    `manina iphone pair` is running. When pairing, the first attempt
-   may clear an old pairing on the Mac. Retry, and if the same name appears twice and one entry keeps
-   failing, try the other. Confirm only a request from your Mac.
+   may clear an old pairing on the Mac. Retry using the picker above if the name appears twice. Confirm only a request from your Mac.
 
 On a Mac, two things on the Mac itself can keep the picture away, and the steps (and `manina doctor`) say which:
 macOS 15 and later keep an app that was not allowed under System Settings > Privacy & Security > Local Network,
