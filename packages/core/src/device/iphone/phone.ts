@@ -3864,7 +3864,7 @@ export class IPhone implements Device {
       swipe: (direction) => this.pointerSwipe(direction),
       back: (signal) => this.goBack(undefined, signal),
       home: (signal) => this.home(signal),
-      type: (text) => this.type(text),
+      type: (text, signal, options) => this.type(text, signal, options),
       paste: (text) => this.paste(text),
       pressKey: (key) => this.pressKey(key),
       doubleTap: (x, y) => this.pointerDoubleTap(x, y),
