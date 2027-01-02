@@ -1,5 +1,5 @@
 import { expect, jest, spyOn, test } from "bun:test"
-import { adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { isAndroid, adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message, Scrcpy, Taken, VideoReader, type Decoder } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -172,6 +172,48 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   await phone.drag!(100, 100, 500, 500, 200)
 })
 
+test("Android status preserves focused text through startup, reuse, reconnect and permission changes", async () => {
+  let field = "sample"
+  let denied = false
+  let probes = 0
+  let starts = 0
+  let alive = true
+  const run: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("getprop")) return Buffer.from("23")
+    const key = args.indexOf("keyevent")
+    if (key >= 0) {
+      probes++
+      const name = args[key + 1]!
+      if (/^\d+$/.test(name)) field += name
+      if (denied) return Buffer.from("java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission")
+    }
+    return Buffer.from("")
+  }
+  const phone = await openAndroid("abc123", run, undefined, async (id) => {
+    starts++
+    alive = true
+    return { ...(await link().connect(id))!, get alive() { return alive } }
+  })
+  if (!isAndroid(phone)) throw new Error("expected Android")
+  const status = async (expectedStarts: number, expectedProbes: number) => {
+    const result = await phone.report()
+    expect(result.input).toBe(!denied)
+    expect(Boolean(result.help)).toBe(denied)
+    expect([starts, probes, field]).toEqual([expectedStarts, expectedProbes, "sample"])
+  }
+  await status(1, 2)
+  await status(1, 3)
+  alive = false
+  await status(2, 5)
+  denied = true
+  alive = false
+  await status(3, 7)
+  await status(3, 8)
+  denied = false
+  await status(3, 9)
+})
+
 test("a phone that refuses input says so: Android 6's `input` killed with the reason in the crash log, a later one's error, and the stream", async () => {
   const codeIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.code)
   const CRASH = "E AndroidRuntime: java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission"
@@ -189,11 +231,11 @@ test("a phone that refuses input says so: Android 6's `input` killed with the re
   expect(await codeIn(openAndroid("", later).then((phone) => phone.tap(1, 2)))).toBe("inject_refused")
   // The stream injects without an answer: refused at its start, each injected gesture asks `input` again until it is allowed.
   const { connect } = link()
-  const replies: Record<string, string> = { "keyevent 0": CRASH }
+  const replies: Record<string, string> = { "keyevent KEYCODE_UNKNOWN": CRASH }
   const phone = await openAndroid("", fake(one, replies).run, undefined, connect)
   await phone.frame()
   expect(await codeIn(phone.tap(1, 2))).toBe("inject_refused")
-  delete replies["keyevent 0"]
+  delete replies["keyevent KEYCODE_UNKNOWN"]
   expect(await codeIn(phone.tap(1, 2))).toBe("none")
   expect(await codeIn(phone.tap(1, 2))).toBe("none")
 })

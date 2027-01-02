@@ -459,9 +459,9 @@ class Android implements Device {
     return true
   }
 
-  /** Whether the phone refuses input from this computer: KEYCODE_UNKNOWN, which does nothing, is refused too. */
+  /** Use the symbolic name because Android 6 can interpret a numeric zero as the digit key. */
   private refuses(signal?: AbortSignal): Promise<boolean> {
-    return this.input(["keyevent", "0"], signal).then(() => false, (error: Error) => error.message === REFUSED_HELP)
+    return this.input(["keyevent", "KEYCODE_UNKNOWN"], signal).then(() => false, (error: Error) => error.message === REFUSED_HELP)
   }
 
   /** Throws when the phone refused what was injected just now: it did at the stream's start and still does, or the server said so. */
@@ -781,7 +781,7 @@ class Android implements Device {
   async report(signal?: AbortSignal): Promise<AndroidStatus> {
     const sdk = await this.sdkLevel(signal)
     // KEYCODE_UNKNOWN does nothing, but a phone that refuses input from the computer refuses it too.
-    const help = await this.input(["keyevent", "0"], signal).then(() => undefined, (error: Error) => error.message)
+    const help = await this.input(["keyevent", "KEYCODE_UNKNOWN"], signal).then(() => undefined, (error: Error) => error.message)
     const link = await this.stream()
     const note = link
       ? undefined
