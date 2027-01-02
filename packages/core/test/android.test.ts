@@ -460,3 +460,45 @@ for (const scenario of ["same size", "rotated", "reconnected", "capture failed",
     expect(calls.filter(call => call.includes("screencap"))).toHaveLength(alive ? 0 : 1)
   })
 }
+
+for (const [first, last] of [
+  ["allowed", "denied"], ["denied", "allowed"],
+  ["allowed", "allowed"], ["denied", "denied"],
+  ["allowed", "offline"], ["allowed", "empty error"],
+] as const) {
+  test(`Android status uses the last input check on startup and reconnect: ${first} then ${last}`, async () => {
+    const probes: string[] = []
+    let alive = false
+    let starts = 0
+    const run: Adb = async args => {
+      if (args[0] === "devices") return Buffer.from(one)
+      if (args.includes("getprop")) return Buffer.from("23")
+      const at = args.indexOf("keyevent")
+      if (at !== -1) {
+        probes.push(args[at + 1]!)
+        const outcome = probes.length % 2 ? first : last
+        if (outcome === "denied") return Buffer.from("SecurityException: Injecting input requires INJECT_EVENTS")
+        if (outcome === "offline") throw new Error("device offline")
+        if (outcome === "empty error") throw new Error()
+      }
+      return Buffer.alloc(0)
+    }
+    const phone = await openAndroid("abc123", run, undefined, async id => {
+      starts++
+      alive = true
+      return { ...(await link().connect(id))!, get alive() { return alive } }
+    })
+    if (!isAndroid(phone)) throw new Error("expected Android")
+    for (const generation of [1, 2]) {
+      alive = false
+      const status = await phone.report()
+      expect(starts).toBe(generation)
+      expect(probes).toEqual(Array(2 * generation).fill("KEYCODE_UNKNOWN"))
+      expect(status.input).toBe(last === "allowed")
+      if (last === "allowed") expect(status.help).toBeUndefined()
+      else if (last === "offline") expect(status.help).toBe("device offline")
+      else if (last === "denied") expect(status.help).toContain("refuses")
+      else expect(status.help).toBeTruthy()
+    }
+  })
+}
