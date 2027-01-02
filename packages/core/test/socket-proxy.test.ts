@@ -18,7 +18,7 @@ test("the socket's proxy: HTTPS_PROXY for wss, HTTP_PROXY for ws, none without o
 })
 
 // The API under a name that does not resolve: only a proxy that tunnels it to this computer reaches it.
-const api = Bun.serve({ port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("", { status: 400 })), websocket: { message() {} } })
+const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("", { status: 400 })), websocket: { message() {} } })
 const connects: string[] = []
 const proxy = net
   .createServer((client) =>

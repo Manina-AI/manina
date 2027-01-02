@@ -16,6 +16,7 @@ afterEach(() => {
 const seen: { method: string; path: string; auth: string | null; body: any }[] = []
 let old = false
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname
@@ -119,6 +120,7 @@ test("credentials are kept per provider, and a 0.1 session is still read", () =>
 test("a find with no answer in its first try is sent once more alongside it, and both tries are logged; an act is not sent early", async () => {
   const tries: string[] = []
   const slow = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
@@ -161,6 +163,7 @@ test("a plan with no answer in its first try is sent again with the same Idempot
   let plans = 0
   let many = true
   const api = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
@@ -199,7 +202,7 @@ test("a newer CLI the API names in X-Manina-CLI-Latest is noted where the update
   const dir = mkdtempSync(join(tmpdir(), "manina-latest-"))
   process.env.MANINA_CONFIG_DIR = dir
   let latest = "99.0.0"
-  const api = Bun.serve({ port: 0, fetch: () => Response.json({ plan: ["Tap A"] }, { headers: { "X-Manina-CLI-Latest": latest } }) })
+  const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({ plan: ["Tap A"] }, { headers: { "X-Manina-CLI-Latest": latest } }) })
   try {
     const c = new Client(Session.fake(`http://127.0.0.1:${api.port}`))
     await c.plan("goal", "img", "run1", { kind: "plan" })
@@ -232,6 +235,7 @@ function idempotentModel(firstMs: number, answer: object) {
   const done = new Map<string, boolean>()
   const seen = { tries: 0, charges: 0, replays: 0, keys: [] as (string | null)[] }
   const api = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const key = req.headers.get("idempotency-key") ?? ""
