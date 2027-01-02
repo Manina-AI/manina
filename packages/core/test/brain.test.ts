@@ -13,6 +13,7 @@ let reply: any
 let responseStatus = 200
 let calls = 0
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     last = { path: new URL(req.url).pathname, auth: req.headers.get("authorization"), body: await req.json() }

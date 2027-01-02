@@ -21,6 +21,7 @@ const refreshes: unknown[] = []
 const migrations: unknown[] = []
 let migrateAnswer = 200
 const site = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     if (new URL(req.url).pathname === "/api/auth/cli/firebase") {
@@ -157,12 +158,12 @@ test("each command's Session takes the access token the last one got: one refres
 test("a sign-in says when this computer cannot reach where it is renewed, and nothing when it can", async () => {
   const credential = { type: "oauth" as const, refresh: "good", access: "", expires: 0, email: "a@b.c", firebaseApiKey: "", tokenKind: "manina" as const }
   const asked: string[] = []
-  const open = Bun.serve({ port: 0, fetch: (req) => (asked.push(`${req.method} ${new URL(req.url).pathname}`), new Response("", { status: 405 })) })
+  const open = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (asked.push(`${req.method} ${new URL(req.url).pathname}`), new Response("", { status: 405 })) })
   expect(await new Session({ ...credential, env: { ...env, site: `http://127.0.0.1:${open.port}` } }, false).renewal()).toBeUndefined()
   open.stop(true)
   // The look asks for the site's home page, not its renewal route, which takes a POST only.
   expect(asked).toEqual(["HEAD /"])
-  const closed = Bun.serve({ port: 0, fetch: () => new Response("") })
+  const closed = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("") })
   const port = closed.port
   closed.stop(true)
   expect(await new Session({ ...credential, env: { ...env, site: `http://127.0.0.1:${port}` } }, false).renewal()).toContain(`could not reach 127.0.0.1:${port}`)

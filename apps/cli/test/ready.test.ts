@@ -6,6 +6,7 @@ import { wait } from "../src/phone.ts"
 // `wait --ready` against a stand-in server whose iPhone is not mirroring for the first looks.
 let left = 2
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     if (new URL(req.url).pathname !== "/phones/ready") return Response.json({ error: "no such thing" }, { status: 404 })

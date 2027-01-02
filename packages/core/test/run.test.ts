@@ -1014,6 +1014,7 @@ function account(acts: ((image: string) => Response)[], plans: (() => Response)[
   /** Each actor request's body, as it came. */
   const bodies: string[] = []
   const api = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       // A run opens its connection to the model first, with a GET of the front page.
@@ -2058,6 +2059,7 @@ test("a step whose act got no answer in its try asks again with the same key, an
   const done = new Map<string, boolean>()
   const seen = { acts: 0, charges: 0, replays: 0 }
   const api = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       if (req.method === "GET") return new Response("")
