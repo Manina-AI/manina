@@ -1328,8 +1328,8 @@ export class IPhone implements Device {
   }
 
   /**
-   * Forget the phone: nobody is let in until `pair`. The pairing records in the Mac's and the phone's Bluetooth
-   * settings stay (a Windows PC's own is removed), and its device is remembered as this name's: it is never taken as another phone's. Beside other
+   * Forget the phone: nobody is let in until `pair`. The helper asks the computer to forget its pairing.
+   * The phone keeps its own record. Its device is remembered as this name's: it is never taken as another phone's. Beside other
    * paired phones, it is no longer one of them (`gone`: its receiver stops); the first one keeps its identity in
    * iphone.json, another is taken out of it.
    */
