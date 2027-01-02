@@ -29,6 +29,7 @@ const seen: any[] = []
 let strict = true
 let oldApi = false
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     const body: any = await req.json().catch(() => null)

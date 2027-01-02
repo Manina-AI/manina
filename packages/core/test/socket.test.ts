@@ -5,6 +5,7 @@ import { keepModelSocket, modelSocket } from "../src/manina/socket.ts"
 const answer = { point: { x: 1, y: 2 }, on_screen: true, present_prob: 1 }
 const seen: string[] = []
 const server = Bun.serve({
+  hostname: "127.0.0.1",
   port: 0,
   fetch(req, s) {
     const path = new URL(req.url).pathname
@@ -21,7 +22,7 @@ const server = Bun.serve({
     },
   },
 })
-const old = Bun.serve({ port: 0, fetch: (req) => (seen.push("old " + new URL(req.url).pathname), new URL(req.url).pathname.endsWith("/ws") ? new Response("", { status: 404 }) : Response.json(answer)) })
+const old = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (seen.push("old " + new URL(req.url).pathname), new URL(req.url).pathname.endsWith("/ws") ? new Response("", { status: 404 }) : Response.json(answer)) })
 afterAll(() => (keepModelSocket(false), server.stop(true), old.stop(true)))
 const settle = () => Bun.sleep(100)
 /** Waits until `done` holds, for up to 10 s: on a busy computer a socket can take longer to open than a moment. */
