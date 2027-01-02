@@ -3,7 +3,7 @@
 // loads at all says the iPhone reaches this computer over Wi-Fi. It shows the two names to choose and nothing else.
 import { randomBytes } from "node:crypto"
 import type { IPhoneStatus, MacState } from "@manina/contracts"
-import { connectSteps } from "@manina/client"
+import { connectSteps, macPicker } from "@manina/client"
 import { encode } from "uqr"
 
 /** What the page shows: the two names to choose, and which of its four steps are done. */
@@ -138,7 +138,7 @@ b { color: var(--ink); }
 ${step("assistive", s.assistive, 1, `Settings → Accessibility → Zoom on at 1.0×<div class="note">Check the iPhone itself. If magnified, choose Zoom Out. For touch, set Maximum Zoom Level to its lowest, turn on Show While Mirroring and hide Zoom Controller. For the pointer fallback, turn on AssistiveTouch under Accessibility → Touch. Do this before Bluetooth.</div>`)}
 ${step("wifi", true, 2, `Same Wi-Fi as <span class="here">${escapeHtml(s.here)}</span><div class="note">This page came from it over Wi-Fi.</div>`)}
 ${step("mirroring", s.mirroring, 3, `Control Centre → Screen Mirroring → <b class="receiver">${escapeHtml(s.receiver)}</b><div class="mirror">${TILE}<span class="note">Swipe down from the top-right corner; it is this tile.</span></div>`)}
-${step("pair", s.pair, 4, `Settings → Bluetooth → tap <b class="bluetooth">${escapeHtml(s.bluetooth)}</b> → Pair`)}
+${step("pair", s.pair, 4, `Settings → Bluetooth → tap <b class="bluetooth">${escapeHtml(s.bluetooth)}</b> → Pair${s.here === "this Mac" ? `<div class="note">${escapeHtml(macPicker)}</div>` : ""}`)}
 </ol>
 <p id="status"></p>
 </main>
