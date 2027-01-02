@@ -572,8 +572,25 @@ export interface ScheduleState {
   schedules: { id?: string; title: string; schedule: Schedule | null; describes: string; enabled: boolean; next: string | null }[]
 }
 
+export const receiptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+
+export function confirmedId(answer: unknown, expected: unknown): string | undefined {
+  if (!answer || typeof answer !== "object" || !("id" in answer)) return
+  if ("error" in answer && answer.error != null) return
+  if ("report_id" in answer && answer.report_id !== expected) return
+  if (typeof answer.id === "string" && answer.id === expected && receiptId.safeParse(expected).success) return answer.id
+}
+
+export class FeedbackError extends Error {
+  constructor(readonly status = 0) {
+    const reason = status === 429 ? "Rate limited. Try again later." : status === 404 || status === 503 ? "The service is unavailable." : status === 201 ? "Invalid receipt." : "Delivery could not be confirmed."
+    super(`Feedback failed. ${reason} Run manina feedback --export and attach the resulting log to an email to support@manina.ai.`)
+  }
+}
+
 /** POST /feedback: feedback about a run (its whole id; the last one when none), sent only with `send`. */
 export const feedbackBody = z.object({
+  feedback_id: receiptId.optional(),
   run: z.string().optional(),
   words: z.string().max(10_000).default(""),
   screenshot: z.boolean().default(true),
@@ -592,11 +609,7 @@ export interface FeedbackDraft {
   /** The state of the phones goes with it (kind, paired, mirroring, …; no names or addresses). */
   phones?: boolean
 }
-/**
- * How feedback was sent: to the developers (`feedback`, deleted with `manina feedback --delete ID`), as a report of
- * the signed-in account while the first is not there yet, or not at all: a GitHub issue to submit, and why.
- */
-export type FeedbackSent = { via: "feedback" | "report"; id: string } | { via: "github"; why: string }
+export type FeedbackSent = { via: "feedback"; id: string }
 /** The answer of POST /feedback: what it holds, and how it went when it was sent. */
 export interface FeedbackAnswer {
   draft: FeedbackDraft

@@ -1,5 +1,6 @@
 import { adaptivePrediction, predictionMode } from "./adaptive.ts"
-import { OUT_OF_CREDIT, type Intent } from "@manina/contracts"
+import { deliveryFailure } from "../feedback.ts"
+import { confirmedId, receiptId, OUT_OF_CREDIT, type Intent } from "@manina/contracts"
 import { actModel, formatPlan, fromBeta, planLines, readAct, type ActResult, type Point } from "../act.ts"
 import { coded, type FailureCode } from "../stats.ts"
 import { compareVersions, VERSION } from "../version.ts"
@@ -478,6 +479,7 @@ export class Client {
           res = await this.send(method, path, body, renewed, both, key, to.region, to.via)
         }
       }
+      if (path === "/api/reports" && res.status !== 201) throw new ApiError("unavailable", res.status)
       if (res.status === 422) {
         const why = plannerNeeds(await res.text().catch(() => ""))
         if (why) throw new PlannerNeeds(why)
@@ -522,6 +524,7 @@ export class Client {
     const json = body === undefined ? undefined : JSON.stringify(body)
     const post = (gzip: boolean) =>
       fetch(this.session.env.api + path, {
+        ...(path === "/api/reports" ? { redirect: "manual" } : {}),
         method,
         headers: {
           Authorization: "Bearer " + token,
@@ -884,8 +887,18 @@ export class Client {
 
   /** Send a report about a run to the developers (POST /api/reports); its id. */
   async report(report: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-    const answer = JSON.parse(await this.call("POST", "/api/reports", report, 60_000, signal)) as { id?: unknown }
-    return typeof answer.id === "string" ? answer.id : String(report.report_id)
+    const expected = report.report_id
+    if (!receiptId.safeParse(expected).success) throw deliveryFailure("report")
+    let status = 0
+    try {
+      const text = await this.call("POST", "/api/reports", { ...report, report_id: expected }, 60_000, signal)
+      status = 201
+      const id = confirmedId(JSON.parse(text), expected)
+      if (id) return id
+    } catch (error) {
+      if (error instanceof ApiError) status = error.status
+    }
+    throw deliveryFailure("report", status)
   }
 
   /** Create or replace a run record. */

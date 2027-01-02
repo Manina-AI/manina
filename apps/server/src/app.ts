@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { Hono, type Context } from "hono"
 import { streamSSE } from "hono/streaming"
 import { z } from "zod"
-import { liveBody, actBody, answerBody, checkBody, feedbackBody, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, touchBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
+import { liveBody, actBody, answerBody, checkBody, feedbackBody, FeedbackError, type FeedbackAnswer, messageBody, questionBody, configBody, diagnoseBody, findBody, inputBody, touchBody, recordBody, recordPictureBody, intentBody, settingsBody, keyBody, loginBody, pairHoldBody, phoneBody, pointerBody, providerBody, renameBody, awakeBody, runBody, skydiveAudioBody, skydiveBody, skydiveConfirmBody, skydiveMessageBody, type DeviceList, type SignIn, type UpdateHint } from "@manina/contracts"
 import {
   isFinalStep, live,
   account, AGENTS, Client, codexSignIn, grayFromPng, coded, isDonePlan, stat, describeFailure, UnreachableError, InputError, NoEffectError, describeSchedule, envNamed, holdStatsOff, intentStore, listModels, listProviders, listRuns, login, makeShot, makeView, NoProviderError, oneOf, readConfig,
@@ -336,6 +336,7 @@ export function createApp(options: AppOptions) {
   // A refusal is JSON with its reason, for a path that is not there too.
   app.notFound((c) => c.json({ error: "no such thing: " + c.req.path }, 404))
   app.onError((error, c) => {
+    if (error instanceof FeedbackError) return c.json({ error: error.message }, error.status === 429 ? 429 : error.status === 404 ? 503 : 502)
     if (error instanceof z.ZodError) return c.json({ error: "bad request: " + error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ") }, 400)
     if (error instanceof BadBody) return c.json({ error: error.message }, 400)
     if (error instanceof ForbiddenPhoneError) return c.json({ error: error.message }, 403)
@@ -1302,6 +1303,7 @@ export function createApp(options: AppOptions) {
     if (body.run && !run) throw new InputError(`no run has the id ${body.run}`)
     const list = await phones.list().catch(() => undefined)
     const { body: feedback, draft } = draftFeedback(run, { words: body.words, screenshot: body.screenshot, ...(list ? { phones: phonesSummary(list, undefined, {}) } : {}) })
+    if (body.feedback_id) feedback.feedback_id = body.feedback_id
     return c.json({ draft, ...(body.send ? { sent: await sendFeedback(feedback, run) } : {}) } satisfies FeedbackAnswer)
   })
 

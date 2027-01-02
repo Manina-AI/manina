@@ -82,6 +82,7 @@ export class Connection {
     if (this.onePhone && namesIphone(path, init.body)) throw new ServerError(ONE_PHONE_SERVER, 409, "server_outdated")
     const send = () => fetch(this.endpoint.url + path, {
       ...init,
+      ...(path === "/feedback" ? { redirect: "error" } : {}),
       headers: { ...this.headers, Authorization: "Bearer " + this.endpoint.token, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
     })
     let res: Response

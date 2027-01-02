@@ -1,19 +1,17 @@
 // `manina feedback`: tell the developers about a run. It sends them the person's words with the run as this
 // computer keeps it, the server's log lines of that run and its last screen, once the person has seen what goes
-// and said so (`--github`: a GitHub issue filled in, opened in the browser for the person to submit).
+// and said so (`--github`: a blank issue opened in the browser for the person to submit).
 
 import { draftLines, feedbackUrl } from "@manina/client"
-import type { RunResult } from "@manina/contracts"
-import { listRuns, readConfig, VERSION } from "@manina/core"
+import { receiptId } from "@manina/contracts"
+import { exportFeedbackLog, listRuns } from "@manina/core"
 import type { Connection } from "@manina/client"
 import type { DeviceList } from "@manina/contracts"
-import { deleteFeedback, draftFeedback, phonesSummary, running, sendFeedback, systemWords, type FeedbackBody } from "@manina/server"
+import { deleteFeedback, draftFeedback, phonesSummary, running, sendFeedback, type FeedbackBody } from "@manina/server"
 import { parse, UsageError } from "./args.ts"
 import { openBrowser, type Output } from "./output.ts"
 
-export { systemWords }
-
-const USAGE = 'manina feedback [RUN_ID] ["what went wrong"] [--contact EMAIL] [--no-screenshot] [--show] [--yes] [--github [--no-open]] | --delete ID'
+const USAGE = 'manina feedback [RUN_ID] ["what went wrong"] [--contact EMAIL] [--no-screenshot] [--show] [--yes] [--github [--no-open]] | --delete ID | --export'
 
 /** Enter (true) or Esc (false), read as one key from the terminal. */
 function enterOrEsc(): Promise<boolean> {
@@ -36,26 +34,23 @@ function enterOrEsc(): Promise<boolean> {
   })
 }
 
-/** The GitHub issue of before, filled in and opened in the browser. */
-function github(out: Output, run: RunResult | undefined, words: string, open: boolean, opener: (url: string) => void, why?: string): void {
-  const config = readConfig()
-  const url = feedbackUrl(run, { version: VERSION, os: systemWords(), actor: config.actor, planner: config.planner, words })
-  const opening = open && !out.json && Boolean(process.stdout.isTTY)
-  if (opening) opener(url)
-  const about = run ? `run ${run.id.slice(0, 8)} (${run.goal.length > 40 ? run.goal.slice(0, 39) + "…" : run.goal})` : "Manina (there is no run on this computer yet)"
-  out.print(
-    { url, run: run?.id ?? null, sent: false },
-    `${why ? why + ": " : ""}${opening ? "opened in your browser" : "open this address"}: a new GitHub issue about ${about}, filled in.\nRead it, delete anything private, and press Submit there: nothing is sent until you do.\n\n${url}`,
-  )
-}
-
 export async function feedback(out: Output, args: string[], connectTo?: () => Promise<Connection>, open: (url: string) => void = openBrowser): Promise<void> {
-  const a = parse(args, { "no-open": true, github: true, show: true, yes: true, "no-screenshot": true, contact: "value", delete: "value" }, USAGE)
+  const a = parse(args, { export: true, "no-open": true, github: true, show: true, yes: true, "no-screenshot": true, contact: "value", delete: "value" }, USAGE)
+  if (a.flag("export")) {
+    if (args.length !== 1) throw new UsageError(USAGE)
+    const file = exportFeedbackLog()
+    return out.print({ sent: false, file, support: "support@manina.ai" }, `Saved ${file} in the current folder. Review it and attach it to an email to support@manina.ai.`)
+  }
   const gone = a.value("delete")
   if (gone) {
-    if (a.rest.length) throw new UsageError(USAGE)
-    if (!(await deleteFeedback(gone))) throw new Error(`no feedback has the id ${gone}`)
+    if (a.rest.length || !receiptId.safeParse(gone).success) throw new UsageError(USAGE)
+    if (!(await deleteFeedback(gone))) throw new Error("Feedback not found.")
     return out.print({ deleted: gone }, `Deleted feedback ${gone}.`)
+  }
+  if (a.flag("github")) {
+    const url = feedbackUrl()
+    if (!a.flag("show") && !a.flag("no-open") && !out.json && process.stdout.isTTY) open(url)
+    return out.print({ sent: false, url }, `Nothing sent. This issue will be public. Leave out private information.\n${url}`)
   }
   const runs = listRuns()
   // An id first, when one run's id starts with it (or "latest"); then what the person says went wrong. Something
@@ -67,7 +62,6 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
   if (named.length > 1) throw new UsageError(`several runs have an id that starts with "${first}": give more of it`)
   const run = named[0] ?? runs[0]
   const words = (first === "latest" || named[0] ? more : a.rest).join(" ")
-  if (a.flag("github")) return github(out, run, words, !a.flag("no-open"), open)
 
   if (!run && !words.trim()) throw new UsageError('there is no run on this computer yet: say what went wrong, manina feedback "WORDS"')
   const contact = a.value("contact")
@@ -82,12 +76,10 @@ export async function feedback(out: Output, args: string[], connectTo?: () => Pr
     if (!(await enterOrEsc())) return out.print({ sent: false, draft }, "Not sent.")
   }
   const sent = await sendFeedback(body, run)
-  if (sent.via === "github") return github(out, run, words, !a.flag("no-open"), open, sent.why)
-  if (sent.via === "report") return out.print({ sent: true, ...sent }, `Sent to the developers with your Manina account: ${sent.id}. Thank you.`)
   out.print({ sent: true, ...sent }, `Sent to the developers: ${sent.id}. Thank you.\n\`manina feedback --delete ${sent.id}\` deletes it.`)
 }
 
 /** All that is sent, with the picture said by its size. */
-function shown(body: FeedbackBody): Record<string, unknown> {
+function shown({ feedback_id, ...body }: FeedbackBody): Record<string, unknown> {
   return { ...body, ...(body.details ? { details: JSON.parse(body.details) } : {}), ...(body.image ? { image: `(a JPEG picture, ${Math.round((body.image.length * 3) / 4 / 1024)} KB)` } : {}) }
 }
