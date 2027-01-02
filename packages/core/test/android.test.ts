@@ -1,5 +1,5 @@
 import { expect, jest, spyOn, test } from "bun:test"
-import { adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
+import { isAndroid, adb, adbNoted, adbSaid, androidDevices, IDLE_MS, otherAdbLately, openAndroid, pictureSize, type Adb, type Connect, type Link } from "../src/device/android.ts"
 import { message, Scrcpy, Taken, VideoReader, type Decoder } from "../src/device/android/scrcpy.ts"
 import { keyReport, swipeSteps, touchReport } from "../src/device/android/touch.ts"
 import { UnsupportedError } from "../src/device/types.ts"
@@ -172,6 +172,48 @@ test("with a stream and the phone's own touch screen, gestures and keys are its 
   await phone.drag!(100, 100, 500, 500, 200)
 })
 
+test("Android status preserves focused text through startup, reuse, reconnect and permission changes", async () => {
+  let field = "sample"
+  let denied = false
+  let probes = 0
+  let starts = 0
+  let alive = true
+  const run: Adb = async (args) => {
+    if (args[0] === "devices") return Buffer.from(one)
+    if (args.includes("getprop")) return Buffer.from("23")
+    const key = args.indexOf("keyevent")
+    if (key >= 0) {
+      probes++
+      const name = args[key + 1]!
+      if (/^\d+$/.test(name)) field += name
+      if (denied) return Buffer.from("java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission")
+    }
+    return Buffer.from("")
+  }
+  const phone = await openAndroid("abc123", run, undefined, async (id) => {
+    starts++
+    alive = true
+    return { ...(await link().connect(id))!, get alive() { return alive } }
+  })
+  if (!isAndroid(phone)) throw new Error("expected Android")
+  const status = async (expectedStarts: number, expectedProbes: number) => {
+    const result = await phone.report()
+    expect(result.input).toBe(!denied)
+    expect(Boolean(result.help)).toBe(denied)
+    expect([starts, probes, field]).toEqual([expectedStarts, expectedProbes, "sample"])
+  }
+  await status(1, 2)
+  await status(1, 3)
+  alive = false
+  await status(2, 5)
+  denied = true
+  alive = false
+  await status(3, 7)
+  await status(3, 8)
+  denied = false
+  await status(3, 9)
+})
+
 test("a phone that refuses input says so: Android 6's `input` killed with the reason in the crash log, a later one's error, and the stream", async () => {
   const codeIn = (promise: Promise<unknown>) => promise.then(() => "none", (error) => codeOf(error)?.code)
   const CRASH = "E AndroidRuntime: java.lang.SecurityException: Injecting to another application requires INJECT_EVENTS permission"
@@ -189,11 +231,11 @@ test("a phone that refuses input says so: Android 6's `input` killed with the re
   expect(await codeIn(openAndroid("", later).then((phone) => phone.tap(1, 2)))).toBe("inject_refused")
   // The stream injects without an answer: refused at its start, each injected gesture asks `input` again until it is allowed.
   const { connect } = link()
-  const replies: Record<string, string> = { "keyevent 0": CRASH }
+  const replies: Record<string, string> = { "keyevent KEYCODE_UNKNOWN": CRASH }
   const phone = await openAndroid("", fake(one, replies).run, undefined, connect)
   await phone.frame()
   expect(await codeIn(phone.tap(1, 2))).toBe("inject_refused")
-  delete replies["keyevent 0"]
+  delete replies["keyevent KEYCODE_UNKNOWN"]
   expect(await codeIn(phone.tap(1, 2))).toBe("none")
   expect(await codeIn(phone.tap(1, 2))).toBe("none")
 })
@@ -372,3 +414,49 @@ test("a phone adb had ready a moment ago, and lists again a few seconds later, i
   const lost = await openAndroid("back1", async (args) => (args[0] === "devices" ? Buffer.from("List of devices attached\n") : Promise.reject(new Error("timed out")))).catch((e: Error) => e.message)
   expect(lost).toContain("unplug it and plug it in again")
 })
+
+for (const scenario of ["same size", "rotated", "reconnected", "capture failed", "still live"]) {
+  test(`a decoded frame arrives after a delay: ${scenario}`, async () => {
+    const rotated = scenario === "rotated" || scenario === "reconnected"
+    const [w, h] = rotated ? [2400, 1080] as const : [1080, 2400] as const
+    const png = Buffer.alloc(24)
+    png.write("\x89PNG\r\n\x1a\n", "latin1")
+    png.writeUInt32BE(w, 16)
+    png.writeUInt32BE(h, 20)
+    const { run, calls } = fake(one, { screencap: scenario === "capture failed" ? "" : png.toString("latin1") })
+    const first = link(), next = link()
+    const reading = Promise.withResolvers<void>(), decoded = Promise.withResolvers<Buffer>()
+    let alive = true
+    const original = {
+      ...(await first.connect("abc123"))!,
+      get alive() { return alive },
+      frame: () => { reading.resolve(); return decoded.promise },
+    }
+    const replacement = { ...(await next.connect("abc123"))!, frame: async () => png }
+    const phone = await openAndroid("abc123", run, undefined, async () => alive ? original : replacement)
+    const pending = phone.frame()
+    await reading.promise
+    expect(await phone.live!()).toBe(true)
+    alive = scenario === "still live"
+    if (scenario === "reconnected") expect(await phone.frame()).toEqual(png)
+    decoded.resolve(JPEG)
+
+    const act = async () => {
+      const picture = await pending
+      // A target moved to the right even when the screen size stayed the same.
+      await phone.tap(Buffer.from(picture).equals(JPEG) ? 100 : 700, 200)
+      return Buffer.from(picture)
+    }
+    if (scenario === "capture failed") {
+      await expect(act()).rejects.toThrow("screencap")
+      expect(next.sent).toHaveLength(0)
+    } else {
+      expect(await act()).toEqual(alive ? JPEG : png)
+      const down = (alive ? first : next).sent[0]!
+      expect([down[0], down[1], down.readUInt16BE(18), down.readUInt16BE(20)]).toEqual([2, 0, w, h])
+      expect(Math.abs(down.readInt32BE(10) - (alive ? 100 : 700))).toBeLessThanOrEqual(1)
+    }
+    if (!alive) expect(first.sent).toHaveLength(0)
+    expect(calls.filter(call => call.includes("screencap"))).toHaveLength(alive ? 0 : 1)
+  })
+}
