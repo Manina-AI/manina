@@ -31,7 +31,10 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
         live.push({ id: "run-1", goal: (body as any).goal, phone: "Pixel", at: "", steps: 0 })
         return { id: "run-1", phone: "Pixel" }
       }
-      if (path === "/feedback") return (body as any).send ? { sent: { id: "fb-1", via: "feedback" } } : { draft: { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" } }
+      if (path === "/feedback") {
+        const draft = { words: (body as any).words, run: { id: "run-1", goal: "g", status: "done", steps: 1, notes: 0 }, logLines: 3, screenshot: false, about: "Manina 1.2.3" }
+        return (body as any).send ? { draft, sent: { id: (body as any).feedback_id, via: "feedback" } } : { draft }
+      }
       if (path.endsWith("/ask")) return { answer: "\u001b[2Jone step in", model: "mine/seer", sawScreen: false }
       if (path.endsWith("/message") && (body as any).text === "refuse me") throw new ServerError("this run has ended", 409)
       return { ok: true }
@@ -59,7 +62,7 @@ function server(live: { id: string; goal: string; phone: string; at: string; ste
   }
   const texts = () => session.view.lines.map((line) => `${line.kind}: ${line.text}`)
   const posts = () => calls.filter(([method]) => method !== "GET")
-  return { session, say, texts, posts, calls, suspended, wait: (ms: number) => (clock += ms) }
+  return { session, api, say, texts, posts, calls, suspended, wait: (ms: number) => (clock += ms) }
 }
 
 test("only the greeting is marked for omission and the question keeps its own answer-like text", async () => {
@@ -120,7 +123,7 @@ test("a goal starts a task, its events become lines, and what is typed while it 
   await say({ type: "end", result: result() })
   expect(session.view.run).toBeUndefined()
   // how it ended stays to be shown, with the goal and the plan it was on
-  expect(session.view.ended).toEqual({ goal: "Open Settings and go to Wi-Fi", phone: "Pixel", plan: "1. Open Settings\n2. Tap Wi-Fi", status: "done", text: undefined, steps: 1, seconds: 12, id: "run-1", feedback: expect.stringContaining("github.com") })
+  expect(session.view.ended).toEqual({ goal: "Open Settings and go to Wi-Fi", phone: "Pixel", plan: "1. Open Settings\n2. Tap Wi-Fi", status: "done", text: undefined, steps: 1, seconds: 12, id: "run-1", feedback: "https://github.com/Manina-AI/manina/issues/new?labels=feedback" })
   expect(session.view.lines.find((line) => line.kind === "step")!.step).toMatchObject({ n: 1, op: "OPEN" })
   expect(session.view.lines.at(-1)!.status).toBe("done")
   expect(texts()).toEqual([
@@ -321,4 +324,29 @@ test("steps to connect an iPhone shown by themselves close once an Android phone
   expect(session.view.connect).toBeUndefined()
   expect(session.view.lines.at(-1)?.text).toBe("Pixel is ready: type a goal to start.")
   await session.quit()
+})
+
+test("the page and terminal reject absent, unrelated and legacy issue replies", async () => {
+  const { session, api } = server()
+  await session.open()
+  const post = api.post.bind(api)
+  const other = crypto.randomUUID()
+  for (const answer of [{}, { sent: { via: "feedback", id: other } }, { sent: { via: "github", why: "private" } }, null]) {
+    api.post = (async (path, body) => (body as any).send ? answer : post(path, body)) as Connection["post"]
+    await expect(session.sendFeedback(undefined, "sample")).rejects.toThrow("support@manina.ai")
+    await session.submit("/feedback sample")
+    await session.submit("")
+    const line = session.view.lines.at(-1)!
+    expect(line.kind).toBe("problem")
+    expect(line.text).not.toMatch(/github|private|undefined/i)
+    expect(line.text).not.toContain(other)
+  }
+  api.post = async () => { throw new Error("sensitive") }
+  await session.submit("/feedback sample")
+  expect(session.view.feedback).toBeUndefined()
+  expect(session.view.lines.at(-1)!.text).not.toContain("sensitive")
+  await session.submit("/feedback send")
+  expect(session.view.lines.at(-1)!.kind).toBe("problem")
+  api.post = post
+  expect((await session.sendFeedback(undefined, "sample")).said).toMatch(/[a-f0-9-]{36}/)
 })

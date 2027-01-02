@@ -163,7 +163,8 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   feedback [RUN_ID] ["WORDS"]      tell the developers about a run (default: the last one): your words, the run as kept
                                    here, its lines of server.log and its last screen; shown first, sent on Enter (--yes
                                    sends, --show prints all of it, --no-screenshot, --contact EMAIL, --github opens a
-                                   GitHub issue instead); feedback --delete ID deletes what was sent
+                                   blank public issue instead); feedback --delete ID deletes what was sent
+  feedback --export                save a redacted diagnostic log here to attach to email to support@manina.ai
   safety [on | off]                the safety stop: on (the default), a run stops only before it pays, places an order
                                    or deletes what the goal does not ask to delete; off, it stops for nothing
   mode [ask | auto | always]       how much a run does without asking: auto (the default, safety on); ask also asks

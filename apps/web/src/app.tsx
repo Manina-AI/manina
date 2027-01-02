@@ -7,7 +7,7 @@
 // ready and done, red for stop and for what broke.
 
 import { androidStep, clock, escapeKey, FEEDBACK_ASK, FEEDBACK_ASK_DONE, iphoneChecks, OUTCOME_WORD, planRows, Session, specOf, STOP_TWICE_MS, stepParts, type Checks, type ConnectStep, type Connecting, type Line, type SigningIn } from "@manina/client"
-import { completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
+import { FeedbackError, completeSchedule, MODES, type DeviceInfo, type History, type Intent, type IntentList, type MacState, type RunStatus } from "@manina/contracts"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import type { Api } from "./api.ts"
 
@@ -675,24 +675,11 @@ export function App({ session, api, version, frame }: { session: Session; api: A
  * Tell the developers about the task that ended: one line to write, if any, and Send. It goes with the task's steps,
  * its log and its last screen, with no account; the page says so before it is sent.
  */
-function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise<{ said: string; url?: string }> }) {
+function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise<{ said: string }> }) {
   const [open, setOpen] = useState(false)
   const [words, setWords] = useState("")
-  const [state, setState] = useState<{ sending?: boolean; said?: string; url?: string; error?: string }>({})
-  if (state.said)
-    return (
-      <p className="fb-said">
-        {state.said}
-        {state.url && (
-          <>
-            {" "}
-            <a href={state.url} target="_blank" rel="noopener noreferrer">
-              Open the issue
-            </a>
-          </>
-        )}
-      </p>
-    )
+  const [state, setState] = useState<{ sending?: boolean; said?: string; error?: string }>({})
+  if (state.said) return <p className="fb-said">{state.said}</p>
   if (!open)
     return (
       <p>
@@ -707,7 +694,7 @@ function Feedback({ ask, send }: { ask: string; send: (words: string) => Promise
     send(words.trim()).then(
       (sent) => setState(sent),
       // The words stay, to send again.
-      (error: Error) => setState({ error: `Not sent: ${error.message.replace(/(: try again later)?,? or (send it )?with --github.*$/, "")}. Try again in a moment.` }),
+      (error: unknown) => setState({ error: error instanceof FeedbackError ? error.message : new FeedbackError().message }),
     )
   }
   return (

@@ -572,8 +572,59 @@ export interface ScheduleState {
   schedules: { id?: string; title: string; schedule: Schedule | null; describes: string; enabled: boolean; next: string | null }[]
 }
 
+export const receiptId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+
+/** JSON.parse keeps only the last value of a repeated key. In valid JSON every colon outside
+ * a string introduces one member. A smaller parsed count means a key was lost, even if escaped. */
+export function feedbackJson(text: string): unknown {
+  let members = 0
+  const value = JSON.parse(text, (_, item) => {
+    if (item && typeof item === "object" && !Array.isArray(item)) members += Object.keys(item).length
+    return item
+  })
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|:/g)) {
+    if (token === ":") members--
+  }
+  if (members !== 0) throw new FeedbackError()
+  return value
+}
+
+const receipts = {
+  feedback: z.strictObject({ id: receiptId }),
+  report: z.strictObject({ id: receiptId, report_id: receiptId }),
+}
+
+export function confirmedId(text: string, expected: unknown, endpoint: keyof typeof receipts): string | undefined {
+  const result = receipts[endpoint].safeParse(feedbackJson(text))
+  if (!result.success || result.data.id !== expected) return
+  if ("report_id" in result.data && result.data.report_id !== expected) return
+  return result.data.id
+}
+
+export const feedbackPreview = z.strictObject({
+  draft: z.object({ words: z.string(), about: z.string(), logLines: z.number(), screenshot: z.boolean() }),
+})
+
+const localReceipt = feedbackPreview.extend({
+  sent: z.strictObject({ via: z.literal("feedback"), id: receiptId }),
+})
+
+export function localFeedbackId(answer: unknown, expected: string): string {
+  const result = localReceipt.safeParse(answer)
+  if (!result.success || result.data.sent.id !== expected) throw new FeedbackError()
+  return result.data.sent.id
+}
+
+export class FeedbackError extends Error {
+  constructor(readonly status = 0) {
+    const reason = status === 429 ? "Rate limited. Try again later." : status === 404 || status === 503 ? "The service is unavailable." : status === 201 ? "Invalid receipt." : "Delivery could not be confirmed."
+    super(`Feedback failed. ${reason} Run manina feedback --export and attach the resulting log to an email to support@manina.ai.`)
+  }
+}
+
 /** POST /feedback: feedback about a run (its whole id; the last one when none), sent only with `send`. */
 export const feedbackBody = z.object({
+  feedback_id: receiptId.optional(),
   run: z.string().optional(),
   words: z.string().max(10_000).default(""),
   screenshot: z.boolean().default(true),
@@ -592,10 +643,7 @@ export interface FeedbackDraft {
   /** The state of the phones goes with it (kind, paired, mirroring, …; no names or addresses). */
   phones?: boolean
 }
-/**
- * How feedback was sent: to the developers (`feedback`, deleted with `manina feedback --delete ID`), as a report of
- * the signed-in account while the first is not there yet, or not at all: a GitHub issue to submit, and why.
- */
+/** Previous answers remain readable. Only localFeedbackId validates a new submission. */
 export type FeedbackSent = { via: "feedback" | "report"; id: string } | { via: "github"; why: string }
 /** The answer of POST /feedback: what it holds, and how it went when it was sent. */
 export interface FeedbackAnswer {

@@ -13,7 +13,7 @@ const here = tab(
     root.render(
       // A provider's sign-in asks its own questions in a terminal (`manina login PROVIDER`); the Manina account's is here.
       shown.is === "open" && skydive ? <Skydive key={shown.n} api={shown.api} /> :
-      shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version, os: navigator.platform || "unknown OS", open: openTab })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
+      shown.is === "open" ? <App key={shown.n} session={new Session(shown.api, { version: shown.version, open: openTab })} api={shown.api} version={shown.version} frame={shown.api.frame} /> : <Closed connecting={shown.is === "connecting"} />,
     ),
 )
 

@@ -3,11 +3,11 @@
 
 import { ServerError, type Connection } from "./connection.ts"
 import type { Account, AuthState, DeviceList, FeedbackAnswer, Pairing, History, IntentList, LiveRun, LiveRuns, MessageQueued, ModelList, Progress, QuestionAnswered, RunResult, RunStarted, ScheduleState, ServerEvent, SignIn } from "@manina/contracts"
-import { completeSchedule, DEFAULT_MODE, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
+import { feedbackPreview, localFeedbackId, FeedbackError, completeSchedule, DEFAULT_MODE, MODES, type Mode, type RunStatus, type Step } from "@manina/contracts"
 import { confirmCode, describeProgress, historyLine, indent, printable, readAnswer, readFinal, TYPED_BEFORE_MS } from "./answers.ts"
 import { endingText, forPerson, plainNote, planHeading, stepText } from "./faceplate.ts"
 import { credit } from "./credit.ts"
-import { draftLines, feedbackHint, feedbackUrl } from "./feedback.ts"
+import { draftLines, feedbackHint, FEEDBACK_ISSUE_URL } from "./feedback.ts"
 import { allDone, androidStep, checksText, connecting, connectSteps, currentStep, guideSteps, hintAfterMs, iphoneChecks, iphoneLabel, isReady, phoneSummary, turnedAway, type ConnectStep } from "./connect.ts"
 
 /** When a row of GET /schedule runs next, for `manina schedule list` and /schedule. */
@@ -77,7 +77,7 @@ export interface Ended {
   seconds: number
   /** Its id, for /feedback. */
   id: string
-  /** When it was not done (and not stopped): a new GitHub issue filled in with it, to tell the developers. */
+  /** Optional link for an explicit public issue. It contains no task or draft data. */
   feedback?: string
 }
 
@@ -143,9 +143,9 @@ export interface SessionOptions {
   code?: () => string
   /** How often the phones are read again, in ms (0: only when something changes here). */
   pollMs?: number
-  /** This computer's OS, said in feedback. */
+  /** @deprecated Kept for clients that supplied a platform label. */
   os?: string
-  /** Open an address in the person's browser (/feedback); without it, or when it says false, the address is said. */
+  /** Open the sign-in page in the browser. */
   open?: (url: string) => boolean | void
   /**
    * Ask the account's model why the phone does not connect (`manina doctor --ask`): it gives the answer, and
@@ -759,36 +759,28 @@ export class Session {
     // way to tell the developers by itself (`feedback`).
     const hint = feedbackHint(result, "/feedback")
     const text = ending.split("\n").slice(1).filter((line) => line !== hint).join("\n") || undefined
-    const feedback = result.status !== "stopped" && this.feedbackUrl(result)
+    const feedback = result.status !== "stopped" && FEEDBACK_ISSUE_URL
     this.set({
       run: undefined,
       ended: { goal: run?.goal ?? printable(result.goal), phone: run?.phone ?? printable(result.phone), plan: run?.plan || printable(result.plan), status: result.status, text, steps: result.steps.length, seconds: result.seconds, id: result.id, ...(feedback ? { feedback } : {}) },
     })
   }
 
-  /**
-   * Feedback about a task, sent straight to the developers (the page's form), with no account. What to say once it
-   * went; `url`: a GitHub issue to open instead, when Manina's service did not take it.
-   */
+  /** Only confirmed delivery resolves. The legacy optional URL is never populated. */
   async sendFeedback(run: string | undefined, words: string): Promise<{ said: string; url?: string }> {
-    const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...(run ? { run } : {}), words, send: true })
-    if (sent && sent.via !== "github") return { said: "Sent to the developers. Thank you." }
-    return { said: `${sent?.why ?? "Not sent"}: open the GitHub issue, filled in, and submit it there.`, url: this.feedbackUrl(await this.pastRun(run), words) }
-  }
-
-  /** A past run, from the history: the one with this id. */
-  private async pastRun(id: string | undefined): Promise<RunResult | undefined> {
-    const { runs } = await this.api.get<History>("/history")
-    return runs.find((r) => r.id === id)
+    try {
+      const expected = crypto.randomUUID()
+      const answer = await this.api.post<FeedbackAnswer>("/feedback", { run, words, send: true, feedback_id: expected })
+      const id = localFeedbackId(answer, expected)
+      return { said: `Sent to the developers. Feedback ID: ${id}. Delete with manina feedback --delete ${id}` }
+    } catch (error) {
+      throw new FeedbackError(error instanceof ServerError || error instanceof FeedbackError ? error.status : 0)
+    }
   }
 
   private dropDraft(): void {
     this.draft = undefined
     this.set({ feedback: undefined })
-  }
-
-  private feedbackUrl(run: RunResult | undefined, words?: string): string {
-    return feedbackUrl(run, { version: this.options.version, os: this.options.os ?? "unknown OS", actor: this.view.setup?.actor, planner: this.view.setup?.planner, words })
   }
 
   /** A question about the task, answered beside it; with no question, how far it is. */
@@ -934,6 +926,7 @@ export class Session {
         if (rest === "send" && !pending) return this.say("problem", "nothing to send: /feedback [ID] [WORDS] first")
         const ask = pending && rest === "send" ? pending : undefined
         if (!ask) {
+          this.dropDraft()
           const { runs } = await this.api.get<History>("/history")
           const [first = "", ...more] = args
           const idLike = /^[0-9a-f-]{4,}$/i.test(first)
@@ -941,20 +934,23 @@ export class Session {
           if (idLike && named.length === 0) return this.say("problem", `no task has an id that starts with "${first}" (/history)`)
           if (named.length > 1) return this.say("problem", `several tasks have an id that starts with "${first}": give more of it`)
           const run = named[0] ?? runs.find((r) => r.id === this.view.ended?.id) ?? runs[0]
-          this.draft = { run: run?.id, words: (named[0] ? more : args).join(" ") }
-          if (!run && !this.draft.words.trim()) return this.say("problem", "no task yet: say what went wrong, /feedback WORDS")
-          const { draft } = await this.api.post<FeedbackAnswer>("/feedback", this.draft)
+          const request = { run: run?.id, words: (named[0] ? more : args).join(" ") }
+          if (!run && !request.words.trim()) return this.say("problem", "no task yet: say what went wrong, /feedback WORDS")
+          let preview: string
+          try {
+            const answer = await this.api.post<FeedbackAnswer>("/feedback", request)
+            if (!feedbackPreview.safeParse(answer).success) throw new FeedbackError()
+            preview = draftLines(answer.draft)
+          } catch {
+            return this.say("problem", "Could not preview feedback. Nothing sent.")
+          }
+          this.draft = request
           this.set({ feedback: true })
-          return this.say("info", `This goes to the developers:\n${draftLines(draft)}\nEnter sends it.`)
+          return this.say("info", `This goes to the developers:\n${preview}\nEnter sends it.`)
         }
         this.dropDraft()
-        const { sent } = await this.api.post<FeedbackAnswer>("/feedback", { ...ask, send: true })
-        if (sent?.via !== "github") return this.say("info", `Sent to the developers: ${sent?.id}. Thank you.` + (sent?.via === "feedback" ? `\n\`manina feedback --delete ${sent.id}\` deletes it.` : ""))
-        const run = await this.pastRun(ask.run)
-        const url = this.feedbackUrl(run, ask.words)
-        const about = run ? `task ${run.id.slice(0, 8)}` : "Manina"
-        if (!this.opens(url)) return this.say("info", `${sent.why}: a new GitHub issue about ${about}, filled in: open it, delete anything private, and submit it there.\n${url}`)
-        return this.say("info", `${sent.why}: opened in your browser a new GitHub issue about ${about}, filled in. Read it, delete anything private, and submit it there.`)
+        const { said } = await this.sendFeedback(ask.run, ask.words)
+        return this.say("info", said)
       }
     }
     this.say("problem", `no command /${name}: /help`)

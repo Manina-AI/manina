@@ -13,7 +13,6 @@ import { DEFAULT_MODE, VERSION } from "@manina/core"
 import { preferEmail } from "../login-route.ts"
 import { auth, Cancelled } from "../auth.ts"
 import { openBrowser, Output } from "../output.ts"
-import { systemWords } from "../feedback.ts"
 import { newerRelease } from "../update.ts"
 import { bold, chip, dim, gray, hue, inverse, rule, signal, tone } from "../theme.ts"
 import { commands, Prompt, promptTheme, Slash } from "./editor.ts"
@@ -277,7 +276,6 @@ export async function tui(api: Connection, open: (url: string) => boolean | void
   const { askDoctor } = await import("../ask-doctor.ts")
   const session = new Session(api, {
     version: VERSION,
-    os: systemWords(),
     preferEmail,
     open,
     diagnose: (problem, note, phone) => askDoctor(async () => api, { problem, note, phone }),

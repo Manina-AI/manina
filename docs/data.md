@@ -71,10 +71,10 @@ themselves are in [cli.md](cli.md).
   address you give with `--contact`, Manina's version, the OS, the phone's model, the actor and planner, the run's
   record as kept here (without the name you gave the iPhone or the text each step typed), the lines of `server.log` of that run, the picture of
   its last screen when it is the one kept (not with `--no-screenshot`), the state of the phones while Manina's server runs (as `manina doctor --ask` sends it below: kind, state and an iPhone's links, no name, serial or address), and the usage stats' random id when the stats
-  are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Until that service takes
-  feedback, it goes signed in as a report of your account (the run told in words, your words and the picture), and
-  signed out as a GitHub issue in your browser that only you send, by submitting it there; `--github` always does
-  that.
+  are on. It goes to Manina's service, and `manina feedback --delete ID` deletes it there. Only a matching receipt
+  confirms delivery. On failure Manina keeps the endpoint name and status locally. `manina feedback --export`
+  writes the last failure and the version, platform and architecture to a new file in the current directory.
+  Review the file and attach it to an email to support@manina.ai. Only `--github` opens a blank public issue.
 - **`manina doctor --ask` and `/diagnose`** send Manina's service what you say is wrong and the result of each
   check its model asks for, eight at most, and nothing before you run them: what `manina doctor` prints (which can
   name the phone as it is listed), each phone's kind, state and an iPhone's links (not its name, serial or address),

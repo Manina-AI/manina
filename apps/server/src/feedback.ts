@@ -7,11 +7,11 @@ import { closeSync, openSync, readFileSync, readSync, fstatSync, writeFileSync }
 import { arch, release } from "node:os"
 import { join } from "node:path"
 import { format } from "node:util"
-import { describeRun } from "@manina/client"
+import { confirmedId, receiptId } from "@manina/contracts"
 import type { FeedbackDraft, FeedbackSent, RunResult, DeviceList } from "@manina/contracts"
-import { account, Client, configDir, envNamed, logLines, readConfig, Session, VERSION } from "@manina/core"
+import { account, deliveryFailure, configDir, envNamed, logLines, readConfig, type Session, VERSION } from "@manina/core"
 
-const MAX = { details: 300_000, log: 100_000, image: 1_500_000, told: 8000 }
+const MAX = { details: 300_000, log: 100_000, image: 1_500_000 }
 
 /** This computer's OS, as feedback says it. */
 export function systemWords(): string {
@@ -178,49 +178,29 @@ function api(): string {
 
 const HEADERS = { "Content-Type": "application/json", "User-Agent": "manina-cli/" + VERSION }
 
-/** What the API said in refusing, or a sentence for its status. */
-async function refusal(res: Response): Promise<Error> {
-  const said = (await res.json().catch(() => undefined)) as { error?: { code?: string; message?: string } } | undefined
-  if (res.status === 429) return new Error("you have sent as much feedback as a day takes: send it tomorrow, or with --github as a GitHub issue")
-  return new Error(`Manina did not take the feedback (${res.status}${said?.error?.message ? ": " + said.error.message : ""})`)
-}
-
-/**
- * Send it to the developers. Until POST /api/feedback is there (it answers 404), feedback goes as a report of the
- * signed-in Manina account, or, signed out, as a GitHub issue the person submits (`github`). That fallback is all
- * in the branch on 404 below.
- */
-export async function sendFeedback(body: FeedbackBody, run: RunResult | undefined, o: { session?: () => Session; signal?: AbortSignal } = {}): Promise<FeedbackSent> {
-  const signal = o.signal ?? AbortSignal.timeout(60_000)
-  const res = await fetch(api() + "/api/feedback", { method: "POST", headers: HEADERS, body: JSON.stringify(body), signal }).catch((error: Error) => {
-    throw new Error(`could not reach Manina (${error.message}): try again later, or send it with --github as a GitHub issue`)
-  })
-  if (res.status === 201) {
-    const answer = (await res.json().catch(() => ({}))) as { id?: unknown }
-    return { via: "feedback", id: typeof answer.id === "string" ? answer.id : body.feedback_id }
-  }
-  if (res.status !== 404) throw await refusal(res)
-  if (!account() && !o.session) return { via: "github", why: "Manina does not take feedback without signing in yet" }
-  const told = run ? describeRun({ ...run, local: undefined }) + (run.notes?.length ? "\nnotes:\n" + run.notes.map((n) => `  after step ${n.step}: ${n.text}`).join("\n") : "") : ""
-  const id = await new Client((o.session ?? Session.load)()).report(
-    {
-      report_id: body.feedback_id,
-      source: "cli",
-      ...(run ? { run_id: run.id, goal: run.goal, ai_text: told.slice(0, MAX.told) } : {}),
-      reason: "cli_feedback",
-      ...(body.comment ? { comment: body.comment } : {}),
-      ...(body.image ? { image: body.image } : {}),
-    },
-    signal,
-  )
-  return { via: "report", id }
+/** Only a receipt for this exact submission can be shown to the sender. */
+export async function sendFeedback(body: FeedbackBody, _run: RunResult | undefined, o: { session?: () => Session; signal?: AbortSignal } = {}): Promise<FeedbackSent> {
+  const expected = body.feedback_id
+  if (!receiptId.safeParse(expected).success) throw deliveryFailure("feedback")
+  let status = 0
+  try {
+    const res = await fetch(api() + "/api/feedback", {
+      method: "POST", headers: HEADERS, body: JSON.stringify(body), redirect: "manual", signal: o.signal ?? AbortSignal.timeout(60_000),
+    })
+    status = res.status
+    if (status === 201) {
+      const id = confirmedId(await res.text(), expected, "feedback")
+      if (id) return { via: "feedback", id }
+    }
+  } catch {}
+  throw deliveryFailure("feedback", status)
 }
 
 /** Delete feedback sent before: false when there is none with that id. No Content-Type: the API refuses a JSON
  *  request that has no body. */
 export async function deleteFeedback(id: string, signal: AbortSignal = AbortSignal.timeout(30_000)): Promise<boolean> {
-  const res = await fetch(api() + "/api/feedback/" + encodeURIComponent(id), { method: "DELETE", headers: { "User-Agent": HEADERS["User-Agent"] }, signal })
+  const res = await fetch(api() + "/api/feedback/" + encodeURIComponent(id), { method: "DELETE", headers: { "User-Agent": HEADERS["User-Agent"] }, redirect: "manual", signal }).catch(() => { throw new Error("Could not reach Manina to delete feedback.") })
   if (res.status === 404) return false
-  if (res.status >= 300) throw await refusal(res)
+  if (!res.ok) throw new Error(`Could not delete feedback (HTTP ${res.status}).`)
   return true
 }

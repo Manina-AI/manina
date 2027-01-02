@@ -16,33 +16,50 @@ const run = (steps: number): RunResult => ({
   steps: Array.from({ length: steps }, (_, i) => ({ n: i + 1, op: "TAP", text: `Wi-Fi switch number ${i + 1} on the settings page`, capture_ms: 100, act_ms: 100 })),
 })
 
-test("feedback opens an issue filled in with the run, with steps left out from the middle when it is long", () => {
-  const about = { version: "1.2.3", os: "macOS (darwin 25.6.0, arm64)", actor: "manina", planner: "manina", words: "it kept tapping the same switch" }
-  const url = new URL(feedbackUrl(run(3), about))
-  expect(url.origin + url.pathname).toBe("https://github.com/Manina-AI/manina/issues/new")
-  expect(url.searchParams.get("title")).toBe("Run did not finish: step limit")
-  expect(url.searchParams.get("labels")).toBe("feedback")
-  const body = url.searchParams.get("body")!
-  expect(body.split("\n").slice(0, 8)).toEqual([
-    "it kept tapping the same switch",
-    "",
-    "- Manina 1.2.3 on macOS (darwin 25.6.0, arm64)",
-    "- Phone: iPhone (iPhone16,2)",
-    "- Actor: manina · planner: manina",
-    "- Ended: step limit (failure code: max_steps)",
-    "- 3 steps · 61s · run 61fa92e3-a192-470b-8b06-25764e9ed4f3",
-    "",
-  ])
-  expect(body).toContain("This issue is public: delete anything private")
-  expect(body).toContain("goal: Turn on Wi-Fi")
-  expect(body).toContain("Wi-Fi switch number 3")
-  // the name the person gave their iPhone is not in it
-  expect(body).not.toContain("Anna")
+test("an explicit public issue URL carries no task or feedback data", () => {
+  const url = new URL(feedbackUrl(run(3), { version: "1.2.3", os: "test", words: "private" }))
+  expect(url.href).toBe("https://github.com/Manina-AI/manina/issues/new?labels=feedback")
+})
 
-  const long = feedbackUrl(run(400), about)
-  expect(long.length).toBeLessThanOrEqual(7000)
-  const cut = new URL(long).searchParams.get("body")!
-  expect(cut).toContain("Wi-Fi switch number 1 ")
-  expect(cut).toContain("Wi-Fi switch number 400 ")
-  expect(cut).toMatch(/… \d+ steps left out …/)
+test("the SDK checks local delivery even when the caller supplies no request ID", async () => {
+  const { Connection, Session } = await import("../src/index.ts")
+  let make: (id: string) => string
+  const draft = { words: 'a quoted "key": sample', about: "sample", logLines: 0, screenshot: false }
+  const stand = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(req) {
+      const { feedback_id } = await req.json() as { feedback_id: string }
+      return new Response(make(feedback_id), { headers: { "Content-Type": "application/json" } })
+    },
+  })
+  const api = new Connection({ url: `http://127.0.0.1:${stand.port}`, token: "test" })
+  const opened: string[] = []
+  const session = new Session(api, { version: "test", os: "test", open: (url) => void opened.push(url) })
+  const send = () => api.post("/feedback", { send: true, words: "sample" })
+  try {
+    const valid = (id: string) => ({ via: "feedback", id })
+    const replies: ((id: string) => string)[] = [
+      (id) => JSON.stringify({ sent: valid(id) }),
+      (id) => JSON.stringify({ draft, sent: { id } }),
+      (id) => JSON.stringify({ draft, sent: { id, via: "report" } }),
+      () => JSON.stringify({ draft, sent: { via: "github", why: "private" } }),
+      (id) => JSON.stringify({ draft, sent: { ...valid(id), stored: false } }),
+      (id) => JSON.stringify({ draft, sent: valid(id), ok: false }),
+      () => JSON.stringify({ draft, sent: valid(crypto.randomUUID()) }),
+      (id) => `{"draft":${JSON.stringify(draft)},"sent":null,"sent":${JSON.stringify(valid(id))}}`,
+      (id) => `{"draft":${JSON.stringify(draft)},"sent":{"via":"github","via":"feedback","id":"${id}"}}`,
+    ]
+    for (const reply of replies) {
+      make = reply
+      await expect(send()).rejects.toThrow("support@manina.ai")
+      await expect(session.sendFeedback(undefined, "sample")).rejects.toThrow("support@manina.ai")
+    }
+    make = (id) => JSON.stringify({ draft, sent: valid(id) })
+    await expect(api.post("/feedback", { words: "sample" })).rejects.toThrow("support@manina.ai")
+    expect((await send()).sent.id).toMatch(/^[a-f0-9-]{36}$/)
+    expect((await session.sendFeedback(undefined, "sample")).url).toBeUndefined()
+    expect(opened).toEqual([])
+  } finally {
+    stand.stop(true)
+  }
 })

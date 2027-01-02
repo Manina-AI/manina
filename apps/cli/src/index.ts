@@ -36,7 +36,7 @@ if (argv[0] === CHECK) {
 const args = commandArgs(argv)
 const [command, sub] = args
 // A private transfer runs entirely here, without the account, stats or background update checks.
-if (command === "receive" || command === "replay-bench") {
+if (command === "receive" || command === "replay-bench" || (command === "feedback" && sub === "--export")) {
   const code = await main(argv)
   await written
   process.exit(code)
