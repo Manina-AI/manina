@@ -203,6 +203,7 @@ test("409 api_key_spend_limit_exceeded on act-predict falls back to /act; refuse
   const paths: string[] = []
   let actRefuses = false
   const srv = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       const u = new URL(req.url)

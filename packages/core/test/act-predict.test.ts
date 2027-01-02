@@ -75,6 +75,7 @@ function makeScreenPng(opts: {
 test("opting in advertises prediction and chunking and requests single-finger actions", async () => {
   const seen: { path: string; caps: string | null; encoding: string | null; body: any }[] = []
   const server = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
@@ -147,6 +148,7 @@ test("404, 405, 501, and gzip 415 fall back seamlessly without errors and rememb
   for (const status of [404, 405, 501]) {
     const paths: string[] = []
     const legacy = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const path = new URL(req.url).pathname
@@ -172,6 +174,7 @@ test("404, 405, 501, and gzip 415 fall back seamlessly without errors and rememb
   // Intermediary advertising X-Manina-Accept-Encoding: gzip on plaintext but refusing Content-Encoding: gzip with 415.
   const encodings: (string | null)[] = []
   const middlebox = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       const enc = req.headers.get("content-encoding")
@@ -199,6 +202,7 @@ test("WebSocket multiplexes act_predict frames, and falls back to act on older s
   const frames: string[] = []
   let legacyWs = false
   const wsServer = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     fetch(req, s) {
       if (new URL(req.url).pathname === "/api/playground/ws") return s.upgrade(req) ? undefined : new Response("", { status: 400 })
@@ -634,6 +638,7 @@ test("macro-grid jiggle rule: Home Screen icon wobble settles as still without b
 test("strict /act-predict schema rejecting touch_mode retries without it, and unchanged tap / post-drag skips redundant settle & covered scroll", async () => {
   const bodies: any[] = []
   const strictApi = Bun.serve({
+    hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const body = await req.json()

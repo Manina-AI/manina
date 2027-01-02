@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- On a Mac, `manina iphone forget` now asks macOS to forget the matching local phone in Bluetooth
+  settings. This can disconnect other Bluetooth services on that iPhone. Forget the Mac on the iPhone
+  too before pairing again.
 - Usage stats: an iPhone that paired and connected but mirrored only after the pairing window ran out was counted as
   `not_mirroring` a minute later, though since 0.2.66 it is let in and works. `pairing_ended` now waits for it (up to an
   hour) and says `succeeded` with `after_window`, how long after the window ran out it mirrored.
