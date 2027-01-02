@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -186,13 +186,24 @@ test("a follower that leaves while a question waits, and comes back (a page relo
 
 test("one run at a time per phone, and a run can be stopped", async () => {
   script = Array.from({ length: 50 }, () => ({ op: "BACK", step: "step 1", step_text: "Go back" }))
-  const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
-  expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
-  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
-  // A second stop while it ends (in the pause after Back) does not claim it.
-  expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "stopping" })
-  expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
-  script = []
+  // The phone holds the run in its first Back until the stops are answered: else it can end between the two.
+  const pressed = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const back = spyOn(device, "back").mockImplementation(async () => (pressed.resolve(), release.promise))
+  try {
+    const { id } = await api.post("/runs", { goal: "g", steps: "Go back" })
+    await pressed.promise
+    await expect(api.post("/runs", { goal: "another" })).rejects.toThrow("another manina run is using this phone")
+    expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: true })
+    // A second stop while it ends does not claim it.
+    expect(await api.post(`/runs/${id}/stop`)).toEqual({ stopped: false, status: "stopping" })
+    release.resolve()
+    expect((await follow(id)).at(-1)).toMatchObject({ result: { status: "stopped" } })
+  } finally {
+    release.resolve()
+    back.mockRestore()
+    script = []
+  }
 })
 
 test("the screen is a picture with its size and its phone, and a place on it is the same place on the phone", async () => {

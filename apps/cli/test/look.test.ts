@@ -318,4 +318,4 @@ test("screen --text, tap X Y, press, drag and swipe say how to go on through the
   // Back, home and type need no model: nothing more is said.
   expect((await manina("back")).err).not.toContain("Manina's model")
   expect(JSON.parse((await manina("home", "--json")).out).data.next).toBeUndefined()
-})
+}, 30_000) // it starts the program 17 times, one after another

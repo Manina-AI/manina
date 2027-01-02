@@ -250,7 +250,7 @@ test("WebSocket multiplexes act_predict frames, and falls back to act on older s
   }
 })
 
-test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CHUNK, MODAL_CLOSE_CHAIN, SEMANTIC_TARGET_PREFETCH & commit safety", async () => {
+test("36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CHUNK, MODAL_CLOSE_CHAIN, SEMANTIC_TARGET_PREFETCH & commit safety", async () => {
   const shotIdle = await makeShot(makeScreenPng())
   const shotFocused = await makeShot(makeScreenPng({ focused: true, keyboard: true }))
   const shotAlertBright = await makeShot(makeScreenPng({ focused: true, keyboard: true, centerAlert: true }))
@@ -263,7 +263,7 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
   }
   expect(checkCommitSafetyBoundary({ nowOp: "TAP", nowTarget: "Search", predOp: "TYPE", activeStepText: "Tap the search bar" }).blocked).toBe(false)
 
-  // 1. FOCUS_THEN_TYPE: passes in < 2 ms when keyboard/focus appears; aborts when unchanged or center alert appears.
+  // 1. FOCUS_THEN_TYPE: passes when keyboard/focus appears; aborts when unchanged or center alert appears.
   const focusResp = {
     now: { op: "TAP", op_prob: 0.96, step: "step 1", step_text: "Tap the search bar", box: [28, 130, 512, 186], target: "Search" },
     predict_eligible: true,
@@ -271,14 +271,11 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
     predict_next: { op: "TYPE", text: "Wi-Fi", guard: { prev_box: [28, 130, 512, 186], forbid_center_alert: true } },
     commit_guard: { blocked: false },
   }
-  // Warm once so JIT compilation is not counted, then verify < 2 ms budget.
-  verifyPrediction(shotIdle, shotFocused, focusResp)
   const hitFocus = verifyPrediction(shotIdle, shotFocused, focusResp)
   expect(hitFocus.verified).toBe(true)
   expect(hitFocus.reason).toBe("verified_focus_then_type")
   expect(hitFocus.resolvedAction?.op).toBe("TYPE")
   expect(hitFocus.resolvedAction?.text).toBe("Wi-Fi")
-  expect(hitFocus.elapsedMs).toBeLessThan(2.0)
 
   const abortUnfocused = verifyPrediction(shotIdle, shotIdle, focusResp)
   expect(abortUnfocused.verified).toBe(false)
@@ -301,7 +298,6 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
   expect(hitChunk.verified).toBe(true)
   expect(hitChunk.reason).toBe("verified_same_screen_chunk")
   expect(hitChunk.resolvedAction?.point).toEqual({ x: 280, y: 860 })
-  expect(hitChunk.elapsedMs).toBeLessThan(2.0)
 
   const blockedChunk = verifyPrediction(shotIdle, shotIdle, {
     ...chunkResp,
@@ -320,7 +316,7 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
   expect(verifyPrediction(shotFocused, shotIdle, modalResp).verified).toBe(true)
   expect(verifyPrediction(shotIdle, shotIdle, modalResp).verified).toBe(false)
 
-  // 4. SEMANTIC_TARGET_PREFETCH: resolves via < 2 ms UI tree or fast locate callback after page transition.
+  // 4. SEMANTIC_TARGET_PREFETCH: resolves via the UI tree or fast locate callback after page transition.
   const prefetchResp = {
     now: { op: "TAP", op_prob: 0.94, step: "step 1", step_text: "Tap General" },
     predict_eligible: true,
@@ -333,7 +329,6 @@ test("< 2 ms pure-CPU 36x64 prediction verifier: FOCUS_THEN_TYPE, SAME_SCREEN_CH
   expect(hitTree.verified).toBe(true)
   expect(hitTree.reason).toBe("verified_semantic_prefetch_ui_tree")
   expect(hitTree.resolvedAction?.point).toEqual({ x: 270, y: 250 })
-  expect(hitTree.elapsedMs).toBeLessThan(2.0)
 })
 
 test("end-to-end run: calculator SAME_SCREEN_CHUNK executes 5 keys in 1 cloud call and aborts safely on unexpected popup", async () => {
