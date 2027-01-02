@@ -3384,12 +3384,17 @@ class Loop {
     const percent = (t: Track) => 100 * (t.x - t.left) / (t.right - t.left)
     this.dragUnread = this.unverifiedSlider = true
     step.op = "DRAG"
+    // A pointer can move the thumb much farther than requested. Start with part of the
+    // distance and measure the gain again after each release.
+    let gain = 2
     for (let i = 0; i <= SLIDE_CORRECTIONS; i++) {
-      const end = { x: track.left + (track.right - track.left) * value / 100, y: track.y }
+      const distance = value - percent(track)
+      const move = Math.max(-15, Math.min(15, distance / gain))
+      const end = { x: track.x + (track.right - track.left) * move / 100, y: track.y }
       await this.device.drag!(...toDevice(shot, track.x, track.y), ...toDevice(shot, end.x, end.y), 350, this.o.signal, SLIDE_DWELL_MS, true)
       const a = pointOf(track, shot)
       const b = pointOf(end, shot)
-      step.at ??= a
+      if (!i) step.at = a
       this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
       await sleep(SLIDE_READ_MS + 250, this.o.signal)
       const now = await makeShot(await this.device.frame(this.o.signal))
@@ -3401,7 +3406,8 @@ class Loop {
         this.dragUnread = this.unverifiedSlider = false
         return true
       }
-      if (error >= Math.abs(percent(track) - value)) break
+      if (error >= Math.abs(distance)) break
+      gain = Math.max(.75, Math.min(3, (percent(next) - percent(track)) / move))
       track = next
       shot = now
     }
