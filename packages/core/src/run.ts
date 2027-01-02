@@ -23,6 +23,7 @@ import { changedBesideBar, dhash, frameThumb, hamming, isMacroJiggle, makeShot, 
 import { destination, emptyTimeZone, inSettings, fieldContains, hasTitle, otherScript, PageVisits, rowAt, rowUnchanged, searchArrived, type Field } from "./arrival.ts"
 import { calculatorAnswer, calculatorDisplay } from "./calculator.ts"
 import { newText, ocr, sameText, textReader, type Token } from "./device/view.ts"
+import { readTrack, type Track } from "./track.ts"
 import { correction, moved, readings, slideTarget, type SlideTarget } from "./slide.ts"
 import { codeOf, type ActionKind, type AdbCommand, type ErrorClass, type FailureCode, type Stage } from "./stats.ts"
 import { switchAt } from "./switch.ts"
@@ -1199,6 +1200,7 @@ class Loop {
    * for on it is a check of the screen instead.
    */
   private dragUnread = false
+  private unverifiedSlider = false
   private slidTo?: { plan: string; no: number }
   /** Checks for the whole run, and the action count when a check disputed the current goal. */
   private checks = 0
@@ -1368,6 +1370,11 @@ class Loop {
   private answer?: string
   /** How the run ends: its status, the text said with it, and what ended it, as codes. False: it goes on no more. */
   private end(status: RunStatus, text: string, failure: Failure = ENDS[status]): false {
+    if (this.unverifiedSlider && status === "done") {
+      status = "needs"
+      text = "Could not verify the slider position. Check its value on the phone before continuing."
+      failure = { ...failure, code: "not_done", stage: "run.decide" }
+    }
     if (status === "needs") this.device.used?.()
     this.result.status = status
     this.result.text = text
@@ -3086,7 +3093,15 @@ class Loop {
     // again on its line is made again (SLIDES_A_LINE): the knob was let go short of the value, and the model says where it is now.
     const reached = this.slidTo?.plan === shown.plan && this.slidTo.no === no && answer.gesture === "drag"
     const direct = !stopSwitch && !reached && (!gestureDone || (kind === "slide" && this.gesturedLine!.times < SLIDES_A_LINE)) && decision.kind === "tap" && answer.v2 && answer.gesture === "drag" && answer.to && (answer.toPresentProb ?? 0) >= PRESENT && this.device.drag ? decision : undefined
-    let gestured = stopSwitch ? false : direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
+    // A tap on a percentage slider can leave the thumb where it is. Only refine a model-selected
+    // point on a visible track, for a percentage the person actually requested.
+    const target = slideTarget(this.goal)
+    const sliderTap = !stopSwitch && !gesture && !answer.gesture && decision.kind === "tap" && this.device.source === "iphone" &&
+      this.device.drag && target?.kind === "percent" && /slider|滑块|滑杆/i.test(line + " " + answer.stepText)
+      ? decision : undefined
+    const slider = sliderTap && await readTrack(shot, sliderTap).catch(() => undefined)
+    if (sliderTap && !slider) this.unverifiedSlider = true
+    let gestured = stopSwitch ? false : slider ? await this.slideTrack(shot, slider, target!.value, step) : direct ? await this.dragTo(direct, answer.to!, answer.durationMs, shot, step, kind, [line, answer.stepText ?? "", this.goal]) : gesture ? await this.gesture(gesture, shot, step, kind) : undefined
     if (direct) this.counts.v2_native++
     // A long press the model asked for and gave a place for, with nothing to find by name: pressed there, not tapped.
     if (gestured === undefined && !gestureDone && answer.gesture === "press" && decision.kind === "tap") gestured = await this.pressAt(decision, shot, step)
@@ -3339,6 +3354,11 @@ class Loop {
     // A slide to a value the line, the model or the goal names: the screen before it is read meanwhile, to see after
     // it which number it moved.
     const target = slide ? slideTarget(...about) : undefined
+    if (target?.kind === "percent" && this.device.source === "iphone" && Math.abs(from.y - to.y) < shot.width / 24 && slideTarget(this.goal)?.value === target.value) {
+      const track = await readTrack(shot, from).catch(() => undefined)
+      if (track) return this.slideTrack(shot, track, target.value, step)
+      this.unverifiedSlider = true
+    }
     const before = target && this.readText(shot)
     // Experiment (MANINA_SLIDER_ENDS=1): a slide to a percent goes straight to its place on the track, found with the
     // knob in one call, and is corrected once at most.
@@ -3355,6 +3375,37 @@ class Loop {
     step.at = a
     this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
     this.dragUnread = !(target && before && (await this.slideBack(from, to, target, before, shot, about[0] || about[1] || "")))
+    if (!this.dragUnread && target?.kind === "percent") this.unverifiedSlider = false
+    return true
+  }
+
+  /** A percentage slider with no printed number. Keep the model's row and check the thumb after release. */
+  private async slideTrack(shot: Shot, track: Track, value: number, step: Step): Promise<true> {
+    const percent = (t: Track) => 100 * (t.x - t.left) / (t.right - t.left)
+    this.dragUnread = this.unverifiedSlider = true
+    step.op = "DRAG"
+    for (let i = 0; i <= SLIDE_CORRECTIONS; i++) {
+      const end = { x: track.left + (track.right - track.left) * value / 100, y: track.y }
+      await this.device.drag!(...toDevice(shot, track.x, track.y), ...toDevice(shot, end.x, end.y), 350, this.o.signal, SLIDE_DWELL_MS, true)
+      const a = pointOf(track, shot)
+      const b = pointOf(end, shot)
+      step.at ??= a
+      this.record({ action: "drag", x: a.x, y: a.y, toX: b.x, toY: b.y })
+      await sleep(SLIDE_READ_MS + 250, this.o.signal)
+      const now = await makeShot(await this.device.frame(this.o.signal))
+      const next = await readTrack(now, track).catch(() => undefined)
+      if (!next || Math.abs(next.left - track.left) + Math.abs(next.right - track.right) > shot.width / 25) break
+      this.note(`Slider position after release about ${Math.round(percent(next))}% (target ${value}%)`)
+      const error = Math.abs(percent(next) - value)
+      if (error <= 2) {
+        this.dragUnread = this.unverifiedSlider = false
+        return true
+      }
+      if (error >= Math.abs(percent(track) - value)) break
+      track = next
+      shot = now
+    }
+    this.note("Could not verify the slider position. Check the current screen before continuing.")
     return true
   }
 
