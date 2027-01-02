@@ -56,8 +56,9 @@ export const USAGE = `manina: let Manina AI use your phone from the terminal.
   model list [PROVIDER]            the models to choose from, or those of one provider
   devices                          phones this computer reaches (Android phones and emulators over adb; the iPhones paired
                                    with this Mac or PC; booted iOS Simulators on a Mac)
-  iphone pair | status | forget    an iPhone, from a Mac or a Windows PC: it mirrors its screen here, and this computer is its
+  iphone pair | status             an iPhone, from a Mac or a Windows PC: it mirrors its screen here, and this computer is its
                                    keyboard and pointer (over its own Bluetooth)
+  iphone forget [NAME]             remove a pairing. Scripts must name the iPhone
   iphone rename OLD NEW            call an iPhone by another name (--phone iphone:NEW); it keeps its pairing and receiver
                                    (iphone pair NAME: another iPhone beside the first, then --phone iphone:NAME)
   iphone confirm-zoom [NAME]       resume input after checking 1.0× on the iPhone itself
